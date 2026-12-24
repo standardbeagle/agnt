@@ -11,6 +11,8 @@ import (
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/debug"
 	"github.com/standardbeagle/agnt/internal/platform"
+	"github.com/standardbeagle/agnt/internal/seams"
+	"github.com/standardbeagle/go-cli-server/process"
 	"github.com/standardbeagle/go-cli-server/script"
 	"golang.org/x/sync/semaphore"
 )
@@ -315,6 +317,48 @@ type autoRestartRegistration struct {
 	WorkingDir    string
 }
 
+// RegisteredProject returns the project path a process is registered with. It
+// answers while a relaunch is between the old process and the new one, when
+// the process registry holds nothing under the id.
+func (r *ProcessAutoRestarter) RegisteredProject(processID string) (string, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	state, exists := r.processes[processID]
+	if !exists {
+		return "", false
+	}
+	return state.projectPath, true
+}
+
+// RegisteredNamed returns the registered processes with this short name, as id
+// to project path.
+func (r *ProcessAutoRestarter) RegisteredNamed(name string) map[string]string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	named := map[string]string{}
+	for id, state := range r.processes {
+		if stripProcessPrefix(id) == name {
+			named[id] = state.projectPath
+		}
+	}
+	return named
+}
+
+// RegisteredIDs returns the ids registered for projectPath, or every id when
+// projectPath is "". It includes a process that is between two lifetimes,
+// which the process registry does not list.
+func (r *ProcessAutoRestarter) RegisteredIDs(projectPath string) []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var ids []string
+	for id, state := range r.processes {
+		if projectPath == "" || normalizePath(state.projectPath) == normalizePath(projectPath) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
 // Registration returns the current registration for a process, if any.
 func (r *ProcessAutoRestarter) Registration(processID string) (autoRestartRegistration, bool) {
 	r.mu.RLock()
@@ -531,44 +575,19 @@ func (r *ProcessAutoRestarter) monitorProcess(processID string, myState *process
 		// Clear URL tracker state so new process output is scanned fresh
 		r.daemon.urlTracker.ClearProcess(processID)
 
-		// Remove the dead process, but only if the registry still holds this
-		// instance: a manual restart between Done() and here would have
-		// registered a live replacement we must not delete (mirrors the
-		// instance-identity check in process_exit_watcher.go).
-		if cur, getErr := pm.GetByPath(processID, myState.projectPath); getErr == nil && cur == proc {
-			pm.RemoveByPath(processID, myState.projectPath)
-		} else if getErr == nil {
-			// Registry holds a different (live) instance — watch that instead.
+		proc, startupErr, outcome := r.relaunch(processID, proc, myState)
+		switch outcome {
+		case relaunchWithdrawn:
+			// Ends the Restarting state set above; the withdrawal may have
+			// come from something other than a stop.
+			r.daemon.markScriptNotRunning(processID)
+			return
+		case relaunchReplaced:
 			continue
 		}
-		// getErr != nil: already removed by someone else; registry is clear.
-
-		// Restart with EADDRINUSE recovery (use startScriptWithRetry instead of StartScript
-		// to avoid re-registering for auto-restart, since we're already monitoring).
-		// No timeout — startup may take a long time (e.g., dotnet restore + compile).
-		//
-		// autoRestart=true: a crash inside the startup watch comes back as the
-		// exited proc, not an error, so the next iteration of this loop sees
-		// it die and runs it through shouldRestart and the backoff. With false,
-		// a fast crasher got exactly one restart and then the monitor quit,
-		// never reaching MaxRestarts, crash_loop_backoff or restart_gave_up.
-		// The on-restart hook blocks for seconds; a stop landing in that window
-		// cancels monitorCtx, and relaunching then would resurrect a process
-		// the user just stopped.
-		if myState.monitorCtx.Err() != nil {
-			return
-		}
-		r.daemon.readySignaler.Reset(processID)
-		proc, startupErr := r.daemon.startScriptWithRetry(myState.monitorCtx, processID, myState.projectPath, myState.workingDir, myState.command, myState.args, myState.env, myState.expectedPorts, true)
 
 		if startupErr != nil {
 			debug.Error("daemon", "Failed to restart process %s: %v", processID, startupErr)
-			r.daemon.readySignaler.SignalFailed(processID, startupErr)
-
-			// The monitor exits here, so the registration must go with it:
-			// leaving the entry would make IsRegistered report true with
-			// nothing watching.
-			r.removeIfCurrent(processID, myState)
 			r.daemon.emitScriptExited(processID)
 
 			// Log restart failure to session log
@@ -582,17 +601,13 @@ func (r *ProcessAutoRestarter) monitorProcess(processID string, myState *process
 				Port:       startupErr.Port,
 				Timestamp:  time.Now(),
 			})
-			// Update ScriptEntry to failed state (process never started, so lifecycle won't handle this)
-			if scriptEntry, ok := r.daemon.scriptRegistry.GetByProcessID(processID); ok {
-				scriptEntry.SetState(script.StateFailed)
-				scriptEntry.SetLastError(startupErr.Error())
-				scriptEntry.IncrementFailCount()
-			}
 			return
 		}
 
+		if seams.Enabled {
+			seams.At("proc.autorestart.launched")
+		}
 		myState.recordRestart()
-		r.daemon.armReadiness(processID, myState.expectedPorts)
 		debug.Log("daemon", "Process %s restarted (new PID: %d)", processID, proc.PID())
 
 		// Log restart success to session log
@@ -604,6 +619,100 @@ func (r *ProcessAutoRestarter) monitorProcess(processID string, myState *process
 		// Flush stale connections on proxies linked to this process
 		r.daemon.FlushScriptProxyConnections(processID)
 	}
+}
+
+// relaunchOutcome says what relaunch did when it is not simply "launched, or
+// failed with the returned error".
+type relaunchOutcome int
+
+const (
+	relaunchTried     relaunchOutcome = iota // the launch ran; its error says how it ended
+	relaunchWithdrawn                        // the registration is gone: nothing was started
+	relaunchReplaced                         // someone else already runs a new process under the id
+)
+
+// relaunch replaces the exited process dead with a new one, as one step under
+// the process's operation gate.
+//
+// A stop withdraws the registration first and takes the gate second
+// (lockProcForStop). So either the check below sees the registration
+// withdrawn and nothing starts, or the launch is finished before the stop
+// looks the process up, and the stop finds it. Without the gate a stop that
+// landed between the remove and the spawn found no process, answered "not
+// found", and the process then started. See
+// models/races/autorestart-stop-race.kdl.
+func (r *ProcessAutoRestarter) relaunch(processID string, dead *process.ManagedProcess, myState *processRestartState) (*process.ManagedProcess, *StartupError, relaunchOutcome) {
+	if seams.Enabled {
+		seams.At("proc.autorestart.begin")
+	}
+	// The wait ends with the registration: whoever withdrew it may hold the
+	// gate and be waiting for this monitor's slot (Register).
+	unlock, err := r.daemon.lockProcCtx(myState.monitorCtx, processID, myState.projectPath)
+	if err != nil {
+		return nil, nil, relaunchWithdrawn
+	}
+	defer unlock()
+	if seams.Enabled {
+		seams.At("proc.autorestart.locked")
+	}
+	if myState.monitorCtx.Err() != nil {
+		return nil, nil, relaunchWithdrawn
+	}
+
+	// Remove the dead process, but only if the registry still holds this
+	// instance: a manual restart since the exit has registered a live
+	// replacement we must not delete (mirrors the instance-identity check in
+	// process_exit_watcher.go). A lookup error means it is already removed.
+	pm := r.daemon.hub.ProcessManager()
+	if cur, getErr := pm.GetByPath(processID, myState.projectPath); getErr == nil {
+		if cur != dead {
+			return nil, nil, relaunchReplaced
+		}
+		pm.RemoveByPath(processID, myState.projectPath)
+	}
+	if seams.Enabled {
+		seams.At("proc.autorestart.launching")
+	}
+
+	// Restart with EADDRINUSE recovery (use startScriptWithRetry instead of StartScript
+	// to avoid re-registering for auto-restart, since we're already monitoring).
+	// No timeout — startup may take a long time (e.g., dotnet restore + compile).
+	//
+	// autoRestart=true: a crash inside the startup watch comes back as the
+	// exited proc, not an error, so the next iteration of the monitor's loop
+	// sees it die and runs it through shouldRestart and the backoff. With
+	// false, a fast crasher got exactly one restart and then the monitor quit,
+	// never reaching MaxRestarts, crash_loop_backoff or restart_gave_up.
+	r.daemon.readySignaler.Reset(processID)
+	proc, startupErr := r.daemon.startScriptWithRetry(myState.monitorCtx, processID, myState.projectPath, myState.workingDir, myState.command, myState.args, myState.env, myState.expectedPorts, true)
+	if startupErr != nil {
+		if myState.monitorCtx.Err() != nil {
+			// Withdrawn mid-launch: the stop explains the end, so it is not
+			// logged as a failure. What waited for this launch must still
+			// hear that it will not come.
+			r.daemon.readySignaler.SignalFailed(processID, startupErr)
+			if !r.daemon.restartWillFollow(processID) {
+				r.daemon.emitScriptExited(processID)
+			}
+			return nil, nil, relaunchWithdrawn
+		}
+		// Under the gate, so this cannot land on a process started by whoever
+		// takes it next.
+		r.daemon.readySignaler.SignalFailed(processID, startupErr)
+		// The monitor exits on this, so the registration must go with it:
+		// leaving the entry would make IsRegistered report true with nothing
+		// watching.
+		r.removeIfCurrent(processID, myState)
+		// The process never started, so its lifecycle won't record this.
+		if scriptEntry, ok := r.daemon.scriptRegistry.GetByProcessID(processID); ok {
+			scriptEntry.SetState(script.StateFailed)
+			scriptEntry.SetLastError(startupErr.Error())
+			scriptEntry.IncrementFailCount()
+		}
+		return nil, startupErr, relaunchTried
+	}
+	r.daemon.armReadiness(processID, myState.expectedPorts)
+	return proc, nil, relaunchTried
 }
 
 // Shutdown stops all monitoring goroutines. The provided context bounds how long
