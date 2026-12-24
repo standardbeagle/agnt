@@ -71,6 +71,16 @@ func (d *Daemon) visibleSessionHost(conn *hubpkg.Connection, id string) (*sessio
 	return s, true
 }
 
+// sessionHostRuns reports whether a session-host session of the project runs
+// under id. Classic session codes and session-host ids can be equal.
+func (d *Daemon) sessionHostRuns(projectPath, id string) bool {
+	if d.sessionHosts == nil {
+		return false
+	}
+	s, ok := d.sessionHosts.Get(id)
+	return ok && s.Status() == sessionhost.StatusRunning && normalizePath(s.ProjectPath) == normalizePath(projectPath)
+}
+
 func (d *Daemon) hubHandleSessionHostNotice(conn *hubpkg.Connection, cmd *hubproto.Command) error {
 	payload, err := unmarshalCommand[sessionHostNoticePayload](cmd)
 	if err != nil || payload.SessionName == "" || payload.Message == "" {
@@ -307,11 +317,16 @@ func (d *Daemon) hubHandleSessionHostKill(conn *hubpkg.Connection, cmd *hubproto
 	// the grace period) would needlessly block a same-code reconnect. Only the
 	// registry mutation is gated — the narrowest possible scope, and no gated call
 	// here re-enters this code's gate, so there is no deadlock.
+	classicHoldsID := false
 	func() {
 		unlock := d.sessionLifecycle.lock(id)
 		defer unlock()
-		if entry, ok := d.sessionRegistry.Get(id); ok &&
-			entry.Kind == SessionKindSessionHost && d.sessionRegistry.UnregisterExact(id, entry) && d.scheduler != nil {
+		entry, ok := d.sessionRegistry.Get(id)
+		if ok && entry.Kind != SessionKindSessionHost {
+			classicHoldsID = normalizePath(entry.ProjectPath) == normalizePath(s.ProjectPath)
+			return
+		}
+		if ok && d.sessionRegistry.UnregisterExact(id, entry) && d.scheduler != nil {
 			// As in finalizeSessionState: a later session under this id must
 			// not get this one's messages.
 			d.scheduler.CancelSession(id)
@@ -320,8 +335,12 @@ func (d *Daemon) hubHandleSessionHostKill(conn *hubpkg.Connection, cmd *hubproto
 
 	// Detach the killed session from the project's shim manifest entry and
 	// drop the bin dir when no session (classic or session-host) remains.
-	// Runs for EVERY kill, not just the last — see releaseProjectShims.
-	d.releaseProjectShims(s.ProjectPath, id)
+	// Runs for EVERY kill, not just the last — see releaseProjectShims. The
+	// manifest knows sessions by id alone, so with a classic session of the
+	// project under this id the entry is that session's to release.
+	if !classicHoldsID {
+		d.releaseProjectShims(s.ProjectPath, id)
+	}
 
 	return conn.WriteOK(fmt.Sprintf("session-host session %s killed", id))
 }
