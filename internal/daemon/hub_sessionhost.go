@@ -298,12 +298,10 @@ func (d *Daemon) hubHandleSessionHostKill(conn *hubpkg.Connection, cmd *hubproto
 	// the exact-identity form to match the classic retirement path
 	// (finalizeSessionRetirement). The gate serializes lifecycle mutations on
 	// this code, and the exact form guards the Get-to-delete window so a change
-	// that lands between the Get and the delete cannot be clobbered. A cross-kind
-	// collision on this id is reachable (the ids come from two independent
-	// counters over a user-supplied name), but a classic REGISTER cannot hold or
-	// replace this entry because hubHandleSessionRegister's cross-kind guard
-	// (hub_session.go) rejects re-registering against a session-host owned code —
-	// so UnregisterExact here only ever removes our own entry. The pgid kill above
+	// that lands between the Get and the delete cannot be clobbered. A classic
+	// session can hold this id (the ids come from two independent counters over a
+	// user-supplied name), hence the kind check: its entry and its scheduled
+	// messages are not ours to end. The pgid kill above
 	// stays deliberately OUTSIDE the gate: it mutates
 	// no registry, and holding the gate across a SIGTERM→SIGKILL escalation (up to
 	// the grace period) would needlessly block a same-code reconnect. Only the
@@ -312,7 +310,8 @@ func (d *Daemon) hubHandleSessionHostKill(conn *hubpkg.Connection, cmd *hubproto
 	func() {
 		unlock := d.sessionLifecycle.lock(id)
 		defer unlock()
-		if entry, ok := d.sessionRegistry.Get(id); ok && d.sessionRegistry.UnregisterExact(id, entry) && d.scheduler != nil {
+		if entry, ok := d.sessionRegistry.Get(id); ok &&
+			entry.Kind == SessionKindSessionHost && d.sessionRegistry.UnregisterExact(id, entry) && d.scheduler != nil {
 			// As in finalizeSessionState: a later session under this id must
 			// not get this one's messages.
 			d.scheduler.CancelSession(id)

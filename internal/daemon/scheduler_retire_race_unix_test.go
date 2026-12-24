@@ -109,11 +109,11 @@ func TestScheduler_StopDuringDeliveryKeepsTheTask(t *testing.T) {
 func TestScheduler_WithdrawnTaskIsNotDeliveredToTheNextSession(t *testing.T) {
 	project := normalizePath(t.TempDir())
 	s, _, answer := deliveryUnderWay(t, project) // s1 is registered and its overlay answers
-	defer close(answer)
 	now := time.Now()
 	task := NewScheduledTask("task-2", "s1", "for the previous s1", project, now.Add(time.Hour), now, TaskStatusDelivering)
 	s.tasks.Store(task.ID, task)
 	s.CancelSession("s1") // of the previous s1
+	close(answer)         // a delivery that wrongly happens fails at once
 	s.deliverTask(task)
 	assert.Equal(t, TaskStatusCancelled, task.Status())
 	_, kept := s.tasks.Load(task.ID)

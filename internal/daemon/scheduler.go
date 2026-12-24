@@ -593,7 +593,7 @@ func (s *Scheduler) handleDeliveryFailure(task *ScheduledTask, errMsg string) {
 	s.requeue(task)
 }
 
-// requeue puts a task whose delivery did not happen back to pending, or
+// requeue makes a claimed task that was not delivered pending and saves it, or
 // cancels it when its session was retired meanwhile. Withdrawing marks first
 // and cancels second, and the check here runs after the status is back, so one
 // of the two gets it.
@@ -723,11 +723,11 @@ func (s *Scheduler) Schedule(sessionCode string, duration time.Duration, message
 	taskID := fmt.Sprintf("task-%d", s.nextTaskID.Add(1))
 	now := time.Now()
 
-	task := NewScheduledTask(taskID, sessionCode, message, projectPath, now.Add(duration), now, TaskStatusPending)
+	task := NewScheduledTask(taskID, sessionCode, message, projectPath, now.Add(duration), now, TaskStatusDelivering)
 
+	// Stored as claimed, so that no tick delivers it before the check below.
 	s.tasks.Store(task.ID, task)
 	s.totalScheduled.Add(1)
-	s.persistTask(task)
 
 	// The session may have been retired since the check above, and its
 	// CancelSession with it: the task would then go to whichever session
@@ -736,9 +736,10 @@ func (s *Scheduler) Schedule(sessionCode string, duration time.Duration, message
 	// A reconnect replaces the session object and keeps its StartedAt.
 	if current, ok := s.registry.Get(sessionCode); !ok || !current.StartedAt.Equal(session.StartedAt) {
 		task.withdrawn.Store(true)
-		s.cancelPending(task)
+		s.requeue(task)
 		return nil, fmt.Errorf("session %q ended while the message was being scheduled", sessionCode)
 	}
+	s.requeue(task)
 	return task, nil
 }
 
