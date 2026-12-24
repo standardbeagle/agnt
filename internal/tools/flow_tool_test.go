@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -262,33 +262,45 @@ func TestFlowTool_AFailedSaveKeepsTheRecording(t *testing.T) {
 // aimed at a directory it cannot use, does not bring it back.
 func TestFlowTool_TwoStopsAtOnceSaveAKeptRecordingOnce(t *testing.T) {
 	t.Setenv("AGNT_PROJECT_PATH", t.TempDir())
-	blocked := t.TempDir()
+	dir, blocked := t.TempDir(), t.TempDir()
 	if err := os.WriteFile(filepath.Join(blocked, ".agnt"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for range 20 {
-		dir := t.TempDir()
-		fc := &fakeFlowClient{}
-		h := flowHandlerFor(fc, license.CapWholeSite)
-		h.clientFn = func() (flowClient, error) { return nil, errors.New("daemon gone") }
-		rec := &proxy.FlowRecording{Name: "checkout", ProxyID: "dev", Start: time.Now()}
-		for i := range 200 {
-			rec.Calls = append(rec.Calls, proxy.FlowCall{Seq: i, Kind: proxy.FlowKindCall, Method: "GET", URL: "/api/cart", Page: "/cart", Status: 200, Body: `{"token":"abc"}`})
+	h := flowHandlerFor(&fakeFlowClient{}, license.CapWholeSite)
+	stop := func(d string) {
+		_, _, _ = h.handle(context.Background(), FlowInput{Action: "stop", ProxyID: "dev", Directory: d})
+	}
+	second := make(chan struct{})
+	var entered atomic.Bool
+	h.clientFn = func() (flowClient, error) {
+		// The first stop has found the recording and not saved it. The second gets
+		// its chance here; it cannot finish while stops take turns.
+		if entered.CompareAndSwap(false, true) {
+			go func() {
+				defer close(second)
+				stop(dir)
+			}()
+			select {
+			case <-second:
+			case <-time.After(time.Second):
+			}
 		}
-		h.unsaved = []unsavedFlow{{project: getProjectPath(), proxyID: "dev", saved: &flowhistory.Saved{Recording: rec}}}
-		var wg sync.WaitGroup
-		for _, d := range []string{dir, blocked} {
-			wg.Go(func() {
-				_, _, _ = h.handle(context.Background(), FlowInput{Action: "stop", ProxyID: "dev", Directory: d})
-			})
-		}
-		wg.Wait()
-		if _, err := flowhistory.Load(dir, "checkout"); err != nil {
-			t.Fatal(err)
-		}
-		if len(h.unsaved) != 0 {
-			t.Fatal("a saved recording is kept as unsaved")
-		}
+		return nil, errors.New("daemon gone")
+	}
+	rec := &proxy.FlowRecording{Name: "checkout", ProxyID: "dev", Start: time.Now()}
+	h.unsaved = []unsavedFlow{{project: getProjectPath(), proxyID: "dev", saved: &flowhistory.Saved{Recording: rec}}}
+
+	stop(blocked)
+	select {
+	case <-second:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the second stop never ended")
+	}
+	if _, err := flowhistory.Load(dir, "checkout"); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.unsaved) != 0 {
+		t.Fatal("a saved recording is kept as unsaved")
 	}
 }
 
