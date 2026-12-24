@@ -477,7 +477,9 @@ func TestRouteShim_KillMixedPIDsPasses(t *testing.T) {
 func TestRouteShim_KillCancelsAutoRestart(t *testing.T) {
 	// No t.Parallel(): starts real processes.
 	d := shimTestDaemon(t)
-	project := shimTestProject(t, "scripts {}\n")
+	// StartScript stores the process under the normalized path (lowercase on
+	// Windows), so the session and the request use that form too.
+	project := normalizePath(shimTestProject(t, "scripts {}\n"))
 	activeSession(t, d.sessionRegistry, "shim-restart", project, "")
 
 	cmd, args := stayAliveExec()
