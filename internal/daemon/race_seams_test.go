@@ -475,7 +475,7 @@ func TestRaceProjectStopsDuringAutoRestartLaunch(t *testing.T) {
 				// The stop was marked as planned before the relaunch finished,
 				// so the process it then killed was reported as a crash.
 				wait.Until(t, "the killed process to be recorded as stopped", func() bool {
-					info, ok := d.processExitInfo.Get(id)
+					info, ok := d.processExitInfo.Get(id, path)
 					return ok && info.Reason == "stopped"
 				})
 			}
