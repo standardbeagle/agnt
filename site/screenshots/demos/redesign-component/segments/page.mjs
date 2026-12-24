@@ -44,6 +44,9 @@ const togglePanel = async (d, open, o = {}) => {
   await d.click(bug(d), {ms: 450, after: 100, sfx: o.sfx !== false});
   await until(`agnt's panel ${open ? 'opening' : 'closing'}`, async () => (await panelOpen(d)) === open, 4000, 50);
 };
+const homeButton = async (d, {x, y}, minX = 0) => {
+  if (!(await d.page.evaluate((h) => window.__devtool_indicator.setHome(...h), [x, y, minX]))) throw new Error('agnt\'s button did not move');
+};
 const at = (x, y) => ({x, y, width: 1, height: 1});
 
 // What each card on the page looks like now, from the browser.
@@ -69,7 +72,26 @@ export async function setup(d) {
   await d.cf().waitForSelector('#posters > .poster:nth-child(6)', {timeout: 10000});
   await d.cf().evaluate(() => { try { localStorage.removeItem('__devtool_style_editor_pos'); } catch (e) { /* none */ } });
   await d.sleep(1000);
+  // agnt's button starts at the lower left, where the board's Properties will
+  // be: drag it to the lower right, as anyone would, before the film starts.
+  const b0 = await d.boxOf(bug(d)), y = b0.y + b0.height / 2;
+  await d.moveTo(b0.x + b0.width / 2, y, {ms: 100});
+  await d.page.mouse.down();
+  // The recording zooms agnt's own UI, so the button travels uiZoom px for each
+  // px the pointer does.
+  const x0 = b0.x + b0.width / 2;
+  await d.moveTo(x0 + (d.viewport.width - 70 - x0) / d.uiZoom, y, {ms: 500});
+  await d.page.mouse.up();
+  const home = await d.page.evaluate(() => ({...window.__devtool_indicator.state.position}));
+  const b1 = await d.boxOf(bug(d));
+  if (home.x < 1100 || b1.x + b1.width > d.viewport.width) throw new Error('the button is not at the lower right: ' + JSON.stringify(b1));
+  await d.sleep(300);
+  // The Posters page fills the lower right, so the button waits under the
+  // navigation there and goes to its dragged place with the Listings page.
+  await homeButton(d, {x: 20, y: home.y});
+  await d.sleep(1200);
   await d.moveTo(1500, 700, {ms: 0});
+  st.home = home;
   return st;
 }
 
@@ -130,6 +152,7 @@ async function film(d) {
   await until('the listings page', () => d.cf().evaluate(() => document.querySelectorAll('#listings > .gig').length === 6 &&
     !!(window.__devtool_core && window.__devtool_core.isConnected())).catch(() => false), 10000, 50);
   cf = d.cf();
+  await homeButton(d, d.prep.home);
   spot = cf.locator('#__devtool-board-spot');
   board = cf.locator('[data-agnt-board]');
   props = board.locator('.insp');
@@ -302,9 +325,15 @@ async function film(d) {
   for (const part of ['5 changed elements', 'var(--stock)', `→ ${want.S}`, `→ ${want.H}`, '120px → 100%', 'Moved from 4th to 1st']) {
     if (!text.includes(part)) throw new Error(`the review does not list "${part}": ` + text);
   }
-  await d.focus(review.locator('.pictures'), {scale: 1.45, ms: 700});
-  await n10.at(3.1);
-  await d.focus(review.locator('.details'), {scale: 1.55, ms: 800});
+  // Both cards whole first; then in on the list, with both cards still whole.
+  const pics = await d.boxOf(review.locator('.pictures')), dets = await d.boxOf(review.locator('.details'));
+  const inks = [await d.boxOf(review.locator('.drawing').nth(0)), await d.boxOf(review.locator('.drawing').nth(1))];
+  const H1 = d.viewport.height;
+  await d.focus({x: pics.x, y: pics.y, width: pics.width, height: dets.y + dets.height - pics.y}, {pad: 40, ms: 800});
+  await n10.at(3.3);
+  const top = Math.min(inks[0].y, inks[1].y) - 12, tall = dets.y + dets.height + 8 - top;
+  console.log('  review', JSON.stringify({top, tall, wide: dets.width, cards: inks}));
+  await d.focus({x: dets.x, y: top, width: dets.width, height: tall}, {scale: Math.min(H1 / tall, 1920 / (dets.width + 24)), ms: 900});
   const db = await d.boxOf(review.locator('.details'));
   await d.moveTo(db.x + db.width * 0.94, db.y + 20, {ms: 400});
   await d.moveTo(db.x + db.width * 0.94, db.y + db.height - 20, {ms: 1500});
@@ -321,7 +350,7 @@ async function film(d) {
   await d.unfocus({ms: 400});
   await until('the panel opening with the message', () => panelOpen(d), 5000);
   // It opens at the end of a long message: scroll back to where it starts.
-  await d.moveTo(300, 330, {ms: 500});
+  await d.moveTo(d.page.locator('#__devtool-panel'), {ms: 500, at: [0.5, 0.4]});
   await n10b.done;
   const n10c = speak(d, 'n10c');
   for (let i = 0; i < 8; i++) { await d.page.mouse.wheel(0, -400); await d.sleep(40); }
@@ -333,16 +362,24 @@ async function film(d) {
   const n11 = speak(d, 'n11');
   // The board stays up until the page really changes.
   await togglePanel(d, false, {sfx: false});
+  // Off the lower right, where the reply's toast comes: a toast under the
+  // pointer waits there.
+  await d.moveTo(960, 640, {ms: 0});
   await d.hideCursor();
   const log = [];
+  // A name with hyphens stays in one piece: a word joiner after each hyphen.
+  const whole = (s) => s.replace(/-/g, '-\u2060');
   const show = async (...ls) => { log.push(...ls); await d.hud(log, {pos: 'lane', maxLines: 15, title: 'Claude · via agnt run'}); };
-  await d.lane(720, {ms: 500, fit: 'scale'});
+  await d.lane(780, {ms: 500, fit: 'scale'});
+  // The lane is on the left, so the button can go back there, off the cards.
+  await d.page.evaluate(() => { window.__agntStage._bugX = 20; });
+  await homeButton(d, {x: 780 / d.uiZoom + 16, y: d.prep.home.y}, 780 / d.uiZoom + 8);
   const bit = (cls, re) => { const m = re.exec(line(cls)); if (!m) throw new Error(`no ${re} in ${line(cls)}`); return m[0]; };
   await show({t: 'user', s: sent.msg.split('\n')[0].split(' (')[0]});
   await n11.at(2.6);
-  await show({t: 'out', s: '.gig-band ' + bit('gig-band', /font-size/) + ' ' + bit('gig-band', /"15px"/) + ' → ' + bit('gig-band', new RegExp(`"${want.S}"`))});
+  await show({t: 'out', s: whole('.gig-band ' + bit('gig-band', /font-size/)) + ' ' + bit('gig-band', /"15px"/) + ' → ' + bit('gig-band', new RegExp(`"${want.S}"`))});
   await n11.at(4.9);
-  await show({t: 'out', s: '.gig ' + bit('gig', /background-color/) + ' → ' + bit('gig', /"var\(--stock\)"/)});
+  await show({t: 'out', s: whole('.gig ' + bit('gig', /background-color/))}, {t: 'out', s: whole('→ ' + bit('gig', /"var\(--stock\)"/))});
   await n11.at(6.9);
   await show({t: 'hot', s: bit('gig', /Use the token\. Do not write the value\./)});
   await until('the edits in the source', () => { const l = aiLog(); const e = l.find((x) => x.error); if (e) throw new Error('Claude: ' + e.error); return l.find((x) => x.done); }, 20000);
@@ -352,10 +389,12 @@ async function film(d) {
   const n11b = speak(d, 'n11b'), order = edits.find((e) => e.edited === 'gig-card.js');
   await show({t: 'call', s: 'Edit gig-card.js'}, ...order.after.slice(0, 3).map((c, i) => ({t: 'ok', s: `  ${i + 1}. ${c}`})));
   await d.label('#slow-ferry', 'one component, all six cards', {tone: 'info', side: 'bottom', outline: false});
-  await n11b.at(3.5);
-  for (const e of edits.filter((x) => x.rule)) {
-    await show({t: 'call', s: `Edit styles.css  ${e.rule}`}, ...e.changes.map((c) => ({t: 'ok', s: `  ${c.prop}: ${c.to}`})));
-    await d.sleep(450);
+  await n11b.at(1.9);
+  const rules = edits.filter((x) => x.rule);
+  await show({t: 'call', s: 'Edit styles.css'});
+  for (const [i, e] of rules.entries()) {
+    await n11b.at(2.1 + i * 0.8);
+    await show({t: 'ok', s: whole(`${e.rule}: ${e.changes.map((c) => c.prop).join(', ')}`)});
   }
   await n11b.done;
   await d.clearLabels();
@@ -442,15 +481,16 @@ async function film(d) {
   if (basket !== '1 × Slow Ferry') throw new Error('the basket says ' + basket);
   console.log('  bought', left, '→', await price(), '·', basket);
   await n13.done;
-
-  // ── Back to the whole page, then the tagline over a slow push.
-  const n14 = speak(d, 'n14a', {breathMs: 0});
+  // Back to the whole page: the ticket is in the sidebar, and its tag fits there.
   await d.hideCursor();
-  await d.unfocus({ms: 700});
-  await d.label('#basket', 'ticket bought', {tone: 'good', side: 'bottom'});
-  await n14.at(2.5);
+  await d.unfocus({ms: 600});
+  await d.label('#basket', 'bought', {tone: 'good', side: 'bottom'});
+  await d.sleep(1000);
   await d.clearLabels();
-  d.push('.wordmark', {scale: 1.025, ms: 3400});
+
+  // ── The tagline over a slow push.
+  const n14 = speak(d, 'n14a', {breathMs: 0});
+  d.push('.wordmark', {scale: 1.025, ms: 5600});
   await n14.done;
   d.mark('tagline');
   await d.sleep(700);
