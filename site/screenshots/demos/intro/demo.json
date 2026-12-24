@@ -127,7 +127,7 @@
       },
       {
         "id": "i11",
-        "text": "And you get a say. Point at anything on the page, and type what you want. Claude gets your words, and that exact element."
+        "text": "And you get a say in all of this. Point at anything on the page, and just type what you want. Claude gets your words, and the exact element you meant."
       },
       {
         "id": "i12",
@@ -136,6 +136,21 @@
       {
         "id": "i13",
         "text": "So Claude rebuilds it, and the grade climbs to an A.",
+        "minimax": {
+          "emotion": "happy"
+        }
+      },
+      {
+        "id": "i13b",
+        "text": "And if you can already picture what you want, you can show it. These readings need to work from across a control room. So pick one tile, choose Redesign, and make the number as big as you like."
+      },
+      {
+        "id": "i13c",
+        "text": "That's a copy you're working on, so your code hasn't changed yet. When it looks right, send it, and Claude makes the change where all four tiles come from."
+      },
+      {
+        "id": "i13d",
+        "text": "So you designed one tile, <#0.2#> and now you can read all four from the back of the room.",
         "minimax": {
           "emotion": "happy"
         }

@@ -93,8 +93,23 @@
         }
       },
       {
+        "id": "p4b",
+        "text": "And pointing works for new ideas, too. Say you want these readings big enough to see from across the room. You could try describing that. Or, pick one tile, choose Redesign, and just make it look the way you want."
+      },
+      {
+        "id": "p4c",
+        "text": "Then send it. Claude gets the real sizes, and changes the one place all four tiles come from."
+      },
+      {
+        "id": "p4d",
+        "text": "You showed it one tile, <#0.2#> and all four of them changed.",
+        "minimax": {
+          "emotion": "happy"
+        }
+      },
+      {
         "id": "p5",
-        "text": "Four words. Right element. And nobody had to say, the thingy."
+        "text": "That's a bug fixed, and a new design, and nobody had to say, the thingy."
       },
       {
         "id": "p6a",

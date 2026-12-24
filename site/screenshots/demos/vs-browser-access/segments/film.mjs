@@ -7,9 +7,10 @@
 //               panel's text, no positions (they are an option, off by default)
 //   dev tools   console errors 0, every response 2xx
 //   screenshot  a picture of the panel in the wrong place
+// Then one tile is redesigned on the page, which claims nothing about the others.
 // The MCP servers' own answers on this page are on the film's docs page.
-import {HOUSE, LANE, SPILL_FIX, appReady, applyEdits, beat, call, diagnose, drawerRect, groups, guarded, laneLog, prepare, reload, showGroups,
-  tagline, workDir} from '../../intro/kit.mjs';
+import {HOUSE, LANE, PLAIN, WRAP_FIX, appReady, applyEdits, applyRedesign, beat, call, checkRedesign, diagnose, drawerRect, enlargeReading, groups,
+  guarded, holdFrequency, laneLog, moveLabel, openRedesign, prepare, reload, sendRedesign, showGroups, speak, tagline, workDir} from '../../intro/kit.mjs';
 import {demoDir, reset} from '../upstream.mjs';
 import {fitWords} from '../../../engine/lib/util.mjs';
 
@@ -109,7 +110,7 @@ export default guarded(async (d) => {
 
   const v8 = d.say('c8', {wait: false});
   await d.clearLabels();
-  applyEdits(WORK, [...beat('01-layout'), ...SPILL_FIX]);
+  applyEdits(WORK, [...beat('01-layout'), ...WRAP_FIX]);
   await reload(d, appReady);
   const L1 = await diagnose(d);
   if (L1.count !== 0) throw new Error('the voice says zero: ' + JSON.stringify(L1.findings.slice(0, 3)));
@@ -123,20 +124,50 @@ export default guarded(async (d) => {
   await d.clearLabels();
 
   d.beat('more');
-  const v9 = d.say('c9', {wait: false});
+  const v9 = speak(d, 'c9');
   await d.unpill();
   await agnt.fresh({t: 'note', s: 'and the layout check is one of them'});
-  for (const s of ['build and server errors, file and line', 'browser errors, sent as they happen', 'a failing network, on demand', 'you point at the page, it gets the element', 'every fix checked again']) {
-    await d.sleep(1100);
+  for (const [at, s] of [[2.2, 'build and server errors, file and line'], [4.4, 'browser errors, sent as they happen'], [6.8, 'a failing network, on demand'], [9, 'every fix checked again']]) {
+    await v9.at(at);
     await agnt.show({t: 'ok', s});
   }
-  await v9;
+  await v9.done;
 
+  d.beat('redesign');
+  await d.unhud();
+  await d.click('#close-drawer', {ms: 300, after: 100, sfx: false});
+  await d.lane(0, {ms: 500});
+  const v9b = speak(d, 'c9b');
+  const release = await holdFrequency(d); // the tile's reading stands still while its copy is open
+  try {
+    d.push('.tiles', {scale: 1.12, ms: 2400});
+    await v9b.at(3.2);
+    await d.unfocus({ms: 400});
+    const tile = await openRedesign(d, WORK, PLAIN);
+    await enlargeReading(d, tile);
+    await moveLabel(d, tile);
+    await v9b.done;
+    const v9c = speak(d, 'c9c');
+    const sent = await sendRedesign(d, tile, {read: 700});
+    applyRedesign(tile, sent);
+    await d.lane(LANE, {ms: 500, fit: 'scale'});
+    await agnt.fresh({t: 'note', s: 'from your redesign'}, ...sent.lines.map((s) => ({t: 'out', s})), call('Edit styles.css'),
+      ...PLAIN.lines({S: sent.size}).map((s) => ({t: 'add', s})));
+    await d.sleep(900);
+    await release();
+    await reload(d, appReady);
+    d.sfx('chime');
+    await d.sleep(600);
+    await d.lane(0, {ms: 500});
+    await checkRedesign(d, tile, sent);
+    await v9c.done;
+  } finally { await release().catch(() => {}); }
+
+  await d.lane(LANE, {ms: 500, fit: 'scale'});
   const v10 = d.say('c10', {wait: false});
   await fresh({t: 'note', s: 'keep them for what they do best'}, {t: 'ok', s: 'Playwright: your test suite'}, {t: 'ok', s: 'computer use: native apps'},
     {t: 'ok', s: 'Chrome extension: sites you sign in to'}, {t: 'note', s: ''}, {t: 'ok', s: 'agnt: the app you are building'});
   await v10;
-  await d.click('#close-drawer', {ms: 300, after: 100});
   await d.unhud();
   await d.lane(0, {ms: 500});
   await tagline(d, 'c11a', '.top-right', 1, 1.12);

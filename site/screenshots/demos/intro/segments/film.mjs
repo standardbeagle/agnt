@@ -2,10 +2,11 @@
 // one thing agnt does, on the live page, and the take throws when a claim the
 // voice makes does not hold: layout problems go to 0, the crash reaches the
 // session by itself, the hidden outage is caught and then reported, the page
-// fits a phone, the picked element arrives, and the design grade climbs.
-import {HOUSE, LANE, ON_CALL_FIX, SPILL_FIX, addOnCall, appReady, applyEdits, beat, call, cards, clearCards, copyAmazing, designAudit, diagnose,
-  digestLines, drawerRect, elementLines, groups, guarded, hideButton, laneLog, lineOf, mapHeading, nextDigest, pickElement, prepare, reload, sendMessage,
-  showGroups, swallowDetect, tagline, waitFor, workDir} from '../kit.mjs';
+// fits a phone, the picked element arrives, the design grade climbs, and one tile
+// designed on the page becomes all four.
+import {HOUSE, LANE, ON_CALL_FIX, REBUILT, SPARK_FLOW, SPILL_FIX, addOnCall, appReady, applyEdits, applyRedesign, beat, call, cards, checkRedesign, clearCards, copyAmazing, designAudit, diagnose,
+  digestLines, drawerRect, elementLines, enlargeReading, groups, guarded, hideButton, holdFrequency, laneLog, lineOf, mapHeading, moveLabel, nextDigest, onlyTheCopy, openRedesign, pickElement, prepare, reload, sendMessage,
+  sendRedesign, showGroups, speak, swallowDetect, tagline, waitFor, workDir} from '../kit.mjs';
 import {demoDir, reset} from '../upstream.mjs';
 
 const WORK = workDir(demoDir);
@@ -148,7 +149,7 @@ export default guarded(async (d) => {
     const v11 = d.say('i11', {wait: false});
     await pickElement(d, '#t-load', '#t-load');
     const msg = await sendMessage(d, ASK);
-    await hideButton(d);
+    const showButton = await hideButton(d);
     await d.lane(LANE, {ms: 600});
     await fresh({t: 'user', s: `"${ASK}"`}, ...elementLines(msg).slice(0, 4).map((s) => ({t: 'out', s})));
     await v11;
@@ -162,6 +163,7 @@ export default guarded(async (d) => {
     await v12;
     const v13 = d.say('i13', {wait: false});
     copyAmazing(WORK);
+    applyEdits(WORK, SPARK_FLOW);
     addOnCall(WORK, {fixed: true});
     await reload(d, appReady);
     await d.sleep(800);
@@ -177,7 +179,41 @@ export default guarded(async (d) => {
     await d.unhud();
     await d.unpill();
     await d.lane(0, {ms: 600});
-    await d.sleep(400);
+
+    // ── Your side again: design one tile, get all four ──
+    await showButton();
+    const v13b = speak(d, 'i13b');
+    const release = await holdFrequency(d); // the tile's reading stands still while its copy is open
+    try {
+      await d.frame('.tiles', {pad: 30, ms: 800, wait: false});
+      await v13b.at(4.6);
+      await d.unfocus({ms: 500});
+      const tile = await openRedesign(d, WORK, REBUILT);
+      await enlargeReading(d, tile);
+      await v13b.done;
+      const v13c = speak(d, 'i13c');
+      await moveLabel(d, tile);
+      await onlyTheCopy(d, tile);
+      const sent = await sendRedesign(d, tile);
+      await d.lane(LANE, {ms: 500, fit: 'scale'});
+      await fresh({t: 'note', s: 'from your redesign'}, ...sent.lines.map((s) => ({t: 'out', s})));
+      await v13c.done;
+      applyRedesign(tile, sent);
+      await show(call('Edit styles.css'), ...REBUILT.lines({S: sent.size}).map((s) => ({t: 'add', s})));
+      await d.sleep(1000);
+      await release();
+      await reload(d, appReady);
+      await d.unhud();
+      await d.lane(0, {ms: 500});
+      const v13d = speak(d, 'i13d');
+      d.sfx('chime');
+      await d.push('.tiles', {scale: 1.04, ms: 3600});
+      await checkRedesign(d, tile, sent);
+      await v13d.done;
+    } finally { await release().catch(() => {}); }
+    await hideButton(d);
+    await d.unfocus({ms: 400});
+
     const v14 = d.say('i14', {wait: false});
     await d.wipe(d.prep.before, {labels: ['BEFORE · looked finished', 'AFTER · checked live'], ms: 1900, to: 0.5, assert: true});
     await d.sleep(1100);
