@@ -58,7 +58,7 @@ const app = `<!DOCTYPE html>
   #list.one { flex-flow:column-reverse nowrap; }
   #list.one li { width:100%; height:auto; min-height:80px; flex:1; gap:30px; padding:0 24px 0 0; }
   #list.one h2 { font-size:38px; line-height:1.15; } #list.one p { font-size:25px; }
-  #list.one .tag { width:150px; } #list.one .tag b { display:none; } #list.one time { font:900 34px/1.25 "Big Shoulders",sans-serif; }
+  #list.one .tag { width:176px; } #list.one .tag b { display:none; } #list.one time { font:900 34px/1.25 "Big Shoulders",sans-serif; }
   .tag { flex:none; align-self:stretch; width:98px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
     background:rgb(0 0 0/.26); }
   .tag b { text-transform:capitalize; font:900 24px/1.25 "Big Shoulders",sans-serif; } time { font-size:15px; line-height:1.3; font-weight:600; white-space:nowrap; }
@@ -74,7 +74,7 @@ const app = `<!DOCTYPE html>
     .hull { grid-column:3/5; clip-path:polygon(0 0,calc(100% - 20px) 0,calc(100% - 70px) 100%,24px 100%); } #count { grid-column:3; margin-left:26px; }
     .sea { margin-left:-28px; min-height:31px; }
     #list li { gap:10px; } #list h2 { font-size:18px; } #list:not(.one) p { display:none; } .tag { width:84px; } .tag b { font-size:21px; } time { font-size:14px; }
-    #list.one li { gap:20px; padding-right:12px; } #list.one h2 { font-size:32px; } #list.one p { font-size:22px; } #list.one .tag { width:128px; } #list.one time { font-size:29px; }
+    #list.one li { gap:20px; padding-right:12px; } #list.one h2 { font-size:32px; } #list.one p { font-size:22px; } #list.one .tag { width:152px; } #list.one time { font-size:29px; }
   }
   @media (max-width:560px) { header,.top { padding-left:16px; padding-right:16px; } .ship { padding-left:12px; grid-template-columns:0 0 minmax(0,1fr) 30px 0; grid-template-rows:auto 112px 1fr; } .bow { width:30px; } #list li { width:100%; } #list:not(.one) p { display:block; font-size:15px; } #list.one h2 { font-size:22px; } #list.one p { font-size:17px; } #list.one .tag { width:92px; } #list.one time { font-size:22px; } .sea { margin-left:-12px; } }
   @media (prefers-reduced-motion:no-preference) { #list li { animation:lower .32s cubic-bezier(.2,.8,.3,1) both; } @keyframes lower { from { transform:translateY(-18px); } } }

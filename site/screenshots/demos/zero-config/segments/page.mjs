@@ -79,7 +79,7 @@ export default async function run(d) {
   console.log(`  build: raw ${rawBuild} lines -> ${gotBuild.length} messages, ${lineCount(gotBuild.map((x) => x.msg).join('\n'))} lines`);
   d.beat('build-told');
   const vo4 = sayOver(d, 'n4');
-  await d.badge(`${rawBuild} lines → ${lineCount(gotBuild.map((x) => x.msg).join('\n'))}`, 'build output, then what your AI was sent', {tone: 'good', mode: 'stamp', at: 'bottom', holdMs: 3600});
+  await d.badge(`${rawBuild} lines → ${lineCount(gotBuild.map((x) => x.msg).join('\n'))}`, 'build output, then what your AI was sent', {tone: 'good', mode: 'stamp', at: 'top', holdMs: 3600});
   await until('the build fix', (s) => s.ai.some((x) => x.fixed === 'src/cart.ts'), 15000);
   await d.cf().waitForSelector('#items li', {timeout: 15000});
   await vo4;
@@ -123,7 +123,7 @@ export default async function run(d) {
   if (!(told.rx > done.at)) throw new Error('the page error was delivered while the AI was busy');
   d.beat('browser-told');
   const vo8 = sayOver(d, 'n8');
-  await d.badge('5 errors → 1 message', 'held until your AI was idle', {tone: 'good', mode: 'stamp', at: 'bottom', holdMs: 3200});
+  await d.badge('5 errors → 1 message', 'held until your AI was idle', {tone: 'good', mode: 'stamp', at: 'top', holdMs: 3200});
   await until('the page fix', (s) => s.ai.some((x) => x.fixed === 'src/main.ts'), 15000);
   await toldOnce('the five page errors', CAUSE.page);
   await vo8;

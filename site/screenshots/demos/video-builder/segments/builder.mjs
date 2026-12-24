@@ -69,7 +69,7 @@ export default async function run(d) {
 
   // 0s: context first, on motion. The feature itself, used once.
   const vo0 = d.say('n0', {wait: false});
-  const moving = d.push('#list', {scale: 1.06, ms: 2800});
+  const moving = d.push('main', {scale: 1.03, ms: 2800});
   await d.sleep(1300);
   await d.click('[data-team="platform"]');
   await moving;

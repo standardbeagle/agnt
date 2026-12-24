@@ -234,7 +234,8 @@ async function film(d, st) {
   await d.lane(0, {ms: 600});
   await d.sleep(300);
   const vo6 = d.say('n6a', {wait: false, breathMs: 0});
-  await d.push('#classes', {scale: 1.04, ms: 2200});
+  // Slight: any closer and the cookie bar, which spans the page, is cut.
+  await d.push('#classes', {scale: 1.02, ms: 2200});
   await vo6;
   d.mark('tagline');
   await d.sleep(700);
