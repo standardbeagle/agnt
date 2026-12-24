@@ -317,3 +317,10 @@ test('a take that throws under a playing line keeps its own error', async () => 
     process.off('unhandledRejection', seen);
   }
 });
+
+test('d.boxOf: an element replaced while it is measured is looked up again; a hidden one still throws', async () => {
+  const boxes = [null, {x: 1, y: 2, width: 3, height: 4}];
+  const d = Object.assign(Object.create(BrowserDriver.prototype), {uiZoom: 1});
+  assert.deepEqual(await d.boxOf({boundingBox: async () => boxes.shift()}), {x: 1, y: 2, width: 3, height: 4});
+  await assert.rejects(d.boxOf({boundingBox: async () => null}), /not visible/);
+});

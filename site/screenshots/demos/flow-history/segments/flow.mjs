@@ -86,6 +86,7 @@ export default async function run(d) {
     await d.badge('flow recorder · Pro', 'recording every page and every API call', {mode: 'stamp', at: 'bottom', holdMs: 3000});
     await vo1;
 
+    await d.unfocus({ms: 500, wait: false}); // the whole page from here on, and beside the lane
     d.beat('walk');
     const vo2 = d.say('n2', {wait: false});
     await walk(d);
@@ -129,7 +130,7 @@ export default async function run(d) {
     const vo5 = d.say('n5', {wait: false});
     await show(d, {t: 'err', s: dup.title}, {t: 'err', s: comp.title}, {t: 'out', s: comp.evidence[1]});
     await d.label('.side', 'GET /api/me', {tone: 'bad', frame: 'content', only: true});
-    await d.label('.who', 'GET /api/me again', {tone: 'bad', frame: 'content'});
+    await d.label('.who', 'GET /api/me again', {tone: 'bad', frame: 'content', side: 'bottom'});
     await vo5;
 
     d.beat('storm');
@@ -137,7 +138,7 @@ export default async function run(d) {
     await d.clearLabels();
     await show(d, {t: 'err', s: rowStorm.title}, {t: 'out', s: rowStorm.evidence.slice(1).join(' · ')});
     await d.label('.ago', 'state update every 30 ms', {tone: 'bad', frame: 'content'});
-    await d.label('table.orders tbody', `<OrderRow> ×${rowStorm.count} in 1 s`, {tone: 'bad', frame: 'content'});
+    await d.label('table.orders tbody', `<OrderRow> ×${rowStorm.count} in 1 s`, {tone: 'bad', frame: 'content', side: 'bottom'});
     await vo6;
     await d.clearLabels();
 

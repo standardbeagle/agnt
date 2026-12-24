@@ -103,7 +103,7 @@ async function take(d) {
   // --- the report, from the page -----------------------------------------------
   // Context first (this video is often seen alone), on a slow drift. The page is
   // full, so agnt's round button would sit on the invoice; the panel is the subject.
-  await hideButton(d);
+  const showButton = await hideButton(d);
   const vo1 = d.say('n1', {wait: false});
   await d.push('.kpis', {scale: 1.15, ms: 2600, wait: true});
   await vo1;
@@ -113,6 +113,7 @@ async function take(d) {
   await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3800, sfx: false});
   await vo1a;
   const vo1b = d.say('n1b', {wait: false});
+  await showButton(); // the panel is hidden with it
   await d.page.evaluate(() => window.__devtool.indicator.togglePanel(true));
   await d.sleep(450);
   await panelZoom(d, 1.6);
@@ -131,6 +132,7 @@ async function take(d) {
   await panelZoom(d, 1, 300);
   await d.sleep(300);
   await d.page.evaluate(() => window.__devtool.indicator.togglePanel(false));
+  await hideButton(d);
   await d.hideCursor();
   await d.lane(LANE, {ms: 700});
   await clearIndicator(d, LANE);

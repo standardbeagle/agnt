@@ -102,7 +102,8 @@ export const swallowDetect = async (d) => {
 // hideButton takes agnt's round button off the picture. It finds clear page
 // space for itself, but not in the lane's scaled pane or under a camera move,
 // where it lands on headings. Call it when the film is done with the button, or
-// put it back with the function it returns.
+// put it back with the function it returns. agnt's panel sits in the same box and
+// goes with it: put the button back before opening the panel.
 export const hideButton = async (d) => {
   await d.page.evaluate(() => {
     const st = document.createElement('style');
@@ -110,5 +111,5 @@ export const hideButton = async (d) => {
     st.textContent = '#__devtool-indicator{visibility:hidden}'; // beside the button, in its shadow root
     window.__devtoolGetMountRoot().appendChild(st);
   });
-  return () => d.page.evaluate(() => window.__devtoolGetMountRoot().querySelector('#film-hide-button').remove());
+  return () => d.page.evaluate(() => window.__devtoolGetMountRoot().querySelector('#film-hide-button')?.remove());
 };

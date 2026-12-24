@@ -33,6 +33,7 @@ export default guarded(async (d) => {
 
   d.beat('chores');
   const v1 = d.say('m1', {wait: false});
+  await d.unfocus({ms: 500, wait: false}); // the opening zoom would crop the page beside the lane
   await d.lane(LANE, {fit: 'scale'});
   await d.hud([], {title: 'your job, apparently', pos: 'lane', maxLines: 10});
   const chores = [];

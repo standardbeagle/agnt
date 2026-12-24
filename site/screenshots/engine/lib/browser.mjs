@@ -238,7 +238,9 @@ export class BrowserDriver {
     const sel = typeof target === 'string';
     const fr = sel ? (frame === 'chrome' ? this.page.mainFrame() : this.cf()) : null;
     const loc = sel ? fr.locator(target).first() : target;
-    const b = await loc.boundingBox();
+    // A page that redraws a list replaces its elements, and one replaced between
+    // being found and being measured has no box: look once more.
+    const b = await loc.boundingBox() || await loc.boundingBox();
     if (!b) throw new Error(`d.boxOf: ${sel ? target : 'locator'} is not visible`);
     let z = 1;
     if (this.uiZoom !== 1) {
