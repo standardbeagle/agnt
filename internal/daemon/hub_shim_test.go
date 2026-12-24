@@ -472,6 +472,33 @@ func TestRouteShim_KillMixedPIDsPasses(t *testing.T) {
 	assert.Equal(t, "handled", resp.Action)
 }
 
+// A shimmed kill stopped the process and left its auto-restart registered:
+// the monitor saw the stop as a crash and started the process again.
+func TestRouteShim_KillCancelsAutoRestart(t *testing.T) {
+	// No t.Parallel(): starts real processes.
+	d := shimTestDaemon(t)
+	project := shimTestProject(t, "scripts {}\n")
+	activeSession(t, d.sessionRegistry, "shim-restart", project, "")
+
+	cmd, args := stayAliveExec()
+	id := makeProcessID(project, "dev")
+	cfg := DefaultAutoRestartConfig()
+	cfg.Enabled = true
+	cfg.RestartDelay = time.Hour
+	started, err := d.StartScript(context.Background(), StartScriptConfig{
+		ProcessID: id, ProjectPath: project, WorkingDir: project, Command: cmd, Args: args,
+		AutoRestart: true, AutoRestartConfig: &cfg,
+	})
+	require.NoError(t, err)
+	require.True(t, d.autoRestarter.IsRegistered(id))
+
+	resp := d.routeShim(context.Background(), &protocol.ShimExecRequest{
+		ProjectPath: project, Command: "kill", Args: []string{strconv.Itoa(started.Process.PID())},
+	})
+	require.Equal(t, "handled", resp.Action)
+	assert.False(t, d.autoRestarter.IsRegistered(id), "a shimmed kill must cancel auto-restart")
+}
+
 // TestShimRunOneShot_PostNoteOnStartFailure pins the quiesce guarantee: the
 // watch-restart note runs even when the command never starts.
 func TestShimRunOneShot_PostNoteOnStartFailure(t *testing.T) {
