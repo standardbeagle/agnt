@@ -55,7 +55,7 @@ func (f *fakeDaemon) lifecycle() daemonLifecycle {
 	f.clock = time.Unix(1_000_000, 0)
 	return daemonLifecycle{
 		shutdown: func(string) (bool, error) {
-			if !f.connectable {
+			if !f.running() {
 				return false, errors.New("socket not found")
 			}
 			f.shutdownSent = true
@@ -196,6 +196,23 @@ func TestDaemonRestart_AnotherClientStartedANewDaemon(t *testing.T) {
 	var out, errb bytes.Buffer
 	if code := f.lifecycle().restart("sock", &out, &errb); code != 0 {
 		t.Fatalf("restart exit = %d, want 0: the old process exited (stderr %q)", code, errb.String())
+	}
+	if f.startCalls != 1 || f.processAtStart {
+		t.Errorf("startCalls = %d, old process alive at start = %v; want one start after the old process exited",
+			f.startCalls, f.processAtStart)
+	}
+}
+
+// Someone else's stop is under way: the socket is already silent and the process
+// is still stopping its work. A restart found nothing to stop and started at
+// once, and the start killed the old daemon mid-stop.
+func TestDaemonRestart_WaitsForADaemonSomeoneElseIsStopping(t *testing.T) {
+	f := &fakeDaemon{connectable: true, processFor: 3 * time.Second}
+	l := f.lifecycle()
+	f.shutdownSent, f.shutdownAt = true, f.clock
+	var out, errb bytes.Buffer
+	if code := l.restart("sock", &out, &errb); code != 0 {
+		t.Fatalf("restart exit = %d, want 0 (stderr %q)", code, errb.String())
 	}
 	if f.startCalls != 1 || f.processAtStart {
 		t.Errorf("startCalls = %d, old process alive at start = %v; want one start after the old process exited",

@@ -1,6 +1,6 @@
 // UNPROTECTED VARIANT of ../daemon-replace-race.kdl: the restart waits for the old process to exit AND for
 // the socket to be silent. `statewalk check` must report `gave-up-on-a-live-daemon` broken
-// (models/races/expect-violations.sh): send, finish, otherClientStarts, giveUp.
+// (models/races/expect-violations.sh checks that it breaks, not which invariant): send, finish, otherClientStarts, giveUp.
 model "unprotected-daemon-replace-race-silent-socket"
 fixture "daemon-running-with-work"
 

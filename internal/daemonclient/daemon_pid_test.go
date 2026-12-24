@@ -4,15 +4,18 @@ package daemonclient
 
 import (
 	"context"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/testutil/sockdir"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 func TestDaemonPIDReadsThePidFile(t *testing.T) {
@@ -170,5 +173,50 @@ func TestUpgradeAcceptsADaemonAnotherClientStarted(t *testing.T) {
 		if _, err := os.Stat(f); err != nil {
 			t.Errorf("the new daemon's %s was removed: %v", filepath.Base(f), err)
 		}
+	}
+}
+
+// An upgrade that finds the socket silent may have met someone else's stop. It
+// started the new daemon at once, and the start killed the old one mid-stop.
+// The old process here finishes only once the upgrade says it is waiting.
+func TestUpgradeWaitsForADaemonSomeoneElseIsStopping(t *testing.T) {
+	dir := t.TempDir()
+	sock := filepath.Join(sockdir.Short(t), "d.sock")
+	order := filepath.Join(dir, "order.log")
+	old := exec.Command("sh", "-c", `read _; echo old-stopped >>"$1"`, "sh", order)
+	release, err := old.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Start(); err != nil {
+		t.Fatal(err)
+	}
+	reaped := make(chan struct{})
+	go func() { _ = old.Wait(); close(reaped) }()
+	t.Cleanup(func() { _ = old.Process.Kill(); <-reaped })
+	if err := os.WriteFile(sock+".pid", []byte(strconv.Itoa(old.Process.Pid)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	next := filepath.Join(dir, "next-daemon")
+	if err := os.WriteFile(next, []byte("#!/bin/sh\necho new-started >>'"+order+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	saved := log.Writer()
+	t.Cleanup(func() { log.SetOutput(saved) })
+	log.SetOutput(writerFunc(func(p []byte) {
+		if strings.Contains(string(p), "may still be stopping") {
+			_ = release.Close()
+		}
+	}))
+
+	// The script never listens, so the upgrade itself ends in an error.
+	_ = NewDaemonUpgrader(UpgradeConfig{
+		SocketPath: sock, NewBinaryPath: next, Timeout: 200 * time.Millisecond, Verbose: true,
+	}).Upgrade(context.Background())
+
+	read := func() string { b, _ := os.ReadFile(order); return strings.Join(strings.Fields(string(b)), " ") }
+	wait.Until(t, "the new daemon to start", func() bool { return strings.Contains(read(), "new-started") })
+	if got := read(); got != "old-stopped new-started" {
+		t.Errorf("order = %q, want the old daemon stopped before the new one starts", got)
 	}
 }

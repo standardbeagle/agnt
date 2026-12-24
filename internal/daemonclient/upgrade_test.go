@@ -91,3 +91,8 @@ func TestAcquireLock_UnremovableStaleLockFailsInsteadOfRecursing(t *testing.T) {
 		t.Errorf("error should name the lock: %v", err)
 	}
 }
+
+// writerFunc is an io.Writer calling a function.
+type writerFunc func(p []byte)
+
+func (f writerFunc) Write(p []byte) (int, error) { f(p); return len(p), nil }

@@ -106,8 +106,10 @@ func (u *DaemonUpgrader) Upgrade(ctx context.Context) error {
 	err := client.Connect()
 	if err != nil {
 		if errors.Is(err, ErrSocketNotFound) {
-			// No daemon running - just start new one
-			u.log("No daemon running, starting new daemon...")
+			// Nothing to stop, but one may still be stopping.
+			u.log("No daemon answers; waiting for one that may still be stopping...")
+			WaitForStoppingDaemon(ctx, u.config.SocketPath, DaemonStopBound)
+			u.log("Starting new daemon...")
 			return u.startNewDaemon(ctx)
 		}
 		return fmt.Errorf("failed to connect to daemon: %w", err)

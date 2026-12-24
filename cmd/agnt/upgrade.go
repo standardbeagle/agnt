@@ -184,19 +184,17 @@ func runUpgrade(cmd *cobra.Command, args []string) {
 
 	// Stop the daemon first - critical on Windows to avoid EBUSY errors
 	fmt.Println("\nStopping daemon...")
-	if daemonclient.IsDaemonRunning(socketPath) {
-		if err := defaultDaemonLifecycle().retire(socketPath); err != nil {
-			fmt.Fprintf(os.Stderr, "Error: %v; nothing was upgraded.\n", err)
-			fmt.Fprintf(os.Stderr, "Please close any applications using agnt and try again.\n")
-			os.Exit(1)
-		}
-		// A client may have started the old version again. Only Windows locks a
-		// running binary; elsewhere the install goes ahead.
-		if runtime.GOOS == "windows" && daemonclient.IsDaemonRunning(socketPath) {
-			fmt.Fprintf(os.Stderr, "Error: another agnt client has already started the daemon again; nothing was upgraded.\n")
-			fmt.Fprintf(os.Stderr, "Please close any applications using agnt and try again.\n")
-			os.Exit(1)
-		}
+	if err := defaultDaemonLifecycle().retire(socketPath); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v; nothing was upgraded.\n", err)
+		fmt.Fprintf(os.Stderr, "Please close any applications using agnt and try again.\n")
+		os.Exit(1)
+	}
+	// A client may have started the old version again. Only Windows locks a
+	// running binary; elsewhere the install goes ahead.
+	if runtime.GOOS == "windows" && daemonclient.IsDaemonRunning(socketPath) {
+		fmt.Fprintf(os.Stderr, "Error: another agnt client has already started the daemon again; nothing was upgraded.\n")
+		fmt.Fprintf(os.Stderr, "Please close any applications using agnt and try again.\n")
+		os.Exit(1)
 	}
 
 	// Run the appropriate upgrade command

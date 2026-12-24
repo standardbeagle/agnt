@@ -230,7 +230,7 @@ var waitForDaemonExit = daemonclient.WaitForDaemonExit
 // stopDaemon asks the daemon to stop and waits for its process to exit,
 // or for ctx to end. It holds clientMu throughout, so a tool call that begins
 // meanwhile waits in ensureConnected instead of starting a new daemon, which
-// would kill the old one mid-stop.
+// would kill the old one mid-stop. That protection ends with ctx.
 func (dt *DaemonTools) stopDaemon(ctx context.Context, socketPath string) error {
 	dt.clientMu.Lock()
 	defer dt.clientMu.Unlock()
@@ -253,6 +253,11 @@ func handleDaemonRestart(ctx context.Context, dt *DaemonTools) (*mcp.CallToolRes
 	if daemonclient.IsDaemonRunning(socketPath) {
 		if err := dt.stopDaemon(ctx, socketPath); err != nil {
 			return fail[DaemonOutput](fmt.Sprintf("failed to stop daemon, not starting a new one: %v", err))
+		}
+	} else {
+		daemonclient.WaitForStoppingDaemon(ctx, socketPath, daemonclient.DaemonStopBound)
+		if err := ctx.Err(); err != nil {
+			return fail[DaemonOutput](fmt.Sprintf("restart cancelled, no daemon started: %v", err))
 		}
 	}
 

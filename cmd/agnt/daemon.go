@@ -402,9 +402,8 @@ func (l daemonLifecycle) stop(socketPath string, stdout, stderr io.Writer) int {
 
 // retire stops the daemon on socketPath, if there is one, for a caller about to
 // replace it (restart, `agnt upgrade`). nil means the daemon that answered is
-// gone; another client may have started a new one since. When nothing answers
-// there is nothing to stop, and a daemon someone else is stopping right now
-// cannot be told from none: it deletes its pid file with its socket.
+// gone; another client may have started a new one since. When nothing answers,
+// a daemon someone else is stopping gets the same time to finish.
 func (l daemonLifecycle) retire(socketPath string) error {
 	pid := l.pidOf(socketPath)
 	connected, err := l.shutdown(socketPath)
@@ -417,6 +416,10 @@ func (l daemonLifecycle) retire(socketPath string) error {
 		return fmt.Errorf("the old daemon is still running on %s %s later", socketPath, l.exitTimeout)
 	case !connected && l.isRunning(socketPath):
 		return fmt.Errorf("a daemon is answering on %s but could not be reached to stop it (%w)", socketPath, err)
+	case !connected && pid > 0:
+		// Someone else's stop is under way: see daemonclient.WaitForStoppingDaemon,
+		// also for why running out of time is no error here.
+		l.waitForExit(socketPath, pid)
 	}
 	return nil
 }
