@@ -11,6 +11,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/license"
 	"github.com/standardbeagle/agnt/internal/protocol"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/standardbeagle/go-sdk/mcp"
 )
 
@@ -85,7 +86,8 @@ The crawl never follows logout, delete or other state-changing links, stays on t
 // daemon checks both again on every call.
 func RegisterDesignLibraryTool(server *mcp.Server, lic *license.Manager, dt *DaemonTools) {
 	addLenientTool(server, &mcp.Tool{Name: "design_library", Description: designLibraryDescription},
-		makeDesignLibraryHandler(lic, dt))
+		makeDesignLibraryHandler(lic, dt),
+		paramShape{"finding", &jsonschema.Schema{Types: []string{"null", "string", "array"}, Items: &jsonschema.Schema{Type: "string"}}})
 }
 
 func validateDesignLibraryInput(in DesignLibraryInput) error {
