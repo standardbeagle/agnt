@@ -82,7 +82,7 @@
       },
       {
         "id": "n3",
-        "text": "You can picture the fix. Now try typing it. <#0.2#> Make it pop has never once worked."
+        "text": "You can picture the fix. Now try describing it to your AI. <#0.2#> Make it pop has never once worked."
       },
       {
         "id": "n4",
@@ -95,7 +95,15 @@
       },
       {
         "id": "n6",
-        "text": "The moths are the best thing here, and they're stuck under three lines of small print. Drag them to the top, and let them fill the card."
+        "text": "The moths are the best thing here, and they're stuck under three lines of small print."
+      },
+      {
+        "id": "n6b",
+        "text": "Drag them to the top."
+      },
+      {
+        "id": "n6c",
+        "text": "Then let them fill the card: full width, and a good deal taller."
       },
       {
         "id": "n7",
@@ -103,11 +111,15 @@
       },
       {
         "id": "n8",
-        "text": "Now the paper. Not a yellow: <#0.15#> this gig's own stock, a colour token the page already has. Remember that one."
+        "text": "Now the background. Not a yellow: <#0.15#> this gig's own paper, a colour token the page already has. Remember that one."
       },
       {
         "id": "n9",
         "text": "And square corners. Paper doesn't come rounded."
+      },
+      {
+        "id": "n9b",
+        "text": "There. The card in your head."
       },
       {
         "id": "n10",
@@ -116,12 +128,20 @@
       },
       {
         "id": "n10b",
-        "text": "Send it. <#0.2#> That's the paragraph you didn't have to write."
+        "text": "Send it."
+      },
+      {
+        "id": "n10c",
+        "text": "There's the paragraph you didn't have to write."
       },
       {
         "id": "n11",
-        "text": "Claude gets the exact values, old and new. And for the colour: use the token, not the yellow. It edits the one card component, and its styles.",
+        "text": "Claude gets the exact values, old and new. And for the colour: use the token, not the yellow.",
         "beat": "received"
+      },
+      {
+        "id": "n11b",
+        "text": "Then it edits the one component all six cards are made from."
       },
       {
         "id": "n12",

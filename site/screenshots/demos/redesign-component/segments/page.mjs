@@ -31,8 +31,9 @@ const panelOpen = (d) => d.page.evaluate(() => {
   return b.width > 0 && cs.display !== 'none' && cs.visibility !== 'hidden' && cs.opacity !== '0';
 });
 const togglePanel = async (d, open, o = {}) => {
-  for (let i = 0; i < 3 && (await panelOpen(d)) !== open; i++) await d.click(bug(d), {ms: 500, after: 450, sfx: i === 0 && o.sfx !== false});
-  if ((await panelOpen(d)) !== open) throw new Error(`agnt's panel did not ${open ? 'open' : 'close'}`);
+  if ((await panelOpen(d)) === open) return;
+  await d.click(bug(d), {ms: 450, after: 100, sfx: o.sfx !== false});
+  await until(`agnt's panel ${open ? 'opening' : 'closing'}`, async () => (await panelOpen(d)) === open, 4000, 50);
 };
 const at = (x, y) => ({x, y, width: 1, height: 1});
 
@@ -81,13 +82,22 @@ async function film(d) {
   const group = async (name) => {
     const g = props.locator('details', {has: cf.locator(`xpath=./summary[normalize-space()="${name}"]`)}).last();
     const sum = props.locator('summary', {hasText: new RegExp(`^${name}$`)});
-    await sum.scrollIntoViewIfNeeded();
+    await sum.evaluate((e) => e.scrollIntoView({block: 'center'}));
     if (!(await g.evaluate((e) => e.open))) await d.click(sum, {ms: 450, after: 300});
+  };
+  // Press at one point, carry to another with the visible cursor, let go.
+  const dragTo = async (from, to, ms) => {
+    await d.moveTo(from.x, from.y, {ms: 350});
+    await d.page.mouse.down();
+    for (let i = 1; i <= 6; i++) await d.moveTo(from.x + (to.x - from.x) * i / 6, from.y + (to.y - from.y) * i / 6, {ms: ms / 6});
+    await d.sleep(150);
+    await d.page.mouse.up();
+    await d.sleep(200);
   };
   // Drag one of the board's sliders with the visible cursor; returns its value.
   const slide = async (prop, to, ms) => {
     const s = props.locator(`input[aria-label="Adjust ${prop}"]`), z = d.uiZoom * d.cam.s;
-    await s.scrollIntoViewIfNeeded();
+    await s.evaluate((e) => e.scrollIntoView({block: 'center'}));
     await d.sleep(150);
     const b = await d.boxOf(s);
     const v = await s.evaluate((e) => ({now: +e.value, min: +e.min, max: +e.max}));
@@ -133,24 +143,27 @@ async function film(d) {
   await vo5;
   await d.clearLabels();
 
-  // ── The picture: to the top, then as wide as the card.
+  // ── The picture: to the top, then as wide as the card. Properties is moved
+  // beside the card by its header first, so the two fill the picture together.
   const vo6 = sayOver(d, 'n6');
-  await d.focus(spot, {scale: 1.45, ms: 700});
   const img = spot.locator('article img').first();
+  await d.click(img, {ms: 500, after: 250});
+  const head = board.locator('.fp[aria-label="Properties"] .ph'), h0 = await d.boxOf(head), s0 = await d.boxOf(spot);
+  await dragTo(at(h0.x + h0.width * 0.4, h0.y + h0.height / 2), {x: s0.x - 12 - h0.width * 0.6, y: h0.y + h0.height / 2}, 700);
+  const p0 = await d.boxOf(board.locator('.fp[aria-label="Properties"]'));
+  if (p0.x + p0.width > s0.x || p0.x + p0.width < s0.x - 30) throw new Error('Properties did not land beside the card: ' + JSON.stringify({p0, s0}));
+  const wide = s0.x + s0.width - p0.x + 8, z = 1920 / wide;
+  await d.focus({x: p0.x, y: 0, width: wide, height: 980 / z}, {scale: z, ms: 700});
   const i0 = await d.boxOf(img), a0 = await d.boxOf(spot.locator('article').first());
-  await d.moveTo(i0.x + i0.width / 2, i0.y + i0.height / 2, {ms: 500});
-  await d.page.mouse.down();
-  const top = {x: a0.x + a0.width * 0.5, y: a0.y + 16};
-  for (let i = 1; i <= 5; i++) {
-    await d.moveTo(i0.x + i0.width / 2 + (top.x - i0.x - i0.width / 2) * i / 5, i0.y + i0.height / 2 + (top.y - i0.y - i0.height / 2) * i / 5, {ms: 130});
-  }
-  await d.sleep(200);
-  await d.page.mouse.up();
+  await d.moveTo(i0.x + i0.width / 2, i0.y + i0.height / 2, {ms: 400});
+  await vo6;
+  const vo6b = sayOver(d, 'n6b');
+  await dragTo(at(i0.x + i0.width / 2, i0.y + i0.height / 2), {x: a0.x + a0.width * 0.5, y: a0.y + 16 * d.cam.s}, 900);
   d.sfx('pop');
-  await d.sleep(400);
+  await d.sleep(300);
   if ((await doc()).children[0].kind !== 'image') throw new Error('the picture did not move to the top');
-  await d.click(img, {ms: 350, after: 450});
-  await d.frame([props, spot], {pad: 14, ms: 600});
+  await vo6b;
+  const vo6c = sayOver(d, 'n6c');
   await group('Size');
   const width = props.locator('input[aria-label="width"]');
   await d.click(width, {ms: 450, after: 100});
@@ -159,7 +172,7 @@ async function film(d) {
   await d.page.keyboard.press('Enter');
   await d.sleep(350);
   const H = await slide('height', 104, 900);
-  await vo6;
+  await vo6c;
 
   // ── The band name: the poster typeface, then poster size.
   const vo7 = sayOver(d, 'n7');
@@ -177,7 +190,7 @@ async function film(d) {
   await d.click(at(a1.x + 9 * d.cam.s, a1.y + a1.height * 0.75), {ms: 500, after: 450});
   await group('Colour');
   const token = props.locator('[data-token-for="background-color"]');
-  await token.scrollIntoViewIfNeeded();
+  await token.evaluate((e) => e.scrollIntoView({block: 'center'}));
   await d.moveTo(token, {ms: 600});
   await d.sleep(250);
   d.sfx('click');
@@ -203,7 +216,10 @@ async function film(d) {
   console.log('  designed', JSON.stringify(want));
 
   // ── Before and after, then send.
+  const vo9b = sayOver(d, 'n9b');
+  await d.click(board.locator('button[aria-label="Close Properties"]'), {ms: 400, after: 50, sfx: false});
   await d.unfocus({ms: 500});
+  await vo9b;
   await d.click(cf.locator('button:visible', {hasText: 'Send to AI'}).first(), {ms: 600, after: 200});
   await board.locator('.review .drawing').nth(1).waitFor({timeout: 15000});
   d.beat('review');
@@ -214,8 +230,9 @@ async function film(d) {
   for (const part of ['5 changed elements', 'var(--stock)', `→ ${want.S}`, `→ ${want.H}`, '120px → 100%', 'Moved from 4th to 1st']) {
     if (!text.includes(part)) throw new Error(`the review does not list "${part}": ` + text);
   }
-  await d.focus(review, {scale: 1.2, ms: 900});
-  await d.moveTo(review.locator('text=/^image/').first(), {ms: 700, at: [0.3, 0.5]});
+  await d.focus(review.locator('.pictures'), {scale: 1.45, ms: 700});
+  await d.sleep(900);
+  await d.focus(review.locator('.details'), {scale: 1.55, ms: 800});
   await vo10;
   const vo10b = sayOver(d, 'n10b');
   await d.click(review.locator('footer button', {hasText: 'Send to AI'}), {ms: 600, after: 300});
@@ -228,37 +245,43 @@ async function film(d) {
   for (const [cls, part] of need) if (!line(cls).includes(part)) throw new Error(`the message lacks ${part} for .${cls}:\n${sent.msg}`);
   await d.unfocus({ms: 400});
   await until('the panel opening with the message', () => panelOpen(d), 5000);
-  await d.sleep(500);
-  await togglePanel(d, false, {sfx: false});
-  // Put Properties away. The board stays up until the page really changes.
-  await d.click(board.locator('button[aria-label="Close Properties"]'), {ms: 450, after: 300, sfx: false});
-  await d.hideCursor();
+  // It opens at the end of a long message: scroll back to where it starts.
+  await d.moveTo(300, 330, {ms: 500});
   await vo10b;
+  const vo10c = sayOver(d, 'n10c');
+  for (let i = 0; i < 8; i++) { await d.page.mouse.wheel(0, -400); await d.sleep(40); }
+  await d.sleep(1200);
+  await vo10c;
 
   // ── Claude's side: what arrived, what it changed.
-  await until('the edits in the source', () => { const l = aiLog(); const e = l.find((x) => x.error); if (e) throw new Error('Claude: ' + e.error); return l.find((x) => x.done); }, 20000);
-  if (aiLog().some((e) => e.reloaded)) throw new Error('Claude reloaded the page too early');
-  const edits = aiLog().filter((e) => e.edited);
   d.beat('received');
   const vo11 = sayOver(d, 'n11');
+  // The board stays up until the page really changes.
+  await togglePanel(d, false, {sfx: false});
+  await d.hideCursor();
   const log = [];
   const show = async (...ls) => { log.push(...ls); await d.hud(log, {pos: 'lane', maxLines: 15, title: 'Claude · via agnt run'}); };
   await d.lane(720, {ms: 500, fit: 'scale'});
   const bit = (cls, re) => { const m = re.exec(line(cls)); if (!m) throw new Error(`no ${re} in ${line(cls)}`); return m[0]; };
   await show({t: 'user', s: sent.msg.split('\n')[0].split(' (')[0]},
     {t: 'out', s: '.gig-band ' + bit('gig-band', /font-size/) + ' ' + bit('gig-band', /"15px"/) + ' → ' + bit('gig-band', new RegExp(`"${want.S}"`))});
-  await d.sleep(1500);
+  await d.sleep(1100);
   await show({t: 'out', s: bit('gig', /background-color/) + ' → ' + bit('gig', /"var\(--stock\)"/)},
     {t: 'hot', s: bit('gig', /Use the token\. Do not write the value\./)});
-  await d.sleep(2000);
-  const order = edits.find((e) => e.edited === 'gig-card.js');
-  await show({t: 'call', s: 'Edit gig-card.js'}, {t: 'ok', s: '  ' + order.after.slice(0, 3).join(', ')});
-  await d.sleep(900);
+  await d.sleep(1400);
+  await until('the edits in the source', () => { const l = aiLog(); const e = l.find((x) => x.error); if (e) throw new Error('Claude: ' + e.error); return l.find((x) => x.done); }, 20000);
+  if (aiLog().some((e) => e.reloaded)) throw new Error('Claude reloaded the page too early');
+  const edits = aiLog().filter((e) => e.edited);
   for (const e of edits.filter((x) => x.rule)) {
     await show({t: 'call', s: `Edit styles.css  ${e.rule}`}, ...e.changes.map((c) => ({t: 'ok', s: `  ${c.prop}: ${c.to}`})));
-    await d.sleep(700);
+    await d.sleep(900);
   }
   await vo11;
+  const vo11b = sayOver(d, 'n11b'), order = edits.find((e) => e.edited === 'gig-card.js');
+  await show({t: 'call', s: 'Edit gig-card.js'}, ...order.after.slice(0, 3).map((c, i) => ({t: 'ok', s: `  ${i + 1}. ${c}`})));
+  await d.label('#slow-ferry', 'one component, all six cards', {tone: 'info', side: 'bottom', outline: false});
+  await vo11b;
+  await d.clearLabels();
 
   // ── Reload: from the source alone.
   await cf.evaluate(() => { window.__preReload = true; });
@@ -289,23 +312,27 @@ async function film(d) {
   if (!/background-color: var\(--stock\);/.test(css) || /!important|data-devtool/.test(css)) throw new Error('styles.css does not hold the token');
   console.log('  verified', JSON.stringify(after.map((c) => [c.id, c.background, c.size, c.art.join('x')])));
   d.beat('six');
-  await d.push('.wordmark', {scale: 1.025, ms: 4000});
+  d.push('.wordmark', {scale: 1.025, ms: 4000});
   await vo12;
   await d.say('n12b');
 
   // ── The real page still works: buy a ticket.
   const vo13 = sayOver(d, 'n13');
   const price = () => d.cf().locator('#slow-ferry .gig-price').innerText();
-  const p0 = await price();
-  await d.sleep(1500);
-  await d.click('#slow-ferry .gig-buy', {ms: 700, after: 200});
+  const left = await price();
+  // As near as the card allows without a neighbour's words in the picture.
+  await d.frame(['#slow-ferry .gig-date', '#slow-ferry .gig-foot'], {scale: 3.55, max: 3.55, ms: 900});
+  await d.sleep(500);
+  await d.click('#slow-ferry .gig-buy', {ms: 600, after: 200});
   await until('the ferry count dropping', async () => (await price()) === '£12, 5 left', 5000);
-  if (p0 !== '£12, 6 left') throw new Error('unexpected count before buying: ' + p0);
+  if (left !== '£12, 6 left') throw new Error('unexpected count before buying: ' + left);
   const basket = await d.cf().locator('#basket').innerText();
   if (basket !== '1 × Slow Ferry') throw new Error('the basket says ' + basket);
-  await d.label('#basket', 'ticket bought', {tone: 'good', side: 'bottom'});
-  console.log('  bought', p0, '→', await price(), '·', basket);
   await vo13;
+  await d.unfocus({ms: 700});
+  await d.label('#basket', 'ticket bought', {tone: 'good', side: 'bottom'});
+  console.log('  bought', left, '→', await price(), '·', basket);
+  await d.sleep(800);
 
   // ── Tagline over a slow push.
   await d.clearLabels();
