@@ -101,9 +101,9 @@ func makeDaemonHandler(dt *DaemonTools) func(context.Context, *mcp.CallToolReque
 		case "start":
 			return handleDaemonStart(dt)
 		case "stop":
-			return handleDaemonStop(dt)
+			return handleDaemonStop(ctx, dt)
 		case "restart":
-			return handleDaemonRestart(dt)
+			return handleDaemonRestart(ctx, dt)
 		case "stop_all":
 			return handleDaemonStopAll(dt, input.Global)
 		case "restart_all":
@@ -192,7 +192,7 @@ func handleDaemonStart(dt *DaemonTools) (*mcp.CallToolResult, DaemonOutput, erro
 	}, nil
 }
 
-func handleDaemonStop(dt *DaemonTools) (*mcp.CallToolResult, DaemonOutput, error) {
+func handleDaemonStop(ctx context.Context, dt *DaemonTools) (*mcp.CallToolResult, DaemonOutput, error) {
 	socketPath := dt.config.SocketPath
 	if socketPath == "" {
 		socketPath = daemonclient.DefaultSocketPath()
@@ -208,23 +208,42 @@ func handleDaemonStop(dt *DaemonTools) (*mcp.CallToolResult, DaemonOutput, error
 		}, nil
 	}
 
-	// Stop the daemon
-	if err := daemonclient.StopDaemon(socketPath); err != nil {
+	if err := dt.stopDaemon(ctx, socketPath); err != nil {
 		return fail[DaemonOutput](fmt.Sprintf("failed to stop daemon: %v", err))
 	}
 
-	// Close our connection
-	dt.resetClient()
-
-	return nil, DaemonOutput{
-		Running:    false,
+	out := DaemonOutput{
 		SocketPath: socketPath,
 		Success:    true,
 		Message:    "Daemon stopped successfully",
-	}, nil
+	}
+	if daemonclient.IsDaemonRunning(socketPath) {
+		out.Running = true
+		out.Message = "Daemon stopped; another agnt client has already started a new one"
+	}
+	return nil, out, nil
 }
 
-func handleDaemonRestart(dt *DaemonTools) (*mcp.CallToolResult, DaemonOutput, error) {
+// waitForDaemonExit is a variable so a test can see the wait begin.
+var waitForDaemonExit = daemonclient.WaitForDaemonExit
+
+// stopDaemon asks the daemon to stop and waits for its process to exit,
+// or for ctx to end. It holds clientMu throughout, so a tool call that begins
+// meanwhile waits in ensureConnected instead of starting a new daemon, which
+// would kill the old one mid-stop. That protection ends with ctx.
+func (dt *DaemonTools) stopDaemon(ctx context.Context, socketPath string) error {
+	dt.clientMu.Lock()
+	defer dt.clientMu.Unlock()
+
+	pid := daemonclient.DaemonPID(socketPath)
+	if err := daemonclient.StopDaemon(socketPath); err != nil {
+		return err
+	}
+	dt.resetClientLocked()
+	return waitForDaemonExit(ctx, socketPath, pid, daemonclient.DaemonStopBound)
+}
+
+func handleDaemonRestart(ctx context.Context, dt *DaemonTools) (*mcp.CallToolResult, DaemonOutput, error) {
 	socketPath := dt.config.SocketPath
 	if socketPath == "" {
 		socketPath = daemonclient.DefaultSocketPath()
@@ -232,12 +251,16 @@ func handleDaemonRestart(dt *DaemonTools) (*mcp.CallToolResult, DaemonOutput, er
 
 	// Stop if running
 	if daemonclient.IsDaemonRunning(socketPath) {
-		if err := daemonclient.StopDaemon(socketPath); err != nil {
-			return fail[DaemonOutput](fmt.Sprintf("failed to stop daemon: %v", err))
+		if err := dt.stopDaemon(ctx, socketPath); err != nil {
+			return fail[DaemonOutput](fmt.Sprintf("failed to stop daemon, not starting a new one: %v", err))
 		}
-
-		// Close our connection
-		dt.resetClient()
+	} else {
+		dt.clientMu.Lock() // as in stopDaemon
+		daemonclient.WaitForStoppingDaemon(ctx, socketPath, daemonclient.DaemonStopBound)
+		dt.clientMu.Unlock()
+		if err := ctx.Err(); err != nil {
+			return fail[DaemonOutput](fmt.Sprintf("restart cancelled, no daemon started: %v", err))
+		}
 	}
 
 	// Start again
