@@ -86,7 +86,7 @@ Plan a page, change the look, or adjust what's already there, in the browser.
 | [Draw the plan. Get the page.](./wireframe-board.md) | The page doesn't exist yet. Lay it out for phone, tablet and desktop, and Claude builds the same layout at all three | 1:15 |
 | [Design it where it lives.](./board-on-page.md) | Plan a new page inside your running app, at its real width. Claude builds it with components you already have | 1:14 |
 | [Design it with your AI, in the browser.](./hifi-design.md) | Grey boxes become a ferry timetable you'd book from: your photo, a working link, then your brand's look from Claude | 1:08 |
-| [Design one card. Change them all.](./redesign-component.md) | You can picture the card, but words won't get it to your AI. Redesign one copy by hand; all six cards change in the source | 2:36 |
+| [Design one card. Change them all.](./redesign-component.md) | You can picture the card, but words won't get it to your AI. Redesign one copy by hand; all six cards change in the source | 2:37 |
 | [Every look a component can take](./component-states.md) | Hover text that all but vanishes, buttons with no keyboard focus. agnt draws all 137 component states, and Claude fixes both | 1:43 |
 | [Score: zero](./design-audit.md) | A purple launch page looks AI-made and jumps as it loads. Three rounds of fixes take it from F to A | 1:05 |
 | [Say it. See it. Ship it.](./design-steer.md) | A features section works but is forgettable. Describe a better one, choose from versions on the live page, and ship the one that fits | 1:20 |
