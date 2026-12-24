@@ -347,7 +347,11 @@ func (d *Daemon) hubHandleProcStop(ctx context.Context, conn *hubpkg.Connection,
 	}
 
 	force := len(cmd.Args) > 1 && cmd.Args[1] == "force"
-	stopped, err := d.stopProcess(ctx, processID, projectPath, force)
+	how := stopGraceful
+	if force {
+		how = stopForce
+	}
+	stopped, err := d.stopProcess(ctx, processID, projectPath, how)
 	if err != nil {
 		return conn.WriteErr(hubproto.ErrInternal, err.Error())
 	}
@@ -432,11 +436,20 @@ type procStopOutcome struct {
 	cancelledRestart bool   // it was registered for auto-restart
 }
 
+// procStopMode is how stopProcess ends a process that runs.
+type procStopMode int
+
+const (
+	stopGraceful procStopMode = iota
+	stopForce                 // without the graceful SIGTERM window
+	stopPlanned               // graceful, and the exit is no crash to report (plannedStops)
+)
+
 // stopProcess stops whatever the registry holds under one key, and makes it
 // stay stopped: its auto-restart registration goes with it, including when the
 // process has already exited and a relaunch is pending or under way. A stop
 // that fails leaves the process running and puts the registration back.
-func (d *Daemon) stopProcess(ctx context.Context, processID, projectPath string, force bool) (procStopOutcome, error) {
+func (d *Daemon) stopProcess(ctx context.Context, processID, projectPath string, how procStopMode) (procStopOutcome, error) {
 	if seams.Enabled {
 		seams.At("proc.stop.begin")
 	}
@@ -492,7 +505,7 @@ func (d *Daemon) stopProcess(ctx context.Context, processID, projectPath string,
 	// force-kill path (after snapshotting the descendant tree), so a
 	// cancelled context is how force reaches it.
 	stopCtx := ctx
-	if force {
+	if how == stopForce {
 		var cancel context.CancelFunc
 		stopCtx, cancel = context.WithCancel(ctx)
 		cancel()
@@ -500,13 +513,19 @@ func (d *Daemon) stopProcess(ctx context.Context, processID, projectPath string,
 
 	// Stop the instance that was resolved, not whatever a second bare-ID
 	// lookup would find.
+	if how == stopPlanned {
+		d.plannedStops.Store(proc, struct{}{})
+	}
 	err = d.hub.ProcessManager().StopProcess(stopCtx, proc)
-	if force && errors.Is(err, context.Canceled) && ctx.Err() == nil {
+	if how == stopForce && errors.Is(err, context.Canceled) && ctx.Err() == nil {
 		// Another stop already owns the process (state Stopping) and will
 		// escalate on its own; wait for it like a plain stop would.
 		err = d.hub.ProcessManager().StopProcess(ctx, proc)
 	}
 	if err != nil {
+		if how == stopPlanned {
+			d.plannedStops.Delete(proc)
+		}
 		restoreAutoRestart()
 		return procStopOutcome{}, fmt.Errorf("failed to stop: %w", err)
 	}
