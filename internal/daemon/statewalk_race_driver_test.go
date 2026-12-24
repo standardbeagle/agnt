@@ -160,12 +160,17 @@ type raceWorld struct {
 	d       *Daemon
 	root    string
 	actors  map[string]*raceActor
+	// unblock runs before the actors are waited for: it ends what would keep one from returning.
+	unblock func()
 	closers []func()
 }
 
 func (w *raceWorld) close() {
 	start := time.Now()
 	seams.Reset()
+	if w.unblock != nil {
+		w.unblock()
+	}
 	for _, a := range w.actors {
 		a.finish()
 	}
@@ -293,6 +298,10 @@ func bindingFor(model string) raceBinding {
 	switch strings.TrimPrefix(model, "unprotected-") {
 	case "proc-restart-race":
 		return &procRestartBinding{protected: protected}
+	case "autorestart-stop-race":
+		if protected {
+			return &autoRestartStopBinding{}
+		}
 	case "proxy-restart-race":
 		return &proxyRestartBinding{protected: protected}
 	case "session-end-race":
@@ -487,6 +496,146 @@ func (pb *procRestartBinding) observe(w *raceWorld, machine, instance string) sw
 		}
 	case "Restart":
 		return swState(pb.restartState(w, instance))
+	}
+	return swFault("no observation for %s %s", machine, instance)
+}
+
+// ---------------------------------------------------------------------------------------------------
+// autorestart-stop-race
+
+type autoRestartStopBinding struct {
+	id, path string
+	old, new *goprocess.ManagedProcess
+}
+
+// reset starts dev, which exits at once, and registers it for auto-restart. The monitor (actor m) is run
+// here instead of by Register, so that its points are this actor's; it parks when the restart delay is
+// over. The stop (actor s) is parked at its start.
+func (ab *autoRestartStopBinding) reset(w *raceWorld, fixture string) swReply {
+	if fixture != "dev-crashed-relaunch-due" {
+		return swReply{Result: "unsupported", Message: "fixture " + fixture}
+	}
+	d := newDriverDaemon(w, DaemonConfig{StartupMonitorTimeout: 150 * time.Millisecond})
+	ab.path = normalizePath(filepath.Join(w.root, "proj"))
+	_ = os.MkdirAll(ab.path, 0o755)
+	ab.id, ab.new = makeProcessID(ab.path, "dev"), nil
+	old, err := d.hub.ProcessManager().StartCommand(context.Background(), goprocess.ProcessConfig{
+		ID: ab.id, ProjectPath: ab.path, WorkingDir: ab.path, Command: "false",
+	})
+	if err != nil {
+		return swFault("start dev: %v", err)
+	}
+	ab.old = old
+	<-old.Done()
+
+	r := d.autoRestarter
+	cfg := DefaultAutoRestartConfig()
+	cfg.Enabled, cfg.RestartDelay = true, time.Millisecond
+	state := &processRestartState{
+		config: cfg, command: "sleep", args: []string{"300"}, projectPath: ab.path, workingDir: ab.path,
+	}
+	state.monitorCtx, state.monitorCancel = context.WithCancel(r.ctx)
+	r.mu.Lock()
+	r.processes[ab.id] = state
+	r.mu.Unlock()
+	w.unblock = func() { r.Unregister(ab.id) }
+	w.closers = append(w.closers, func() {
+		if ab.new != nil && ab.new.PID() > 0 {
+			_ = syscall.Kill(ab.new.PID(), syscall.SIGKILL)
+		}
+	})
+
+	armAll("proc.autorestart.begin", "proc.autorestart.locked", "proc.autorestart.launching", "proc.autorestart.launched",
+		"proc.stop.begin", "proc.stop.cancelled", "proc.stop.locked")
+	r.wg.Add(1)
+	m := newActor("m", func() any { r.monitorProcess(ab.id, state); return nil })
+	w.actors["m"] = m
+	if err := m.advance("proc.autorestart.begin"); err != nil {
+		return swFault("%v", err)
+	}
+	s := newActor("s", func() any {
+		_, err := d.stopProcess(context.Background(), ab.id, ab.path, false)
+		return err
+	})
+	w.actors["s"] = s
+	if err := s.advance("proc.stop.begin"); err != nil {
+		return swFault("%v", err)
+	}
+	return swOK()
+}
+
+func (ab *autoRestartStopBinding) perform(w *raceWorld, r swRequest) swReply {
+	a := w.actors[r.Instance]
+	if a == nil {
+		return swFault("no actor %s", r.Instance)
+	}
+	var target string
+	switch r.Machine + "." + r.Action {
+	case "Monitor.lock":
+		target = "proc.autorestart.locked"
+	case "Monitor.remove":
+		target = "proc.autorestart.launching"
+	case "Monitor.spawn":
+		target = "proc.autorestart.launched"
+	case "Monitor.giveUpWaiting", "Monitor.giveUpLocked":
+		target = "end"
+	case "Stop.withdraw":
+		target = "proc.stop.cancelled"
+	case "Stop.lock":
+		target = "proc.stop.locked"
+	case "Stop.stop":
+		target = "end"
+	default:
+		return swFault("no binding for %s.%s", r.Machine, r.Action)
+	}
+	if err := a.advance(target); err != nil {
+		return swFault("%s %s: %v", r.Action, r.Instance, err)
+	}
+	if err, ok := a.result.(error); ok && err != nil {
+		return swFault("%s %s: %v", r.Action, r.Instance, err)
+	}
+	if cur, err := w.d.hub.ProcessManager().GetByPath(ab.id, ab.path); err == nil && cur != ab.old {
+		ab.new = cur
+	}
+	return swDone()
+}
+
+func (ab *autoRestartStopBinding) observe(w *raceWorld, machine, instance string) swReply {
+	switch machine {
+	case "Gate":
+		switch w.actors["m"].at {
+		case "proc.autorestart.locked", "proc.autorestart.launching":
+			return swState("Held")
+		}
+		if w.actors["s"].at == "proc.stop.locked" {
+			return swState("Held")
+		}
+		return swState("Free")
+	case "Registration":
+		if w.d.autoRestarter.IsRegistered(ab.id) {
+			return swState("Registered")
+		}
+		return swState("Withdrawn")
+	case "Key":
+		cur, err := w.d.hub.ProcessManager().GetByPath(ab.id, ab.path)
+		switch {
+		case err != nil:
+			return swState("Empty")
+		case cur == ab.old:
+			return swState("Old")
+		}
+		return swState("New")
+	case "Proc":
+		return swState(procState(ab.new, "Unspawned"))
+	case "Monitor":
+		return swState(map[string]string{
+			"proc.autorestart.begin": "Due", "proc.autorestart.locked": "Locked",
+			"proc.autorestart.launching": "Removed", "proc.autorestart.launched": "Launched", "end": "GaveUp",
+		}[w.actors["m"].at])
+	case "Stop":
+		return swState(map[string]string{
+			"proc.stop.begin": "Asked", "proc.stop.cancelled": "Cancelled", "proc.stop.locked": "Locked", "end": "Answered",
+		}[w.actors["s"].at])
 	}
 	return swFault("no observation for %s %s", machine, instance)
 }

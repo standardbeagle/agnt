@@ -1,0 +1,78 @@
+// UNPROTECTED VARIANT of ../autorestart-stop-race.kdl: the stop as it was. It looked the process up first,
+// with nothing ordering it against the monitor's relaunch. An exited process was "already stopped" and
+// kept its registration (SCRIPT STOP); a process between two lifetimes was "not found" (PROC STOP). Only a
+// running one was unregistered and stopped. `statewalk check` on it must report `stopped-stays-stopped`
+// broken, and TLC must find the same; models/races/expect-violations.sh checks both.
+//
+// The counterexamples: answerExited s, remove m, spawn m; and remove m, answerNotFound s, spawn m.
+model "unprotected-autorestart-stop-race"
+fixture "dev-crashed-relaunch-due"
+
+actor "daemon" role="daemon"
+
+machine "Registration" {
+    state "Registered" initial=#true terminal=#true observe="dev is registered for auto-restart"
+    state "Withdrawn" terminal=#true observe="dev is not registered"
+    instance "reg"
+}
+
+machine "Key" {
+    state "Old" initial=#true terminal=#true observe="GetByPath(dev) is the exited process"
+    state "Empty" terminal=#true observe="GetByPath(dev) finds nothing"
+    state "New" terminal=#true observe="GetByPath(dev) is the relaunched process"
+    instance "key"
+}
+
+machine "Proc" {
+    state "Unspawned" initial=#true terminal=#true observe="not started yet"
+    state "Running" terminal=#true observe="its pid is alive"
+    state "Stopped" terminal=#true observe="its pid is gone"
+    instance "new"
+}
+
+machine "Monitor" {
+    state "Due" initial=#true observe="the restart delay is over"
+    state "Removed" observe="removed the exited process, parked at proc.autorestart.launching"
+    state "Launched" terminal=#true observe="started the new process, parked at proc.autorestart.launched"
+    instance "m"
+
+    action "remove" environment=#true {
+        move from="Due" to="Removed"
+        roles "daemon"
+        requires "reg is Registered" bound=#true
+        effect instance="key" from="Old" to="Empty"
+    }
+    action "spawn" environment=#true {
+        move from="Removed" to="Launched"
+        roles "daemon"
+        effect instance="key" from="Empty" to="New"
+        effect instance="new" from="Unspawned" to="Running"
+    }
+}
+
+machine "Stop" {
+    state "Asked" initial=#true observe="the stop has not looked the process up yet"
+    state "Answered" terminal=#true observe="returned"
+    instance "s"
+
+    action "answerExited" environment=#true description="finds the exited process: already stopped, registration kept" {
+        move from="Asked" to="Answered"
+        roles "daemon"
+        requires "key is Old" bound=#true
+    }
+    action "answerNotFound" environment=#true description="finds nothing under the id" {
+        move from="Asked" to="Answered"
+        roles "daemon"
+        requires "key is Empty" bound=#true
+    }
+    action "stopRunning" environment=#true description="finds the relaunched process: unregister it, stop it" {
+        move from="Asked" to="Answered"
+        roles "daemon"
+        requires "key is New" bound=#true
+        effect instance="reg" from="Registered" to="Withdrawn"
+        effect instance="new" from="Running" to="Stopped"
+    }
+}
+
+invariant "stopped-stays-stopped" "s is Answered => not (new is Running)"
+invariant "live-is-registered" "new is Running => key is New"

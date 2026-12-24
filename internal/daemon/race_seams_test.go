@@ -9,10 +9,12 @@ package daemon
 //	go test -tags statewalk -run 'TestRace' ./internal/daemon
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/standardbeagle/agnt/internal/daemonclient"
 	"github.com/standardbeagle/agnt/internal/proxy"
 	"github.com/standardbeagle/agnt/internal/seams"
 	goprocess "github.com/standardbeagle/go-cli-server/process"
@@ -54,6 +56,17 @@ func liveProcs(t *testing.T, ps ...*goprocess.ManagedProcess) int {
 		seen[p] = true
 	}
 	return n
+}
+
+// raceClient connects to the world's daemon, bound to no session.
+func raceClient(t *testing.T, w *raceWorld) *daemonclient.Client {
+	t.Helper()
+	client := daemonclient.NewClient(daemonclient.WithSocketPath(w.d.hub.SocketPath()))
+	if err := client.Connect(); err != nil {
+		t.Fatal(err)
+	}
+	w.closers = append(w.closers, func() { _ = client.Close() })
+	return client
 }
 
 // proc-restart-race: two PROC RESTARTs of one id, both resolved before either acts, the second sent
@@ -330,5 +343,63 @@ func TestRaceReconnectWithNoProjectWaitsForTheProjectsCleanup(t *testing.T) {
 	}
 	for rc.at != "end" {
 		mustAdvance(t, rc, "session.register.locked", "end")
+	}
+}
+
+// autorestart-stop-race: a PROC STOP that lands while the auto-restart monitor has removed the crashed
+// process and not yet started the new one. Before the monitor took the per-process gate, the stop found
+// nothing under the id and answered "not found", and the monitor then started the process.
+func TestRaceProcStopDuringAutoRestartLaunch(t *testing.T) {
+	w := raceWorldFor(t)
+	defer w.close()
+	d := newDriverDaemon(w, DaemonConfig{StartupMonitorTimeout: 150 * time.Millisecond})
+	path := normalizePath(w.root)
+	id := makeProcessID(path, "dev")
+	seams.Arm("proc.autorestart.launching", 1)
+
+	// dev crashes on its first run and stays up on its second.
+	cfg := DefaultAutoRestartConfig()
+	cfg.Enabled, cfg.RestartDelay = true, time.Millisecond
+	marker := filepath.Join(w.root, "crashed-once")
+	if _, err := d.StartScript(context.Background(), StartScriptConfig{
+		ProcessID: id, ProjectPath: path, WorkingDir: path,
+		Command: "sh", Args: []string{"-c", `[ -e "$0" ] && exec sleep 300; : >"$0"; exit 1`, marker},
+		AutoRestart: true, AutoRestartConfig: &cfg,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	parked, err := seams.Expect(nil, "proc.autorestart.launching", settleWindow)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	client := raceClient(t, w)
+	stop := newActor("stop", func() any {
+		_, err := client.ProcStop(id, false)
+		return err
+	})
+	w.actors["stop"] = stop
+	// The stop must wait for the launch: before the fix it answered here.
+	if err := tryAdvance(stop, "end"); err == nil {
+		t.Logf("the stop answered (%v) while the relaunch was mid-way", stop.result)
+	}
+	parked.Release()
+	if stop.at != "end" {
+		mustAdvance(t, stop, "end")
+	}
+	if err, _ := stop.result.(error); err != nil {
+		t.Errorf("PROC STOP of a process being relaunched: %v", err)
+	}
+
+	// The monitor is gone when its registration is; wait for it, so nothing can start after the check.
+	monitorsDone := make(chan struct{})
+	go func() { d.autoRestarter.wg.Wait(); close(monitorsDone) }()
+	select {
+	case <-monitorsDone:
+	case <-time.After(settleWindow):
+		t.Errorf("the auto-restart monitor of %s still runs after PROC STOP", id)
+	}
+	if cur, err := d.hub.ProcessManager().GetByPath(id, path); err == nil && pidLive(cur.PID()) {
+		t.Errorf("process %s (pid %d) runs after PROC STOP answered", id, cur.PID())
 	}
 }

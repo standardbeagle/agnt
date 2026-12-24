@@ -26,11 +26,12 @@ const defaultCleanupGracePeriod = 5 * time.Second
 const sessionPGIDGracePeriod = 2 * time.Second
 
 // sessionLifecycleGates is a set of mutexes keyed by a string: lock(key)
-// waits for and takes key's mutex, and the returned func releases it. A key's
-// entry exists only while someone holds or waits for it. The daemon keeps one
-// set per kind of key (session code, project path, resource).
+// waits for and takes key's mutex, and the returned func releases it. lockCtx
+// gives the wait up when its context ends. A key's entry exists only while
+// someone holds or waits for it. The daemon keeps one set per kind of key
+// (session code, project path, resource).
 type sessionLifecycleGate struct {
-	mu   sync.Mutex
+	held chan struct{} // capacity 1: full while someone holds the gate
 	refs int
 }
 
@@ -40,21 +41,26 @@ type sessionLifecycleGates struct {
 }
 
 func (g *sessionLifecycleGates) lock(code string) func() {
+	unlock, _ := g.lockCtx(context.Background(), code) // never ends early
+	return unlock
+}
+
+// lockCtx is lock for a caller whose wait can be called off. When ctx has
+// ended it returns its error and the gate is not held.
+func (g *sessionLifecycleGates) lockCtx(ctx context.Context, code string) (func(), error) {
 	g.mu.Lock()
 	if g.gates == nil {
 		g.gates = make(map[string]*sessionLifecycleGate)
 	}
 	gate := g.gates[code]
 	if gate == nil {
-		gate = &sessionLifecycleGate{}
+		gate = &sessionLifecycleGate{held: make(chan struct{}, 1)}
 		g.gates[code] = gate
 	}
 	gate.refs++
 	g.mu.Unlock()
 
-	gate.mu.Lock()
-	return func() {
-		gate.mu.Unlock()
+	unref := func() {
 		g.mu.Lock()
 		gate.refs--
 		if gate.refs == 0 && g.gates[code] == gate {
@@ -62,6 +68,22 @@ func (g *sessionLifecycleGates) lock(code string) func() {
 		}
 		g.mu.Unlock()
 	}
+
+	// An ended context wins over a free gate: select picks either at random.
+	if err := ctx.Err(); err != nil {
+		unref()
+		return nil, err
+	}
+	select {
+	case gate.held <- struct{}{}:
+	case <-ctx.Done():
+		unref()
+		return nil, ctx.Err()
+	}
+	return func() {
+		<-gate.held
+		unref()
+	}, nil
 }
 
 // killSessionPGID reaps every process that inherited the session pgid

@@ -179,6 +179,7 @@ from a race found in a review of the daemon, and each protection was added with 
 | model | actors | protection | invariant | the unprotected counterexample |
 |---|---|---|---|---|
 | `proc-restart-race` | two PROC RESTARTs of one id | the per-process gate (`Daemon.resourceOps`, `lockProc`): restart, stop and start of an id take it and look the id up again under it | one live process per id, and it is the registered one | both resolve `old`; r1 restarts it to `b`; r2 stops nothing, deletes `b`'s key, starts `c`: two run, `b` unreachable |
+| `autorestart-stop-race` | the auto-restart monitor relaunching a crashed process, a stop of it | the order of a stop: withdraw the auto-restart registration, take the per-process gate, then look the process up (`lockProcForStop`); the monitor holds the gate from its check of the registration to the end of the launch | once the stop has answered, nothing of the process runs | the stop finds the exited process and answers "already stopped", or finds nothing between the two lifetimes and answers "not found"; the monitor then starts it |
 | `proxy-restart-race` | two PROXY RESTARTs and a PROXY STOP of one proxy | the per-proxy gate, the same way | the incident owner and the persisted entry exist exactly when the registry holds a proxy | r2's Replace finds `old` stopped, retires r1's new owner and loses the swap: the proxy's incidents are dropped. Or a stop between r1's swap and its bookkeeping: a stopped proxy is persisted again |
 | `session-end-race` | two cleanups of a project's sessions, one SESSION REGISTER | the project gate (`Daemon.projectLifecycle`), held from the "last session?" scan to the session's removal, and taken by a registration | the project's work runs exactly when a session is registered; a joined session's work survives | each cleanup sees the other and neither retires the project; or the last one retires it under a session that just joined |
 | `idle-exit-race` | the idle watcher, a client | the command admission gate (`commandAdmission`): the decision is taken with no command in flight, and refuses every later one | work a client was told was started is never killed by an idle exit | decide, connect, RUN answered, shutdown kills it |
@@ -214,7 +215,7 @@ point name and no symbol of the package. Nothing shipped sets the tag: `make bui
 The driver is `internal/daemon`'s test binary built with `-tags statewalk`
 (`statewalk_race_driver_test.go`, which skips unless `AGNT_RACE_DRIVER=1`). It speaks the statewalk
 driver protocol and runs every actor as a goroutine calling the daemon function the model names
-(`restartProcess`, `restartProxy`, `stopProxyResolved`, `doCleanupExact`, SESSION REGISTER over the
+(`restartProcess`, `monitorProcess`, `stopProcess`, `restartProxy`, `stopProxyResolved`, `doCleanupExact`, SESSION REGISTER over the
 daemon's socket, `watchIdle`) on a daemon from `NewForTest`, with real `sleep` processes and a real HTTP
 app behind the proxy. Every point is armed; a step releases one actor and lets it run to the point that
 ends the step (or its return). Only one actor runs at a time, so each arrival is that actor's.

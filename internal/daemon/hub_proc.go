@@ -19,6 +19,7 @@ import (
 	hubpkg "github.com/standardbeagle/go-cli-server/hub"
 	goprocess "github.com/standardbeagle/go-cli-server/process"
 	hubproto "github.com/standardbeagle/go-cli-server/protocol"
+	"github.com/standardbeagle/go-cli-server/script"
 )
 
 func (d *Daemon) procActions() map[string]handlerFn {
@@ -328,7 +329,7 @@ func (d *Daemon) hubHandleProcStop(ctx context.Context, conn *hubpkg.Connection,
 		d.readySignaler.SignalFailed(processID, errors.New("not started: launch cancelled by PROC STOP"))
 	}
 
-	proc, err := d.resolveProc(conn, processID)
+	processID, projectPath, err := d.resolveProcToStop(conn, processID)
 	if err != nil {
 		if !cancelledPending {
 			return d.writeProcLookupErr(conn, processID, err)
@@ -343,15 +344,102 @@ func (d *Daemon) hubHandleProcStop(ctx context.Context, conn *hubpkg.Connection,
 		data, _ := json.Marshal(resp)
 		return conn.WriteJSON(data)
 	}
-	processID = proc.ID
 
-	// Stop what the registry holds under the id now, not the instance resolved
+	force := len(cmd.Args) > 1 && cmd.Args[1] == "force"
+	stopped, err := d.stopProcess(ctx, processID, projectPath, force)
+	if err != nil {
+		return conn.WriteErr(hubproto.ErrInternal, err.Error())
+	}
+
+	var message string
+	if stopped.wasRunning {
+		// Retention trigger 2: an explicit stop starts a fresh error slate.
+		retired := d.maybeRetireOnProcStop(processID)
+
+		message = fmt.Sprintf("process %q stopped", processID)
+		if force {
+			message = fmt.Sprintf("process %q killed", processID)
+		}
+		if retired > 0 {
+			message = fmt.Sprintf("%s (%d stale error(s) cleared; pinned errors kept)", message, retired)
+		}
+	} else {
+		message = fmt.Sprintf("process %q already stopped", processID)
+		if cancelledPending {
+			message += "; pending relaunch cancelled"
+		}
+		if stopped.cancelledRestart {
+			message += "; auto-restart cancelled"
+		}
+	}
+	resp := map[string]interface{}{
+		"process_id": processID,
+		"state":      stopped.state,
+		"success":    true,
+		"message":    message,
+	}
+	data, _ := json.Marshal(resp)
+	return conn.WriteJSON(data)
+}
+
+// resolveProcToStop resolves the argument of a stop to a process registry key.
+// It is resolveProc, plus a process that auto-restart is relaunching right
+// now: the registry holds nothing under its id until the new process starts,
+// but there is something to stop. On failure it returns the argument.
+func (d *Daemon) resolveProcToStop(conn *hubpkg.Connection, processID string) (id, projectPath string, err error) {
+	proc, err := d.resolveProc(conn, processID)
+	if err == nil {
+		return proc.ID, proc.ProjectPath, nil
+	}
+	if d.autoRestarter != nil && errors.Is(err, goprocess.ErrProcessNotFound) {
+		candidates := []string{processID}
+		if own := d.getSessionProjectPath(conn); own != "" {
+			candidates = []string{makeProcessID(own, processID), processID}
+		}
+		for _, candidate := range candidates {
+			if path, ok := d.autoRestarter.RegisteredProject(candidate); ok {
+				return candidate, path, nil
+			}
+		}
+	}
+	return processID, "", err
+}
+
+// procStopOutcome is what a stop found and did.
+type procStopOutcome struct {
+	state            string // the process's state after the stop
+	wasRunning       bool   // it was running, and this stop ended it
+	cancelledRestart bool   // it was registered for auto-restart
+}
+
+// stopProcess stops whatever the registry holds under one key, and makes it
+// stay stopped: its auto-restart registration goes with it, including when the
+// process has already exited and a relaunch is pending or under way. A stop
+// that fails leaves the process running and puts the registration back.
+func (d *Daemon) stopProcess(ctx context.Context, processID, projectPath string, force bool) (procStopOutcome, error) {
+	if seams.Enabled {
+		seams.At("proc.stop.begin")
+	}
+	// Stop what the registry holds under the id now, not an instance resolved
 	// before a concurrent restart replaced it: that stop answered "stopped"
 	// while the replacement ran on.
-	unlockProc := d.lockProc(proc.ID, proc.ProjectPath)
+	unlockProc, reg, hadReg := d.lockProcForStop(processID, projectPath)
 	defer unlockProc()
-	if cur, err := d.hub.ProcessManager().GetByPath(proc.ID, proc.ProjectPath); err == nil {
-		proc = cur
+
+	proc, err := d.hub.ProcessManager().GetByPath(processID, projectPath)
+	if err != nil {
+		d.retireIncidentProcessOwner(processID)
+		d.markScriptNotRunning(processID)
+		return procStopOutcome{state: goprocess.StateStopped.String(), cancelledRestart: hadReg}, nil
+	}
+
+	// A stop that failed leaves the process running; without its
+	// registration a later crash would never be restarted.
+	restoreAutoRestart := func() {
+		if state := proc.State(); hadReg && (state == goprocess.StateRunning || state == goprocess.StateStarting) {
+			d.autoRestarter.Register(processID, reg.Config, proc.Command, proc.Args,
+				d.envAsLaunched(proc), reg.ExpectedPorts, proc.ProjectPath, reg.WorkingDir)
+		}
 	}
 
 	// A process in its spawn window (Starting) is about to be published
@@ -359,49 +447,21 @@ func (d *Daemon) hubHandleProcStop(ctx context.Context, conn *hubpkg.Connection,
 	// the user stopped it. StopProcess cannot stop it yet, so wait for the
 	// spawn to settle first.
 	if !waitPastStarting(ctx, proc, procStopStartingWait) {
-		return conn.WriteErr(hubproto.ErrInternal, fmt.Sprintf(
-			"process %q is still starting after %s; retry the stop", processID, procStopStartingWait))
+		restoreAutoRestart()
+		return procStopOutcome{}, fmt.Errorf(
+			"process %q is still starting after %s; retry the stop", processID, procStopStartingWait)
 	}
 
 	if !proc.IsRunning() {
-		// A process that crashed under auto-restart sits here, exited, while
-		// the monitor waits out its restart delay. "Stop" must mean it stays
-		// down: drop the registration, which cancels that pending relaunch.
-		cancelledRestart := false
-		if d.autoRestarter != nil {
-			_, cancelledRestart = d.autoRestarter.Take(processID)
-		}
 		d.retireIncidentProcessOwner(processID)
-		message := fmt.Sprintf("process %q already stopped", processID)
-		if cancelledPending {
-			message += "; pending relaunch cancelled"
-		}
-		if cancelledRestart {
-			message += "; auto-restart cancelled"
-		}
-		resp := map[string]interface{}{
-			"process_id": processID,
-			"state":      proc.State().String(),
-			"success":    true,
-			"message":    message,
-		}
-		data, _ := json.Marshal(resp)
-		return conn.WriteJSON(data)
-	}
-
-	// Unregister from auto-restart before stopping to prevent the monitor
-	// from restarting the process after an explicit user stop.
-	var priorReg autoRestartRegistration
-	hadReg := false
-	if d.autoRestarter != nil {
-		priorReg, hadReg = d.autoRestarter.Take(processID)
+		d.markScriptNotRunning(processID)
+		return procStopOutcome{state: proc.State().String(), cancelledRestart: hadReg}, nil
 	}
 
 	// PROC STOP <id> force skips the graceful SIGTERM window. StopProcess
 	// honours an already-cancelled context by going straight to its
 	// force-kill path (after snapshotting the descendant tree), so a
 	// cancelled context is how force reaches it.
-	force := len(cmd.Args) > 1 && cmd.Args[1] == "force"
 	stopCtx := ctx
 	if force {
 		var cancel context.CancelFunc
@@ -418,34 +478,21 @@ func (d *Daemon) hubHandleProcStop(ctx context.Context, conn *hubpkg.Connection,
 		err = d.hub.ProcessManager().StopProcess(ctx, proc)
 	}
 	if err != nil {
-		// A stop that failed leaves the process running; without its
-		// registration a later crash would never be restarted.
-		if hadReg && proc.State().String() == "running" {
-			d.autoRestarter.Register(processID, priorReg.Config, proc.Command, proc.Args,
-				d.envAsLaunched(proc), priorReg.ExpectedPorts, proc.ProjectPath, priorReg.WorkingDir)
-		}
-		return conn.WriteErr(hubproto.ErrInternal, fmt.Sprintf("failed to stop: %v", err))
+		restoreAutoRestart()
+		return procStopOutcome{}, fmt.Errorf("failed to stop: %w", err)
 	}
 	d.retireIncidentProcessOwner(processID)
+	return procStopOutcome{state: goprocess.StateStopped.String(), wasRunning: true, cancelledRestart: hadReg}, nil
+}
 
-	// Retention trigger 2: an explicit stop starts a fresh error slate.
-	retired := d.maybeRetireOnProcStop(processID)
-
-	message := fmt.Sprintf("process %q stopped", processID)
-	if force {
-		message = fmt.Sprintf("process %q killed", processID)
+// markScriptNotRunning ends a script entry's Restarting state after a stop
+// that found no running process. The auto-restart monitor sets that state
+// before its on-restart hook runs; with the relaunch cancelled, nothing else
+// would ever end it.
+func (d *Daemon) markScriptNotRunning(processID string) {
+	if entry, ok := d.scriptRegistry.GetByProcessID(processID); ok {
+		entry.CompareAndSwapState(script.StateRestarting, script.StateStopped)
 	}
-	if retired > 0 {
-		message = fmt.Sprintf("%s (%d stale error(s) cleared; pinned errors kept)", message, retired)
-	}
-	resp := map[string]interface{}{
-		"process_id": processID,
-		"state":      "stopped",
-		"success":    true,
-		"message":    message,
-	}
-	data, _ := json.Marshal(resp)
-	return conn.WriteJSON(data)
 }
 
 // hubHandleProcList handles PROC LIST [filter].
@@ -818,7 +865,45 @@ func (d *Daemon) restartProcess(ctx context.Context, proc *goprocess.ManagedProc
 // project path) and returns its release. Restart, stop and start of the key
 // take it; see Daemon.resourceOps.
 func (d *Daemon) lockProc(processID, projectPath string) func() {
-	return d.resourceOps.lock("proc:" + processID + "\x00" + normalizePath(projectPath))
+	return d.resourceOps.lock(procGateKey(processID, projectPath))
+}
+
+// lockProcCtx is lockProc for a wait that ends with ctx. The auto-restart
+// monitor uses it, so a withdrawn registration never keeps it waiting.
+func (d *Daemon) lockProcCtx(ctx context.Context, processID, projectPath string) (func(), error) {
+	return d.resourceOps.lockCtx(ctx, procGateKey(processID, projectPath))
+}
+
+func procGateKey(processID, projectPath string) string {
+	return "proc:" + processID + "\x00" + normalizePath(projectPath)
+}
+
+// lockProcForStop takes the operation gate for a caller that is about to stop
+// the process, and withdraws its auto-restart registration, which it returns.
+//
+// The registration goes first: that cancels a relaunch the monitor is waiting
+// to make and ends the startup watch of one it is making. The gate comes
+// second: the relaunch holds it from removing the old process to starting the
+// new one, so once it is taken the registry holds everything there is to stop.
+// Look the process up after this returns, never before.
+func (d *Daemon) lockProcForStop(processID, projectPath string) (unlock func(), reg autoRestartRegistration, hadReg bool) {
+	if d.autoRestarter != nil {
+		reg, hadReg = d.autoRestarter.Take(processID)
+	}
+	if seams.Enabled {
+		seams.At("proc.stop.cancelled")
+	}
+	unlock = d.lockProc(processID, projectPath)
+	// A start or restart that held the gate registers before it releases it.
+	if d.autoRestarter != nil {
+		if later, ok := d.autoRestarter.Take(processID); ok {
+			reg, hadReg = later, true
+		}
+	}
+	if seams.Enabled {
+		seams.At("proc.stop.locked")
+	}
+	return unlock, reg, hadReg
 }
 
 // resolveProc looks a process up for an ID-scoped PROC verb. The argument is
