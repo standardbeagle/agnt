@@ -17,9 +17,10 @@ import {state, req, tracker, tunnelLive, watchFeedback, waitArrival, stopAll} fr
 const LANE = 660;
 
 // Slide the ticket clear of a left lane w frame pixels wide (0 puts it back).
+// Lengths on the page are multiplied by the film's uiZoom, so divide by it.
 const ticketRoom = (d, w) => d.page.evaluate(([px, frame]) => {
   document.body.style.transition = 'padding-left .55s cubic-bezier(.2,.7,.2,1)';
-  document.body.style.paddingLeft = Math.round(px * innerWidth / frame) + 'px';
+  document.body.style.paddingLeft = Math.round(px * innerWidth / frame / document.body.currentCSSZoom) + 'px';
 }, [w, 1920]);
 // A line said over the action: its promise is caught here so a failure in the
 // take surfaces as itself, not as the voice's closed-page rejection.
