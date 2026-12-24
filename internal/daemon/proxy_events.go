@@ -707,19 +707,15 @@ func (d *Daemon) handleScriptStopped(event ProxyEvent) {
 		return
 	}
 
-	// Stop each proxy and unlink it at once. One that failed to stop still
-	// holds its port, and one a replacement got meanwhile, also under the same
-	// id, is the replacement's: without the link, later script-stop events and
-	// restarts could not reach either.
-	gone := func(proxyID string) {
-		d.retireIncidentProxyOwner(proxyID)
-		d.untrackScriptProxy(proxyID)
-	}
+	// Stop each proxy and retire it at once, which also unlinks it. An id
+	// linked after that, or still registered after a failed stop, belongs to a
+	// proxy created meanwhile and keeps its link: without it, later script-stop
+	// events and restarts could not reach that proxy.
 	for _, proxyID := range proxyIDs {
 		debug.Log("daemon", "Stopping proxy %s (script: %s)", proxyID, event.ScriptID)
 		err := d.proxym.Stop(d.ctx, proxyID)
 		if err == nil {
-			gone(proxyID)
+			d.retireIncidentProxyOwner(proxyID)
 			continue
 		}
 		// Already gone is success for a teardown intent, not a failure. The
@@ -729,7 +725,7 @@ func (d *Daemon) handleScriptStopped(event ProxyEvent) {
 		// scriptProxies index. Surfacing "proxy not found" as a warning to the
 		// agent is noise; treat idempotent teardown as done.
 		if errors.Is(err, proxy.ErrProxyNotFound) {
-			gone(proxyID)
+			d.retireIncidentProxyOwner(proxyID)
 			debug.Log("daemon", "Proxy %s already stopped (script: %s)", proxyID, event.ScriptID)
 			continue
 		}
@@ -737,7 +733,7 @@ func (d *Daemon) handleScriptStopped(event ProxyEvent) {
 		d.recordStartupEntry(event.ScriptID, "", "warning", "proxy_stop_failed",
 			fmt.Sprintf("failed to stop proxy %s on script stop: %v", proxyID, err), 0)
 		if _, registered := d.exactProxy(proxyID); !registered {
-			gone(proxyID)
+			d.retireIncidentProxyOwner(proxyID)
 		}
 	}
 
