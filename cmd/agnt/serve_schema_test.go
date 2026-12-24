@@ -12,11 +12,12 @@ import (
 // anyJSONParams are the input parameters whose value really is any JSON value.
 // They must say so with an explicit type list, never by leaving the type out.
 var anyJSONParams = map[string]bool{
-	"store.value":             true,
-	"store.metadata{}":        true, // a caller's own keys
-	"mocks.params{}":          true, // whatever the mocked event carries
-	"figma_export.result{}":   true, // Figma's own result, passed back as it came
-	"figma_export.result[]{}": true,
+	"replaytest.operations[].value": true, // what a recorded request is edited to
+	"store.value":                   true,
+	"store.metadata{}":              true, // a caller's own keys
+	"mocks.params{}":                true, // whatever the mocked event carries
+	"figma_export.result{}":         true, // Figma's own result, passed back as it came
+	"figma_export.result[]{}":       true,
 }
 
 // TestListedInputSchemasTypeEveryParameter walks the input schema of every
@@ -28,6 +29,8 @@ func TestListedInputSchemasTypeEveryParameter(t *testing.T) {
 	for name, tree := range listInputSchemas(t) {
 		walkParams(tree, name, func(path string, schema map[string]any) {
 			switch {
+			case isByteList(schema):
+				t.Errorf("%s is published as a list of bytes, which a json.RawMessage field infers; give it a paramShape", path)
 			case !statesAShape(schema):
 				t.Errorf("%s has no type: %v", path, schema)
 			case acceptsEveryType(schema):
@@ -76,6 +79,11 @@ func TestInputSchemasAcceptWhatTheHandlersTake(t *testing.T) {
 		{"publish", `{"action":"create","walkthrough":"steps"}`, false},
 		{"walkthrough", `{"action":"start","script":{"id":"demo","title":"T","steps":[{"title":"A","body":"B","advance":{"type":"auto","ms":4000}},{"title":"no advance"}]}}`, true},
 		{"walkthrough", `{"action":"start","script":{"id":"demo","steps":["open the cart"]}}`, false},
+		{"walkthrough", `{"action":"start","script":"demo"}`, true},
+		{"walkthrough", `{"action":"status","script":null}`, true},
+		{"walkthrough", `{"action":"load","script":{"id":"d","steps":[{"title":"A","target":null,"gesture":null,"gesture_label":null,"advance":null},{"title":"B","advance":{"type":"wait","when":"url-contains","value":42}}]}}`, true},
+		{"publish", `{"action":"list","walkthrough":null}`, true},
+		{"publish", `{"action":"create","walkthrough":{"version":"v1","id":"w","title":"T","steps":[{"id":"s","title":"T","body":"B","target":null,"advance":{"type":"auto"}}]}}`, true},
 		{"crawl", `{"action":"verify","seed":"9007199254740993"}`, true},
 		{"crawl", `{"action":"verify","seed":7}`, true},
 		{"crawl", `{"action":"verify","seed":{"value":7}}`, false},
@@ -141,6 +149,13 @@ func statesAShape(s map[string]any) bool {
 		}
 	}
 	return true
+}
+
+// isByteList reports the schema inferred for a []byte, which is also what a
+// json.RawMessage is.
+func isByteList(s map[string]any) bool {
+	items, _ := s["items"].(map[string]any)
+	return items["type"] == "integer" && items["minimum"] == 0.0 && items["maximum"] == 255.0
 }
 
 func acceptsEveryType(s map[string]any) bool {

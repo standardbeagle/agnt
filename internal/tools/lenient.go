@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/standardbeagle/go-sdk/mcp"
@@ -92,11 +93,23 @@ func objectShape[T any](name string) paramShape {
 		panic(fmt.Sprintf("shape of parameter %q: %v", name, err))
 	}
 	openObjects(schema)
+	alsoTakes(schema, "null")
 	return paramShape{name, schema}
 }
 
+// alsoTakes adds a JSON type to those a schema already lists.
+func alsoTakes(s *jsonschema.Schema, typ string) {
+	if s.Type != "" {
+		s.Types, s.Type = []string{s.Type}, ""
+	}
+	if !slices.Contains(s.Types, typ) {
+		s.Types = append(s.Types, typ)
+	}
+}
+
 // openObjects drops the required lists and the refusal of unknown properties
-// from every struct in a schema inferred from a Go type.
+// from every struct in a schema inferred from a Go type, and lets a field be
+// null, which its reader takes as left out.
 func openObjects(s *jsonschema.Schema) {
 	if s == nil {
 		return
@@ -107,6 +120,7 @@ func openObjects(s *jsonschema.Schema) {
 	}
 	for _, p := range s.Properties {
 		openObjects(p)
+		alsoTakes(p, "null")
 	}
 	openObjects(s.Items)
 	openObjects(s.AdditionalProperties)

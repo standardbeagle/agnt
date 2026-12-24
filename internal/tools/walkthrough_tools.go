@@ -56,6 +56,18 @@ type walkthroughScriptAdvance struct {
 	Value string  `json:"value" jsonschema:"wait: the text the URL contains, or the element's CSS selector"`
 }
 
+// walkthroughScriptShape publishes walkthroughScript as the player takes it: a
+// string is the script as JSON text, or for start the id of a loaded one, and
+// the texts it converts itself may be numbers.
+func walkthroughScriptShape() paramShape {
+	shape := objectShape[walkthroughScript]("script")
+	alsoTakes(shape.schema, "string")
+	step := shape.schema.Properties["steps"].Items
+	alsoTakes(step.Properties["gesture_label"], "number")
+	alsoTakes(step.Properties["advance"].Properties["value"], "number")
+	return shape
+}
+
 // WalkthroughOutput defines output for the walkthrough tool.
 type WalkthroughOutput struct {
 	Success bool   `json:"success"`
@@ -103,7 +115,7 @@ Examples:
   ]}}
   walkthrough {action:"status", proxy_id:"dev"}
   walkthrough {action:"next", proxy_id:"dev"}`,
-	}, dt.makeWalkthroughHandler(), objectShape[walkthroughScript]("script"))
+	}, dt.makeWalkthroughHandler(), walkthroughScriptShape())
 }
 
 func (dt *DaemonTools) makeWalkthroughHandler() func(context.Context, *mcp.CallToolRequest, WalkthroughInput) (*mcp.CallToolResult, WalkthroughOutput, error) {
