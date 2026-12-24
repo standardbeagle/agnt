@@ -751,8 +751,12 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 
 	// Detach the ending session from the project's shim manifest entry.
 	// Runs for EVERY session end, not just the last — see
-	// releaseProjectShims for why a skipped detach leaks the bin dir.
-	d.releaseProjectShims(projectPath, sessionCode)
+	// releaseProjectShims for why a skipped detach leaks the bin dir. The one
+	// exception is a session-host session of the project that runs under the
+	// same id: the entry is its own, and SESSION-HOST KILL releases it.
+	if !d.sessionHostRuns(projectPath, sessionCode) {
+		d.releaseProjectShims(projectPath, sessionCode)
+	}
 
 	var wg sync.WaitGroup
 

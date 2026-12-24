@@ -71,6 +71,16 @@ func (d *Daemon) visibleSessionHost(conn *hubpkg.Connection, id string) (*sessio
 	return s, true
 }
 
+// sessionHostRuns reports whether a session-host session of the project runs
+// under id. Classic session codes and session-host ids can be equal.
+func (d *Daemon) sessionHostRuns(projectPath, id string) bool {
+	if d.sessionHosts == nil {
+		return false
+	}
+	s, ok := d.sessionHosts.Get(id)
+	return ok && s.Status() == sessionhost.StatusRunning && normalizePath(s.ProjectPath) == normalizePath(projectPath)
+}
+
 func (d *Daemon) hubHandleSessionHostNotice(conn *hubpkg.Connection, cmd *hubproto.Command) error {
 	payload, err := unmarshalCommand[sessionHostNoticePayload](cmd)
 	if err != nil || payload.SessionName == "" || payload.Message == "" {
