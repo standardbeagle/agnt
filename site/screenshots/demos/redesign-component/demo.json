@@ -1,0 +1,156 @@
+{
+  "name": "redesign-component",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
+  },
+  "env": {
+    "PROXY_ID": "demo-redesign-component",
+    "PROXY_PORT": 18597,
+    "UPSTREAM_PORT": 8297,
+    "PORT": "8297"
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8297/",
+    "proxy": {
+      "id": "demo-redesign-component",
+      "target": "http://127.0.0.1:8297",
+      "port": 18597
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "hook",
+      "type": "coldopen",
+      "from": "page",
+      "at": "mark:say:n13-3.4",
+      "dur": 3.8,
+      "text": "One card designed. Six changed.",
+      "push": 1.015,
+      "textAt": "middle"
+    },
+    {
+      "id": "page",
+      "type": "browser",
+      "script": "./segments/page.mjs",
+      "endAt": "mark:tagline+0.08"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "title": "Design one. Change them all.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      },
+      "sub": "Redesign one component on the running app; your coding assistant changes the source."
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n1",
+        "text": "You designed one of these cards. <#0.2#> Just the one.",
+        "at": "hook"
+      },
+      {
+        "id": "n2",
+        "text": "Rewind. Tympan is a small music venue in an old print works. Its posters are one ink on bright paper. The page your AI built is... <#0.2#> tidy."
+      },
+      {
+        "id": "n3",
+        "text": "You can picture the fix. Now try typing it. <#0.2#> Make it pop has never once worked."
+      },
+      {
+        "id": "n4",
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. So don't describe the card. Pick it, and choose Redesign."
+      },
+      {
+        "id": "n5",
+        "text": "You get a copy, right where the card sits. <#0.15#> The real page can't get hurt.",
+        "beat": "board"
+      },
+      {
+        "id": "n6",
+        "text": "The moths are the best thing here, and they're stuck under three lines of small print. Drag them to the top, and let them fill the card."
+      },
+      {
+        "id": "n7",
+        "text": "Then the band name. It gets the venue's poster typeface, at poster size. <#0.2#> You can almost hear them."
+      },
+      {
+        "id": "n8",
+        "text": "Now the paper. Not a yellow: <#0.15#> this gig's own stock, a colour token the page already has. Remember that one."
+      },
+      {
+        "id": "n9",
+        "text": "And square corners. Paper doesn't come rounded."
+      },
+      {
+        "id": "n10",
+        "text": "agnt shows before and after, with every change listed.",
+        "beat": "review"
+      },
+      {
+        "id": "n10b",
+        "text": "Send it. <#0.2#> That's the paragraph you didn't have to write."
+      },
+      {
+        "id": "n11",
+        "text": "Claude gets the exact values, old and new. And for the colour: use the token, not the yellow. It edits the one card component, and its styles.",
+        "beat": "received"
+      },
+      {
+        "id": "n12",
+        "text": "You designed one card. <#0.25#> Six changed.",
+        "beat": "reloaded",
+        "minimax": {
+          "emotion": "happy"
+        }
+      },
+      {
+        "id": "n12b",
+        "text": "And each gig is on its own paper, because you picked the token."
+      },
+      {
+        "id": "n13",
+        "text": "Still the real page, too. Buy a ferry ticket, <#0.15#> and six left becomes five."
+      },
+      {
+        "id": "n14a",
+        "text": "agnt. <#0.15#> Design one. Change them..."
+      },
+      {
+        "id": "n14",
+        "text": "all.",
+        "at": "card-outro+0.05",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
+}
