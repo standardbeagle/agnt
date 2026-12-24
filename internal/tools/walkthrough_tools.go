@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/standardbeagle/go-sdk/mcp"
 )
 
@@ -63,8 +64,15 @@ func walkthroughScriptShape() paramShape {
 	shape := objectShape[walkthroughScript]("script")
 	alsoTakes(shape.schema, "string")
 	step := shape.schema.Properties["steps"].Items
-	alsoTakes(step.Properties["gesture_label"], "number")
-	alsoTakes(step.Properties["advance"].Properties["value"], "number")
+	advance := step.Properties["advance"]
+	for _, text := range []*jsonschema.Schema{
+		shape.schema.Properties["id"], shape.schema.Properties["title"],
+		step.Properties["title"], step.Properties["body"], step.Properties["gesture_label"],
+		advance.Properties["value"],
+	} {
+		alsoTakes(text, "number")
+	}
+	alsoTakes(advance.Properties["ms"], "string") // not a number: the player uses its default
 	return shape
 }
 
