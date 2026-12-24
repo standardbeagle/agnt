@@ -55,7 +55,7 @@ type URLTracker struct {
 	scanInterval time.Duration
 
 	// onURLDetected is called when a new URL is detected
-	onURLDetected func(processID, url string)
+	onURLDetected func(p *process.ManagedProcess, url string)
 
 	// onMatcherError is called (outside the lock) for each invalid url-matcher
 	// pattern, and when none of a process's patterns compile so it falls back
@@ -316,18 +316,23 @@ func (t *URLTracker) scanProcess(p *process.ManagedProcess) {
 	// reaches the readiness signaler, the process manager, and the proxy-event
 	// channel, and nothing about that work belongs inside the tracker's lock.
 	var newURLs []string
-	processID := p.ID
 	defer func() {
 		if t.onURLDetected == nil {
 			return
 		}
 		for _, url := range newURLs {
-			t.onURLDetected(processID, url)
+			t.onURLDetected(p, url)
 		}
 	}()
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
+	// ClearProcess ran since the output was read, or a new process took the
+	// id: what this scan found belongs to an ended lifetime.
+	if t.lifetimes[p.ID] != p {
+		return
+	}
 
 	matchers := t.urlMatchers[p.ID]
 

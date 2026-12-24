@@ -16,7 +16,6 @@ import (
 	"github.com/standardbeagle/agnt/internal/overlay"
 	"github.com/standardbeagle/agnt/internal/platform"
 	"github.com/standardbeagle/agnt/internal/proxy"
-	"github.com/standardbeagle/go-cli-server/process"
 	"github.com/standardbeagle/go-cli-server/script"
 )
 
@@ -566,7 +565,7 @@ func (d *Daemon) StopAllResources(ctx context.Context) {
 	defer cancel()
 
 	// Nothing may start a process back up behind the stop.
-	d.quiesceLaunchers(d.hub.ProcessManager().List(), "")
+	d.quiesceLaunchers(cleanupCtx, "")
 	defer d.markStoppedScripts(d.scriptRegistry.ListAll())
 
 	var wg sync.WaitGroup
@@ -655,24 +654,22 @@ func (d *Daemon) StopAllResources(ctx context.Context) {
 }
 
 // quiesceLaunchers removes everything that would start a process again after a
-// stop-all: the auto-restart registration of each process about to be stopped,
-// and every launch still waiting on depends_on. Without it the auto-restart
-// monitor sees the stop as an exit and relaunches the process a couple of
-// seconds after STOP-ALL reported it stopped, and a gated PROC RUN launches
-// when its dependency's readiness signal arrives.
+// stop-all: every auto-restart registration, and every launch still waiting on
+// depends_on. Without it the auto-restart monitor sees the stop as an exit and
+// relaunches the process a couple of seconds after STOP-ALL reported it
+// stopped, and a gated PROC RUN launches when its dependency's readiness
+// signal arrives.
 //
-// pendingProject selects the pending launches to cancel: a normalized project
-// path, or "" for every project.
-func (d *Daemon) quiesceLaunchers(procs []*process.ManagedProcess, pendingProject string) {
+// projectPath selects what to cancel: a normalized project path, or "" for
+// every project.
+func (d *Daemon) quiesceLaunchers(ctx context.Context, projectPath string) {
 	if d.autoRestarter != nil {
-		for _, p := range procs {
-			d.autoRestarter.Unregister(p.ID)
-		}
+		d.cancelAutoRestarts(ctx, d.autoRestarter.RegisteredIDs(projectPath))
 	}
 	if d.pendingProcs == nil {
 		return
 	}
-	for _, pending := range d.pendingProcs.ListByProject(pendingProject) {
+	for _, pending := range d.pendingProcs.ListByProject(projectPath) {
 		if d.pendingProcs.Cancel(pending.ProcessID) && d.readySignaler != nil {
 			d.readySignaler.SignalFailed(pending.ProcessID, errors.New("not started: launch cancelled by STOP-ALL"))
 		}
@@ -730,7 +727,7 @@ func (d *Daemon) StopProjectResources(ctx context.Context, projectPath string) {
 
 	// Nothing may start a process back up behind the stop. Pending launches
 	// are keyed by the normalized path PROC RUN used.
-	d.quiesceLaunchers(procsForProject(d.hub.ProcessManager().List(), projectPath), normalizePath(projectPath))
+	d.quiesceLaunchers(cleanupCtx, normalizePath(projectPath))
 	defer d.markStoppedScripts(d.scriptRegistry.List(projectPath))
 
 	var wg sync.WaitGroup

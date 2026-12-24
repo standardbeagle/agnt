@@ -1,0 +1,121 @@
+// A stop of a crashed process while auto-restart is relaunching it, against agnt's
+// ProcessAutoRestarter.relaunch (internal/daemon/process_autorestart.go) and stopProcess
+// (internal/daemon/hub_proc.go). The process `old` has exited; its monitor has waited out the restart
+// delay and is about to replace it with `new`. Between the removal of `old` and the spawn of `new`
+// (freeing the port can take seconds) the ProcessManager's registry holds nothing under the id.
+//
+// The protection is an order. A stop withdraws the auto-restart registration first, then takes the
+// per-process gate (Daemon.lockProcForStop), and only then looks the process up. The monitor holds the
+// same gate from its check of the registration to the end of the launch. So the monitor either sees the
+// registration withdrawn and starts nothing, or has finished the launch before the stop looks.
+//
+// Steps are the real atomic ones, each a pause point in the `statewalk` build. Monitor: taking the gate
+// (proc.autorestart.begin -> .locked), the check and RemoveByPath (-> .launching), the spawn and the
+// gate's release (-> .launched). Stop: withdrawing the registration (proc.stop.begin -> .cancelled),
+// taking the gate (-> .locked), the lookup with the stop of what it finds (the stop returns).
+//
+// Safety: once the stop has answered, nothing of the process runs (`stopped-stays-stopped`).
+// unprotected/autorestart-stop-race.kdl looks first and withdraws only when it finds a running process,
+// so it misses an exited process whose relaunch is due and one between two lifetimes.
+//
+// Driven by internal/daemon/statewalk_race_driver_test.go (`go test -tags statewalk`), in process,
+// against a daemon from NewForTest and real processes.
+model "autorestart-stop-race"
+fixture "dev-crashed-relaunch-due"
+
+actor "daemon" role="daemon"
+
+machine "Gate" {
+    state "Free" initial=#true terminal=#true observe="neither the monitor nor the stop holds the gate of dev"
+    state "Held" observe="one of them holds it"
+    instance "gate"
+}
+
+machine "Registration" {
+    state "Registered" initial=#true terminal=#true observe="dev is registered for auto-restart"
+    state "Withdrawn" terminal=#true observe="dev is not registered"
+    instance "reg"
+}
+
+machine "Key" {
+    state "Old" initial=#true terminal=#true observe="GetByPath(dev) is the exited process"
+    state "Empty" terminal=#true observe="GetByPath(dev) finds nothing"
+    state "New" terminal=#true observe="GetByPath(dev) is the relaunched process"
+    instance "key"
+}
+
+machine "Proc" {
+    state "Unspawned" initial=#true terminal=#true observe="not started yet"
+    state "Running" terminal=#true observe="its pid is alive"
+    state "Stopped" terminal=#true observe="its pid is gone"
+    instance "new"
+}
+
+machine "Monitor" {
+    state "Due" initial=#true observe="the restart delay is over, parked at proc.autorestart.begin"
+    state "Locked" observe="holds the gate, parked at proc.autorestart.locked"
+    state "Removed" observe="removed the exited process, parked at proc.autorestart.launching"
+    state "Launched" terminal=#true observe="started the new process and released the gate, parked at proc.autorestart.launched"
+    state "GaveUp" terminal=#true observe="returned without starting anything"
+    instance "m"
+
+    action "lock" environment=#true description="takes the per-process gate" {
+        move from="Due" to="Locked"
+        roles "daemon"
+        requires "gate is Free and reg is Registered" bound=#true
+        effect instance="gate" from="Free" to="Held"
+    }
+    action "giveUpWaiting" environment=#true description="the registration is withdrawn: the wait for the gate ends" {
+        move from="Due" to="GaveUp"
+        roles "daemon"
+        requires "reg is Withdrawn" bound=#true
+    }
+    action "giveUpLocked" environment=#true description="under the gate the registration is withdrawn: release it, start nothing" {
+        move from="Locked" to="GaveUp"
+        roles "daemon"
+        requires "reg is Withdrawn" bound=#true
+        effect instance="gate" from="Held" to="Free"
+    }
+    action "remove" environment=#true description="the registration holds: drop the exited process from the registry" {
+        move from="Locked" to="Removed"
+        roles "daemon"
+        requires "reg is Registered" bound=#true
+        effect instance="key" from="Old" to="Empty"
+    }
+    action "spawn" environment=#true description="StartOrReuse registers and spawns new; the gate is released" {
+        move from="Removed" to="Launched"
+        roles "daemon"
+        effect instance="key" from="Empty" to="New"
+        effect instance="new" from="Unspawned" to="Running"
+        effect instance="gate" from="Held" to="Free"
+    }
+}
+
+machine "Stop" {
+    state "Asked" initial=#true observe="in stopProcess, parked at proc.stop.begin"
+    state "Cancelled" observe="withdrew the registration, parked at proc.stop.cancelled"
+    state "Locked" observe="holds the gate, parked at proc.stop.locked"
+    state "Answered" terminal=#true observe="returned"
+    instance "s"
+
+    action "withdraw" environment=#true description="Take: removes the registration and cancels its monitor" {
+        move from="Asked" to="Cancelled"
+        roles "daemon"
+        effect instance="reg" from="Registered" to="Withdrawn"
+    }
+    action "lock" environment=#true description="takes the per-process gate" {
+        move from="Cancelled" to="Locked"
+        roles "daemon"
+        requires "gate is Free" bound=#true
+        effect instance="gate" from="Free" to="Held"
+    }
+    action "stop" environment=#true description="looks the process up, stops it when it runs, releases the gate and answers" {
+        move from="Locked" to="Answered"
+        roles "daemon"
+        effect instance="new" from="Running" to="Stopped"
+        effect instance="gate" from="Held" to="Free"
+    }
+}
+
+invariant "stopped-stays-stopped" "s is Answered => not (new is Running)"
+invariant "live-is-registered" "new is Running => key is New"

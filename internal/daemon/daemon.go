@@ -118,6 +118,10 @@ type ProxyEvent struct {
 	KeepReadiness  bool
 	fallbackScript *script.Entry // original registry entry; reconcile can retire it before the timer fires
 	fallbackStarts int64         // a restart reuses the entry
+	handled        chan struct{} // closed once the event was handled, when set
+	// process is the one that printed a URLDetected event's URL, when known.
+	// Its replacement runs under the same ScriptID and listens elsewhere.
+	process *process.ManagedProcess
 }
 
 // DaemonConfig holds configuration for the daemon.
@@ -356,11 +360,11 @@ type Daemon struct {
 	// untrustedReported dedupes the config_untrusted startup-log entry: shims
 	// and hooks hit the check per command, and the log is a shared ring.
 	untrustedReported sync.Map // project path -> message
-	// restartPending marks processes that restartProcess (PROC RESTART /
-	// RESTART-ALL) is stopping in order to relaunch. The exit watcher reads it
-	// so the old lifetime's exit does not tear down the script's proxies.
-	// Written and deleted by restartProcess only; not user-visible.
-	restartPending sync.Map // processID -> struct{}
+	// restartPending counts the restarts under way per process id, so that a
+	// stop which is half of one does not tear down the script's proxies.
+	// Written by expectRestart only; not user-visible.
+	restartPendingMu sync.Mutex
+	restartPending   map[string]int
 	// plannedStops marks the exact process a live config edit is stopping. The
 	// exit watcher consumes it and records the exit as "stopped": agnt killing
 	// it is no crash to report to the AI. Keyed by instance, not ID, so a crash
@@ -833,15 +837,14 @@ func New(config DaemonConfig) *Daemon {
 	urlTracker.onMatcherError = func(processID, message string) {
 		d.daemonStartupLog("warning", "url_matcher_invalid", message)
 	}
-	urlTracker.onURLDetected = func(processID, url string) {
+	urlTracker.onURLDetected = func(proc *process.ManagedProcess, url string) {
+		processID := proc.ID
+		if !d.isRegisteredProcess(proc) {
+			debug.Log("daemon", "Ignoring URL %s of an ended run of %s", url, processID)
+			return
+		}
 		// Signal readiness for dependency ordering
 		d.readySignaler.SignalReady(processID)
-
-		// Get project path from process
-		var projectPath string
-		if proc, err := h.ProcessManager().Get(processID); err == nil {
-			projectPath = proc.ProjectPath
-		}
 
 		// Send event to proxy event handler (non-blocking send)
 		select {
@@ -849,7 +852,8 @@ func New(config DaemonConfig) *Daemon {
 			Type:     URLDetected,
 			ScriptID: processID,
 			URL:      url,
-			Path:     projectPath,
+			Path:     proc.ProjectPath,
+			process:  proc,
 		}:
 		default:
 			debug.Warn("daemon", "Proxy event channel full, dropping URL detection event for %s: %s", processID, url)
