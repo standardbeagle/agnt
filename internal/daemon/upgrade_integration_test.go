@@ -198,7 +198,9 @@ func TestDaemonUpgrade_FullCycle(t *testing.T) {
 	// Cleanup is handled by defer
 }
 
-// TestUpgradeLock_ConcurrentAttempts tests that concurrent upgrade attempts are blocked
+// TestUpgradeLock_ConcurrentAttempts tests that two upgrades at once both
+// succeed and leave a daemon running. That the second waits for the first is
+// daemonclient's TestUpgradeWaitsForARunningUpgrade.
 func TestUpgradeLock_ConcurrentAttempts(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test in short mode")
@@ -252,34 +254,18 @@ func TestUpgradeLock_ConcurrentAttempts(t *testing.T) {
 	// never runs writePersistentContext and the socket is under t.TempDir().
 	errCh1 := make(chan error, 1)
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		errCh1 <- upgrader1.Upgrade(ctx)
 	}()
 
-	// Give first upgrade time to acquire lock
-	time.Sleep(100 * time.Millisecond)
-
-	// Try second upgrade (should fail with lock error)
-	ctx2, cancel2 := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel2()
-
 	err2 := upgrader2.Upgrade(ctx2)
-	if err2 == nil {
-		t.Fatal("Second upgrade should have failed with lock error, but succeeded")
-	}
-
-	if !stringContains(err2.Error(), "lock") && !stringContains(err2.Error(), "progress") {
-		t.Errorf("Expected lock error, got: %v", err2)
-	}
-
-	t.Logf("Second upgrade correctly blocked: %v", err2)
-
-	// Wait for first upgrade to complete
 	err1 := <-errCh1
-	if err1 != nil {
-		t.Errorf("First upgrade failed: %v", err1)
-	}
+	require.NoError(t, err1, "first upgrade")
+	require.NoError(t, err2, "second upgrade")
+	require.True(t, daemonclient.IsRunning(sockPath), "no daemon after two upgrades")
 }
 
 // TestUpgradeStaleSocket tests upgrade when socket exists but daemon is not running
@@ -397,9 +383,4 @@ func TestUpgradeVersionCheck(t *testing.T) {
 	}
 
 	t.Log("Upgrade correctly detected matching versions (no-op)")
-}
-
-// Helper function to check if a string contains a substring
-func stringContains(s, substr string) bool {
-	return strings.Contains(s, substr)
 }

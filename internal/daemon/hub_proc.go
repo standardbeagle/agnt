@@ -120,7 +120,7 @@ func (d *Daemon) hubHandleProcStatus(ctx context.Context, conn *hubpkg.Connectio
 
 	// Surface the last known death record so a simple status call
 	// reveals "never started" vs "died at T with code C".
-	if info, ok := d.processExitInfo.Get(processID); ok {
+	if info, ok := d.processExitInfo.Get(proc.ID, proc.ProjectPath); ok {
 		exitInfoToResponse(resp, info)
 	}
 
@@ -610,7 +610,7 @@ func (d *Daemon) hubHandleProcList(ctx context.Context, conn *hubpkg.Connection,
 		}
 		// Surface death records inline so proc list shows dead processes
 		// at a glance.
-		if info, ok := d.processExitInfo.Get(p.ID); ok {
+		if info, ok := d.processExitInfo.Get(p.ID, p.ProjectPath); ok {
 			exitInfoToResponse(entry, info)
 		}
 		// Check for rogue process using the same port
@@ -719,7 +719,7 @@ func (d *Daemon) hubHandleProcRestart(ctx context.Context, conn *hubpkg.Connecti
 
 	// Check if process is in a restartable state
 	state := proc.State().String()
-	if state != "running" && state != "stopped" && state != "failed" {
+	if state != "running" && state != "stopping" && state != "stopped" && state != "failed" {
 		return conn.WriteErr(hubproto.ErrInvalidState, fmt.Sprintf("process %q is in state %s, cannot restart", processID, state))
 	}
 
@@ -839,13 +839,18 @@ func (d *Daemon) restartProcess(ctx context.Context, proc *goprocess.ManagedProc
 	if seams.Enabled {
 		seams.At("proc.restart.stopping")
 	}
-	// Stop the process if running
-	if proc.State().String() == "running" {
+	// Stop the process if running. One that another stop is ending still runs
+	// too: StopProcess waits for it, under the other stop's time limit.
+	if state := proc.State(); state == goprocess.StateRunning || state == goprocess.StateStopping {
 		// Mark this stop as daemon-initiated so the health.OutageClassifier
 		// treats the upcoming outage as a Rebuild rather than a Crash.
 		d.healthTracker.MarkDaemonInitiatedStop(processID)
-		stopCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
+		stopCtx := ctx
+		if state == goprocess.StateRunning {
+			var cancel context.CancelFunc
+			stopCtx, cancel = context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+		}
 		if err := pm.StopProcess(stopCtx, proc); err != nil {
 			debug.Warn("daemon", "error stopping process %s: %v", processID, err)
 			d.recordStartupEntry(processID, "", "warning", "stop_failed",
@@ -853,8 +858,12 @@ func (d *Daemon) restartProcess(ctx context.Context, proc *goprocess.ManagedProc
 			// A process that is still running was not stopped: dropping it from
 			// the registry and launching a second copy would orphan it, holding
 			// its port, with nothing tracking it. Leave it as it was.
-			if proc.State().String() == "running" {
-				restoreAutoRestart()
+			if !proc.IsDone() {
+				// Not for one that is already being ended, by this stop or by
+				// another: relaunching it would undo that stop.
+				if proc.State() != goprocess.StateStopping {
+					restoreAutoRestart()
+				}
 				return nil, fmt.Errorf("restart aborted: process %s is still running after a failed stop: %w", processID, err)
 			}
 		}
