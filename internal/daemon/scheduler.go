@@ -603,8 +603,8 @@ func (s *Scheduler) requeue(task *ScheduledTask) {
 		return
 	}
 	s.persistTask(task)
-	if task.Status() == TaskStatusCancelled {
-		// Cancelled between the two: the save above put it back.
+	if status := task.Status(); status != TaskStatusPending && status != TaskStatusDelivering {
+		// Cancelled or delivered between the two: the save above put it back.
 		s.removeTaskFromStorage(task)
 	}
 }
