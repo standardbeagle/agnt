@@ -67,12 +67,45 @@ func ResolveRealBinary(cmd string, env []string) string {
 // and each command it then launched would find its own shim, which asks the
 // daemon to launch the command again.
 func DropFromProcessPATH() error {
-	dirs := filepath.SplitList(os.Getenv("PATH"))
-	kept := slices.DeleteFunc(slices.Clone(dirs), isShimDir)
-	if len(kept) == len(dirs) {
+	path, changed := withoutShimDirs(os.Getenv("PATH"))
+	if !changed {
 		return nil
 	}
-	return os.Setenv("PATH", strings.Join(kept, string(os.PathListSeparator)))
+	return os.Setenv("PATH", path)
+}
+
+// DropFromEnv is DropFromProcessPATH for the environment of a command the
+// daemon launches. A client sends its own environment along, and in a managed
+// shell that PATH has the shims first: the command would be found on the
+// daemon's PATH, but what it starts itself would hit them.
+func DropFromEnv(env []string) []string {
+	out := slices.Clone(env)
+	for i := range out {
+		if pathEnvIndex(out[i:i+1]) != 0 {
+			continue
+		}
+		name, value, _ := strings.Cut(out[i], "=")
+		if path, changed := withoutShimDirs(value); changed {
+			out[i] = name + "=" + path
+		}
+	}
+	return out
+}
+
+// withoutShimDirs returns path without its shim bin dirs, and whether it had any.
+func withoutShimDirs(path string) (string, bool) {
+	dirs := filepath.SplitList(path)
+	kept := slices.DeleteFunc(slices.Clone(dirs), isShimDir)
+	if len(kept) == len(dirs) {
+		return path, false
+	}
+	sep := string(os.PathListSeparator)
+	for i, dir := range kept {
+		if strings.Contains(dir, sep) { // SplitList took its quotes (Windows)
+			kept[i] = `"` + dir + `"`
+		}
+	}
+	return strings.Join(kept, sep), true
 }
 
 // isShimDir reports whether dir is an agnt shim bin dir (…/.agnt/bin).

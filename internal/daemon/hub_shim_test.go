@@ -424,6 +424,17 @@ func TestRouteShim_ReroutedCommandTheDaemonCannotFindIsAnError(t *testing.T) {
 	assert.NotEmpty(t, resp.Message)
 }
 
+// A client in a managed shell sends its PATH, shims first, with the command.
+func TestLaunchEnvironDropsTheClientsShims(t *testing.T) {
+	t.Parallel()
+	d := shimTestDaemon(t)
+	project, tools := t.TempDir(), t.TempDir()
+	sep := string(os.PathListSeparator)
+	env := d.launchEnviron(project, "", []string{"PATH=" + shims.BinDir(project) + sep + tools})
+	// Only this value: a failure message must never print the environment.
+	assert.Equal(t, tools, envMap(env)["PATH"])
+}
+
 // TestShimExecProtocolRoundTrip exercises the full socket path: client
 // ShimExec → hub SHIM EXEC handler → JSON response.
 func TestShimExecProtocolRoundTrip(t *testing.T) {
