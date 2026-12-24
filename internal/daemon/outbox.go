@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"maps"
@@ -42,12 +43,22 @@ func (o *projectOutbox) close() {
 //
 // Messages already caught survive a port change.
 func (d *Daemon) applyOutbox(projectPath string, cfg *config.AgntConfig) (changed bool) {
+	return d.applyOutboxCtx(context.Background(), projectPath, cfg)
+}
+
+// applyOutboxCtx is applyOutbox for work that can be called off: an autostart
+// whose session has left. The check is made under the lock that retireOutbox
+// takes, so an outbox started for a session that is gone cannot outlive it.
+func (d *Daemon) applyOutboxCtx(ctx context.Context, projectPath string, cfg *config.AgntConfig) (changed bool) {
 	projectPath = normalizePath(projectPath)
 	if projectPath == "" || cfg == nil {
 		return false
 	}
 	d.outboxMu.Lock()
 	defer d.outboxMu.Unlock()
+	if ctx.Err() != nil {
+		return false
+	}
 	prev := d.outboxes[projectPath]
 	if !cfg.Outbox.IsEnabled() || d.isShuttingDown() {
 		if prev != nil {

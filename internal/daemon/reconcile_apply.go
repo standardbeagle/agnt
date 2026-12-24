@@ -149,17 +149,12 @@ func (d *Daemon) ReconcileProjectConfig(ctx context.Context, projectPath string)
 		if !ok || !stopProxies[value.(configuredProxy).name] {
 			continue
 		}
-		if err := d.proxym.Stop(ctx, p.ID); err != nil {
+		if seams.Enabled {
+			seams.At("reconcile.proxies.stop")
+		}
+		if err := d.stopOutdatedProxy(ctx, p, desiredProxies[value.(configuredProxy).name]); err != nil {
 			log.Warn("", "reconcile_proxy_stop_failed", fmt.Sprintf("stop proxy %s: %v", p.ID, err))
 			applyErrs = append(applyErrs, fmt.Sprintf("stop proxy %s: %v", p.ID, err))
-			if _, registered := d.exactProxy(p.ID); registered {
-				continue
-			}
-		}
-		d.retireIncidentProxyOwner(p.ID)
-		d.unpersistProxy(p.ID)
-		if d.proxyEntries != nil {
-			d.proxyEntries.Remove(projectPath, value.(configuredProxy).name)
 		}
 	}
 	// Retire proxy associations first, before script-stop events can try to
@@ -201,6 +196,24 @@ func (d *Daemon) ReconcileProjectConfig(ctx context.Context, projectPath string)
 		return plan, fmt.Errorf("config reconcile: %s", strings.Join(applyErrs, "; "))
 	}
 	return plan, nil
+}
+
+// stopOutdatedProxy stops listed, a proxy the reload found with an old config,
+// or what runs under its id by now: a PROXY RESTART brings the old config back.
+// A proxy that already has the wanted config is kept, and so is one without a
+// snapshot: it was started by hand, or by the fallback-port check, which
+// compares it with the config itself.
+func (d *Daemon) stopOutdatedProxy(ctx context.Context, listed *proxy.ProxyServer, want string) error {
+	unlock := d.resourceOps.lock("proxy:" + listed.ID)
+	defer unlock()
+	if now, ok := d.exactProxy(listed.ID); ok && now != listed {
+		snapshot, known := d.proxyConfigs.Load(listed.ID)
+		if !known || snapshot.(configuredProxy).signature == want {
+			return nil
+		}
+		listed = now
+	}
+	return d.stopExactProxy(ctx, listed)
 }
 
 // applyAuthBreakoutProject re-applies the top-level auth-breakout block to

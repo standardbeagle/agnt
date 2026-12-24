@@ -71,6 +71,16 @@ func (d *Daemon) visibleSessionHost(conn *hubpkg.Connection, id string) (*sessio
 	return s, true
 }
 
+// sessionHostRuns reports whether a session-host session of the project runs
+// under id. Classic session codes and session-host ids can be equal.
+func (d *Daemon) sessionHostRuns(projectPath, id string) bool {
+	if d.sessionHosts == nil {
+		return false
+	}
+	s, ok := d.sessionHosts.Get(id)
+	return ok && s.Status() == sessionhost.StatusRunning && normalizePath(s.ProjectPath) == normalizePath(projectPath)
+}
+
 func (d *Daemon) hubHandleSessionHostNotice(conn *hubpkg.Connection, cmd *hubproto.Command) error {
 	payload, err := unmarshalCommand[sessionHostNoticePayload](cmd)
 	if err != nil || payload.SessionName == "" || payload.Message == "" {
@@ -298,29 +308,39 @@ func (d *Daemon) hubHandleSessionHostKill(conn *hubpkg.Connection, cmd *hubproto
 	// the exact-identity form to match the classic retirement path
 	// (finalizeSessionRetirement). The gate serializes lifecycle mutations on
 	// this code, and the exact form guards the Get-to-delete window so a change
-	// that lands between the Get and the delete cannot be clobbered. A cross-kind
-	// collision on this id is reachable (the ids come from two independent
-	// counters over a user-supplied name), but a classic REGISTER cannot hold or
-	// replace this entry because hubHandleSessionRegister's cross-kind guard
-	// (hub_session.go) rejects re-registering against a session-host owned code —
-	// so UnregisterExact here only ever removes our own entry. The pgid kill above
+	// that lands between the Get and the delete cannot be clobbered. A classic
+	// session can hold this id (the ids come from two independent counters over a
+	// user-supplied name), hence the kind check: its entry and its scheduled
+	// messages are not ours to end. The pgid kill above
 	// stays deliberately OUTSIDE the gate: it mutates
 	// no registry, and holding the gate across a SIGTERM→SIGKILL escalation (up to
 	// the grace period) would needlessly block a same-code reconnect. Only the
 	// registry mutation is gated — the narrowest possible scope, and no gated call
 	// here re-enters this code's gate, so there is no deadlock.
+	classicHoldsID := false
 	func() {
 		unlock := d.sessionLifecycle.lock(id)
 		defer unlock()
-		if entry, ok := d.sessionRegistry.Get(id); ok {
-			d.sessionRegistry.UnregisterExact(id, entry)
+		entry, ok := d.sessionRegistry.Get(id)
+		if ok && entry.Kind != SessionKindSessionHost {
+			classicHoldsID = normalizePath(entry.ProjectPath) == normalizePath(s.ProjectPath)
+			return
+		}
+		if ok && d.sessionRegistry.UnregisterExact(id, entry) && d.scheduler != nil {
+			// As in finalizeSessionState: a later session under this id must
+			// not get this one's messages.
+			d.scheduler.CancelSession(id)
 		}
 	}()
 
 	// Detach the killed session from the project's shim manifest entry and
 	// drop the bin dir when no session (classic or session-host) remains.
-	// Runs for EVERY kill, not just the last — see releaseProjectShims.
-	d.releaseProjectShims(s.ProjectPath, id)
+	// Runs for EVERY kill, not just the last — see releaseProjectShims. The
+	// manifest knows sessions by id alone, so with a classic session of the
+	// project under this id the entry is that session's to release.
+	if !classicHoldsID {
+		d.releaseProjectShims(s.ProjectPath, id)
+	}
 
 	return conn.WriteOK(fmt.Sprintf("session-host session %s killed", id))
 }

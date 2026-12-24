@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/url"
@@ -518,7 +519,10 @@ func sameProxyTarget(target *url.URL, detected string) bool {
 //  2. Creates a proxy targeting http://localhost:<fallback-port> using the
 //     same proxy-id scheme as handleExplicitStart (makeProcessID), and logs
 //     startup_proxy_fallback_used on success or startup_proxy_fallback_failed
-//     on failure.
+//     on failure. A config reload may have changed or removed the proxy since
+//     the check was scheduled, so the config is read again: when it no longer
+//     asks for this fallback, startup_proxy_fallback_skipped_config_changed is
+//     logged and nothing is created.
 //
 // Both success and failure entries flow through startupErrorStore so the
 // decision is visible via get_incidents and the overlay — no silent drops.
@@ -604,7 +608,28 @@ func (d *Daemon) handleFallbackPortCheck(event ProxyEvent) {
 		}
 	}
 
-	// No proxy exists — create one targeting the fallback port.
+	// No proxy exists. event.Config is as old as the check's delay, so take the
+	// proxy from the config of now.
+	agntConfig, err := d.loadExecutionConfig(d.ctx, event.Path)
+	if err != nil {
+		debug.Warn("daemon", "Fallback check for proxy %s: failed to load agnt config for %s: %v", event.ProxyName, event.Path, err)
+		d.recordStartupEntry(event.ScriptID, event.ProxyName, "warning", "startup_proxy_fallback_failed",
+			fmt.Sprintf("fallback-port check for proxy %s: failed to load agnt config for %s: %v", event.ProxyName, event.Path, err), 0)
+		return
+	}
+	current := agntConfig.Proxies[event.ProxyName]
+	if current == nil || current.Script != event.Config.Script || current.FallbackPort <= 0 {
+		debug.Log("daemon", "Fallback check for proxy %s: the config no longer declares it for script %s, skipping", event.ProxyName, event.Config.Script)
+		d.recordStartupEntry(event.ScriptID, event.ProxyName, "info", "startup_proxy_fallback_skipped_config_changed",
+			fmt.Sprintf("fallback-port check for proxy %s: the config no longer has a fallback-port for it on script %s, no fallback proxy created", event.ProxyName, event.Config.Script), 0)
+		return
+	}
+	event.Config = current
+	if seams.Enabled {
+		seams.At("proxy.events.fallback.current")
+	}
+
+	// Create the proxy, targeting the fallback port.
 	targetURL := config.LocalHTTPURL(event.Config.Host, event.Config.FallbackPort)
 
 	proxyServerConfig := buildProxyServerConfig(fallbackProxyID, targetURL, event.Path, event.Config)
@@ -621,9 +646,44 @@ func (d *Daemon) handleFallbackPortCheck(event ProxyEvent) {
 	d.inheritProxyOwner(server.ID, event.ScriptID, nil)
 	d.wireCreatedProxy(server, event.Config, FallbackPortCheck, event.ScriptID)
 
+	// A reload that listed the project's proxies before this one was registered
+	// left it alone. Its config was on disk by then, so reading again shows it;
+	// a reload after this read finds the proxy itself.
+	if d.proxyConfigChanged(event.Path, event.ProxyName, event.Config) {
+		debug.Log("daemon", "Fallback proxy %s: its config changed while it was created, checking again", fallbackProxyID)
+		if err := d.stopExactProxy(d.ctx, server); err != nil {
+			d.recordStartupEntry(event.ScriptID, event.ProxyName, "warning", "proxy_stop_failed",
+				fmt.Sprintf("dropping proxy %s: its shutdown failed: %v", server.ID, err), 0)
+		}
+		d.handleFallbackPortCheck(event)
+		return
+	}
+
 	d.recordStartupEntry(event.ScriptID, event.ProxyName, "info", "startup_proxy_fallback_used",
 		fmt.Sprintf("created fallback proxy %s for script %s targeting %s", event.ProxyName, event.Config.Script, targetURL), event.Config.FallbackPort)
 	debug.Log("daemon", "Created fallback proxy %s targeting %s (script %s)", fallbackProxyID, targetURL, event.Config.Script)
+}
+
+// proxyConfigChanged reports whether the project's config now declares proxy
+// name differently from used, or not at all. A config that cannot be loaded or
+// is not approved is no change: a reload does not apply it either.
+func (d *Daemon) proxyConfigChanged(projectPath, name string, used *config.ProxyConfig) bool {
+	cfg, err := d.loadExecutionConfig(d.ctx, projectPath)
+	return err == nil && proxySignature(cfg.Proxies[name]) != proxySignature(used)
+}
+
+// stopExactProxy stops server and forgets it, never a proxy created meanwhile
+// under the same id. The bookkeeping goes by id, so it stays when another proxy
+// has it by then. It goes last: events of the stop still need the proxy's
+// project and owner.
+func (d *Daemon) stopExactProxy(ctx context.Context, server *proxy.ProxyServer) error {
+	err := d.proxym.StopServer(ctx, server)
+	if now, ok := d.exactProxy(server.ID); !ok || now == server {
+		d.retireIncidentProxyOwner(server.ID)
+		d.retireExplicitProxyEntry(server.Path, server.ID)
+		d.unpersistProxy(server.ID)
+	}
+	return err
 }
 
 // processKnownStopped reports whether the ProcessManager holds processID in a

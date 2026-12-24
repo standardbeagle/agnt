@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/daemonclient"
 	"github.com/standardbeagle/agnt/internal/proxy"
 	"github.com/standardbeagle/agnt/internal/scope"
@@ -474,7 +475,7 @@ func TestRaceProjectStopsDuringAutoRestartLaunch(t *testing.T) {
 				// The stop was marked as planned before the relaunch finished,
 				// so the process it then killed was reported as a crash.
 				wait.Until(t, "the killed process to be recorded as stopped", func() bool {
-					info, ok := d.processExitInfo.Get(id)
+					info, ok := d.processExitInfo.Get(id, path)
 					return ok && info.Reason == "stopped"
 				})
 			}
@@ -600,6 +601,136 @@ func TestRaceScriptStopKeepsTheReplacementsProxyLinked(t *testing.T) {
 	}
 }
 
+// The config is reloaded between the fallback check's read of it and the
+// creation of the proxy: the reload finds no proxy to replace.
+func TestRaceFallbackCheckSeesAReloadDuringCreation(t *testing.T) {
+	for _, tc := range []struct{ name, reloaded, target string }{
+		{"proxy removed", "scripts {\n    dev {\n        run \"true\"\n    }\n}\n", ""},
+		{"fallback-port changed", "proxies {\n    web {\n        script \"dev\"\n        fallback-port 18092\n    }\n}\n", "http://localhost:18092"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := raceWorldFor(t)
+			defer w.close()
+			d := newDriverDaemon(w, DaemonConfig{})
+			d.fallbackCheckDelay = time.Hour // the reload's own check must not fire during the test
+			dir := normalizePath(t.TempDir())
+			writeFallbackConfig(t, dir, "web", "dev", 18091)
+
+			seams.Arm("proxy.events.fallback.current", 1)
+			d.proxyEvents <- ProxyEvent{
+				Type: FallbackPortCheck, ScriptID: makeProcessID(dir, "dev"), ProxyName: "web", Path: dir,
+				Config: &config.ProxyConfig{Script: "dev", FallbackPort: 18091},
+			}
+			check, err := seams.Expect(nil, "proxy.events.fallback.current", settleWindow)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeConfig(t, dir, tc.reloaded)
+			if _, err := d.ReconcileProjectConfig(t.Context(), dir); err != nil {
+				t.Fatal(err)
+			}
+			check.Release()
+			drainProxyEvents(t, d)
+
+			target := ""
+			if p, ok := d.exactProxy(makeProcessID(dir, "web")); ok {
+				target = p.Stats().TargetURL
+			}
+			if target != tc.target {
+				t.Errorf("fallback proxy targets %q, want %q", target, tc.target)
+			}
+			want := 0
+			if tc.target != "" {
+				want = 1
+			}
+			if ids := scriptProxyIDs(d, makeProcessID(dir, "dev")); len(ids) != want {
+				t.Errorf("linked proxies %v, want %d", ids, want)
+			}
+		})
+	}
+}
+
+// The reload is about to stop a proxy when another takes its id. One that has
+// the new config must stay, one restarted with the old config must go.
+func TestRaceReloadStopsTheOutdatedProxyOnly(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		replace func(t *testing.T, d *Daemon, old *proxy.ProxyServer, check ProxyEvent)
+		target  string
+	}{
+		{"replaced by the fallback check", func(t *testing.T, d *Daemon, old *proxy.ProxyServer, check ProxyEvent) {
+			if err := d.stopExactProxy(d.ctx, old); err != nil {
+				t.Error(err)
+			}
+			d.proxyEvents <- check
+			drainProxyEvents(t, d)
+		}, "http://localhost:18092"},
+		{"restarted with the old config", func(t *testing.T, d *Daemon, old *proxy.ProxyServer, _ ProxyEvent) {
+			cfg := proxy.ProxyConfig{ID: old.ID, TargetURL: "http://localhost:18091", ListenPort: -1, Path: old.Path}
+			if _, err := d.proxym.Replace(d.ctx, old, cfg, nil); err != nil {
+				t.Error(err)
+			}
+		}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := raceWorldFor(t)
+			defer w.close()
+			d := newDriverDaemon(w, DaemonConfig{})
+			d.fallbackCheckDelay = time.Hour // the reload's own check must not fire during the test
+			dir := normalizePath(t.TempDir())
+			scriptID, id := makeProcessID(dir, "dev"), makeProcessID(dir, "web")
+			check := ProxyEvent{
+				Type: FallbackPortCheck, ScriptID: scriptID, ProxyName: "web", Path: dir,
+				Config: &config.ProxyConfig{Script: "dev", FallbackPort: 18091},
+			}
+			writeFallbackConfig(t, dir, "web", "dev", 18091)
+			d.proxyEvents <- check
+			drainProxyEvents(t, d)
+			old, ok := d.exactProxy(id)
+			if !ok {
+				t.Fatal("no fallback proxy")
+			}
+
+			writeFallbackConfig(t, dir, "web", "dev", 18092)
+			seams.Arm("reconcile.proxies.stop", 1)
+			reloaded := make(chan error, 1)
+			go func() {
+				_, err := d.ReconcileProjectConfig(context.Background(), dir)
+				reloaded <- err
+			}()
+			reload, err := seams.Expect(nil, "reconcile.proxies.stop", settleWindow)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.replace(t, d, old, check)
+			reload.Release()
+			select {
+			case err := <-reloaded:
+				if err != nil {
+					t.Errorf("reload: %v", err)
+				}
+			case <-time.After(settleWindow):
+				t.Fatal("the reload did not finish")
+			}
+
+			target, want := "", 0
+			if p, ok := d.exactProxy(id); ok {
+				target = p.Stats().TargetURL
+			}
+			if target != tc.target {
+				t.Errorf("proxy targets %q, want %q", target, tc.target)
+			}
+			if tc.target != "" {
+				want = 1
+			}
+			_, known := d.proxyConfigs.Load(id)
+			if ids := scriptProxyIDs(d, scriptID); known != (want == 1) || len(ids) != want {
+				t.Errorf("config known: %v, linked proxies %v, want %d", known, ids, want)
+			}
+		})
+	}
+}
+
 // drainProxyEvents returns once the proxy event loop has handled everything queued so far.
 func drainProxyEvents(t *testing.T, d *Daemon) {
 	t.Helper()
@@ -609,5 +740,39 @@ func drainProxyEvents(t *testing.T, d *Daemon) {
 	case <-handled:
 	case <-time.After(settleWindow):
 		t.Fatal("the proxy event loop did not handle its queue")
+	}
+}
+
+// proxy-reap-race: a session of the project registers after the reap of a restored proxy found none and
+// before it stops the proxy. Without the project gate the session registered, and then lost the proxy.
+func TestRaceProxyReapAgainstReturningSession(t *testing.T) {
+	w := raceWorldFor(t)
+	defer w.close()
+	d := newDriverDaemon(w, DaemonConfig{EnableStatePersistence: true, StatePath: filepath.Join(w.root, "state.json")})
+	path, err := restoredProxy(w, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := raceClient(t, w)
+	armAll("proxy.reap.decided")
+	reap := newActor("reap", func() any { d.reapUnclaimed(map[string]string{"web": path}); return nil })
+	w.actors["reap"] = reap
+	mustAdvance(t, reap, "proxy.reap.decided")
+
+	join := newActor("join", func() any {
+		_, err := client.SessionRegister("s1", "", path, "sh", nil)
+		return err
+	})
+	w.actors["join"] = join
+	joinedFirst := tryAdvance(join, "end") == nil
+	mustAdvance(t, reap, "end")
+	if !joinedFirst {
+		mustAdvance(t, join, "end")
+	}
+	if err, _ := join.result.(error); err != nil {
+		t.Fatalf("SESSION REGISTER: %v", err)
+	}
+	if _, running := d.exactProxy("web"); joinedFirst && !running {
+		t.Error("the session registered and its project's proxy was then reaped as unclaimed")
 	}
 }
