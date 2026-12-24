@@ -355,11 +355,11 @@ type Daemon struct {
 	// untrustedReported dedupes the config_untrusted startup-log entry: shims
 	// and hooks hit the check per command, and the log is a shared ring.
 	untrustedReported sync.Map // project path -> message
-	// restartPending marks processes that restartProcess (PROC RESTART /
-	// RESTART-ALL) is stopping in order to relaunch. The exit watcher reads it
-	// so the old lifetime's exit does not tear down the script's proxies.
-	// Written and deleted by restartProcess only; not user-visible.
-	restartPending sync.Map // processID -> struct{}
+	// restartPending counts the restarts under way per process id, so that a
+	// stop which is half of one does not tear down the script's proxies.
+	// Written by expectRestart only; not user-visible.
+	restartPendingMu sync.Mutex
+	restartPending   map[string]int
 	// plannedStops marks the exact process a live config edit is stopping. The
 	// exit watcher consumes it and records the exit as "stopped": agnt killing
 	// it is no crash to report to the AI. Keyed by instance, not ID, so a crash

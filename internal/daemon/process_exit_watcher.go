@@ -364,7 +364,10 @@ func (d *Daemon) watchProcessExit(proc *goprocess.ManagedProcess) {
 // restartWillFollow reports whether a process's exit is about to be followed
 // by a relaunch under the same ID, so its proxies should be kept.
 func (d *Daemon) restartWillFollow(processID string) bool {
-	if _, ok := d.restartPending.Load(processID); ok {
+	d.restartPendingMu.Lock()
+	pending := d.restartPending[processID] > 0
+	d.restartPendingMu.Unlock()
+	if pending {
 		return true
 	}
 	return d.autoRestarter != nil && d.autoRestarter.IsRegistered(processID)
@@ -372,11 +375,21 @@ func (d *Daemon) restartWillFollow(processID string) bool {
 
 // expectRestart marks a process that the caller is about to stop and start
 // again, so the stop keeps its proxies. Call the returned function when the
-// start is over: with no process running then, the proxies go.
+// start is over: with no process running and no other restart under way then,
+// the proxies go.
 func (d *Daemon) expectRestart(processID, projectPath string) (over func()) {
-	d.restartPending.Store(processID, struct{}{})
+	d.restartPendingMu.Lock()
+	if d.restartPending == nil {
+		d.restartPending = make(map[string]int)
+	}
+	d.restartPending[processID]++
+	d.restartPendingMu.Unlock()
 	return func() {
-		d.restartPending.Delete(processID)
+		d.restartPendingMu.Lock()
+		if d.restartPending[processID]--; d.restartPending[processID] == 0 {
+			delete(d.restartPending, processID)
+		}
+		d.restartPendingMu.Unlock()
 		if proc, err := d.hub.ProcessManager().GetByPath(processID, projectPath); err == nil && !proc.IsDone() {
 			return
 		}

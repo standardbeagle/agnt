@@ -766,10 +766,9 @@ func (d *Daemon) restartProcess(ctx context.Context, proc *goprocess.ManagedProc
 	processID := proc.ID
 
 	// The old lifetime's exit is part of this restart: keep the exit watcher
-	// from tearing down the script's proxies. A failed relaunch tears them
-	// down below instead.
-	d.restartPending.Store(processID, struct{}{})
-	defer d.restartPending.Delete(processID)
+	// from tearing down the script's proxies. They go at the end if nothing
+	// replaced the stopped process.
+	defer d.expectRestart(processID, proc.ProjectPath)()
 
 	// Capture config before stopping. proc.Env is the env after secret
 	// injection; relaunching from it would replay deleted secrets and append a
@@ -878,9 +877,6 @@ func (d *Daemon) restartProcess(ctx context.Context, proc *goprocess.ManagedProc
 	if startupErr != nil {
 		d.readySignaler.SignalFailed(processID, startupErr)
 		d.retireIncidentProcessOwner(processID)
-		// Nothing replaced the stopped process, so its proxies front a dead
-		// upstream.
-		d.emitScriptExited(processID)
 		return nil, startupErr
 	}
 	d.armReadiness(processID, expectedPorts)
