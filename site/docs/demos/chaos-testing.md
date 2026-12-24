@@ -36,7 +36,7 @@ assistant built, agnt's chaos mode adds an `http_error` rule that fails every
 `/api/telemetry` call with a 500. agnt's chaos HUD reads *Injecting · 500 on
 /api/telemetry*.
 
-**The lie (0:15).** The data is frozen, but the pill still says LIVE and the
+**The lie (0:14).** The data is frozen, but the pill still says LIVE and the
 stamp ticks every second. Labels mark what is wrong and what it should say.
 
 **The swallowed error (0:21).** The Chaos panel's *Detect swallowed errors*
@@ -45,7 +45,7 @@ failure draws no error from the page within 2s. Its card says what failed
 before it names the detector: *"An injected request failed. The page showed no
 error."*
 
-**The handoff (0:28).** Claude's session is pushed the incident into agnt's incident inbox and pulls it with
+**The handoff (0:27).** Claude's session is pushed the incident into agnt's incident inbox and pulls it with
 `agnt incidents read` (the CLI form of `get_incidents`). The card's stepper
 lights *Received*. The AI reads the code: an empty `catch`, and an "updated"
 stamp written whether the fetch worked or not.

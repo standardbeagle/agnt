@@ -25,7 +25,7 @@ that is already built, use [sketch mode](/demos/sketch-build).
   poster="/img/wireframe-board-poster.webp"
   label="Demo: a bike shop has no website, only an empty page. From agnt's Tools menu the design board opens full screen, the Landing page template is named Tern Cycles and gets its own headline, a map is added and dragged up under the picture, and the board is viewed at phone, tablet and desktop widths. Send to AI writes the request, Claude builds the landing page, and its columns match the board at 375, 768 and 1280 pixels." />
 
-*Narrated, 1:16. Tern Cycles is a small bike hire page made for the film.*
+*Narrated, 1:15. Tern Cycles is a small bike hire page made for the film.*
 
 **At a glance**
 

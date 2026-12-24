@@ -20,7 +20,7 @@ source, re-check, then lock the fix in with tests that prove they catch the bug.
   captions="/video/debug-to-e2e.vtt"
   label="Narrated demo: the Incidents drawer opens mid-page and map pins ignore clicks. The user reports it in agnt's panel; the AI diagnoses a transform trapping the fixed drawer and a fade layer covering the pins, makes three edits, re-checks to zero, and writes two Playwright tests that fail on the original code and pass on the fix." />
 
-*Narrated, with captions, 1:07.*
+*Narrated, with captions, 1:06.*
 
 **At a glance**
 

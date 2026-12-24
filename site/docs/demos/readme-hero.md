@@ -36,11 +36,11 @@ an invisible overlay blocks 9 map pins (`click-interception`), a transform on
 `<main>` traps the panel (`containing-block-trap`), and 4 `z-index` rules
 have no effect (`ineffective-zindex`).
 
-**Fix, then check again (0:28).** Claude moves the panel out of `<main>`,
+**Fix, then check again (0:27).** Claude moves the panel out of `<main>`,
 gives the overlay `pointer-events: none` and drops the dead `z-index`. agnt
 runs the same check on the reloaded page: 0.
 
-**The same clicks (0:34).** The pin opens its site card, and the panel opens
+**The same clicks (0:33).** The pin opens its site card, and the panel opens
 at the right edge.
 
 <MadeWithAgnt demo="readme-hero">

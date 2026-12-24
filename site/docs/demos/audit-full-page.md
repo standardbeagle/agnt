@@ -19,7 +19,7 @@ AI knows where to start.
   poster="/img/audit-full-page-poster.webp"
   label="Demo: a bike hire booking page looks ready. In agnt's panel, the Audit menu opens and Full Page Audit runs eight audits: the grade is C, 71 out of 100. Sent to Claude, the report lists accessibility at 28, security at 59, SEO at 61 and API calls at 64. Claude fixes them in that order, reloads, and the same audit gives an A, 99 out of 100." />
 
-*Narrated, 1:09. The app is a small booking page made for the film.*
+*Narrated, 1:08. The app is a small booking page made for the film.*
 
 **At a glance**
 
@@ -29,7 +29,7 @@ AI knows where to start.
 
 ## What happens
 
-**One button (0:05).** The panel opens on the page. Tools, Audit, Full Page
+**One button (0:04).** The panel opens on the page. Tools, Audit, Full Page
 Audit. The result attaches to the message box, and Send passes the grade and
 the weakest area to your AI.
 

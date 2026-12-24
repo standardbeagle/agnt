@@ -19,7 +19,7 @@ the page, and it doesn't replace a full security test.
   poster="/img/audit-security-poster.webp"
   label="Demo: on a coffee roaster's order page, a customer types an HTML Refund button into a delivery note and sends it. The order desk draws it as a working button. agnt's security audit grades the desk F and names the issues: an exposed payment key, a discount formula run with eval, a sign-in token in browser storage, a message listener with no origin check, and the note written into the page as HTML, which is stored cross-site scripting. Claude fixes them and adds validation to the form and the API. The same payload is then refused by the form before sending, rejected by the API with a 400, and the note stored earlier is shown as plain text. The same audit gives an A, with one warning left about framing." />
 
-*Narrated, 1:30. The app is a small order desk made for the film.*
+*Narrated, 1:28. The app is a small order desk made for the film.*
 
 **At a glance**
 

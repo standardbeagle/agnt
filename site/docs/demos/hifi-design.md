@@ -19,7 +19,7 @@ project, so you can also ask your coding assistant to change it.
   poster="/img/hifi-design-poster.webp"
   label="Demo: on agnt's design board a saved wireframe of a ferry timetable is switched to hi-fi. A harbour picture is uploaded, one crossing becomes a component with two copies, and a card is linked to the Seats page and clicked through in Play. The user asks Claude for navy and coral, the title on the picture and a stronger button, and the open board becomes a finished page." />
 
-*Narrated, 1:06. Skerry Line is a small ferry app made for the film.*
+*Narrated, 1:08. Skerry Line is a small ferry app made for the film.*
 
 **At a glance**
 

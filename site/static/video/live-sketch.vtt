@@ -1,77 +1,86 @@
 WEBVTT
 
-00:00:00.002 --> 00:00:02.618
-Your AI coding assistant is building this finance
+00:00:00.001 --> 00:00:01.293
+Your AI coding assistant
 
-00:00:02.618 --> 00:00:04.754
-app, and the Goals panel is still empty.
+00:00:01.293 --> 00:00:02.853
+is building this finance app,
 
-00:00:04.754 --> 00:00:06.729
+00:00:02.853 --> 00:00:04.737
+and the Goals panel is still empty.
+
+00:00:04.737 --> 00:00:06.728
 You could write a paragraph about it.
 
-00:00:07.029 --> 00:00:08.183
+00:00:07.028 --> 00:00:08.182
 Or just draw it.
 
-00:00:08.742 --> 00:00:10.505
+00:00:08.741 --> 00:00:10.515
 agnt wraps your AI coding tools,
 
-00:00:10.505 --> 00:00:13.149
-and gives them an augmented view of the browser.
+00:00:10.515 --> 00:00:12.289
+and gives them an augmented view
 
-00:00:13.149 --> 00:00:15.572
-Its sketch mode snaps each loop to a circle.
+00:00:12.289 --> 00:00:14.008
+of the browser. Its sketch mode
 
-00:00:15.572 --> 00:00:17.280
+00:00:14.008 --> 00:00:15.560
+snaps each loop to a circle.
+
+00:00:15.560 --> 00:00:17.279
 Then a note, in your own words.
 
-00:00:20.065 --> 00:00:22.273
+00:00:19.491 --> 00:00:21.699
 Done drops the sketch into agnt's panel.
 
-00:00:22.273 --> 00:00:24.261
+00:00:21.699 --> 00:00:23.687
 Add one line, and send it to Claude.
 
-00:00:24.819 --> 00:00:27.035
+00:00:24.248 --> 00:00:26.464
 It arrives as elements, not pixels:
 
-00:00:27.035 --> 00:00:28.871
+00:00:26.464 --> 00:00:28.300
 a row of three equal circles,
 
-00:00:28.871 --> 00:00:31.151
+00:00:28.300 --> 00:00:30.580
 your note, and what sits under them.
 
-00:00:31.151 --> 00:00:32.544
+00:00:30.580 --> 00:00:31.973
 The empty Goals panel.
 
-00:00:33.090 --> 00:00:35.131
+00:00:32.519 --> 00:00:34.560
 Claude reads the goals from the app's
 
-00:00:35.131 --> 00:00:36.565
+00:00:34.560 --> 00:00:35.994
 own API, and writes a ring
 
-00:00:36.565 --> 00:00:38.551
+00:00:35.994 --> 00:00:37.980
 for each one, sized to your circles.
 
-00:00:40.305 --> 00:00:42.206
+00:00:39.768 --> 00:00:41.669
 On reload, agnt ghosts your sketch
 
-00:00:42.206 --> 00:00:44.332
+00:00:41.669 --> 00:00:43.795
 over the page and checks every circle.
 
-00:00:44.332 --> 00:00:46.289
+00:00:43.795 --> 00:00:45.752
 Each ring landed where you drew it.
 
-00:00:46.814 --> 00:00:50.452
-Seventy-seven, seventy-five, thirty-five percent.
+00:00:46.275 --> 00:00:48.397
+Seventy-seven, seventy-five,
 
-00:00:50.702 --> 00:00:51.938
+00:00:48.397 --> 00:00:49.913
+thirty-five percent.
+
+00:00:50.163 --> 00:00:51.399
 From three circles.
 
-00:00:52.495 --> 00:00:53.173
+00:00:51.954 --> 00:00:52.632
 agnt.
 
-00:00:53.423 --> 00:00:54.472
+00:00:52.882 --> 00:00:53.931
 Don't describe it.
 
-00:00:54.816 --> 00:00:55.680
+00:00:54.250 --> 00:00:55.114
 Draw it.
 

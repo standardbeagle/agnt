@@ -1,92 +1,110 @@
 WEBVTT
 
-00:00:00.001 --> 00:00:01.509
+00:00:00.001 --> 00:00:01.523
 Your AI coding assistant built
 
-00:00:01.509 --> 00:00:03.672
-this power-grid dashboard. Click Incidents:
+00:00:01.523 --> 00:00:02.842
+this power-grid dashboard.
 
-00:00:03.672 --> 00:00:05.683
-the panel should open at the right edge.
+00:00:02.842 --> 00:00:04.161
+Click Incidents: the panel
+
+00:00:04.161 --> 00:00:05.683
+should open at the right edge.
 
 00:00:05.983 --> 00:00:07.357
 It opens mid-page.
 
-00:00:07.916 --> 00:00:10.707
-Click a site on the map: nothing. Not great.
+00:00:07.912 --> 00:00:09.470
+Click a site on the map:
 
-00:00:11.263 --> 00:00:13.004
+00:00:09.470 --> 00:00:10.703
+nothing. Not great.
+
+00:00:11.258 --> 00:00:12.999
 agnt wraps your AI coding tools,
 
-00:00:13.004 --> 00:00:14.746
+00:00:12.999 --> 00:00:14.741
 and gives them an augmented view
 
-00:00:14.746 --> 00:00:16.759
+00:00:14.741 --> 00:00:16.754
 of the browser and your build output.
 
-00:00:17.308 --> 00:00:18.702
+00:00:17.302 --> 00:00:18.696
 So say what's wrong right
 
-00:00:18.702 --> 00:00:20.319
+00:00:18.696 --> 00:00:20.313
 on the page, in agnt's panel.
 
-00:00:22.473 --> 00:00:24.377
+00:00:21.796 --> 00:00:23.700
 Claude reads it, and runs agnt's
 
-00:00:24.377 --> 00:00:26.518
+00:00:23.700 --> 00:00:25.841
 layout diagnostics on the live page.
 
-00:00:27.073 --> 00:00:27.832
+00:00:26.395 --> 00:00:27.168
 Two culprits.
 
-00:00:27.832 --> 00:00:30.636
-A transform on the main column traps the drawer.
+00:00:27.168 --> 00:00:28.537
+A transform on the main
 
-00:00:30.636 --> 00:00:33.498
-And an invisible fade layer eats every pin click.
+00:00:28.537 --> 00:00:29.964
+column traps the drawer.
 
-00:00:34.047 --> 00:00:36.989
-Three edits. Reload. The same check finds
+00:00:29.964 --> 00:00:31.214
+And an invisible fade
 
-00:00:37.239 --> 00:00:37.986
+00:00:31.214 --> 00:00:32.820
+layer eats every pin click.
+
+00:00:33.371 --> 00:00:34.842
+Three edits. Reload.
+
+00:00:34.842 --> 00:00:36.313
+The same check finds
+
+00:00:36.563 --> 00:00:37.310
 nothing.
 
-00:00:38.540 --> 00:00:40.321
+00:00:37.865 --> 00:00:39.646
 agnt's panel keeps the receipt.
 
-00:00:42.221 --> 00:00:43.948
+00:00:41.549 --> 00:00:43.276
 The drawer opens at the edge.
 
-00:00:43.948 --> 00:00:45.198
+00:00:43.276 --> 00:00:44.526
 The pins take clicks.
 
-00:00:45.747 --> 00:00:47.893
+00:00:45.077 --> 00:00:47.223
 But fixed today isn't fixed forever.
 
-00:00:47.893 --> 00:00:49.502
+00:00:47.223 --> 00:00:48.832
 So Claude writes two tests.
 
-00:00:50.062 --> 00:00:52.569
-On the old code, both fail, for the right reasons.
+00:00:49.400 --> 00:00:50.770
+On the old code, both fail,
 
-00:00:52.569 --> 00:00:54.223
+00:00:50.770 --> 00:00:51.886
+for the right reasons.
+
+00:00:51.886 --> 00:00:53.561
 That's how you know they're real.
 
-00:00:54.771 --> 00:00:56.543
+00:00:54.109 --> 00:00:55.881
 On the fix, both pass.
 
-00:00:56.543 --> 00:00:57.913
+00:00:55.881 --> 00:00:57.251
 Plain Playwright:
 
-00:00:57.913 --> 00:00:59.605
+00:00:57.251 --> 00:00:58.943
 CI doesn't need agnt.
 
-00:01:00.162 --> 00:01:00.875
+00:00:59.501 --> 00:01:00.214
 agnt.
 
-00:01:01.375 --> 00:01:02.981
+00:01:00.714 --> 00:01:02.320
 Give your AI the
 
-00:01:03.983 --> 00:01:04.696
+00:01:03.316 --> 00:01:04.029
 browser.
 

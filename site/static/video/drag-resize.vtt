@@ -1,80 +1,92 @@
 WEBVTT
 
-00:00:02.180 --> 00:00:03.788
+00:00:02.209 --> 00:00:03.817
 Your AI coding assistant built
 
-00:00:03.788 --> 00:00:05.342
+00:00:03.817 --> 00:00:05.371
 this game lobby on a desktop.
 
-00:00:05.642 --> 00:00:06.912
+00:00:05.671 --> 00:00:06.941
 Will it work on a phone?
 
-00:00:07.464 --> 00:00:09.365
+00:00:07.493 --> 00:00:09.406
 agnt wraps your AI coding tools,
 
-00:00:09.365 --> 00:00:12.215
-and gives them an augmented view of the browser.
+00:00:09.406 --> 00:00:11.021
+and gives them an augmented
 
-00:00:12.215 --> 00:00:14.532
+00:00:11.021 --> 00:00:12.217
+view of the browser.
+
+00:00:12.217 --> 00:00:14.548
 In agnt's responsive mode, don't guess.
 
-00:00:14.532 --> 00:00:16.373
+00:00:14.548 --> 00:00:16.402
 Grab the page's edge, and pull.
 
-00:00:16.926 --> 00:00:19.113
+00:00:16.952 --> 00:00:19.139
 It measures the live page as you drag.
 
-00:00:19.113 --> 00:00:21.703
-The hatched spill is what a phone can't show.
+00:00:19.139 --> 00:00:21.039
+The hatched spill is what a phone
 
-00:00:21.703 --> 00:00:23.200
-And that's a lot of spill.
+00:00:21.039 --> 00:00:23.226
+can't show. And that's a lot of spill.
 
-00:00:24.146 --> 00:00:28.678
-At 375 pixels, a phone, the page is still
+00:00:23.989 --> 00:00:26.595
+At 375 pixels, a phone,
 
-00:00:28.928 --> 00:00:31.969
+00:00:26.595 --> 00:00:28.521
+the page is still
+
+00:00:28.771 --> 00:00:31.812
 1140 wide. Six numbered causes,
 
-00:00:31.969 --> 00:00:34.912
+00:00:31.812 --> 00:00:34.755
 each with the pixels it costs.
 
-00:00:35.460 --> 00:00:37.111
+00:00:35.302 --> 00:00:36.953
 Each one comes with its fix.
 
-00:00:37.111 --> 00:00:38.584
+00:00:36.953 --> 00:00:38.426
 Preview it, and the spill
 
-00:00:38.584 --> 00:00:40.294
+00:00:38.426 --> 00:00:40.136
 shrinks by exactly that much.
 
-00:00:43.087 --> 00:00:45.205
-One click hands the whole report to Claude.
+00:00:40.695 --> 00:00:41.956
+One click hands the whole
 
-00:00:47.134 --> 00:00:49.739
-It reads widths and selectors, not a screenshot,
+00:00:41.956 --> 00:00:42.813
+report to Claude.
 
-00:00:49.739 --> 00:00:52.073
-and adds two breakpoints to the stylesheet.
+00:00:43.364 --> 00:00:45.010
+It reads widths and selectors,
 
-00:00:53.583 --> 00:00:56.780
+00:00:45.010 --> 00:00:46.657
+not a screenshot, and adds two
+
+00:00:46.657 --> 00:00:48.303
+breakpoints to the stylesheet.
+
+00:00:49.799 --> 00:00:52.996
 Recheck, at the same 375 pixels.
 
-00:00:57.329 --> 00:00:59.006
+00:00:53.541 --> 00:00:55.218
 Zero sideways scroll,
 
-00:00:59.006 --> 00:01:01.641
+00:00:55.218 --> 00:00:57.853
 checked against the 765 you sent.
 
-00:01:02.908 --> 00:01:05.397
+00:00:59.115 --> 00:01:01.604
 Drag again. It fits all the way.
 
-00:01:07.419 --> 00:01:08.910
+00:01:02.142 --> 00:01:03.633
 Drag until it breaks.
 
-00:01:09.410 --> 00:01:10.413
+00:01:04.133 --> 00:01:05.136
 Recheck until it
 
-00:01:12.049 --> 00:01:12.680
+00:01:07.016 --> 00:01:07.647
 fits.
 

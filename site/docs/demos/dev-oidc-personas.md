@@ -20,7 +20,7 @@ while you stay in yours.
   captions="/video/dev-oidc-personas.vtt"
   label="Demo: an equipment request app where Riley asks, Morgan approves and Sam ships. The developer, signed in as Riley, asks Claude for the other people's steps; Claude writes two handoff files; agnt's persona chip lists them under Other people; pressing Approve signs Morgan in through the app's login and approves, and Riley's page updates live with the draft note intact; Claude ships as Sam the same way; both runs are in agnt's proxy log." />
 
-*Narrated, 1:19. The app is a small equipment request app made for the film.*
+*Narrated, 1:18. The app is a small equipment request app made for the film.*
 
 **At a glance**
 

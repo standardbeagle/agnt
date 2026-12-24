@@ -18,7 +18,7 @@ agnt does.
   poster="/img/intro-poster.webp"
   label="Demo: a tour of agnt on a power-grid dashboard. Layout problems are named and go to zero, a crash reaches Claude with its file and line, chaos exposes a page that says LIVE during an outage, the page is made to fit 390px, an element is picked and sent with a message, and the design audit goes from C to A." />
 
-*Narrated, with captions. About 1:46.*
+*Narrated, with captions. About 1:45.*
 
 **At a glance**
 

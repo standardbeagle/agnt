@@ -19,7 +19,7 @@ the page is built, box by box, and says why each box behaves the way it does.
   poster="/img/page-structure-poster.webp"
   label="Demo: on a port operations dashboard the Region filter menu opens and its last option, East yard, is covered by the Berth schedule card. agnt's Page structure view (Tools → Page structure) lists three problems: the covered option, the card drawn over the menu, and a fixed toast trapped in the sidebar. Show on page draws every box colour-coded with a legend. The Throughput card is a stacking context because of its opacity, so the menu's z-index 100 only counts inside it; the sidebar's transform makes it the containing block of the fixed toast. Send to AI attaches the outline; Claude dims only the chart and moves the toast out of the sidebar, and the view reports no problems with the menu open." />
 
-*Narrated, 1:25.*
+*Narrated, 1:24.*
 
 **At a glance**
 

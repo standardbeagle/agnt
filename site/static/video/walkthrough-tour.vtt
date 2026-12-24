@@ -1,86 +1,101 @@
 WEBVTT
 
-00:00:00.000 --> 00:00:01.880
+00:00:00.001 --> 00:00:01.881
 Your AI coding assistant just built
 
-00:00:01.880 --> 00:00:03.491
+00:00:01.881 --> 00:00:03.492
 order-ahead for a coffee shop.
 
-00:00:03.491 --> 00:00:04.834
+00:00:03.492 --> 00:00:04.835
 Before you read the code,
 
-00:00:05.084 --> 00:00:07.237
+00:00:05.085 --> 00:00:07.238
 you want to see it work. Fair enough.
 
-00:00:07.769 --> 00:00:09.264
+00:00:07.771 --> 00:00:09.266
 agnt wraps your AI coding tools,
 
-00:00:09.264 --> 00:00:10.759
+00:00:09.266 --> 00:00:10.761
 and gives them an augmented view
 
-00:00:10.759 --> 00:00:12.487
+00:00:10.761 --> 00:00:12.489
 of the browser and your build output.
 
-00:00:13.017 --> 00:00:15.751
-So Claude gives you a tour. agnt's walkthrough
+00:00:13.020 --> 00:00:14.638
+So Claude gives you a tour.
 
-00:00:15.751 --> 00:00:18.070
-tool puts a live step list in the page,
+00:00:14.638 --> 00:00:16.735
+agnt's walkthrough tool puts a live
 
-00:00:18.070 --> 00:00:20.626
-and highlights each part as it explains it.
+00:00:16.735 --> 00:00:18.951
+step list in the page, and highlights
 
-00:00:21.306 --> 00:00:23.838
-A gesture shows you what to do, with a label.
+00:00:18.951 --> 00:00:20.629
+each part as it explains it.
 
-00:00:23.838 --> 00:00:25.583
+00:00:21.287 --> 00:00:23.055
+A gesture shows you what to do,
+
+00:00:23.055 --> 00:00:23.796
+with a label.
+
+00:00:23.796 --> 00:00:25.564
 This step waits for your click.
 
-00:00:26.122 --> 00:00:27.866
+00:00:26.103 --> 00:00:27.847
 This one waits on the app itself,
 
-00:00:27.866 --> 00:00:29.609
+00:00:27.847 --> 00:00:29.590
 and moves on when checkout opens.
 
-00:00:30.145 --> 00:00:33.191
-The rest run on a timer, hands-free. Sit back.
+00:00:30.126 --> 00:00:31.751
+The rest run on a timer,
 
-00:00:35.284 --> 00:00:36.285
+00:00:31.751 --> 00:00:33.172
+hands-free. Sit back.
+
+00:00:35.252 --> 00:00:36.253
 When the tour ends,
 
-00:00:36.285 --> 00:00:38.075
+00:00:36.253 --> 00:00:38.043
 a replay button stays in the page.
 
-00:00:39.293 --> 00:00:41.404
+00:00:39.263 --> 00:00:41.391
 To show someone outside your dev setup,
 
-00:00:41.404 --> 00:00:43.244
-agnt's publish tool turns the tour
+00:00:41.391 --> 00:00:42.756
+agnt's publish tool turns
 
-00:00:43.244 --> 00:00:45.787
-into a share link, over a snapshot of the page.
+00:00:42.756 --> 00:00:44.229
+the tour into a share link,
 
-00:00:46.434 --> 00:00:47.874
+00:00:44.229 --> 00:00:45.757
+over a snapshot of the page.
+
+00:00:46.433 --> 00:00:47.873
 Anyone with the link takes
 
-00:00:47.874 --> 00:00:49.701
+00:00:47.873 --> 00:00:49.700
 the same tour, with no dev setup.
 
-00:00:51.483 --> 00:00:53.786
-They can leave feedback, right on the page.
+00:00:51.437 --> 00:00:52.753
+They can leave feedback,
 
-00:00:56.114 --> 00:00:57.730
+00:00:52.753 --> 00:00:53.740
+right on the page.
+
+00:00:55.861 --> 00:00:57.477
 Claude reads that feedback back
 
-00:00:57.730 --> 00:00:59.346
+00:00:57.477 --> 00:00:59.093
 through agnt, and gets to work.
 
-00:00:59.886 --> 00:01:00.599
+00:00:59.632 --> 00:01:00.345
 agnt.
 
-00:01:00.849 --> 00:01:02.084
+00:01:00.595 --> 00:01:01.830
 Your AI shows its
 
-00:01:02.683 --> 00:01:03.314
+00:01:02.416 --> 00:01:03.047
 work.
 

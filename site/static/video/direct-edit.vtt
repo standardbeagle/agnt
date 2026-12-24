@@ -1,9 +1,12 @@
 WEBVTT
 
-00:00:00.400 --> 00:00:03.375
-Your AI coding assistant built this tea shop page.
+00:00:00.400 --> 00:00:01.846
+Your AI coding assistant
 
-00:00:03.375 --> 00:00:05.339
+00:00:01.846 --> 00:00:03.351
+built this tea shop page.
+
+00:00:03.351 --> 00:00:05.339
 Two things are off. And honestly,
 
 00:00:05.589 --> 00:00:07.252
@@ -12,90 +15,102 @@ it's quicker to fix them by hand,
 00:00:07.252 --> 00:00:08.159
 right on the page.
 
-00:00:11.084 --> 00:00:13.575
-agnt wraps your AI coding tools and gives them
+00:00:11.122 --> 00:00:12.814
+agnt wraps your AI coding tools
 
-00:00:13.575 --> 00:00:16.283
-an augmented view of the browser. In agnt's panel,
+00:00:12.814 --> 00:00:14.560
+and gives them an augmented view
 
-00:00:16.283 --> 00:00:18.287
+00:00:14.560 --> 00:00:16.306
+of the browser. In agnt's panel,
+
+00:00:16.306 --> 00:00:18.325
 pick Inspect, and click the headline.
 
-00:00:19.133 --> 00:00:20.509
-agnt's style editor shows
+00:00:18.855 --> 00:00:21.056
+agnt's style editor shows the headline's
 
-00:00:20.509 --> 00:00:21.995
-the headline's real styles.
+00:00:21.056 --> 00:00:22.542
+real styles. Way too heavy:
 
-00:00:21.995 --> 00:00:24.471
-Way too heavy: the brand wants a light serif.
+00:00:22.542 --> 00:00:24.193
+the brand wants a light serif.
 
-00:00:24.471 --> 00:00:26.343
+00:00:24.193 --> 00:00:26.065
 Take the weight from eight hundred
 
-00:00:26.343 --> 00:00:28.379
+00:00:26.065 --> 00:00:28.101
 to four hundred, and watch it change.
 
-00:00:28.917 --> 00:00:30.144
+00:00:28.638 --> 00:00:29.865
 Attach it for later,
 
-00:00:30.144 --> 00:00:31.984
+00:00:29.865 --> 00:00:31.705
 re-select, and pick the photo.
 
-00:00:31.984 --> 00:00:34.192
+00:00:31.705 --> 00:00:33.913
 agnt draws resize handles around it.
 
-00:00:37.602 --> 00:00:40.286
-Drag a corner. agnt shows the size as you go,
+00:00:34.462 --> 00:00:35.305
+Drag a corner.
 
-00:00:40.286 --> 00:00:42.076
+00:00:35.305 --> 00:00:37.112
+agnt shows the size as you go,
+
+00:00:37.112 --> 00:00:38.919
 snapped to the page's own size
 
-00:00:42.076 --> 00:00:43.806
+00:00:38.919 --> 00:00:40.666
 tokens and a four pixel grid.
 
-00:00:45.177 --> 00:00:47.926
+00:00:41.237 --> 00:00:43.986
 Let go, and the new size waits beside
 
-00:00:47.926 --> 00:00:50.824
+00:00:43.986 --> 00:00:46.884
 the headline change, in the same queue,
 
-00:00:50.824 --> 00:00:53.053
+00:00:46.884 --> 00:00:49.113
 with the same undo. Attach it.
 
-00:00:53.894 --> 00:00:56.262
-Both changes are attached in agnt's panel.
+00:00:49.953 --> 00:00:51.380
+Both changes are attached
 
-00:00:56.262 --> 00:00:58.461
+00:00:51.380 --> 00:00:52.294
+in agnt's panel.
+
+00:00:52.294 --> 00:00:54.520
 Add one line to go with them, and send.
 
-00:01:04.867 --> 00:01:06.685
+00:00:57.216 --> 00:00:59.048
 Both arrive in Claude's terminal.
 
-00:01:06.685 --> 00:01:08.668
+00:00:59.048 --> 00:01:01.046
 It finds each element in the source,
 
-00:01:08.668 --> 00:01:10.982
-writes the new values into the stylesheet,
+00:01:01.046 --> 00:01:02.212
+writes the new values
 
-00:01:10.982 --> 00:01:12.139
+00:01:02.212 --> 00:01:03.322
+into the stylesheet,
+
+00:01:03.322 --> 00:01:04.488
 and reloads the page.
 
-00:01:13.665 --> 00:01:16.171
-Now the page is built from the source alone.
+00:01:05.990 --> 00:01:08.098
+Now the page is built from the source
 
-00:01:16.171 --> 00:01:18.678
-The photo measures exactly what you dragged,
+00:01:08.098 --> 00:01:10.262
+alone. The photo measures exactly what
 
-00:01:18.678 --> 00:01:20.159
-and the headline is light.
+00:01:10.262 --> 00:01:12.484
+you dragged, and the headline is light.
 
-00:01:21.169 --> 00:01:21.800
+00:01:13.495 --> 00:01:14.126
 agnt.
 
-00:01:22.050 --> 00:01:24.539
+00:01:14.376 --> 00:01:16.865
 Drag it on the page. Get it in the...
 
-00:01:24.882 --> 00:01:25.664
+00:01:17.216 --> 00:01:17.998
 source.
 

@@ -20,7 +20,7 @@ and runs the same audits after each one.
   poster="/img/design-audit-poster.webp"
   label="Demo: the Lumenfold launch page loads and jumps; auditDesign fails it with its AI-design tells pinned to their elements; three source passes take it to an A, and the layout shift measured on reload drops to zero." />
 
-*Narrated · 1:04.*
+*Narrated · 1:05.*
 
 **At a glance**
 

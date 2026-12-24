@@ -9,90 +9,99 @@ this theatre's season page.
 00:00:03.695 --> 00:00:04.967
 Four things are wrong.
 
-00:00:05.267 --> 00:00:07.721
-And pointing is so much faster than typing.
+00:00:05.267 --> 00:00:06.611
+And pointing is so much
 
-00:00:08.333 --> 00:00:10.028
+00:00:06.611 --> 00:00:07.721
+faster than typing.
+
+00:00:08.354 --> 00:00:10.049
 agnt wraps your AI coding tools,
 
-00:00:10.028 --> 00:00:12.570
-and gives them an augmented view of the browser.
+00:00:10.049 --> 00:00:11.744
+and gives them an augmented view
 
-00:00:12.570 --> 00:00:13.576
-In its sketch mode,
+00:00:11.744 --> 00:00:13.597
+of the browser. In its sketch mode,
 
-00:00:13.576 --> 00:00:15.536
+00:00:13.597 --> 00:00:15.557
 you mark up the page like a printout.
 
-00:00:16.066 --> 00:00:17.525
+00:00:16.086 --> 00:00:17.545
 A numbered pin on the typo.
 
-00:00:17.525 --> 00:00:18.984
+00:00:17.545 --> 00:00:19.004
 Another on the wrong price.
 
-00:00:18.984 --> 00:00:20.227
+00:00:19.004 --> 00:00:20.247
 Each gets a short note.
 
-00:00:22.899 --> 00:00:24.563
+00:00:21.989 --> 00:00:23.653
 Switch to green, and circle
 
-00:00:24.563 --> 00:00:26.166
+00:00:23.653 --> 00:00:25.256
 the button nobody notices.
 
-00:00:28.286 --> 00:00:29.576
+00:00:26.731 --> 00:00:28.021
 Blue, for an arrow:
 
-00:00:29.576 --> 00:00:31.477
+00:00:28.021 --> 00:00:29.922
 this notice belongs up here,
 
-00:00:31.477 --> 00:00:32.563
+00:00:29.922 --> 00:00:31.008
 under the title.
 
-00:00:34.659 --> 00:00:35.908
+00:00:32.032 --> 00:00:33.281
 Slipped? It happens.
 
-00:00:35.908 --> 00:00:37.782
+00:00:33.281 --> 00:00:35.155
 Undo takes back the last mark,
 
-00:00:37.782 --> 00:00:40.155
+00:00:35.155 --> 00:00:37.528
 and the eraser lifts off an older one.
 
-00:00:44.392 --> 00:00:45.921
+00:00:38.255 --> 00:00:39.784
 Attach it, and send.
 
-00:00:45.921 --> 00:00:48.367
+00:00:39.784 --> 00:00:42.230
 There's nothing else to explain.
 
-00:00:48.918 --> 00:00:51.245
-Claude gets your four corrections in words:
+00:00:42.784 --> 00:00:43.931
+Claude gets your four
 
-00:00:51.245 --> 00:00:52.327
-the mark, your note,
+00:00:43.931 --> 00:00:45.625
+corrections in words: the mark,
 
-00:00:52.327 --> 00:00:54.600
-and the exact part of the page it touches.
+00:00:45.625 --> 00:00:46.936
+your note, and the exact
 
-00:00:55.139 --> 00:00:58.301
-It makes all four in the page source, and reloads.
+00:00:46.936 --> 00:00:48.466
+part of the page it touches.
 
-00:01:00.595 --> 00:01:02.049
+00:00:49.004 --> 00:00:50.875
+It makes all four in the page
+
+00:00:50.875 --> 00:00:52.166
+source, and reloads.
+
+00:00:54.416 --> 00:00:55.870
 The title is spelled right.
 
-00:01:02.049 --> 00:01:03.826
+00:00:55.870 --> 00:00:57.647
 The price is twenty-four dollars.
 
-00:01:03.826 --> 00:01:05.011
+00:00:57.647 --> 00:00:58.832
 The button stands out.
 
-00:01:05.011 --> 00:01:06.950
+00:00:58.832 --> 00:01:00.771
 And the notice sits under the title.
 
-00:01:07.807 --> 00:01:08.485
+00:01:01.625 --> 00:01:02.303
 agnt.
 
-00:01:08.735 --> 00:01:10.667
+00:01:02.553 --> 00:01:04.485
 Don't write the ticket. Mark it
 
-00:01:11.016 --> 00:01:11.543
+00:01:04.816 --> 00:01:05.343
 up.
 

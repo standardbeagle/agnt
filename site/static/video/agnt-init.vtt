@@ -1,113 +1,131 @@
 WEBVTT
 
-00:00:02.166 --> 00:00:05.636
-An API, a worker and a web page, in plain folders.
+00:00:02.201 --> 00:00:04.452
+An API, a worker and a web page,
 
-00:00:05.636 --> 00:00:07.441
+00:00:04.452 --> 00:00:05.647
+in plain folders.
+
+00:00:05.647 --> 00:00:07.476
 And how they fit together?
 
-00:00:07.741 --> 00:00:08.930
+00:00:07.776 --> 00:00:08.965
 That lives in your head.
 
-00:00:09.467 --> 00:00:11.226
+00:00:09.500 --> 00:00:11.270
 agnt wraps your AI coding tools,
 
-00:00:11.226 --> 00:00:13.808
-and gives them an augmented view of the browser
+00:00:11.270 --> 00:00:13.040
+and gives them an augmented view
 
-00:00:13.808 --> 00:00:15.842
-and your build output. Run agnt init,
+00:00:13.040 --> 00:00:15.086
+of the browser and your build output.
 
-00:00:15.842 --> 00:00:18.040
-and your AI sets up the project for you.
+00:00:15.086 --> 00:00:16.524
+Run agnt init, and your AI
 
-00:00:18.578 --> 00:00:20.609
+00:00:16.524 --> 00:00:18.073
+sets up the project for you.
+
+00:00:18.607 --> 00:00:20.638
 It writes one file. Three scripts,
 
-00:00:20.609 --> 00:00:22.461
+00:00:20.638 --> 00:00:22.490
 each with its command and port.
 
-00:00:22.461 --> 00:00:24.612
+00:00:22.490 --> 00:00:24.641
 And the worker and the web page know
 
-00:00:24.612 --> 00:00:26.524
+00:00:24.641 --> 00:00:26.553
 to wait for the API. Nice touch.
 
-00:00:27.065 --> 00:00:29.820
-A hook loads sample data when the API starts.
+00:00:27.094 --> 00:00:29.376
+A hook loads sample data when the API
 
-00:00:29.820 --> 00:00:32.575
-If the worker crashes, it restarts by itself.
+00:00:29.376 --> 00:00:31.226
+starts. If the worker crashes,
 
-00:00:32.575 --> 00:00:35.452
-And agnt's proxy sits in front of the web page.
+00:00:31.226 --> 00:00:33.261
+it restarts by itself. And agnt's
 
-00:00:35.993 --> 00:00:37.782
+00:00:33.261 --> 00:00:35.481
+proxy sits in front of the web page.
+
+00:00:36.021 --> 00:00:37.810
 Now, your AI wrote this file.
 
-00:00:37.782 --> 00:00:39.817
+00:00:37.810 --> 00:00:39.845
 So agnt runs nothing from it yet.
 
-00:00:40.117 --> 00:00:41.167
+00:00:40.145 --> 00:00:41.195
 You read it first.
 
-00:00:41.715 --> 00:00:44.320
+00:00:41.741 --> 00:00:44.346
 Then you approve it, with agnt allow.
 
-00:00:45.384 --> 00:00:48.277
+00:00:45.408 --> 00:00:48.301
 And one command starts it all, in order.
 
-00:00:48.277 --> 00:00:50.518
+00:00:48.301 --> 00:00:50.542
 First the API. Then the worker,
 
-00:00:50.518 --> 00:00:52.471
+00:00:50.542 --> 00:00:52.495
 the web page and its proxy.
 
-00:00:53.012 --> 00:00:54.710
+00:00:53.037 --> 00:00:54.735
 Later, you ask for a mail catcher.
 
-00:00:54.710 --> 00:00:56.058
+00:00:54.735 --> 00:00:56.083
 Claude adds it to the file.
 
-00:00:56.358 --> 00:00:57.965
+00:00:56.383 --> 00:00:57.990
 And it doesn't run.
 
-00:00:58.516 --> 00:01:00.607
-That's on purpose. Open a new session,
+00:00:58.539 --> 00:00:59.547
+That's on purpose.
 
-00:01:00.607 --> 00:01:02.313
+00:00:59.547 --> 00:01:00.612
+Open a new session,
+
+00:01:00.612 --> 00:01:02.348
 and agnt says the file changed.
 
-00:01:02.313 --> 00:01:04.790
-It starts nothing until you approve it again.
+00:01:02.348 --> 00:01:03.637
+It starts nothing until
 
-00:01:05.348 --> 00:01:07.560
+00:01:03.637 --> 00:01:04.813
+you approve it again.
+
+00:01:05.370 --> 00:01:07.582
 So you check what changed, line by line,
 
-00:01:07.560 --> 00:01:09.551
+00:01:07.582 --> 00:01:09.573
 and approve it. Now the mail catcher
 
-00:01:09.551 --> 00:01:11.099
+00:01:09.573 --> 00:01:11.121
 starts with everything else.
 
-00:01:12.762 --> 00:01:15.308
-For a quick change, use agnt's own editor.
+00:01:12.777 --> 00:01:13.938
+For a quick change,
 
-00:01:15.308 --> 00:01:17.309
+00:01:13.938 --> 00:01:15.282
+use agnt's own editor.
+
+00:01:15.282 --> 00:01:17.299
 Saving there keeps your approval,
 
-00:01:17.309 --> 00:01:19.006
+00:01:17.299 --> 00:01:19.009
 and applies the change live.
 
-00:01:19.006 --> 00:01:20.522
+00:01:19.009 --> 00:01:20.537
 Only the worker restarts.
 
-00:01:21.076 --> 00:01:21.754
+00:01:21.088 --> 00:01:21.766
 agnt.
 
-00:01:22.004 --> 00:01:24.388
+00:01:22.016 --> 00:01:24.400
 Your AI writes the setup. You
 
-00:01:24.949 --> 00:01:25.697
+00:01:24.950 --> 00:01:25.698
 decide.
 

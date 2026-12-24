@@ -68,7 +68,7 @@ trimmed from that call's own answer.
 | Query | What came back |
 |---|---|
 | [`proxy exec __devtool.screenshot(…)`](/api/frontend/overview) | A 669×601 picture of the order card, saved for the AI and shown in the lane: no message under the promo box |
-| [`proxy exec __devtool.inspect('#promo-msg')`](/api/frontend/composite#inspect) | `visible: true`, 391×19 px: by its own styles the message is visible |
+| [`proxy exec __devtool.inspect('#promo-msg')`](/api/frontend/composite#inspect) | `visible: true`, 383×26 px: by its own styles the message is visible |
 | [`proxy exec __devtool.diagnoseLayoutIssues()`](/api/frontend/layout-diagnostics#diagnoselayoutissues) | `clipped-descendant` on `#promo-msg`, clipped by `#promo-box` and its `overflow: hidden` |
 
 ### The fix
@@ -77,7 +77,7 @@ The rounded promo box keeps its corners with `overflow: hidden`, and the page
 drew the message inside it. Claude moves the message just below the box (one
 line in `app.js`), reloads through the proxy, and replays the person's steps
 with `__devtool.fill` and `__devtool.clickElement`. The message
-shows below the box, and `diagnoseLayoutIssues()` comes back with 0 findings across 56 elements.
+shows below the box, and `diagnoseLayoutIssues()` comes back with 0 findings across 83 elements.
 
 <MadeWithAgnt demo="live-page-queries">
 

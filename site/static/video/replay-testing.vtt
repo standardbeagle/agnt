@@ -15,96 +15,102 @@ and on a shipping-rates service.
 00:00:07.427 --> 00:00:08.504
 So does every test.
 
-00:00:09.035 --> 00:00:10.953
+00:00:09.036 --> 00:00:10.967
 agnt wraps your AI coding tools,
 
-00:00:10.953 --> 00:00:13.830
-and gives them an augmented view of the browser.
+00:00:10.967 --> 00:00:12.897
+and gives them an augmented view
 
-00:00:13.830 --> 00:00:15.868
-Its replay testing, a Pro feature,
+00:00:12.897 --> 00:00:15.009
+of the browser. Its replay testing,
 
-00:00:15.868 --> 00:00:18.386
-records one real run through agnt's proxy.
+00:00:15.009 --> 00:00:16.879
+a Pro feature, records one real
 
-00:00:18.926 --> 00:00:20.753
+00:00:16.879 --> 00:00:18.387
+run through agnt's proxy.
+
+00:00:18.928 --> 00:00:20.755
 Pick Express. Place the order.
 
-00:00:23.643 --> 00:00:26.908
-Stop saves the run as a file you can review:
+00:00:22.955 --> 00:00:25.627
+Stop saves the run as a file you can
 
-00:00:26.908 --> 00:00:29.061
-both pages, every API answer,
+00:00:25.627 --> 00:00:28.373
+review: both pages, every API answer,
 
-00:00:29.061 --> 00:00:31.287
+00:00:28.373 --> 00:00:30.599
 and the rates service's reply.
 
-00:00:31.845 --> 00:00:33.860
+00:00:31.157 --> 00:00:33.172
 Compare runs the flow three times live,
 
-00:00:33.860 --> 00:00:35.669
+00:00:33.172 --> 00:00:34.981
 and three times from the recording.
 
-00:00:36.229 --> 00:00:37.491
+00:00:35.540 --> 00:00:36.802
 Replay finishes sooner,
 
-00:00:37.491 --> 00:00:39.357
+00:00:36.802 --> 00:00:38.668
 because nothing waits on a server.
 
-00:00:39.894 --> 00:00:41.069
+00:00:39.204 --> 00:00:40.379
 Now let's be mean.
 
-00:00:41.069 --> 00:00:43.614
+00:00:40.379 --> 00:00:42.924
 Stop the backend and the rates service.
 
-00:00:43.914 --> 00:00:45.845
+00:00:43.224 --> 00:00:45.155
 The live page can't even load the cart.
 
-00:00:46.708 --> 00:00:48.174
+00:00:46.019 --> 00:00:47.495
 The replay still passes.
 
-00:00:48.174 --> 00:00:50.373
-agnt answers every page and API call
+00:00:47.495 --> 00:00:49.401
+agnt answers every page and API
 
-00:00:50.373 --> 00:00:52.755
-from the recording, in headless Chrome,
+00:00:49.401 --> 00:00:50.877
+call from the recording,
 
-00:00:52.755 --> 00:00:55.687
-so a slow or broken backend can't fail the test.
+00:00:50.877 --> 00:00:52.661
+in headless Chrome, so a slow
 
-00:00:56.246 --> 00:00:57.839
+00:00:52.661 --> 00:00:54.998
+or broken backend can't fail the test.
+
+00:00:55.559 --> 00:00:57.152
 But will it catch a real bug?
 
-00:00:57.839 --> 00:00:59.763
+00:00:57.152 --> 00:00:59.076
 Claude refactors the shipping code,
 
-00:00:59.763 --> 00:01:01.301
+00:00:59.076 --> 00:01:00.614
 and replays before it ships.
 
-00:01:01.853 --> 00:01:03.906
+00:01:01.167 --> 00:01:03.220
 Picking Express now throws an error,
 
-00:01:03.906 --> 00:01:05.903
+00:01:03.220 --> 00:01:05.217
 and the replay fails on it, with no
 
-00:01:05.903 --> 00:01:08.127
+00:01:05.217 --> 00:01:07.441
 backend running. Exactly what you want.
 
-00:01:08.684 --> 00:01:10.364
+00:01:07.999 --> 00:01:09.679
 Claude fixes the field it misread,
 
-00:01:10.364 --> 00:01:11.254
+00:01:09.679 --> 00:01:10.569
 and replays again.
 
-00:01:11.807 --> 00:01:12.740
+00:01:11.122 --> 00:01:12.055
 It passes.
 
-00:01:13.274 --> 00:01:13.987
+00:01:12.591 --> 00:01:13.304
 agnt.
 
-00:01:14.237 --> 00:01:15.878
+00:01:13.554 --> 00:01:15.195
 Record once. Test without the
 
-00:01:16.450 --> 00:01:17.198
+00:01:15.750 --> 00:01:16.498
 backend.
 

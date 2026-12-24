@@ -43,7 +43,7 @@ The request goes to the AI with the page's palette, type scale and slot.
 (`__devtool.design.addAlternative`) and comes back as
 `{"error":"off-scheme"}`. The dock's refusal card lists each clash with the
 page value to use instead: `#7b2ff7 → --brass`, `#f107a3 → --brass`,
-`#fde68a → --brass`, `poppins → Avenir Next`. The film shows that markup
+`#fde68a → --brass`, `poppins → Jost`. The film shows that markup
 rendered off the record beside the card, so you can see what never reached
 the page.
 

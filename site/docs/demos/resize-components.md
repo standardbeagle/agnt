@@ -31,7 +31,7 @@ from 5 of 6 widths breaking to all ten fitting, one component at a time.
 ## What happens
 
 **The sweep.** The lobby fits at 1440px. *Check all widths* measures it at
-320, 375, 414, 768, 1024 and 1440px: five widths break, with up to 820px of
+320, 375, 414, 768, 1024 and 1440px: five widths break, with up to 765px of
 sideways scroll.
 
 **The components.** Opening the 375px result shows the numbered causes. The

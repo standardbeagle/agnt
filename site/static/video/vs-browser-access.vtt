@@ -1,137 +1,152 @@
 WEBVTT
 
-00:00:00.000 --> 00:00:02.190
+00:00:00.001 --> 00:00:02.191
 Your AI says this dashboard's done.
 
-00:00:02.190 --> 00:00:03.755
+00:00:02.191 --> 00:00:03.756
 Then you click Incidents,
 
-00:00:04.055 --> 00:00:06.207
-and the panel opens in the middle of the page.
+00:00:04.056 --> 00:00:04.965
+and the panel opens
 
-00:00:06.766 --> 00:00:08.814
+00:00:04.965 --> 00:00:06.208
+in the middle of the page.
+
+00:00:06.765 --> 00:00:08.813
 Could your AI have caught that? Depends
 
-00:00:08.814 --> 00:00:10.232
+00:00:08.813 --> 00:00:10.231
 how it gets to the browser.
 
-00:00:10.232 --> 00:00:12.227
+00:00:10.231 --> 00:00:12.226
 Same broken page, four usual suspects.
 
-00:00:12.771 --> 00:00:14.477
+00:00:12.769 --> 00:00:14.475
 First, a Playwright script.
 
-00:00:14.477 --> 00:00:15.489
+00:00:14.475 --> 00:00:15.487
 Click Incidents.
 
-00:00:15.489 --> 00:00:16.816
+00:00:15.487 --> 00:00:16.814
 Is the panel visible?
 
-00:00:17.116 --> 00:00:19.166
+00:00:17.114 --> 00:00:19.164
 Passed. And, well, it is visible.
 
-00:00:19.166 --> 00:00:21.091
+00:00:19.164 --> 00:00:21.089
 Just not where anyone wants it.
 
-00:00:21.619 --> 00:00:23.673
-Next, a page snapshot. It's how
+00:00:21.617 --> 00:00:23.101
+Next, a page snapshot.
 
-00:00:23.673 --> 00:00:26.522
-Playwright's own MCP server reads the page.
+00:00:23.101 --> 00:00:24.788
+It's how Playwright's own
 
-00:00:26.522 --> 00:00:28.973
-The panel's in there. Where it opened
+00:00:24.788 --> 00:00:26.542
+MCP server reads the page.
 
-00:00:29.273 --> 00:00:29.800
+00:00:26.542 --> 00:00:27.959
+The panel's in there.
+
+00:00:27.959 --> 00:00:28.971
+Where it opened
+
+00:00:29.271 --> 00:00:29.798
 isn't.
 
-00:00:30.359 --> 00:00:33.354
-Dev tools, then. No errors. Every request, fine.
+00:00:30.356 --> 00:00:32.058
+Dev tools, then. No errors.
 
-00:00:33.354 --> 00:00:36.412
-Officially, there's nothing wrong with this page.
+00:00:32.058 --> 00:00:34.076
+Every request, fine. Officially,
 
-00:00:36.938 --> 00:00:38.992
+00:00:34.076 --> 00:00:36.409
+there's nothing wrong with this page.
+
+00:00:36.935 --> 00:00:38.989
 Computer use and Chrome extensions can
 
-00:00:38.992 --> 00:00:40.991
+00:00:38.989 --> 00:00:40.988
 take a screenshot, and that does show
 
-00:00:40.991 --> 00:00:42.991
+00:00:40.988 --> 00:00:42.988
 it. But a picture can't tell you why.
 
-00:00:43.521 --> 00:00:45.288
+00:00:43.518 --> 00:00:45.285
 To be fair, a clever AI can dig
 
-00:00:45.288 --> 00:00:47.055
+00:00:45.285 --> 00:00:47.052
 the answer out of any of these.
 
-00:00:47.355 --> 00:00:48.729
+00:00:47.352 --> 00:00:48.726
 If it knows what to ask.
 
-00:00:49.271 --> 00:00:51.027
+00:00:49.269 --> 00:00:51.025
 agnt already knows what to ask.
 
-00:00:51.027 --> 00:00:52.727
-It wraps your AI coding tools,
+00:00:51.025 --> 00:00:53.292
+It wraps your AI coding tools, and gives
 
-00:00:52.727 --> 00:00:55.447
-and gives them an augmented view of the browser.
+00:00:53.292 --> 00:00:55.445
+them an augmented view of the browser.
 
-00:00:55.447 --> 00:00:57.713
+00:00:55.445 --> 00:00:57.711
 One call, and every layout problem comes
 
-00:00:57.713 --> 00:00:59.696
+00:00:57.711 --> 00:00:59.694
 back with its cause. For the panel,
 
-00:00:59.696 --> 00:01:01.849
+00:00:59.694 --> 00:01:01.847
 it's a CSS transform on the main area.
 
-00:01:02.403 --> 00:01:03.840
+00:01:02.401 --> 00:01:03.838
 Claude fixes the source,
 
-00:01:03.840 --> 00:01:06.056
+00:01:03.838 --> 00:01:06.054
 and agnt checks again. Zero problems.
 
-00:01:06.056 --> 00:01:08.271
+00:01:06.054 --> 00:01:08.269
 And the panel opens where it belongs.
 
-00:01:08.808 --> 00:01:10.090
+00:01:08.805 --> 00:01:10.094
 And that's one check.
 
-00:01:10.090 --> 00:01:12.165
+00:01:10.094 --> 00:01:12.181
 agnt also reads your build output,
 
-00:01:12.165 --> 00:01:14.546
+00:01:12.181 --> 00:01:14.575
 sends errors to your AI as they happen,
 
-00:01:14.546 --> 00:01:17.232
-breaks your network on request, and lets you
+00:01:14.575 --> 00:01:16.478
+breaks your network on request,
 
-00:01:17.232 --> 00:01:19.796
-point at the page and say, this. Fix this.
+00:01:16.478 --> 00:01:18.320
+and lets you point at the page
 
-00:01:20.319 --> 00:01:22.252
+00:01:18.320 --> 00:01:19.793
+and say, this. Fix this.
+
+00:01:20.316 --> 00:01:22.249
 So keep Playwright for your test suite,
 
-00:01:22.252 --> 00:01:23.887
+00:01:22.249 --> 00:01:23.884
 and computer use for native apps.
 
-00:01:23.887 --> 00:01:25.572
+00:01:23.884 --> 00:01:25.569
 They're great at that. For the app
 
-00:01:25.572 --> 00:01:26.860
+00:01:25.569 --> 00:01:26.857
 you're building right now,
 
-00:01:27.160 --> 00:01:28.941
+00:01:27.157 --> 00:01:28.938
 you want more than dev tools.
 
-00:01:31.078 --> 00:01:31.791
+00:01:30.953 --> 00:01:31.666
 agnt.
 
-00:01:32.041 --> 00:01:33.090
+00:01:31.916 --> 00:01:32.965
 Give your AI
 
-00:01:33.416 --> 00:01:33.978
+00:01:33.283 --> 00:01:33.845
 eyes.
 

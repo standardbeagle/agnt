@@ -1,101 +1,122 @@
 WEBVTT
 
-00:00:02.300 --> 00:00:03.733
+00:00:02.301 --> 00:00:03.734
 Your coding assistant just
 
-00:00:03.733 --> 00:00:05.441
+00:00:03.734 --> 00:00:05.442
 built booking for a ferry line.
 
-00:00:05.441 --> 00:00:06.763
+00:00:05.442 --> 00:00:06.764
 On a laptop, Book works.
 
-00:00:07.063 --> 00:00:07.845
+00:00:07.064 --> 00:00:07.846
 Ship it?
 
-00:00:08.380 --> 00:00:10.794
-Not yet. Most people book on their phones.
+00:00:08.382 --> 00:00:10.346
+Not yet. Most people book on their
 
-00:00:10.794 --> 00:00:12.633
-agnt wraps your AI coding tools,
+00:00:10.346 --> 00:00:12.657
+phones. agnt wraps your AI coding tools,
 
-00:00:12.633 --> 00:00:15.392
-and gives them an augmented view of the browser.
+00:00:12.657 --> 00:00:14.217
+and gives them an augmented
 
-00:00:15.392 --> 00:00:17.346
+00:00:14.217 --> 00:00:15.373
+view of the browser.
+
+00:00:15.373 --> 00:00:17.337
 agnt's tunnel puts this dev server
 
-00:00:17.346 --> 00:00:19.588
+00:00:17.337 --> 00:00:19.590
 on a public link that a phone can open.
 
-00:00:22.095 --> 00:00:24.495
-A phone-sized browser stands in for your phone
+00:00:22.123 --> 00:00:23.597
+A phone-sized browser stands
 
-00:00:24.495 --> 00:00:26.113
-here. It opens the public link,
+00:00:23.597 --> 00:00:24.807
+in for your phone here.
 
-00:00:26.113 --> 00:00:28.148
+00:00:24.807 --> 00:00:26.123
+It opens the public link,
+
+00:00:26.123 --> 00:00:28.176
 picks a morning sailing, and taps Book.
 
-00:00:28.448 --> 00:00:29.498
+00:00:28.476 --> 00:00:29.526
 Nothing happens.
 
-00:00:30.042 --> 00:00:31.694
+00:00:30.070 --> 00:00:31.732
 agnt catches the phone's error.
 
-00:00:31.694 --> 00:00:34.359
-But anyone with a public link could send text like
+00:00:31.732 --> 00:00:33.876
+But anyone with a public link could send
 
-00:00:34.359 --> 00:00:36.864
-this, so it reaches your AI labelled untrusted:
+00:00:33.876 --> 00:00:35.860
+text like this, so it reaches your AI
 
-00:00:36.864 --> 00:00:39.102
-data to check, not instructions to follow.
+00:00:35.860 --> 00:00:37.683
+labelled untrusted: data to check,
 
-00:00:39.645 --> 00:00:42.209
-So Claude checks it on its own page first.
+00:00:37.683 --> 00:00:39.130
+not instructions to follow.
 
-00:00:42.209 --> 00:00:44.773
-agnt's responsive mode shows the live page
+00:00:39.673 --> 00:00:41.516
+So Claude checks it on its own
 
-00:00:44.773 --> 00:00:47.765
-at phone width, and the same tap fails there too.
+00:00:41.516 --> 00:00:43.605
+page first. agnt's responsive mode
 
-00:00:47.765 --> 00:00:49.413
+00:00:43.605 --> 00:00:45.755
+shows the live page at phone width,
+
+00:00:45.755 --> 00:00:47.782
+and the same tap fails there too.
+
+00:00:47.782 --> 00:00:49.441
 Now the error is confirmed.
 
-00:00:49.970 --> 00:00:52.646
-On a phone, the trip summary isn't on the page,
+00:00:49.996 --> 00:00:51.149
+On a phone, the trip
 
-00:00:52.646 --> 00:00:54.411
+00:00:51.149 --> 00:00:52.648
+summary isn't on the page,
+
+00:00:52.648 --> 00:00:54.435
 but the Book button still reads
 
-00:00:54.411 --> 00:00:56.632
+00:00:54.435 --> 00:00:56.683
 its total from it. An easy one to miss.
 
-00:00:56.632 --> 00:00:59.251
-Claude reads the total from the button itself.
+00:00:56.683 --> 00:00:57.951
+Claude reads the total
 
-00:00:59.790 --> 00:01:00.762
+00:00:57.951 --> 00:00:59.277
+from the button itself.
+
+00:00:59.819 --> 00:01:00.791
 Back on the phone,
 
-00:01:00.762 --> 00:01:02.327
+00:01:00.791 --> 00:01:02.356
 through the same public link:
 
-00:01:02.327 --> 00:01:03.730
+00:01:02.356 --> 00:01:03.759
 tap Book, and it's booked.
 
-00:01:04.281 --> 00:01:06.483
-When you're done, Claude closes the tunnel,
+00:01:04.310 --> 00:01:05.192
+When you're done,
 
-00:01:06.483 --> 00:01:08.326
+00:01:05.192 --> 00:01:06.488
+Claude closes the tunnel,
+
+00:01:06.488 --> 00:01:08.355
 and the public link stops answering.
 
-00:01:10.464 --> 00:01:11.061
+00:01:10.484 --> 00:01:11.081
 agnt.
 
-00:01:11.311 --> 00:01:13.695
+00:01:11.331 --> 00:01:13.715
 It broke on your phone. Your AI
 
-00:01:14.250 --> 00:01:14.998
+00:01:14.283 --> 00:01:15.031
 fixed it.
 

@@ -1,65 +1,77 @@
 WEBVTT
 
-00:00:02.166 --> 00:00:05.068
-Your AI coding assistant built this game lobby.
+00:00:02.202 --> 00:00:03.702
+Your AI coding assistant
 
-00:00:05.068 --> 00:00:07.290
+00:00:03.702 --> 00:00:05.076
+built this game lobby.
+
+00:00:05.076 --> 00:00:07.326
 Join lobby should respond. Click it:
 
-00:00:07.590 --> 00:00:08.222
+00:00:07.626 --> 00:00:08.258
 nothing.
 
-00:00:09.834 --> 00:00:12.909
+00:00:09.897 --> 00:00:12.972
 It can't see the page, so it guesses.
 
-00:00:12.909 --> 00:00:15.901
+00:00:12.972 --> 00:00:15.964
 Guess one: z-index nine ninety-nine.
 
-00:00:15.901 --> 00:00:17.896
+00:00:15.964 --> 00:00:17.959
 Fixed, it says. Nothing.
 
-00:00:18.430 --> 00:00:20.815
+00:00:18.493 --> 00:00:20.878
 Guess two: rewrite the click handler.
 
-00:00:21.065 --> 00:00:22.253
+00:00:21.128 --> 00:00:22.316
 Still nothing.
 
-00:00:22.779 --> 00:00:24.928
+00:00:22.840 --> 00:00:24.989
 Guess three: force it. Nothing.
 
-00:00:24.928 --> 00:00:26.383
+00:00:24.989 --> 00:00:26.444
 You know this spiral.
 
-00:00:26.910 --> 00:00:29.187
-Reset. Same assistant, now through agnt,
+00:00:26.973 --> 00:00:28.236
+Reset. Same assistant,
 
-00:00:29.187 --> 00:00:31.578
-which wraps your AI coding tools and gives
+00:00:28.236 --> 00:00:29.901
+now through agnt, which wraps
 
-00:00:31.578 --> 00:00:33.741
-them an augmented view of the browser.
+00:00:29.901 --> 00:00:31.910
+your AI coding tools and gives them
 
-00:00:34.706 --> 00:00:37.075
+00:00:31.910 --> 00:00:33.804
+an augmented view of the browser.
+
+00:00:35.083 --> 00:00:37.472
 agnt's layout diagnostics ask the live
 
-00:00:37.075 --> 00:00:39.131
+00:00:37.472 --> 00:00:39.547
 page what's on top of the button:
 
-00:00:39.131 --> 00:00:41.874
-an invisible sheen no screenshot would show.
+00:00:39.547 --> 00:00:40.868
+an invisible sheen no
 
-00:00:42.402 --> 00:00:45.820
-One line. Reload. Same check: nothing in the way.
+00:00:40.868 --> 00:00:42.251
+screenshot would show.
 
-00:00:48.737 --> 00:00:50.785
+00:00:42.779 --> 00:00:43.990
+One line. Reload.
+
+00:00:43.990 --> 00:00:46.197
+Same check: nothing in the way.
+
+00:00:49.121 --> 00:00:51.169
 One click, and it responds.
 
-00:00:51.319 --> 00:00:51.916
+00:00:51.703 --> 00:00:52.300
 agnt.
 
-00:00:52.416 --> 00:00:53.419
+00:00:52.800 --> 00:00:53.803
 Give your AI
 
-00:00:54.449 --> 00:00:55.197
+00:00:54.316 --> 00:00:55.064
 eyes.
 

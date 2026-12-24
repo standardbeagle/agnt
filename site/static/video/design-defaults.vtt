@@ -1,89 +1,104 @@
 WEBVTT
 
-00:00:02.318 --> 00:00:04.380
+00:00:02.352 --> 00:00:04.427
 Your AI coding assistant is redesigning
 
-00:00:04.380 --> 00:00:06.441
+00:00:04.427 --> 00:00:06.501
 the order summary on this product page.
 
-00:00:06.441 --> 00:00:08.133
+00:00:06.501 --> 00:00:08.204
 agnt wraps your AI coding tools,
 
-00:00:08.133 --> 00:00:10.670
-and gives them an augmented view of the browser.
+00:00:08.204 --> 00:00:09.640
+and gives them an augmented
 
-00:00:11.203 --> 00:00:12.495
+00:00:09.640 --> 00:00:10.704
+view of the browser.
+
+00:00:11.235 --> 00:00:12.527
 In agnt's design mode,
 
-00:00:12.495 --> 00:00:14.197
+00:00:12.527 --> 00:00:14.229
 you click the part to change.
 
-00:00:14.197 --> 00:00:15.607
+00:00:14.229 --> 00:00:15.639
 Claude gets the request,
 
-00:00:15.607 --> 00:00:17.779
+00:00:15.639 --> 00:00:17.811
 with the page's own colors and fonts.
 
-00:00:18.322 --> 00:00:19.441
+00:00:18.354 --> 00:00:19.473
 Its first try?
 
-00:00:19.741 --> 00:00:22.903
-A purple gradient. In Poppins. Of course.
+00:00:19.773 --> 00:00:21.196
+A purple gradient.
 
-00:00:23.480 --> 00:00:25.428
+00:00:21.196 --> 00:00:22.935
+In Poppins. Of course.
+
+00:00:23.511 --> 00:00:25.477
 agnt refused it: three colors
 
-00:00:25.428 --> 00:00:27.577
+00:00:25.477 --> 00:00:27.647
 and a font this page never uses.
 
-00:00:27.577 --> 00:00:30.532
-It sends back the page's own tokens instead.
+00:00:27.647 --> 00:00:29.275
+It sends back the page's
 
-00:00:31.835 --> 00:00:34.994
-The second try uses the page's own classes.
+00:00:29.275 --> 00:00:30.563
+own tokens instead.
 
-00:00:34.994 --> 00:00:37.638
-Much better. Each option lands live,
+00:00:31.876 --> 00:00:34.103
+The second try uses the page's
 
-00:00:37.638 --> 00:00:38.887
+00:00:34.103 --> 00:00:35.959
+own classes. Much better.
+
+00:00:35.959 --> 00:00:37.666
+Each option lands live,
+
+00:00:37.666 --> 00:00:38.928
 in the real slot.
 
-00:00:39.939 --> 00:00:42.579
+00:00:40.001 --> 00:00:42.641
 Split header. Name left, price right.
 
-00:00:43.653 --> 00:00:45.620
+00:00:43.717 --> 00:00:45.684
 Price first. The number leads.
 
-00:00:47.310 --> 00:00:49.828
+00:00:47.389 --> 00:00:49.907
 One line. Tempting. But agnt measured
 
-00:00:49.828 --> 00:00:52.551
+00:00:49.907 --> 00:00:52.630
 it in the real slot, and it doesn't fit.
 
-00:00:53.098 --> 00:00:54.519
+00:00:53.177 --> 00:00:54.598
 Back to the split header.
 
-00:00:54.769 --> 00:00:55.551
+00:00:54.848 --> 00:00:55.630
 Ship it.
 
-00:00:56.080 --> 00:00:58.348
-Claude writes that exact markup into the source.
+00:00:56.155 --> 00:00:57.313
+Claude writes that exact
 
-00:01:02.183 --> 00:01:03.921
+00:00:57.313 --> 00:00:58.423
+markup into the source.
+
+00:01:02.252 --> 00:01:03.990
 agnt reloads the page and checks
 
-00:01:03.921 --> 00:01:05.821
+00:01:03.990 --> 00:01:05.890
 it against the preview. It matches.
 
-00:01:07.020 --> 00:01:09.172
+00:01:07.100 --> 00:01:09.252
 And the purple never reached the page.
 
-00:01:09.711 --> 00:01:10.459
+00:01:09.791 --> 00:01:10.539
 agnt.
 
-00:01:10.709 --> 00:01:12.455
+00:01:10.789 --> 00:01:12.535
 Only your
 
-00:01:12.782 --> 00:01:13.413
+00:01:12.850 --> 00:01:13.481
 palette.
 

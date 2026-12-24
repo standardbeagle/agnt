@@ -21,7 +21,7 @@ feedback comes back to the AI.
   poster="/img/walkthrough-tour-poster.webp"
   label="Demo: on a coffee shop's new order-ahead page, the AI starts a five-step walkthrough; a timer step highlights the menu, a click step shows a labelled gesture on Add and waits for the click, a wait step moves on when checkout opens, two timer steps finish, and a replay button stays in the page. The AI publishes the tour as a share link over a snapshot of the page; a viewer takes it, sends feedback, and the AI reads the feedback back." />
 
-*Narrated, 1:06. The app is a small order page made for the film.*
+*Narrated, 1:05. The app is a small order page made for the film.*
 
 **At a glance**
 

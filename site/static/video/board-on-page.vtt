@@ -1,10 +1,10 @@
 WEBVTT
 
-00:00:00.400 --> 00:00:02.819
-This page was designed right where it lives,
+00:00:00.400 --> 00:00:02.269
+This page was designed right where
 
-00:00:02.819 --> 00:00:03.973
-inside a running app.
+00:00:02.269 --> 00:00:03.973
+it lives, inside a running app.
 
 00:00:03.973 --> 00:00:06.117
 Then your AI coding assistant built it.
@@ -12,78 +12,99 @@ Then your AI coding assistant built it.
 00:00:06.417 --> 00:00:07.164
 Here's how.
 
-00:00:07.773 --> 00:00:10.392
-The staff site of a bike shop needs a dashboard.
+00:00:07.803 --> 00:00:09.142
+The staff site of a bike
 
-00:00:10.392 --> 00:00:12.793
-So you add one new file, with nothing in it.
+00:00:09.142 --> 00:00:10.425
+shop needs a dashboard.
 
-00:00:16.688 --> 00:00:19.206
-The app picks it up: a new page in the menu,
+00:00:10.425 --> 00:00:11.763
+So you add one new file,
 
-00:00:19.206 --> 00:00:22.068
-inside the app's own layout, and completely empty.
+00:00:11.763 --> 00:00:12.823
+with nothing in it.
 
-00:00:22.620 --> 00:00:24.256
+00:00:16.595 --> 00:00:17.765
+The app picks it up:
+
+00:00:17.765 --> 00:00:19.110
+a new page in the menu,
+
+00:00:19.110 --> 00:00:20.747
+inside the app's own layout,
+
+00:00:20.747 --> 00:00:21.975
+and completely empty.
+
+00:00:22.526 --> 00:00:24.175
 agnt wraps your AI coding tools,
 
-00:00:24.256 --> 00:00:26.710
-and gives them an augmented view of the browser.
+00:00:24.175 --> 00:00:25.824
+and gives them an augmented view
 
-00:00:26.710 --> 00:00:29.010
-It also puts design tools on the page itself.
+00:00:25.824 --> 00:00:27.267
+of the browser. It also puts
 
-00:00:30.651 --> 00:00:32.618
+00:00:27.267 --> 00:00:28.916
+design tools on the page itself.
+
+00:00:30.169 --> 00:00:32.136
 So there's no separate editor to go
 
-00:00:32.618 --> 00:00:34.304
+00:00:32.136 --> 00:00:33.822
 to. Your app stays around you,
 
-00:00:34.304 --> 00:00:36.215
+00:00:33.822 --> 00:00:35.733
 and you design in the empty space,
 
-00:00:36.215 --> 00:00:37.227
+00:00:35.733 --> 00:00:36.745
 at its real width.
 
-00:00:37.771 --> 00:00:39.854
+00:00:37.288 --> 00:00:39.371
 Three tiles in a row, each with a name.
 
-00:00:46.736 --> 00:00:49.968
-Under them, a chart and a map, side by side.
+00:00:43.269 --> 00:00:44.115
+Under them,
 
-00:00:52.354 --> 00:00:53.102
+00:00:44.115 --> 00:00:45.501
+a chart and a map,
+
+00:00:45.501 --> 00:00:46.501
+side by side.
+
+00:00:47.040 --> 00:00:47.788
 Actually,
 
-00:00:53.402 --> 00:00:55.891
+00:00:48.088 --> 00:00:50.577
 put the map first. Then add a table.
 
-00:00:59.495 --> 00:01:01.867
+00:00:52.336 --> 00:00:54.708
 Send to AI. Claude gets the plan,
 
-00:01:01.867 --> 00:01:03.807
+00:00:54.708 --> 00:00:56.648
 and the page it belongs on.
 
-00:01:04.347 --> 00:01:06.188
+00:00:57.187 --> 00:00:59.028
 It fills in the file you added,
 
-00:01:06.188 --> 00:01:08.088
+00:00:59.028 --> 00:01:00.928
 with parts your app already has:
 
-00:01:08.088 --> 00:01:09.810
+00:01:00.928 --> 00:01:02.650
 the tile, the map, the chart,
 
-00:01:09.810 --> 00:01:11.770
+00:01:02.650 --> 00:01:04.610
 the table. No strange new styles.
 
-00:01:12.296 --> 00:01:15.238
+00:01:05.135 --> 00:01:08.077
 Same page, same places. Now it's real.
 
-00:01:15.780 --> 00:01:16.411
+00:01:08.618 --> 00:01:09.249
 agnt.
 
-00:01:16.661 --> 00:01:18.001
+00:01:09.499 --> 00:01:10.839
 Design it where it lives.
 
-00:01:18.349 --> 00:01:19.282
+00:01:11.183 --> 00:01:12.116
 Get it built there.
 

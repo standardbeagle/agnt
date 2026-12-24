@@ -43,7 +43,7 @@ are not recorded; replay fetches them from the front end.
 
 **Compare.** `replaytest compare` runs the flow three times against the live
 backend and three times from the recording, interleaved, each run in a fresh
-headless Chrome. In this recording, the medians were 2.7 s live and 1.2 s from the
+headless Chrome. In this recording, the medians were 2.6 s live and 1.2 s from the
 recording, 2.2 times faster, and all six runs passed. The sample backend and
 rates service each add a 0.3 to 1 second delay per call to stand in for real
 network latency, so the gap depends on how long your own flow waits on servers.

@@ -9,69 +9,87 @@ built these pricing cards from
 00:00:03.476 --> 00:00:05.860
 three boxes, drawn on the live page.
 
-00:00:08.546 --> 00:00:10.273
+00:00:07.717 --> 00:00:09.464
 agnt wraps your AI coding tools,
 
-00:00:10.273 --> 00:00:12.865
-and gives them an augmented view of the browser.
+00:00:09.464 --> 00:00:10.939
+and gives them an augmented
 
-00:00:12.865 --> 00:00:15.348
-Pricing was still a to-do, so in agnt's sketch
+00:00:10.939 --> 00:00:12.031
+view of the browser.
 
-00:00:15.348 --> 00:00:18.047
-mode, you draw the cards right on the running app.
+00:00:12.031 --> 00:00:13.450
+Pricing was still a to-do,
 
-00:00:18.584 --> 00:00:21.167
-Each box snaps to the page and to its neighbours,
+00:00:13.450 --> 00:00:15.307
+so in agnt's sketch mode, you draw
 
-00:00:21.167 --> 00:00:22.855
+00:00:15.307 --> 00:00:17.218
+the cards right on the running app.
+
+00:00:17.756 --> 00:00:19.138
+Each box snaps to the page
+
+00:00:19.138 --> 00:00:20.308
+and to its neighbours,
+
+00:00:20.308 --> 00:00:22.010
 so you don't need a steady hand.
 
-00:00:22.855 --> 00:00:24.858
+00:00:22.010 --> 00:00:24.030
 Type a label, and it binds to its box.
 
-00:00:26.824 --> 00:00:28.405
+00:00:25.747 --> 00:00:27.328
 Done attaches the sketch.
 
-00:00:28.405 --> 00:00:30.428
+00:00:27.328 --> 00:00:29.351
 One line, and send it to Claude.
 
-00:00:31.104 --> 00:00:33.418
-Claude gets three equal boxes with your labels,
+00:00:29.885 --> 00:00:31.027
+Claude gets three equal
 
-00:00:33.418 --> 00:00:34.747
+00:00:31.027 --> 00:00:32.170
+boxes with your labels,
+
+00:00:32.170 --> 00:00:33.510
 finds the to-do under them,
 
-00:00:34.747 --> 00:00:36.716
+00:00:33.510 --> 00:00:35.497
 and pulls the features from the catalog.
 
-00:00:37.251 --> 00:00:38.683
+00:00:36.032 --> 00:00:37.464
 It swaps the to-do for three
 
-00:00:38.683 --> 00:00:39.961
+00:00:37.464 --> 00:00:38.742
 cards in the page source.
 
-00:00:40.261 --> 00:00:41.194
+00:00:39.042 --> 00:00:39.975
 Watch the reload.
 
-00:00:43.858 --> 00:00:45.844
+00:00:42.645 --> 00:00:44.631
 agnt ghosts your sketch back over
 
-00:00:45.844 --> 00:00:47.770
+00:00:44.631 --> 00:00:46.557
 the page and measures every box.
 
-00:00:47.770 --> 00:00:49.575
+00:00:46.557 --> 00:00:48.362
 Built here, within six pixels.
 
-00:00:50.114 --> 00:00:52.940
-Your sketch, then the build. One round trip.
+00:00:48.900 --> 00:00:49.707
+Your sketch,
 
-00:00:53.497 --> 00:00:54.210
+00:00:49.707 --> 00:00:50.717
+then the build.
+
+00:00:50.717 --> 00:00:51.726
+One round trip.
+
+00:00:52.280 --> 00:00:52.993
 agnt.
 
-00:00:54.460 --> 00:00:56.473
+00:00:53.243 --> 00:00:55.256
 Sketch it on your app. Get it
 
-00:00:56.816 --> 00:00:57.343
+00:00:55.583 --> 00:00:56.110
 built.
 

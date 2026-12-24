@@ -1,83 +1,110 @@
 WEBVTT
 
-00:00:02.166 --> 00:00:04.612
-Your coding assistant built this bike hire page.
+00:00:02.201 --> 00:00:03.286
+Your coding assistant
 
-00:00:04.612 --> 00:00:05.886
+00:00:03.286 --> 00:00:04.629
+built this bike hire page.
+
+00:00:04.629 --> 00:00:05.921
 It looks ready to launch.
 
-00:00:06.286 --> 00:00:06.917
+00:00:06.321 --> 00:00:06.952
 Is it?
 
-00:00:07.450 --> 00:00:09.286
+00:00:07.485 --> 00:00:09.337
 agnt wraps your AI coding tools,
 
-00:00:09.286 --> 00:00:12.040
-and gives them an augmented view of the browser.
+00:00:09.337 --> 00:00:10.900
+and gives them an augmented
 
-00:00:12.040 --> 00:00:13.991
+00:00:10.900 --> 00:00:12.058
+view of the browser.
+
+00:00:12.058 --> 00:00:14.026
 In its panel, open the Audit menu.
 
-00:00:14.664 --> 00:00:17.820
-Full Page Audit runs eight checks on the live
+00:00:14.569 --> 00:00:16.420
+Full Page Audit runs eight
 
-00:00:17.820 --> 00:00:21.186
-page: security, accessibility, speed, API calls,
+00:00:16.420 --> 00:00:18.128
+checks on the live page:
 
-00:00:21.186 --> 00:00:24.061
-loading, search, page structure, and CSS.
+00:00:18.128 --> 00:00:20.335
+security, accessibility, speed,
 
-00:00:25.489 --> 00:00:26.457
+00:00:20.335 --> 00:00:22.257
+API calls, loading, search,
+
+00:00:22.257 --> 00:00:23.966
+page structure, and CSS.
+
+00:00:24.801 --> 00:00:25.769
 The page gets
 
-00:00:26.757 --> 00:00:28.507
+00:00:26.069 --> 00:00:27.819
 a C. So, no. Press send,
 
-00:00:28.507 --> 00:00:30.621
+00:00:27.819 --> 00:00:29.933
 and the grade goes to Claude,
 
-00:00:30.621 --> 00:00:32.590
+00:00:29.933 --> 00:00:31.902
 with the area to fix first.
 
-00:00:33.976 --> 00:00:36.157
-Claude runs the same audit to read
+00:00:33.281 --> 00:00:34.971
+Claude runs the same audit
 
-00:00:36.157 --> 00:00:38.915
-the full report: eight scores, worst first.
+00:00:34.971 --> 00:00:36.530
+to read the full report:
 
-00:00:39.440 --> 00:00:41.261
+00:00:36.530 --> 00:00:38.220
+eight scores, worst first.
+
+00:00:38.745 --> 00:00:40.590
 So it starts with accessibility:
 
-00:00:41.261 --> 00:00:43.821
-labels on the form, and text people can read.
+00:00:40.590 --> 00:00:41.685
+labels on the form,
 
-00:00:44.367 --> 00:00:46.955
-Then security. And this one stings: an API key
+00:00:41.685 --> 00:00:43.126
+and text people can read.
 
-00:00:46.955 --> 00:00:49.374
-was sitting in the page for anyone to copy.
+00:00:43.672 --> 00:00:45.656
+Then security. And this one stings:
 
-00:00:49.374 --> 00:00:51.906
-Then a real title and description for search.
+00:00:45.656 --> 00:00:47.583
+an API key was sitting in the page
 
-00:00:52.470 --> 00:00:54.860
+00:00:47.583 --> 00:00:49.340
+for anyone to copy. Then a real
+
+00:00:49.340 --> 00:00:51.211
+title and description for search.
+
+00:00:51.768 --> 00:00:54.158
 And ten requests, one after another,
 
-00:00:54.860 --> 00:00:56.851
+00:00:54.158 --> 00:00:56.149
 become three at the same time.
 
-00:00:57.394 --> 00:01:00.661
-Same page, same eight audits. The C is now
+00:00:56.692 --> 00:00:57.509
+Same page,
 
-00:01:00.911 --> 00:01:01.624
+00:00:57.509 --> 00:00:58.979
+same eight audits.
+
+00:00:58.979 --> 00:00:59.959
+The C is now
+
+00:01:00.209 --> 00:01:00.922
 an A.
 
-00:01:03.247 --> 00:01:03.878
+00:01:02.548 --> 00:01:03.179
 agnt.
 
-00:01:04.128 --> 00:01:05.735
+00:01:03.429 --> 00:01:05.036
 Your AI knows what to fix
 
-00:01:06.049 --> 00:01:06.646
+00:01:05.350 --> 00:01:05.947
 first.
 

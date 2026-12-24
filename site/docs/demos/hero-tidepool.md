@@ -20,7 +20,7 @@ dashboard.
   poster="/img/hero-tidepool-poster.webp"
   label="Demo: a finance dashboard shows $0.00 net cash flow after a real backend 500; agnt files an http_5xx incident; a chaos rule reproduces it and agnt flags the swallowed error; Claude adds a retry and an error state, the same chaos is now reported and agnt marks it verified; the real flaky backend fails once, the retry succeeds and agnt's 500 card turns verified; the design audit scores the dated page and names its problems, the tide restyle raises the grade; three sketched circles become three live goal rings; a full-frame wipe goes from $0.00 to the finished dashboard." />
 
-*Narrated, with captions. About 1:53.*
+*Narrated, with captions. About 1:43.*
 
 **At a glance**
 
@@ -36,11 +36,11 @@ this finance app. The page loaded while the backend's cold cache answered one
 real 500; it catches the error and computes a total from nothing. Labels say
 what is wrong and what should be there instead ($27,532, or an error).
 
-**The real 500 (0:18).** The proxy saw the response, so agnt files an
+**The real 500 (0:17).** The proxy saw the response, so agnt files an
 `http_5xx` incident (`GET /api/cashflow → 500`, with the backend's error
 body) and shows its card. Claude pulls it with `get_incidents`.
 
-**Reproduce, fix, verify (0:27).** agnt's chaos simulates the hard edge case, a flaky network: a real chaos rule returns 500 on
+**Reproduce, fix, verify (0:26).** agnt's chaos simulates the hard edge case, a flaky network: a real chaos rule returns 500 on
 `/api/cashflow`; the page shows $0.00 again and agnt files a
 `chaos_swallowed_error`. Claude's edit makes `getJSON` check the status and
 retry twice with backoff, and replaces the empty `catch` with
@@ -64,7 +64,7 @@ panel, attached to a panel message, sent. Claude reads the message from
 `goals.js`. Three live goal rings appear in the drawn slots, shown beside the
 sketch.
 
-**The reveal (1:40).** A full-frame wipe from the $0.00 portal to the
+**The reveal (1:31).** A full-frame wipe from the $0.00 portal to the
 finished dashboard.
 
 <MadeWithAgnt demo="hero-tidepool">

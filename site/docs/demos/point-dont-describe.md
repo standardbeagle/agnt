@@ -17,7 +17,7 @@ can't. With agnt you pick the element on the page instead.
   poster="/img/point-dont-describe-poster.webp"
   label="Demo: a stat tile runs under the event feed. Describing it in words goes nowhere; picking it with agnt sends its selector, size and parents with a four-word message. The columns are allowed to shrink and the tile fits." />
 
-*Narrated, with captions. About 0:51.*
+*Narrated, with captions. About 0:50.*
 
 **At a glance**
 

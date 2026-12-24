@@ -60,7 +60,7 @@ over `https://agnt-demo.sbdev.io`, with `X-Forwarded-Proto: https`, so links
 and cookies built from forwarded headers come out right, and Access verified
 at the edge and again by agnt.
 
-**Your AI stays private (1:00).** Every request through the share passes
+**Your AI stays private (0:58).** Every request through the share passes
 agnt's check, including agnt's own live channel to your AI, so nobody outside
 the list can reach it. See
 [Exposure posture](https://github.com/standardbeagle/agnt/blob/main/AGENTS.md#exposure-posture-operator-decision-2026-07-31)

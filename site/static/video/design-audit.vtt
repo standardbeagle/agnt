@@ -1,77 +1,95 @@
 WEBVTT
 
-00:00:02.166 --> 00:00:04.911
-Your AI coding assistant built this launch page.
+00:00:02.200 --> 00:00:03.935
+Your AI coding assistant built
 
-00:00:04.911 --> 00:00:07.256
-Watch it load: the banner lands late, and
+00:00:03.935 --> 00:00:05.786
+this launch page. Watch it load:
 
-00:00:07.506 --> 00:00:10.297
-the whole page jumps. It should load in place.
+00:00:05.786 --> 00:00:07.290
+the banner lands late, and
 
-00:00:11.613 --> 00:00:13.430
+00:00:07.540 --> 00:00:08.842
+the whole page jumps.
+
+00:00:08.842 --> 00:00:10.331
+It should load in place.
+
+00:00:11.654 --> 00:00:13.484
 agnt wraps your AI coding tools,
 
-00:00:13.430 --> 00:00:16.155
-and gives them an augmented view of the browser.
+00:00:13.484 --> 00:00:15.027
+and gives them an augmented
 
-00:00:16.155 --> 00:00:17.915
+00:00:15.027 --> 00:00:16.171
+view of the browser.
+
+00:00:16.171 --> 00:00:17.944
 Claude runs agnt's design audit
 
-00:00:17.915 --> 00:00:19.675
+00:00:17.944 --> 00:00:19.716
 on the rendered page. It fails.
 
-00:00:20.215 --> 00:00:22.948
-Gradient headline. Purple-to-pink buttons.
+00:00:20.253 --> 00:00:21.433
+Gradient headline.
 
-00:00:22.948 --> 00:00:24.900
+00:00:21.433 --> 00:00:22.941
+Purple-to-pink buttons.
+
+00:00:22.941 --> 00:00:24.908
 Grey text on grey. Icon tiles.
 
-00:00:24.900 --> 00:00:26.787
+00:00:24.908 --> 00:00:26.809
 You've seen this page before.
 
-00:00:26.787 --> 00:00:28.869
+00:00:26.809 --> 00:00:28.907
 Every finding names its element.
 
-00:00:29.428 --> 00:00:31.385
+00:00:29.465 --> 00:00:31.422
 So Claude edits the source and runs
 
-00:00:31.385 --> 00:00:33.287
+00:00:31.422 --> 00:00:33.324
 the same audit again. Fewer tells,
 
-00:00:33.587 --> 00:00:34.636
+00:00:33.624 --> 00:00:34.673
 still failing.
 
-00:00:35.644 --> 00:00:37.997
+00:00:35.661 --> 00:00:38.014
 Then one stylesheet: four neutrals,
 
-00:00:37.997 --> 00:00:40.618
+00:00:38.014 --> 00:00:40.635
 one brass accent, one type scale. An A.
 
-00:00:41.147 --> 00:00:43.521
-Last, the jump. agnt's performance audit
+00:00:41.162 --> 00:00:42.063
+Last, the jump.
 
-00:00:43.521 --> 00:00:46.193
-measures that layout shift: too quick to see,
+00:00:42.063 --> 00:00:44.045
+agnt's performance audit measures
 
-00:00:46.193 --> 00:00:48.745
-but enough to cause misclicks. Image sizes,
+00:00:44.045 --> 00:00:46.207
+that layout shift: too quick to see,
 
-00:00:48.745 --> 00:00:51.357
-and the banner in the markup. Nothing moves.
+00:00:46.207 --> 00:00:48.009
+but enough to cause misclicks.
 
-00:00:54.718 --> 00:00:56.553
+00:00:48.009 --> 00:00:49.630
+Image sizes, and the banner
+
+00:00:49.630 --> 00:00:51.372
+in the markup. Nothing moves.
+
+00:00:55.095 --> 00:00:56.930
 Same live page, same checks.
 
-00:00:56.553 --> 00:00:58.322
+00:00:56.930 --> 00:00:58.699
 F to A, and it holds still.
 
-00:00:58.849 --> 00:00:59.562
+00:00:59.226 --> 00:00:59.939
 agnt.
 
-00:00:59.812 --> 00:01:01.082
+00:01:00.189 --> 00:01:01.459
 Give your AI
 
-00:01:01.449 --> 00:01:02.162
+00:01:01.816 --> 00:01:02.529
 eyes.
 

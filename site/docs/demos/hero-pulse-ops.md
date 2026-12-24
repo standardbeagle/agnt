@@ -20,7 +20,7 @@ dark command centre.
   poster="/img/hero-pulse-ops-poster.webp"
   label="Demo: an ops console's Incidents drawer opens mid-page; layout diagnostics trace it to a transform and an overlay and find the stat tiles spilling under the event feed, the fix takes the findings to zero; chaos makes telemetry fail while the page still says LIVE, agnt files a swallowed-error incident, the fixed page says RECONNECTING and agnt's card turns verified; responsive mode at 390px shows sideways overflow, a breakpoint and a Recheck make it fit; the design audit grades the old look a C, the command-centre theme lands and takes it to an A, and a full-frame wipe goes from the old page to the new one." />
 
-*Narrated, with captions. About 2:10.*
+*Narrated, with captions. About 2:09.*
 
 **At a glance**
 
@@ -34,7 +34,7 @@ dark command centre.
 **Click. Nothing useful (0:05).** The Incidents drawer opens in the middle
 of the page, under the charts.
 
-**Layout diagnostics (0:15).** One `proxy exec` of
+**Layout diagnostics (0:14).** One `proxy exec` of
 `__devtool.diagnoseLayoutIssues()` returns every layout finding with its
 cause: a `containing-block-trap` (the drawer is `position: fixed` inside a
 transformed `<main>`), `click-interception` on every map pin from an edge-fade
@@ -45,7 +45,7 @@ gives the overlay `pointer-events: none`, lets the tile columns shrink
 (`minmax(0, 1fr)`) and makes the charts fluid, then re-runs the same call:
 zero findings, and the drawer opens on screen.
 
-**Chaos and the swallowed error (0:45).** A real chaos rule makes every
+**Chaos and the swallowed error (0:43).** A real chaos rule makes every
 `/api/telemetry` call return 500. The charts freeze and the badge still says
 **LIVE**. agnt's swallowed-error detector files a `chaos_swallowed_error`
 incident and shows its own card; Claude pulls it with `get_incidents`. The
@@ -53,17 +53,17 @@ fix adds a status check, `console.error` and a backoff retry. Under the same
 chaos the page now says **RECONNECTING**, agnt's card turns to "Failure now
 reported by the page", and no new swallowed error is filed.
 
-**Responsive mode (1:20).** At 390px the workbench measures the page's
+**Responsive mode (1:18).** At 390px the workbench measures the page's
 sideways overflow and its root causes. *Send to AI* hands them over (the
 terminal prints the `responsive_request` from `proxylog`), Claude adds a
 breakpoint, and **Recheck** at the same width shows it fits.
 
-**Design audit (1:38).** `auditDesign()` grades the admin template a C. Claude
+**Design audit (1:36).** `auditDesign()` grades the admin template a C. Claude
 writes the command-centre theme (tokens, a streaming canvas, a power-flow
 topology map) on the same live data, and the re-audit grade climbs to an A while
 the layout findings stay at zero.
 
-**The reveal (1:56).** A full-frame wipe from the page the film opened on to
+**The reveal (1:54).** A full-frame wipe from the page the film opened on to
 the finished console.
 
 <MadeWithAgnt demo="hero-pulse-ops">

@@ -1,89 +1,101 @@
 WEBVTT
 
-00:00:02.167 --> 00:00:04.218
+00:00:02.201 --> 00:00:04.252
 Your coding assistant built this page
 
-00:00:04.218 --> 00:00:05.991
+00:00:04.252 --> 00:00:06.025
 for a bike shop. It looks great.
 
-00:00:06.291 --> 00:00:07.522
+00:00:06.325 --> 00:00:07.556
 On your connection.
 
-00:00:07.522 --> 00:00:09.467
+00:00:07.556 --> 00:00:09.501
 On a slow one: a blank screen,
 
-00:00:09.467 --> 00:00:11.346
+00:00:09.501 --> 00:00:11.380
 and then one photo crawls in.
 
-00:00:12.651 --> 00:00:14.337
+00:00:12.681 --> 00:00:14.367
 agnt wraps your AI coding tools,
 
-00:00:14.337 --> 00:00:16.024
+00:00:14.367 --> 00:00:16.054
 and gives them an augmented view
 
-00:00:16.024 --> 00:00:17.973
+00:00:16.054 --> 00:00:18.003
 of the browser and your build output.
 
-00:00:17.973 --> 00:00:19.923
+00:00:18.003 --> 00:00:19.953
 Claude runs agnt's performance audit.
 
-00:00:20.455 --> 00:00:21.968
+00:00:20.483 --> 00:00:21.996
 The main picture takes over
 
-00:00:21.968 --> 00:00:23.314
+00:00:21.996 --> 00:00:23.341
 four seconds to show up.
 
-00:00:23.314 --> 00:00:24.827
+00:00:23.341 --> 00:00:24.855
 Google counts that as poor.
 
-00:00:24.827 --> 00:00:26.172
+00:00:24.855 --> 00:00:26.200
 So would anyone waiting.
 
-00:00:26.714 --> 00:00:28.847
-agnt says why. Three scripts have to load
+00:00:26.743 --> 00:00:27.484
+agnt says why.
 
-00:00:28.847 --> 00:00:30.617
-before the page can draw anything.
+00:00:27.484 --> 00:00:29.231
+Three scripts have to load before
 
-00:00:30.617 --> 00:00:32.802
-And two of them come from other companies.
+00:00:29.231 --> 00:00:30.660
+the page can draw anything.
 
-00:00:33.335 --> 00:00:35.105
+00:00:30.660 --> 00:00:31.719
+And two of them come
+
+00:00:31.719 --> 00:00:32.831
+from other companies.
+
+00:00:33.364 --> 00:00:35.134
 And the photos are enormous.
 
-00:00:35.105 --> 00:00:37.380
+00:00:35.134 --> 00:00:37.409
 The big one is almost six megabytes,
 
-00:00:37.680 --> 00:00:39.542
+00:00:37.709 --> 00:00:39.571
 four times wider than its space.
 
-00:00:40.100 --> 00:00:42.215
-Claude lets the page draw first and run
+00:00:40.130 --> 00:00:41.831
+Claude lets the page draw first
 
-00:00:42.215 --> 00:00:44.818
-the scripts after, and swaps in photos that fit.
+00:00:41.831 --> 00:00:43.257
+and run the scripts after,
 
-00:00:47.479 --> 00:00:49.526
+00:00:43.257 --> 00:00:44.848
+and swaps in photos that fit.
+
+00:00:47.495 --> 00:00:49.542
 Same slow connection, same audit.
 
-00:00:49.526 --> 00:00:51.946
+00:00:49.542 --> 00:00:51.962
 The picture is there in under a second,
 
-00:00:51.946 --> 00:00:53.869
+00:00:51.962 --> 00:00:53.885
 and the grade goes from F to A.
 
-00:00:54.419 --> 00:00:56.661
-The chat button is still slow to arrive. That's
+00:00:54.434 --> 00:00:56.363
+The chat button is still slow to arrive.
 
-00:00:56.661 --> 00:00:58.951
-fine. It just doesn't hold up the page any more.
+00:00:56.363 --> 00:00:57.712
+That's fine. It just doesn't
 
-00:01:00.558 --> 00:01:01.271
+00:00:57.712 --> 00:00:58.966
+hold up the page any more.
+
+00:01:00.576 --> 00:01:01.289
 agnt.
 
-00:01:01.521 --> 00:01:02.605
+00:01:01.539 --> 00:01:02.623
 Give your AI
 
-00:01:03.149 --> 00:01:03.862
+00:01:03.150 --> 00:01:03.863
 eyes.
 

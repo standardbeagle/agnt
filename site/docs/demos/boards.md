@@ -20,7 +20,7 @@ and a plain description, and builds it into the source.
   poster="/img/boards-poster.webp"
   label="Demo: on a lamp maker's launch page, sketch mode's New page in this layout keeps the header, menu and footer and empties the content area, and a checkout is drawn in it; Make room drags the features section down to open a 300px gap and a reviews heading and three quote cards are drawn there; the Shop mega menu is opened and a Compare lamps button is sketched into it. The sketches are sent to Claude, which builds all three; after the reload the reviews sit in the new space, Pre-order opens the checkout in the app's layout, and the Shop menu has the built Compare lamps button." />
 
-*Narrated, 1:42. The app is a small lamp shop launch page made for the film.*
+*Narrated, 1:34. The app is a small lamp shop launch page made for the film.*
 
 **At a glance**
 
@@ -32,7 +32,7 @@ and a plain description, and builds it into the source.
 
 **Context (0:00).** The film opens on the finished launch page.
 
-**A new page in the app's layout (0:09).** Pre-order has no checkout yet. In
+**A new page in the app's layout (0:08).** Pre-order has no checkout yet. In
 sketch mode, **New page in this layout** keeps the app's header, menu and
 footer and empties the content area, as a preview only. The checkout is drawn
 in it: payment fields on the left, the order summary and its button on the
@@ -43,16 +43,16 @@ features. **Make room** drags the features section down; the page reflows and
 a real 300px gap opens, marked *New space · 300px*. A heading and three quote
 cards are drawn in it, each labelled.
 
-**Sketch in the menu (0:50).** The Shop mega menu is opened, and a box labelled
+**Sketch in the menu (0:47).** The Shop mega menu is opened, and a box labelled
 *Compare lamps* is drawn into its footer.
 
-**Send (1:07).** Claude receives each sketch as a picture and a plain
+**Send (1:01).** Claude receives each sketch as a picture and a plain
 description: a new page in this app's layout, the section to move and what
 fills the gap above it, and the new button in the menu. It builds the checkout
 in the app's layout, adds the reviews above the features, and puts the button
 in the menu.
 
-**Built (1:25).** After the reload the reviews sit where the room was made.
+**Built (1:18).** After the reload the reviews sit where the room was made.
 agnt's **Compare with sketch** bar notes that one box was drawn in a part of
 the page that is closed now (the menu) instead of drawing it over the page.
 Pre-order opens the checkout, and the Shop menu has the built button. The

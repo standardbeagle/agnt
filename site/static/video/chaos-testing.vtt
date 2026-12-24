@@ -1,74 +1,83 @@
 WEBVTT
 
-00:00:00.000 --> 00:00:01.347
+00:00:00.001 --> 00:00:01.348
 Your AI coding assistant
 
-00:00:01.347 --> 00:00:03.031
+00:00:01.348 --> 00:00:03.032
 built this power-grid console.
 
-00:00:03.031 --> 00:00:04.602
+00:00:03.032 --> 00:00:04.603
 On a good day, it's perfect.
 
-00:00:05.139 --> 00:00:07.089
+00:00:05.140 --> 00:00:07.102
 agnt wraps your AI coding tools,
 
-00:00:07.089 --> 00:00:10.013
-and gives them an augmented view of the browser.
+00:00:07.102 --> 00:00:09.064
+and gives them an augmented view
 
-00:00:10.013 --> 00:00:12.572
-And its chaos mode simulates the bad days:
+00:00:09.064 --> 00:00:10.842
+of the browser. And its chaos
 
-00:00:12.572 --> 00:00:14.826
+00:00:10.842 --> 00:00:12.559
+mode simulates the bad days:
+
+00:00:12.559 --> 00:00:14.827
 an overloaded network, mid-emergency.
 
-00:00:15.357 --> 00:00:18.519
-Every telemetry request fails. The data froze.
+00:00:15.358 --> 00:00:17.466
+Every telemetry request fails.
 
-00:00:18.819 --> 00:00:20.310
+00:00:17.466 --> 00:00:18.520
+The data froze.
+
+00:00:18.820 --> 00:00:20.311
 But it still says live.
 
-00:00:21.699 --> 00:00:23.575
+00:00:21.681 --> 00:00:23.557
 Operators would trust stale data,
 
-00:00:23.575 --> 00:00:25.054
+00:00:23.557 --> 00:00:25.036
 and that's the scary part.
 
-00:00:25.054 --> 00:00:27.044
+00:00:25.036 --> 00:00:27.026
 agnt flags it as a swallowed error.
 
-00:00:28.778 --> 00:00:31.400
-Claude pulls it from agnt's incident inbox,
+00:00:28.768 --> 00:00:30.435
+Claude pulls it from agnt's
 
-00:00:31.400 --> 00:00:33.717
-and finds the culprit: an empty catch.
+00:00:30.435 --> 00:00:31.978
+incident inbox, and finds
 
-00:00:34.242 --> 00:00:36.583
+00:00:31.978 --> 00:00:33.707
+the culprit: an empty catch.
+
+00:00:34.232 --> 00:00:36.573
 It checks the status, shows the outage,
 
-00:00:36.583 --> 00:00:38.623
+00:00:36.573 --> 00:00:38.613
 retries with backoff, and reloads.
 
-00:00:39.168 --> 00:00:42.026
+00:00:39.157 --> 00:00:42.015
 Same chaos. Now it says reconnecting,
 
-00:00:42.026 --> 00:00:44.188
+00:00:42.015 --> 00:00:44.177
 and agnt's card turns green.
 
-00:00:46.481 --> 00:00:49.678
+00:00:46.458 --> 00:00:49.655
 Same failures, before and after. Then,
 
-00:00:49.978 --> 00:00:50.946
+00:00:49.955 --> 00:00:50.923
 chaos off.
 
-00:00:51.476 --> 00:00:53.710
+00:00:51.453 --> 00:00:53.687
 It retried, and recovered on its own.
 
-00:00:54.239 --> 00:00:54.917
+00:00:54.216 --> 00:00:54.894
 agnt.
 
-00:00:55.417 --> 00:00:57.024
+00:00:55.394 --> 00:00:57.001
 Break it before your users
 
-00:00:57.383 --> 00:00:57.910
+00:00:57.350 --> 00:00:57.877
 do.
 

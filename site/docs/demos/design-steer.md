@@ -22,7 +22,7 @@ and verified.
   poster="/img/design-steer-poster.webp"
   label="Demo: two prompts typed into the design dock steer a plain features section; two first-round options are flagged as taller than their slot, the second round fits, and the shipped section is verified as Matches preview." />
 
-*Narrated · 1:22.*
+*Narrated · 1:20.*
 
 **At a glance**
 
@@ -40,12 +40,12 @@ hierarchy.
 
 **See it.** Two options come back in the page's own tokens and land in the
 live slot. The fit guard measures both and flags them as taller than the slot
-they replace (for example `Height changes 373 → 498px`): a taller section
+they replace (for example `Height changes 371 → 488px`): a taller section
 would shove the rest of the page down. The film labels each flagged option on
 the page with the measured heights.
 
 **Steer again.** "Heading left works. Keep all three across, same height." One
-option comes back with the heading on the left, three columns and 76px brass
+option comes back with the heading on the left, three columns and big brass
 numerals. It fits.
 
 **Ship it.** The user clicks **Ship this**. The AI writes the ship event's

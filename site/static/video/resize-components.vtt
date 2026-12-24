@@ -1,86 +1,95 @@
 WEBVTT
 
-00:00:02.171 --> 00:00:03.942
+00:00:02.205 --> 00:00:03.976
 Your AI coding assistant says
 
-00:00:03.942 --> 00:00:05.775
+00:00:03.976 --> 00:00:05.809
 this game lobby is responsive.
 
-00:00:06.075 --> 00:00:06.892
+00:00:06.109 --> 00:00:06.926
 Let's check.
 
-00:00:07.419 --> 00:00:09.264
+00:00:07.453 --> 00:00:09.312
 agnt wraps your AI coding tools,
 
-00:00:09.264 --> 00:00:12.031
-and gives them an augmented view of the browser.
+00:00:09.312 --> 00:00:10.880
+and gives them an augmented
 
-00:00:12.031 --> 00:00:13.529
+00:00:10.880 --> 00:00:12.042
+view of the browser.
+
+00:00:12.042 --> 00:00:13.552
 Its responsive mode checks
 
-00:00:13.529 --> 00:00:15.028
+00:00:13.552 --> 00:00:15.062
 every width, in one click.
 
-00:00:15.594 --> 00:00:18.194
+00:00:15.625 --> 00:00:18.225
 Five of six widths scroll sideways.
 
-00:00:18.194 --> 00:00:19.829
+00:00:18.225 --> 00:00:19.860
 Only the desktop fits.
 
-00:00:19.829 --> 00:00:21.612
+00:00:19.860 --> 00:00:21.643
 So, not that responsive.
 
-00:00:22.765 --> 00:00:23.918
+00:00:22.791 --> 00:00:23.944
 Open the phone width,
 
-00:00:23.918 --> 00:00:26.113
+00:00:23.944 --> 00:00:26.139
 and agnt names the components behind it.
 
-00:00:26.664 --> 00:00:28.187
+00:00:26.680 --> 00:00:28.203
 The party rail sits beside
 
-00:00:28.187 --> 00:00:29.710
+00:00:28.203 --> 00:00:29.726
 the lobby and never wraps.
 
-00:00:30.282 --> 00:00:32.400
+00:00:30.882 --> 00:00:33.000
 The game grid keeps three fixed columns.
 
-00:00:33.932 --> 00:00:37.129
-The leaderboard won't shrink below 720 pixels.
+00:00:34.145 --> 00:00:35.637
+The leaderboard won't
 
-00:00:37.679 --> 00:00:40.098
-Previewing all three removes most of the spill,
+00:00:35.637 --> 00:00:37.342
+shrink below 720 pixels.
 
-00:00:40.348 --> 00:00:41.398
+00:00:37.885 --> 00:00:38.937
+Previewing all three
+
+00:00:38.937 --> 00:00:40.304
+removes most of the spill,
+
+00:00:40.554 --> 00:00:41.604
 not all of it.
 
-00:00:44.451 --> 00:00:47.240
+00:00:43.749 --> 00:00:46.538
 So send it. Claude gets each component,
 
-00:00:47.240 --> 00:00:49.099
+00:00:46.538 --> 00:00:48.397
 its selector, and the fix.
 
-00:00:49.626 --> 00:00:52.327
+00:00:48.924 --> 00:00:51.625
 It fixes each one, with breakpoints
 
-00:00:52.327 --> 00:00:53.485
+00:00:51.625 --> 00:00:52.783
 at 900 and 600.
 
-00:00:54.972 --> 00:00:56.396
-Check every width again.
+00:00:54.277 --> 00:00:56.234
+Check every width again. Ten now:
 
-00:00:56.396 --> 00:00:58.946
-Ten now: both sides of each new breakpoint,
+00:00:56.234 --> 00:00:58.251
+both sides of each new breakpoint,
 
-00:00:58.946 --> 00:01:01.141
+00:00:58.251 --> 00:01:00.446
 where layouts quietly break. All fit.
 
-00:01:01.696 --> 00:01:02.374
+00:01:01.000 --> 00:01:01.678
 agnt.
 
-00:01:02.874 --> 00:01:04.295
+00:01:02.178 --> 00:01:03.599
 Every width, measured
 
-00:01:05.449 --> 00:01:06.127
+00:01:04.850 --> 00:01:05.528
 live.
 
