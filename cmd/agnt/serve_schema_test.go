@@ -82,6 +82,7 @@ func TestInputSchemasAcceptWhatTheHandlersTake(t *testing.T) {
 		{"walkthrough", `{"action":"start","script":"demo"}`, true},
 		{"walkthrough", `{"action":"status","script":null}`, true},
 		{"walkthrough", `{"action":"load","script":{"id":"d","steps":[{"title":"A","target":null,"gesture":null,"gesture_label":null,"advance":null},{"title":"B","advance":{"type":"wait","when":"url-contains","value":42}}]}}`, true},
+		{"walkthrough", `{"action":"load","script":{"id":1,"title":2024,"steps":[{"title":1,"body":2,"advance":{"type":"auto","ms":"4000"}}]}}`, true},
 		{"publish", `{"action":"list","walkthrough":null}`, true},
 		{"publish", `{"action":"create","walkthrough":{"version":"v1","id":"w","title":"T","steps":[{"id":"s","title":"T","body":"B","target":null,"advance":{"type":"auto"}}]}}`, true},
 		{"crawl", `{"action":"verify","seed":"9007199254740993"}`, true},
