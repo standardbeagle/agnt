@@ -554,7 +554,7 @@ func (ab *autoRestartStopBinding) reset(w *raceWorld, fixture string) swReply {
 		return swFault("%v", err)
 	}
 	s := newActor("s", func() any {
-		_, err := d.stopProcess(context.Background(), ab.id, ab.path, false)
+		_, err := d.stopProcess(context.Background(), ab.id, ab.path, stopGraceful)
 		return err
 	})
 	w.actors["s"] = s

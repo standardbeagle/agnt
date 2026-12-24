@@ -334,7 +334,7 @@ func (d *Daemon) shimKill(ctx context.Context, req *protocol.ShimExecRequest, cm
 
 	var stopped []string
 	for _, proc := range targets {
-		if _, err := d.stopProcess(ctx, proc.ID, proc.ProjectPath, false); err != nil {
+		if _, err := d.stopProcess(ctx, proc.ID, proc.ProjectPath, stopGraceful); err != nil {
 			return shimErrorResponse(cmdline, err)
 		}
 		stopped = append(stopped, fmt.Sprintf("%q (pid %d)", proc.ID, proc.PID()))
@@ -380,7 +380,7 @@ func (d *Daemon) shimStopWatch(ctx context.Context, cfg *config.AgntConfig, proj
 	}
 	// A crashed watch goes through the stop too: auto-restart would start it
 	// again while the command runs.
-	stopped, err := d.stopProcess(ctx, makeProcessID(projectPath, name), projectPath, false)
+	stopped, err := d.stopProcess(ctx, makeProcessID(projectPath, name), projectPath, stopGraceful)
 	if err != nil {
 		return fmt.Sprintf("failed to stop watch script %q: %v", name, err)
 	}

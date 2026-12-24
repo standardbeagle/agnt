@@ -17,6 +17,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/daemonclient"
 	"github.com/standardbeagle/agnt/internal/proxy"
 	"github.com/standardbeagle/agnt/internal/seams"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 	goprocess "github.com/standardbeagle/go-cli-server/process"
 	hubproto "github.com/standardbeagle/go-cli-server/protocol"
 )
@@ -466,6 +467,14 @@ func TestRaceProjectStopsDuringAutoRestartLaunch(t *testing.T) {
 				t.Errorf("stop: %v", err)
 			}
 			assertStaysStopped(t, d, id, path)
+			if name == "config reload" {
+				// The stop was marked as planned before the relaunch finished,
+				// so the process it then killed was reported as a crash.
+				wait.Until(t, "the killed process to be recorded as stopped", func() bool {
+					info, ok := d.processExitInfo.Get(id)
+					return ok && info.Reason == "stopped"
+				})
+			}
 		})
 	}
 }
