@@ -523,7 +523,9 @@ func (d *Daemon) stopProcess(ctx context.Context, processID, projectPath string,
 		err = d.hub.ProcessManager().StopProcess(ctx, proc)
 	}
 	if err != nil {
-		d.plannedStops.Delete(proc)
+		if how == stopPlanned {
+			d.plannedStops.Delete(proc)
+		}
 		restoreAutoRestart()
 		return procStopOutcome{}, fmt.Errorf("failed to stop: %w", err)
 	}
