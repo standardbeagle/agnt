@@ -374,7 +374,8 @@ func (d *Daemon) stopReconcileScript(ctx context.Context, name, projectPath stri
 //
 // It goes through the proxy event queue, behind the events the old process
 // left there: the loop may be creating a proxy for one of its URLs right now.
-// When ctx ends the wait, URLs still queued are refused by handleURLDetected.
+// When ctx ends the wait, URLs still queued are refused by handleURLDetected; a
+// proxy the loop was already creating can still appear beside the replacement.
 //
 // Never call it from the proxy event loop: it waits for that loop.
 func (d *Daemon) dropStoppedScriptProxies(ctx context.Context, processID string) error {

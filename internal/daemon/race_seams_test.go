@@ -4,7 +4,8 @@ package daemon
 
 // Each test here forces one interleaving of a race the models in models/races/ describe, through the
 // pause points of package seams (compiled only into this `statewalk` build), and checks the invariant the
-// model states. Every one of them failed before its fix; the points they use all existed then.
+// model states. Every one of them failed before its fix. A point added with a fix marks a place the code
+// before it had too.
 //
 //	go test -tags statewalk -run 'TestRace' ./internal/daemon
 
@@ -583,17 +584,19 @@ func TestRaceScriptStopKeepsTheReplacementsProxyLinked(t *testing.T) {
 	d := newDriverDaemon(w, DaemonConfig{})
 	const id = "stopped-script"
 	d.trackScriptProxy(id, "old-proxy")
-	seams.Arm("proxy.events.stopped.unlink", 1)
+	seams.Arm("proxy.events.stopped.proxies", 1)
 	d.emitScriptStopped(id)
-	loop, err := seams.Expect(nil, "proxy.events.stopped.unlink", settleWindow)
+	loop, err := seams.Expect(nil, "proxy.events.stopped.proxies", settleWindow)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The replacement's proxies. One prints the old URL again, so it has the old id.
+	d.trackScriptProxy(id, "old-proxy")
 	d.trackScriptProxy(id, "new-proxy")
 	loop.Release()
 	drainProxyEvents(t, d)
-	if ids := scriptProxyIDs(d, id); len(ids) != 1 || ids[0] != "new-proxy" {
-		t.Errorf("linked proxies %v, want only new-proxy", ids)
+	if ids := scriptProxyIDs(d, id); len(ids) != 2 {
+		t.Errorf("linked proxies %v, want the replacement's old-proxy and new-proxy", ids)
 	}
 }
 

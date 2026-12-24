@@ -228,8 +228,8 @@ models/races/expect-violations.sh                       # each unprotected varia
 go test -tags statewalk -run '^TestRace' ./internal/daemon   # each race's interleaving as a plain test
 ```
 
-`internal/daemon/race_seams_test.go` forces each race's counterexample interleaving as a test, using only
-points that existed before the fixes: each one failed before its fix. `daemon-replace-race` is checked and
+`internal/daemon/race_seams_test.go` forces each race's counterexample interleaving as a test. Each one
+failed before its fix; a point added with a fix marks a place the code before it had too. `daemon-replace-race` is checked and
 model-checked but not driven: its actors are three processes, and the step that breaks it (the new
 daemon's zombie kill) is in vendored go-cli-server, where no point can go; cmd/agnt's
 `TestDaemonRestart_WaitsForTheOldProcessNotJustItsSocket` drives the restart command's side through

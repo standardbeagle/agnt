@@ -108,3 +108,18 @@ func TestURLTracker_ScanOverlappingClearReportsNothing(t *testing.T) {
 	require.Zero(t, calls, "a cleared lifetime reported a URL")
 	require.Empty(t, tracker.GetURLs(proc.ID), "a cleared lifetime left its URL behind")
 }
+
+// A URL reported after its process was removed must not mark the next process
+// under the id as ready.
+func TestURLOfAnEndedRunSignalsNoReadiness(t *testing.T) {
+	_, ended := startURLPrintingProcess(t) // not in the daemon's process manager
+	d := NewForTest(t, DaemonConfig{})
+	ready := d.readySignaler.GetOrCreate(ended.ID)
+
+	d.urlTracker.onURLDetected(ended, "http://localhost:3000")
+	select {
+	case <-ready:
+		t.Fatal("the URL of an ended run signalled readiness")
+	default:
+	}
+}

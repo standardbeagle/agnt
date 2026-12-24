@@ -707,14 +707,19 @@ func (d *Daemon) handleScriptStopped(event ProxyEvent) {
 		return
 	}
 
-	// Stop each proxy
-	var stopped []string
+	// Stop each proxy and unlink it at once. One that failed to stop still
+	// holds its port, and one a replacement got meanwhile, also under the same
+	// id, is the replacement's: without the link, later script-stop events and
+	// restarts could not reach either.
+	gone := func(proxyID string) {
+		d.retireIncidentProxyOwner(proxyID)
+		d.untrackScriptProxy(proxyID)
+	}
 	for _, proxyID := range proxyIDs {
 		debug.Log("daemon", "Stopping proxy %s (script: %s)", proxyID, event.ScriptID)
 		err := d.proxym.Stop(d.ctx, proxyID)
 		if err == nil {
-			d.retireIncidentProxyOwner(proxyID)
-			stopped = append(stopped, proxyID)
+			gone(proxyID)
 			continue
 		}
 		// Already gone is success for a teardown intent, not a failure. The
@@ -724,8 +729,7 @@ func (d *Daemon) handleScriptStopped(event ProxyEvent) {
 		// scriptProxies index. Surfacing "proxy not found" as a warning to the
 		// agent is noise; treat idempotent teardown as done.
 		if errors.Is(err, proxy.ErrProxyNotFound) {
-			d.retireIncidentProxyOwner(proxyID)
-			stopped = append(stopped, proxyID)
+			gone(proxyID)
 			debug.Log("daemon", "Proxy %s already stopped (script: %s)", proxyID, event.ScriptID)
 			continue
 		}
@@ -733,19 +737,12 @@ func (d *Daemon) handleScriptStopped(event ProxyEvent) {
 		d.recordStartupEntry(event.ScriptID, "", "warning", "proxy_stop_failed",
 			fmt.Sprintf("failed to stop proxy %s on script stop: %v", proxyID, err), 0)
 		if _, registered := d.exactProxy(proxyID); !registered {
-			d.retireIncidentProxyOwner(proxyID)
-			stopped = append(stopped, proxyID)
+			gone(proxyID)
 		}
 	}
 
 	if seams.Enabled {
-		seams.At("proxy.events.stopped.unlink")
-	}
-	// Unlink only what was stopped. A proxy that failed to stop still holds its
-	// port, and one a replacement got meanwhile is its own: without the link,
-	// later script-stop events and restarts could not reach either.
-	for _, proxyID := range stopped {
-		d.untrackScriptProxy(proxyID)
+		seams.At("proxy.events.stopped.proxies")
 	}
 	d.forgetScriptHealth(event.ScriptID)
 }
