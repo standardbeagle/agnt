@@ -20,7 +20,7 @@ exact value or a design token, and makes it in the component's source.
   poster="/img/redesign-component-poster.webp"
   label="Demo: a music venue's Posters page shows six one-ink posters on bright paper. Its listings page shows the same gigs as six plain white cards. One card is picked in Inspect and opened with Design, Redesign this element. On the copy, the moth picture is dragged to the top and enlarged, the band name is set in the poster typeface at 46px, the background takes the --stock colour token and the corners become square. A review shows before and after with five changed elements. Claude's terminal shows the message, then its edits to gig-card.js and styles.css. The reloaded page shows all six cards in the new design, each on its own paper colour. Buying a Slow Ferry ticket takes the count from 6 to 5." />
 
-*Narrated, 2:36. Tympan is a small music venue's site made for the film.*
+*Narrated, 2:37. Tympan is a small music venue's site made for the film.*
 
 **At a glance**
 
