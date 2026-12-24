@@ -165,8 +165,12 @@ func TestSessionHostKill_ReapsAndRemovesFromBothRegistries(t *testing.T) {
 		Args:        []string{"-c", "cat"},
 	}).JSONInto(&created))
 
+	_, err := d.scheduler.Schedule(created.SessionID, time.Hour, "for this session only", t.TempDir())
+	require.NoError(t, err)
+
 	require.NoError(t, c.Request("SESSION-HOST", "KILL", created.SessionID).OK())
 
+	require.Empty(t, d.scheduler.ListTasks("", true), "a later session under the id must not get the message")
 	_, ok := d.sessionHosts.Get(created.SessionID)
 	require.False(t, ok, "session-host registry should no longer have the killed session")
 	_, ok = d.sessionRegistry.Get(created.SessionID)

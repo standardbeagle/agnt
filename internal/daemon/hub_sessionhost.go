@@ -312,8 +312,10 @@ func (d *Daemon) hubHandleSessionHostKill(conn *hubpkg.Connection, cmd *hubproto
 	func() {
 		unlock := d.sessionLifecycle.lock(id)
 		defer unlock()
-		if entry, ok := d.sessionRegistry.Get(id); ok {
-			d.sessionRegistry.UnregisterExact(id, entry)
+		if entry, ok := d.sessionRegistry.Get(id); ok && d.sessionRegistry.UnregisterExact(id, entry) && d.scheduler != nil {
+			// As in finalizeSessionState: a later session under this id must
+			// not get this one's messages.
+			d.scheduler.CancelSession(id)
 		}
 	}()
 

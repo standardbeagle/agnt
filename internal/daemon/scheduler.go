@@ -104,6 +104,9 @@ type ScheduledTask struct {
 	status    atomic.Uint32
 	attempts  atomic.Int32
 	lastError atomic.Pointer[string]
+	// withdrawn is set when the session is retired while a delivery is under
+	// way: a failed attempt then ends the task instead of retrying it.
+	withdrawn atomic.Bool
 }
 
 // GetDeliverAt returns the scheduled delivery time.
@@ -436,7 +439,7 @@ func (s *Scheduler) checkDueTasks() {
 		// Acquire semaphore slot, respecting context cancellation.
 		// If the context is cancelled or we can't acquire, revert and stop.
 		if err := s.deliverySem.Acquire(s.ctx, 1); err != nil {
-			task.CompareAndSwapStatus(taskStatusDelivering, taskStatusPending)
+			s.requeue(task)
 			return false // context cancelled, stop iteration
 		}
 
@@ -461,6 +464,12 @@ func (s *Scheduler) deliverTask(task *ScheduledTask) {
 	session, ok := s.registry.Get(task.SessionCode)
 	if !ok {
 		s.handleDeliveryFailure(task, fmt.Sprintf("session %q not found", task.SessionCode))
+		return
+	}
+	// Checked after the lookup: a session registered under the code after the
+	// task's own was retired must not get its message.
+	if task.withdrawn.Load() {
+		s.requeue(task) // cancels it
 		return
 	}
 
@@ -550,7 +559,15 @@ func retryBackoff(base time.Duration, attempts int) time.Duration {
 
 // handleDeliveryFailure processes a failed delivery attempt.
 // If max retries reached, marks as failed; otherwise reverts to pending for retry.
+//
+// Two failures are not the task's: the scheduler stopping cuts the attempt
+// off, which does not count as one, and a session retired meanwhile takes its
+// task with it.
 func (s *Scheduler) handleDeliveryFailure(task *ScheduledTask, errMsg string) {
+	if s.ctx != nil && s.ctx.Err() != nil {
+		s.requeue(task)
+		return
+	}
 	attempts := task.IncrementAttempts()
 	task.SetLastError(errMsg)
 
@@ -573,8 +590,33 @@ func (s *Scheduler) handleDeliveryFailure(task *ScheduledTask, errMsg string) {
 	if s.config.RetryDelay > 0 {
 		task.SetDeliverAt(time.Now().Add(retryBackoff(s.config.RetryDelay, attempts)))
 	}
+	s.requeue(task)
+}
+
+// requeue puts a task whose delivery did not happen back to pending, or
+// cancels it when its session was retired meanwhile. Withdrawing marks first
+// and cancels second, and the check here runs after the status is back, so one
+// of the two gets it.
+func (s *Scheduler) requeue(task *ScheduledTask) {
 	task.status.Store(uint32(taskStatusPending))
+	if task.withdrawn.Load() && s.cancelPending(task) {
+		return
+	}
 	s.persistTask(task)
+	if task.Status() == TaskStatusCancelled {
+		// Cancelled between the two: the save above put it back.
+		s.removeTaskFromStorage(task)
+	}
+}
+
+// cancelPending cancels task if it is pending, and reports whether it did.
+func (s *Scheduler) cancelPending(task *ScheduledTask) bool {
+	if !task.CompareAndSwapStatus(taskStatusPending, taskStatusCancelled) {
+		return false
+	}
+	s.totalCancelled.Add(1)
+	s.removeTaskFromStorage(task)
+	return true
 }
 
 // SetTaskFailedHandler registers a callback invoked when a scheduled task is
@@ -660,7 +702,8 @@ func (s *Scheduler) Schedule(sessionCode string, duration time.Duration, message
 	}
 
 	// Verify session exists
-	if _, ok := s.registry.Get(sessionCode); !ok {
+	session, ok := s.registry.Get(sessionCode)
+	if !ok {
 		return nil, fmt.Errorf("session %q not found", sessionCode)
 	}
 
@@ -686,6 +729,16 @@ func (s *Scheduler) Schedule(sessionCode string, duration time.Duration, message
 	s.totalScheduled.Add(1)
 	s.persistTask(task)
 
+	// The session may have been retired since the check above, and its
+	// CancelSession with it: the task would then go to whichever session
+	// registers under the code next. Retirement unregisters first and cancels
+	// second, so a session still registered here has its cancel yet to come.
+	// A reconnect replaces the session object and keeps its StartedAt.
+	if current, ok := s.registry.Get(sessionCode); !ok || !current.StartedAt.Equal(session.StartedAt) {
+		task.withdrawn.Store(true)
+		s.cancelPending(task)
+		return nil, fmt.Errorf("session %q ended while the message was being scheduled", sessionCode)
+	}
 	return task, nil
 }
 
@@ -713,8 +766,8 @@ func (s *Scheduler) Cancel(taskID string) error {
 }
 
 // CancelSession cancels every pending task addressed to sessionCode and
-// returns how many it cancelled. Called when the session is retired. A task
-// already being delivered is left to finish.
+// returns how many it cancelled. Called when the session is retired, after it
+// left the registry. A delivery under way is left to finish, but not retried.
 func (s *Scheduler) CancelSession(sessionCode string) int {
 	if sessionCode == "" {
 		return 0
@@ -725,9 +778,8 @@ func (s *Scheduler) CancelSession(sessionCode string) int {
 		if task.SessionCode != sessionCode {
 			return true
 		}
-		if task.CompareAndSwapStatus(taskStatusPending, taskStatusCancelled) {
-			s.totalCancelled.Add(1)
-			s.removeTaskFromStorage(task)
+		task.withdrawn.Store(true)
+		if s.cancelPending(task) {
 			cancelled++
 		}
 		return true
