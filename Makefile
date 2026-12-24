@@ -222,12 +222,17 @@ test-browser:
 	go test -v -tags=integration ./internal/browser/...
 
 # Run real-Chrome end-to-end tests separately from the general suite.
-# These tests require Chrome/Chromium and an otherwise unloaded machine;
+# These tests require Chrome/Chromium and an otherwise unloaded machine
+# (scripts/with-chrome.sh finds the browser and fails when there is none);
 # renderer scheduling starvation under CPU oversubscription is non-deterministic.
 # internal/proxy alone takes nearly 10 minutes, Go's default limit.
+# The first step starts Chrome once: where it cannot start, make stops there.
+# On a host that denies Chrome its sandbox, AGNT_CHROME_NO_SANDBOX=1 runs these
+# tests without it (docs/mcp-tools.md, Chrome sandbox).
 test-chrome-e2e:
-	go test -p 1 -count=1 -v -timeout 30m -tags=chromee2e ./internal/proxy/... ./internal/chromedp/... ./internal/replaytest/...
-	go test -count=1 -v -tags=chromee2e -run 'RealChrome' ./internal/daemon/
+	scripts/with-chrome.sh go test -count=1 -tags=chromee2e -run '^TestChromeStarts$$' ./internal/testutil/chromecheck
+	scripts/with-chrome.sh go test -p 1 -count=1 -v -timeout 30m -tags=chromee2e ./internal/proxy/... ./internal/chromedp/... ./internal/replaytest/...
+	scripts/with-chrome.sh go test -count=1 -v -tags=chromee2e -run 'RealChrome' ./internal/daemon/
 
 # Run Playwright e2e tests (installs/updates Chromium automatically)
 test-e2e:
@@ -243,11 +248,11 @@ test-e2e:
 # This target is Tier B: it drives the REAL served /s/{token} artifact in real
 # Chrome and asserts the RolePublic bundle loads, window.__devtool is ABSENT, the
 # variant applies (SPA reapply), the player advances, and feedback submits end to
-# end. It is env-gated by skipIfNoBrowser, so it SKIPS LOUDLY when no Chrome is
-# present rather than silently passing. -count=1 defeats the test cache so the
-# browser path actually executes.
+# end. scripts/with-chrome.sh finds the browser (PATH, else Playwright's) and
+# fails the target when there is none, so a green run means the browser ran.
+# -count=1 defeats the test cache so the browser path actually executes.
 e2e-publish-browser:
-	go test -v -count=1 -tags=chromee2e -run 'TestE2E_PublicPlane_RealBrowser' ./internal/proxy/
+	scripts/with-chrome.sh go test -v -count=1 -tags=chromee2e -run 'TestE2E_PublicPlane_RealBrowser' ./internal/proxy/
 
 # DOM tier for the shipped instrumentation scripts: vitest + jsdom drives the
 # real audit JS over a real document (internal/proxy/scripts/jstest).
