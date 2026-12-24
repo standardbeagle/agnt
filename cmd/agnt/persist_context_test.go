@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -160,4 +161,46 @@ func TestWritePersistentContextIsNotSharedWithAConcurrentStart(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, upsertManagedBlock(own, "some prompt"), string(got),
 		"another start's unfinished write reached the user's AGENTS.md")
+}
+
+// Any read error used to count as "no file yet", so an AGENTS.md agnt could not
+// read was replaced by agnt's block alone.
+func TestWritePersistentContextLeavesAnUnreadableFileAlone(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a file its owner cannot read")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "AGENTS.md")
+	const own = "My own instructions.\n"
+	require.NoError(t, os.WriteFile(path, []byte(own), 0o200))
+
+	assert.False(t, writePersistentContext("codex", dir, "some prompt"))
+
+	require.NoError(t, os.Chmod(path, 0o600))
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, own, string(got))
+}
+
+func TestWritePersistentContextKeepsTheFilesModeAndLink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix modes and links")
+	}
+	dir := t.TempDir()
+	shared := filepath.Join(dir, "shared.md")
+	require.NoError(t, os.WriteFile(shared, []byte("Shared.\n"), 0o600))
+	link := filepath.Join(dir, "AGENTS.md")
+	require.NoError(t, os.Symlink("shared.md", link))
+
+	require.True(t, writePersistentContext("codex", dir, "some prompt"))
+
+	info, err := os.Lstat(link)
+	require.NoError(t, err)
+	assert.NotZero(t, info.Mode()&os.ModeSymlink, "AGENTS.md is no longer a link")
+	got, err := os.ReadFile(shared)
+	require.NoError(t, err)
+	assert.Equal(t, upsertManagedBlock("Shared.\n", "some prompt"), string(got))
+	info, err = os.Stat(shared)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 }

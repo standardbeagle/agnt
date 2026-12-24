@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -122,9 +123,10 @@ func writePersistentContext(adapterName, projectDir, prompt string) bool {
 	file := support.ContextFile
 	path := filepath.Join(projectDir, file)
 
-	existing := ""
-	if b, err := os.ReadFile(path); err == nil {
-		existing = string(b)
+	existing, mode, err := openContextFile(path)
+	if err != nil {
+		debug.Log("run", "persist context: read %s: %v", path, err)
+		return false
 	}
 
 	updated := upsertManagedBlock(existing, prompt)
@@ -137,9 +139,37 @@ func writePersistentContext(adapterName, projectDir, prompt string) bool {
 	// starts in one project used to share a fixed one, so the second could
 	// truncate, or go on writing into, the file the first had just renamed onto
 	// AGENTS.md.
-	if err := pathutil.WriteFileAtomic(path, []byte(updated), 0o644); err != nil {
+	// The rename lands on the file a link points to, not on the link.
+	target := path
+	if info, lerr := os.Lstat(path); lerr == nil && info.Mode()&os.ModeSymlink != 0 {
+		target, err = filepath.EvalSymlinks(path)
+	}
+	if err == nil {
+		err = pathutil.WriteFileAtomic(target, []byte(updated), mode)
+	}
+	if err != nil {
 		debug.Log("run", "persist context: write %s: %v", path, err)
 		return false
 	}
 	return true
+}
+
+// openContextFile returns the context file's text and mode, creating an empty
+// file (under the user's umask) when there is none. A file that cannot be read
+// is an error: written over as if it were empty, the user's text would be gone.
+func openContextFile(path string) (string, os.FileMode, error) {
+	f, err := os.Open(path)
+	if os.IsNotExist(err) {
+		f, err = os.OpenFile(path, os.O_RDONLY|os.O_CREATE, 0o644)
+	}
+	if err != nil {
+		return "", 0, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return "", 0, err
+	}
+	b, err := io.ReadAll(f)
+	return string(b), info.Mode().Perm(), err
 }
