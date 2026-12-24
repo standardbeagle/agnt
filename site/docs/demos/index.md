@@ -25,7 +25,7 @@ apps, and each page says what was scripted or prepared in advance.
 | [Stop being the messenger](./stop-being-the-messenger.md) | A click crashes the page and the error reaches Claude by itself, with file and line, before you could copy it | 0:51 |
 | [Point. Don't describe.](./point-dont-describe.md) | Pick the broken tile on the page instead of explaining which one it is; Claude gets that exact element | 0:50 |
 | [Done, says Claude. 14 layout problems, says agnt.](./readme-hero.md) | The README film: layout diagnostics on the live page find 14 problems with their causes, Claude fixes the source, agnt checks again and finds 0, and the same clicks work | 0:44 |
-| [Just run agnt](./zero-config.md) | In a standard npm project with no `.agnt.kdl`, one word starts your AI coding tool, `npm run dev` and a proxy; build, server and browser errors reach your AI as short messages that name the cause, and a Full Page Audit is sent from the panel | 1:21 |
+| [Just run agnt](./zero-config.md) | In a standard npm project with no `.agnt.kdl`, one word starts your AI coding tool, `npm run dev` and a proxy; build, server and browser errors reach your AI as short messages that name the cause, and a Full Page Audit is sent from the panel | 1:22 |
 | [Set up a project with agnt init](./agnt-init.md) | Your AI writes a detailed `.agnt.kdl` for an API, a worker and a web page: start order, a hook, auto-restart and a proxy. Nothing runs until you run `agnt allow`, a later change waits for a new approval, and an edit in agnt's own editor applies live and restarts only what changed | 1:28 |
 | [From admin template to command centre](./hero-pulse-ops.md) | One continuous run on an ops console: layout diagnostics (including `content-spill`), chaos simulating an overloaded network, responsive mode, and the design audit from C to A, each fixed in the source and verified live | 2:09 |
 | [You saved $0](./hero-tidepool.md) | A finance dashboard hides a real 500 behind $0.00: incident inbox, chaos simulating a flaky network, a fix verified against the real backend, a design audit and a sketch-to-section | 1:43 |
@@ -108,7 +108,7 @@ it finds and the same audit measures the page again.
 
 | Demo | What it covers | Length |
 |------|----------------|--------|
-| [Check the fix, then check everything](./release-gate.md) | A class schedule fails agnt's release gate on two phone-only problems; Claude fixes both and `verify_change` resolves every recorded finding, then `release_qa`'s one broad pass catches a new overflow the fix introduced, and one more edit gets a clean PASS | 1:11 |
+| [Check the fix, then check everything](./release-gate.md) | A class schedule fails agnt's release gate on two phone-only problems; Claude fixes both and `verify_change` resolves every recorded finding, then `release_qa`'s one broad pass catches a new overflow the fix introduced, and one more edit gets a clean PASS | 1:10 |
 | [Record once. Replay offline.](./replay-testing.md) | Claude records a plant shop's checkout once; replay testing (Pro) passes with the backend and a rates service stopped, compare measures live against replay, and a front-end regression fails replay on its page error until it is fixed | 1:19 |
 
 ## Remote work
