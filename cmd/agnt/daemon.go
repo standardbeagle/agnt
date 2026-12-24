@@ -401,8 +401,10 @@ func (l daemonLifecycle) stop(socketPath string, stdout, stderr io.Writer) int {
 }
 
 // retire stops the daemon on socketPath, if there is one, for a caller about to
-// replace it (restart, `agnt upgrade`). nil means it is verifiably gone; another
-// client may have started a new one since.
+// replace it (restart, `agnt upgrade`). nil means the daemon that answered is
+// gone; another client may have started a new one since. When nothing answers
+// there is nothing to stop, and a daemon someone else is stopping right now
+// cannot be told from none: it deletes its pid file with its socket.
 func (l daemonLifecycle) retire(socketPath string) error {
 	pid := l.pidOf(socketPath)
 	connected, err := l.shutdown(socketPath)

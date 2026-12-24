@@ -190,6 +190,13 @@ func runUpgrade(cmd *cobra.Command, args []string) {
 			fmt.Fprintf(os.Stderr, "Please close any applications using agnt and try again.\n")
 			os.Exit(1)
 		}
+		// A client may have started the old version again. Only Windows locks a
+		// running binary; elsewhere the install goes ahead.
+		if runtime.GOOS == "windows" && daemonclient.IsDaemonRunning(socketPath) {
+			fmt.Fprintf(os.Stderr, "Error: another agnt client has already started the daemon again; nothing was upgraded.\n")
+			fmt.Fprintf(os.Stderr, "Please close any applications using agnt and try again.\n")
+			os.Exit(1)
+		}
 	}
 
 	// Run the appropriate upgrade command
@@ -234,6 +241,11 @@ func runUpgrade(cmd *cobra.Command, args []string) {
 	}
 
 	fmt.Println("\n✓ Upgrade complete!")
+	if daemonclient.IsDaemonRunning(socketPath) {
+		fmt.Println("Another agnt client started a daemon during the upgrade, maybe the old version.")
+		fmt.Println("Run 'agnt daemon restart' to be sure the new version runs.")
+		return
+	}
 	fmt.Println("The daemon will auto-start on next use.")
 }
 

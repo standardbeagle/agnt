@@ -71,7 +71,7 @@ func TestDaemonToolRestart_WaitsForTheOldProcess(t *testing.T) {
 	}, "")
 	t.Cleanup(func() { _ = dt.Close() })
 	// The script never listens, so the restart itself ends in an error.
-	_, _, err = handleDaemonRestart(dt)
+	_, _, err = handleDaemonRestart(context.Background(), dt)
 	require.NoError(t, err)
 
 	wait.Until(t, "the new daemon to start", func() bool { return strings.Contains(events(), "new-started") })

@@ -20,11 +20,11 @@ func TestDaemonPIDReadsThePidFile(t *testing.T) {
 	if got := DaemonPID(sock); got != 0 {
 		t.Fatalf("DaemonPID with no pid file = %d, want 0", got)
 	}
-	if err := os.WriteFile(sock+".pid", []byte("4242\n"), 0o600); err != nil {
+	if err := os.WriteFile(sock+".pid", []byte(strconv.Itoa(os.Getppid())+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := DaemonPID(sock); got != 4242 {
-		t.Fatalf("DaemonPID = %d, want 4242", got)
+	if got := DaemonPID(sock); got != os.Getppid() {
+		t.Fatalf("DaemonPID = %d, want %d", got, os.Getppid())
 	}
 	// An in-process daemon (this test binary's own pid) is not waited for by pid.
 	if err := os.WriteFile(sock+".pid", []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
@@ -32,6 +32,17 @@ func TestDaemonPIDReadsThePidFile(t *testing.T) {
 	}
 	if got := DaemonPID(sock); got != 0 {
 		t.Fatalf("DaemonPID of this process = %d, want 0", got)
+	}
+	// A pid that names no process says nothing about a daemon that answers.
+	exited := exec.Command("true")
+	if err := exited.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sock+".pid", []byte(strconv.Itoa(exited.Process.Pid)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := DaemonPID(sock); got != 0 {
+		t.Fatalf("DaemonPID of an exited process = %d, want 0", got)
 	}
 }
 
