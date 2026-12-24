@@ -382,6 +382,22 @@ func TestDaemonStartedInAManagedShellRunsTheRealCommand(t *testing.T) {
 	assert.NotContains(t, filepath.SplitList(os.Getenv("PATH")), binDir)
 }
 
+// The daemon's PATH can lack a tool the shell has (nvm, a venv, a PATH changed
+// since the daemon started): the shell runs it then.
+func TestRouteShim_CommandTheDaemonCannotFindPasses(t *testing.T) {
+	// No t.Parallel(): changes PATH.
+	project := shimTestProject(t, "scripts {}\n")
+	d := shimTestDaemon(t)
+	activeSession(t, d.sessionRegistry, "shim-missing", project, "")
+	t.Setenv("PATH", t.TempDir())
+	for _, script := range []string{"build", "dev"} {
+		resp := d.routeShim(context.Background(), &protocol.ShimExecRequest{
+			ProjectPath: project, Command: "npm", Args: []string{"run", script},
+		})
+		assert.Equal(t, "passthrough", resp.Action, "npm run %s: %s", script, resp.Message)
+	}
+}
+
 // TestShimExecProtocolRoundTrip exercises the full socket path: client
 // ShimExec → hub SHIM EXEC handler → JSON response.
 func TestShimExecProtocolRoundTrip(t *testing.T) {

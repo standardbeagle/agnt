@@ -3,7 +3,9 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -186,6 +188,9 @@ func (d *Daemon) shimStartDevServer(ctx context.Context, req *protocol.ShimExecR
 	}
 	result, err := d.hub.ProcessManager().StartOrReuse(ctx, procCfg)
 	if err != nil {
+		if errors.Is(err, exec.ErrNotFound) {
+			return passthroughResponse() // the shell's PATH may have it
+		}
 		return shimErrorResponse(cmdline, err)
 	}
 	if !result.Reused {
@@ -247,6 +252,11 @@ func (d *Daemon) shimRunOneShot(ctx context.Context, req *protocol.ShimExecReque
 
 	result, err := d.hub.ProcessManager().StartOrReuse(ctx, procCfg)
 	if err != nil {
+		// The shell's PATH may have it. Not while a watch is stopped for the
+		// command: postNote restarts it before the shell could run anything.
+		if postNote == nil && errors.Is(err, exec.ErrNotFound) {
+			return passthroughResponse()
+		}
 		return shimErrorResponse(cmdline, err)
 	}
 	proc := result.Process
