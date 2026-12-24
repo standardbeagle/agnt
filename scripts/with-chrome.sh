@@ -35,14 +35,10 @@ if [ -z "$newest" ]; then
 	exit 1
 fi
 
-# A wrapper, not a link: Chrome loads its resources from beside the real binary.
-bin=$(mktemp -d)
-trap 'rm -rf -- "$bin"' EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-printf '#!/bin/sh\nexec "%s" "$@"\n' "$newest" >"$bin/google-chrome"
-chmod +x "$bin/google-chrome"
+# scripts/playwright-chrome/google-chrome starts it. exec, with nothing left to
+# clean up, so a signal reaches the command and not a shell in front of it.
 echo "browser: $newest" >&2
-status=0
-PATH="$bin:$PATH" "$@" || status=$?
-exit "$status"
+AGNT_PLAYWRIGHT_CHROME=$newest
+PATH="$(cd -- "$(dirname -- "$0")" && pwd)/playwright-chrome:$PATH"
+export AGNT_PLAYWRIGHT_CHROME PATH
+exec "$@"

@@ -13,7 +13,7 @@ import (
 
 // TestMain fails the package at the first Chrome that cannot start.
 func TestMain(m *testing.M) {
-	opts := []chromedp.ExecAllocatorOption{chromedp.Flag("no-sandbox", NoSandboxFromEnv())}
+	opts := chromecheck.SandboxOptions()
 	if p := os.Getenv(ChromePathEnv); p != "" {
 		opts = append(opts, chromedp.ExecPath(p))
 	}

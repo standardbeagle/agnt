@@ -2,14 +2,10 @@
 
 package chromecheck
 
-import (
-	"testing"
-
-	"github.com/chromedp/chromedp"
-)
+import "testing"
 
 // TestChromeStarts is the first step of make test-chrome-e2e: make stops here
 // when Chrome cannot start, before any package starts its own.
 func TestChromeStarts(t *testing.T) {
-	Require(chromedp.Flag("no-sandbox", NoSandbox()))
+	Require(SandboxOptions()...)
 }
