@@ -28,6 +28,7 @@ import './tts-retry.test.mjs';
 import './edge-tts-run.test.mjs';
 import './keep-narration.test.mjs';
 import './driver-frames.test.mjs';
+import './daemon-progress.test.mjs';
 import './procs.test.mjs';
 import './endat-keep.test.mjs';
 import './ready-waits.test.mjs';

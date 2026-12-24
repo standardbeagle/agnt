@@ -7,6 +7,7 @@
 // longer reports "No agent session attached".
 import net from 'node:net';
 import {spawn} from 'node:child_process';
+import {isProgress} from './daemon.mjs';
 import {stopTracked, track} from './procs.mjs';
 
 const frame = (line, data) => {
@@ -29,7 +30,7 @@ export function daemonConn(sock) {
     while ((i = buf.indexOf(';;')) >= 0) {
       const r = buf.slice(0, i).trim();
       buf = buf.slice(i + 2);
-      q.shift()?.(r);
+      if (!isProgress(r)) q.shift()?.(r);
     }
   });
   const req = (line, data) => new Promise((res, rej) => {

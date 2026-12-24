@@ -62,7 +62,7 @@
     {
       "id": "card-outro",
       "type": "card",
-      "dur": 5,
+      "dur": 3,
       "dissolve": false,
       "title": "Give your AI eyes.",
       "chip": "Every state · from your CSS",
