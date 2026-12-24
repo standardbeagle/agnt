@@ -108,7 +108,7 @@ async function film(d, st) {
 
   // ── Context on motion: the finished page, at desktop width.
   const vo0 = d.say('n0', {wait: false});
-  await d.push('#classes', {scale: 1.05, ms: 3200});
+  await d.push('#classes', {scale: 1.02, ms: 3200});
   await vo0;
 
   // ── agnt, in plain words; the release gate's one broad check.

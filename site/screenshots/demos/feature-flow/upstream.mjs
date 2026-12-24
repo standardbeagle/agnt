@@ -33,7 +33,7 @@ body { font:18px/1.45 "Schibsted Grotesk",sans-serif; background:var(--ground); 
 .top { display:flex; align-items:baseline; gap:12px; height:60px; padding:15px 40px 0; }
 .top b { font:800 24px/1.2 "Anybody",sans-serif; font-stretch:125%; }
 .top em { margin-left:auto; font-style:normal; }
-.wrap { padding:0 40px; display:grid; grid-template-columns:minmax(0,1fr) 306px; align-items:start; }
+.wrap { container-type:inline-size; padding:0 40px; display:grid; grid-template-columns:minmax(0,1fr) 306px; align-items:start; }
 /* one paper ticket: the request, a line of perforations, and its stub */
 .face, .side { height:357px; background:var(--ticket); color:var(--ink); }
 .face { padding:26px 40px 0 44px; --r:9px; mask:radial-gradient(circle var(--r) at 0 50%,#0000 97%,#000) 0 0/100% 29.75px; }
@@ -69,6 +69,13 @@ main { padding-right:0; }
 .say textarea::placeholder { color:var(--mut); opacity:1; }
 .say button { font:inherit; font-weight:700; padding:0 26px; border:0; background:var(--ticket); color:var(--ink); cursor:pointer; }
 :focus-visible { outline:4px solid #fff; outline-offset:2px; }
+/* a narrow window: smaller type on the ticket, and each name above its comment */
+@container (max-width:900px) {
+  h1 { font-size:30px; margin:16px 0 14px; }
+  .ask { width:auto; font-size:17px; }
+  .c { grid-template-columns:minmax(0,1fr); gap:4px; }
+  .who i { display:inline; margin-left:10px; }
+}
 @media (prefers-reduced-motion: no-preference) { .new { animation:drop .4s ease-out; } .punch li.just::before { animation:punch .35s ease-out; } }
 @keyframes drop { from { transform:translateY(-12px); } }
 @keyframes punch { from { transform:scale(1.5); } }

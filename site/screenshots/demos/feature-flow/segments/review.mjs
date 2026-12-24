@@ -15,6 +15,12 @@ import {APP} from '../seed.mjs';
 import {state, req, tracker, tunnelLive, watchFeedback, waitArrival, stopAll} from './flow.mjs';
 
 const LANE = 660;
+
+// Slide the ticket clear of a left lane w frame pixels wide (0 puts it back).
+const ticketRoom = (d, w) => d.page.evaluate(([px, frame]) => {
+  document.body.style.transition = 'padding-left .55s cubic-bezier(.2,.7,.2,1)';
+  document.body.style.paddingLeft = Math.round(px * innerWidth / frame) + 'px';
+}, [w, 1920]);
 // A line said over the action: its promise is caught here so a failure in the
 // take surfaces as itself, not as the voice's closed-page rejection.
 const say = (d, id, o = {}) => { const p = d.say(id, {wait: false, ...o}); p.catch(() => {}); return p; };
@@ -188,6 +194,8 @@ export default async function run(d) {
   d.beat('release');
   const vo18 = say(d, 'n18');
   await d.hideCursor();
+  // The ticket is a plain page the lane cannot narrow, so it makes room itself.
+  await ticketRoom(d, LANE);
   await d.lane(LANE, {ms: 600, reflow: false});
   const rel = [];
   const out = async (...l) => { rel.push(...l); await d.hud(rel, {title: 'Claude · via agnt', pos: 'lane', maxLines: 14}); };
@@ -204,6 +212,7 @@ export default async function run(d) {
   await out({t: 'call', s: 'POST /api/tickets/LUM-42/status'}, {t: 'ok', s: 'Released · v1.4.0'});
   await vo18;
   await d.unhud();
+  await ticketRoom(d, 0);
   await d.lane(0, {ms: 500});
   await d.page.waitForFunction(() => document.getElementById('status').textContent === 'Released', undefined, {timeout: 5000});
   await d.label('#status', 'shipped', {tone: 'good', side: 'left'});

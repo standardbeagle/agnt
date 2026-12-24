@@ -26,7 +26,7 @@
       "id": "hook",
       "type": "coldopen",
       "from": "page",
-      "at": "mark:beat:browser-told+0.6",
+      "at": "mark:beat:browser-told+4.2",
       "dur": 2.2,
       "text": "Five errors. One message.",
       "textAt": "top",
