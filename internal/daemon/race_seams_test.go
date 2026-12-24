@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/daemonclient"
 	"github.com/standardbeagle/agnt/internal/proxy"
 	"github.com/standardbeagle/agnt/internal/scope"
@@ -597,6 +598,55 @@ func TestRaceScriptStopKeepsTheReplacementsProxyLinked(t *testing.T) {
 	drainProxyEvents(t, d)
 	if ids := scriptProxyIDs(d, id); len(ids) != 2 {
 		t.Errorf("linked proxies %v, want the replacement's old-proxy and new-proxy", ids)
+	}
+}
+
+// The config is reloaded between the fallback check's read of it and the
+// creation of the proxy: the reload finds no proxy to replace.
+func TestRaceFallbackCheckSeesAReloadDuringCreation(t *testing.T) {
+	for _, tc := range []struct{ name, reloaded, target string }{
+		{"proxy removed", "scripts {\n    dev {\n        run \"true\"\n    }\n}\n", ""},
+		{"fallback-port changed", "proxies {\n    web {\n        script \"dev\"\n        fallback-port 18092\n    }\n}\n", "http://localhost:18092"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := raceWorldFor(t)
+			defer w.close()
+			d := newDriverDaemon(w, DaemonConfig{})
+			d.fallbackCheckDelay = time.Hour // the reload's own check must not fire during the test
+			dir := normalizePath(t.TempDir())
+			writeFallbackConfig(t, dir, "web", "dev", 18091)
+
+			seams.Arm("proxy.events.fallback.current", 1)
+			d.proxyEvents <- ProxyEvent{
+				Type: FallbackPortCheck, ScriptID: makeProcessID(dir, "dev"), ProxyName: "web", Path: dir,
+				Config: &config.ProxyConfig{Script: "dev", FallbackPort: 18091},
+			}
+			check, err := seams.Expect(nil, "proxy.events.fallback.current", settleWindow)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeConfig(t, dir, tc.reloaded)
+			if _, err := d.ReconcileProjectConfig(t.Context(), dir); err != nil {
+				t.Fatal(err)
+			}
+			check.Release()
+			drainProxyEvents(t, d)
+
+			target := ""
+			if p, ok := d.exactProxy(makeProcessID(dir, "web")); ok {
+				target = p.Stats().TargetURL
+			}
+			if target != tc.target {
+				t.Errorf("fallback proxy targets %q, want %q", target, tc.target)
+			}
+			want := 0
+			if tc.target != "" {
+				want = 1
+			}
+			if ids := scriptProxyIDs(d, makeProcessID(dir, "dev")); len(ids) != want {
+				t.Errorf("linked proxies %v, want %d", ids, want)
+			}
+		})
 	}
 }
 

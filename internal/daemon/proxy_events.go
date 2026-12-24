@@ -624,6 +624,9 @@ func (d *Daemon) handleFallbackPortCheck(event ProxyEvent) {
 		return
 	}
 	event.Config = current
+	if seams.Enabled {
+		seams.At("proxy.events.fallback.current")
+	}
 
 	// Create the proxy, targeting the fallback port.
 	targetURL := config.LocalHTTPURL(event.Config.Host, event.Config.FallbackPort)
@@ -642,9 +645,41 @@ func (d *Daemon) handleFallbackPortCheck(event ProxyEvent) {
 	d.inheritProxyOwner(server.ID, event.ScriptID, nil)
 	d.wireCreatedProxy(server, event.Config, FallbackPortCheck, event.ScriptID)
 
+	// A reload that listed the project's proxies before this one was registered
+	// left it alone. Its config was on disk by then, so reading again shows it;
+	// a reload after this read finds the proxy itself.
+	if d.proxyConfigChanged(event.Path, event.ProxyName, event.Config) {
+		debug.Log("daemon", "Fallback proxy %s: its config changed while it was created, checking again", fallbackProxyID)
+		d.dropCreatedProxy(server, event.ScriptID, event.ProxyName)
+		d.handleFallbackPortCheck(event)
+		return
+	}
+
 	d.recordStartupEntry(event.ScriptID, event.ProxyName, "info", "startup_proxy_fallback_used",
 		fmt.Sprintf("created fallback proxy %s for script %s targeting %s", event.ProxyName, event.Config.Script, targetURL), event.Config.FallbackPort)
 	debug.Log("daemon", "Created fallback proxy %s targeting %s (script %s)", fallbackProxyID, targetURL, event.Config.Script)
+}
+
+// proxyConfigChanged reports whether the project's config now declares proxy
+// name differently from used, or not at all. A config that cannot be loaded or
+// is not approved is no change: a reload does not apply it either.
+func (d *Daemon) proxyConfigChanged(projectPath, name string, used *config.ProxyConfig) bool {
+	cfg, err := d.loadExecutionConfig(d.ctx, projectPath)
+	return err == nil && proxySignature(cfg.Proxies[name]) != proxySignature(used)
+}
+
+// dropCreatedProxy undoes the creation of server. The bookkeeping goes by id,
+// so it is left alone when another proxy has the id by now.
+func (d *Daemon) dropCreatedProxy(server *proxy.ProxyServer, scriptID, proxyName string) {
+	if now, ok := d.exactProxy(server.ID); !ok || now == server {
+		d.retireIncidentProxyOwner(server.ID)
+		d.retireExplicitProxyEntry(server.Path, server.ID)
+		d.unpersistProxy(server.ID)
+	}
+	if err := d.proxym.StopServer(d.ctx, server); err != nil {
+		d.recordStartupEntry(scriptID, proxyName, "warning", "proxy_stop_failed",
+			fmt.Sprintf("dropping proxy %s: its shutdown failed: %v", server.ID, err), 0)
+	}
 }
 
 // processKnownStopped reports whether the ProcessManager holds processID in a
