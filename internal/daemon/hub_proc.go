@@ -476,7 +476,8 @@ func (d *Daemon) stopProcess(ctx context.Context, processID, projectPath string,
 			"process %q is still starting after %s; retry the stop", processID, procStopStartingWait)
 	}
 
-	if !proc.IsRunning() {
+	// One that another stop is ending still runs: StopProcess waits for it.
+	if !proc.IsRunning() && proc.State() != goprocess.StateStopping {
 		d.retireIncidentProcessOwner(processID)
 		d.markScriptNotRunning(processID)
 		if hadReg {
@@ -1004,7 +1005,14 @@ func (d *Daemon) writeProcLookupErr(conn *hubpkg.Connection, processID string, e
 			projects = append(projects, p.ProjectPath)
 		}
 	}
+	if d.autoRestarter != nil {
+		// One that is being relaunched is in no process list.
+		for _, path := range d.autoRestarter.RegisteredNamed(processID) {
+			projects = append(projects, path)
+		}
+	}
 	sort.Strings(projects)
+	projects = slices.Compact(projects)
 	return conn.WriteErr(hubproto.ErrInvalidArgs, fmt.Sprintf(
 		"process %q is ambiguous: %d projects have a process with that id (%s) — issue the command from a session attached to one of them",
 		processID, len(projects), strings.Join(projects, ", ")))

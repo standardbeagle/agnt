@@ -300,7 +300,7 @@ func (d *Daemon) hubHandleScriptRestart(ctx context.Context, conn *hubpkg.Connec
 	expectedPorts := d.getExpectedPortsForScript(name, scriptCfg, nil,
 		resolveWorkingDir(entry.ProjectPath, scriptCfg.Cwd), "", nil)
 	for _, port := range expectedPorts {
-		d.waitForPortFree(port, 5*time.Second)
+		d.waitForPortFree(ctx, port, 5*time.Second)
 	}
 
 	// Restart via autostartScript which handles resolution and StartScript

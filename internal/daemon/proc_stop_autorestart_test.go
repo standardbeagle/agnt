@@ -81,6 +81,6 @@ func TestResolveProcToStop_CountsAProcessBeingRelaunched(t *testing.T) {
 	require.NoError(t, client.Connect())
 	t.Cleanup(func() { _ = client.Close() })
 	_, err = client.ProcStop("dev", false)
-	require.Error(t, err, "the name belongs to two processes")
+	require.ErrorContains(t, err, "2 projects", "the name belongs to two processes")
 	assert.True(t, started.Process.IsRunning(), "the other project's process was stopped")
 }

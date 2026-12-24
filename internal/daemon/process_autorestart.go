@@ -573,12 +573,6 @@ func (r *ProcessAutoRestarter) monitorProcess(processID string, myState *process
 
 		if startupErr != nil {
 			debug.Error("daemon", "Failed to restart process %s: %v", processID, startupErr)
-			r.daemon.readySignaler.SignalFailed(processID, startupErr)
-
-			// The monitor exits here, so the registration must go with it:
-			// leaving the entry would make IsRegistered report true with
-			// nothing watching.
-			r.removeIfCurrent(processID, myState)
 			r.daemon.emitScriptExited(processID)
 
 			// Log restart failure to session log
@@ -592,12 +586,6 @@ func (r *ProcessAutoRestarter) monitorProcess(processID string, myState *process
 				Port:       startupErr.Port,
 				Timestamp:  time.Now(),
 			})
-			// Update ScriptEntry to failed state (process never started, so lifecycle won't handle this)
-			if scriptEntry, ok := r.daemon.scriptRegistry.GetByProcessID(processID); ok {
-				scriptEntry.SetState(script.StateFailed)
-				scriptEntry.SetLastError(startupErr.Error())
-				scriptEntry.IncrementFailCount()
-			}
 			return
 		}
 
@@ -692,6 +680,19 @@ func (r *ProcessAutoRestarter) relaunch(processID string, dead *process.ManagedP
 				r.daemon.emitScriptExited(processID)
 			}
 			return nil, nil, relaunchWithdrawn
+		}
+		// Under the gate, so this cannot land on a process started by whoever
+		// takes it next.
+		r.daemon.readySignaler.SignalFailed(processID, startupErr)
+		// The monitor exits on this, so the registration must go with it:
+		// leaving the entry would make IsRegistered report true with nothing
+		// watching.
+		r.removeIfCurrent(processID, myState)
+		// The process never started, so its lifecycle won't record this.
+		if scriptEntry, ok := r.daemon.scriptRegistry.GetByProcessID(processID); ok {
+			scriptEntry.SetState(script.StateFailed)
+			scriptEntry.SetLastError(startupErr.Error())
+			scriptEntry.IncrementFailCount()
 		}
 		return nil, startupErr, relaunchTried
 	}
