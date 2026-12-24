@@ -700,7 +700,7 @@ func (d *Daemon) hubHandleProcRestart(ctx context.Context, conn *hubpkg.Connecti
 
 	// Check if process is in a restartable state
 	state := proc.State().String()
-	if state != "running" && state != "stopped" && state != "failed" {
+	if state != "running" && state != "stopping" && state != "stopped" && state != "failed" {
 		return conn.WriteErr(hubproto.ErrInvalidState, fmt.Sprintf("process %q is in state %s, cannot restart", processID, state))
 	}
 
@@ -840,7 +840,11 @@ func (d *Daemon) restartProcess(ctx context.Context, proc *goprocess.ManagedProc
 			// the registry and launching a second copy would orphan it, holding
 			// its port, with nothing tracking it. Leave it as it was.
 			if !proc.IsDone() {
-				restoreAutoRestart()
+				// Not when another stop is ending it: that one means it to
+				// stay stopped.
+				if proc.State() != goprocess.StateStopping {
+					restoreAutoRestart()
+				}
 				return nil, fmt.Errorf("restart aborted: process %s is still running after a failed stop: %w", processID, err)
 			}
 		}
