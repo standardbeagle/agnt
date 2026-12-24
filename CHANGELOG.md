@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 ### Added
+- **A new agnt logo.** Four corners closing on a dot, the mark from the demo
+  films. It is on agnt's button and panel in the page, the waiting and error
+  pages, the MCP server entry, the README and the docs site.
 - **Inspect's pickers work in Redesign.** Redesign Properties shares Inspect's
   colour mixer, contrast readout, font picker and box and text shadow editors.
   Token choices stay as `var(--name)` in the saved design and AI request. The
