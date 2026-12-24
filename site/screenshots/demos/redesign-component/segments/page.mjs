@@ -1,5 +1,7 @@
 // "Design one. Change them all." Redesign, on a synthetic music venue's
 // listings page, with the real AI path end to end:
+//  - the film starts on the venue's Posters page, and its own Listings link leads
+//    to the listings page the AI built;
 //  - setup() starts the real `agnt run claude` in a PTY in the project
 //    directory (the scripted stand-in bin/claude is the coding tool) and
 //    re-creates the demo proxy under that session, so what the board sends is
@@ -19,9 +21,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {startSession, aiLog, until, PROJECT, RELOAD_GATE} from '../session.mjs';
+import {SEED} from '../upstream.mjs';
 
 const CARD = '#moth-parade';
-const sayOver = (d, id, o = {}) => { const p = d.say(id, {wait: false, ...o}); p.catch(() => {}); return p; };
+// Start line `id` and carry on. `at(s)` waits until s seconds into the line,
+// so a move lands on its words; `done` is the end of the line.
+const speak = (d, id, o = {}) => {
+  const t0 = d.now(), done = d.say(id, {wait: false, breathMs: 220, ...o});
+  done.catch(() => {});
+  return {done, at: (s) => d.sleep(Math.max(0, t0 + s * 1000 - d.now()))};
+};
 const bug = (d) => d.page.locator('[aria-label="Toggle agnt developer panel"]');
 const panelOpen = (d) => d.page.evaluate(() => {
   const r = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document;
@@ -54,17 +63,13 @@ const cards = (d) => d.cf().evaluate(() => [...document.querySelectorAll('#listi
 export async function setup(d) {
   await fetch(`http://127.0.0.1:${d.env.UPSTREAM_PORT}/api/reset`, {method: 'POST'});
   const st = await startSession(d.env);
-  await d.goto(d.env.PROXY_URL);
+  await d.goto(new URL('posters.html', d.env.PROXY_URL).href);
   await d.cf().waitForFunction(() => window.__devtool && window.__devtool_core && window.__devtool_core.isConnected(), undefined, {timeout: 15000});
   await d.page.waitForFunction(() => window.__devtool_core && window.__devtool_core.isConnected(), undefined, {timeout: 15000});
-  await d.cf().waitForSelector('#listings > .gig', {timeout: 10000});
+  await d.cf().waitForSelector('#posters > .poster:nth-child(6)', {timeout: 10000});
   await d.cf().evaluate(() => { try { localStorage.removeItem('__devtool_style_editor_pos'); } catch (e) { /* none */ } });
-  const before = await cards(d);
-  if (before.length !== 6 || before.some((c) => c.background !== 'rgb(255, 255, 255)' || c.size !== '15px' || c.order[0] !== 'gig-date')) {
-    throw new Error('unexpected starting page: ' + JSON.stringify(before));
-  }
   await d.sleep(1000);
-  await d.moveTo(1180, 860, {ms: 0});
+  await d.moveTo(1500, 700, {ms: 0});
   return st;
 }
 
@@ -74,9 +79,8 @@ export default async function run(d) {
 }
 
 async function film(d) {
-  const cf = d.cf();
-  const spot = cf.locator('#__devtool-board-spot'), board = cf.locator('[data-agnt-board]');
-  const props = board.locator('.insp');
+  let cf = d.cf();
+  let spot, board, props;
   const doc = () => cf.evaluate(() => { const b = window.__devtool_board; return b && b.current() ? JSON.parse(JSON.stringify(b.current().root)) : null; });
   const nodeOf = (root, tag) => root.children.find((c) => (tag === 'img' ? c.kind === 'image' : c.tag === tag));
   const group = async (name) => {
@@ -112,40 +116,86 @@ async function film(d) {
     return props.locator(`input[aria-label="${prop}"]`).inputValue();
   };
 
-  // ── The page the AI built.
-  const vo2 = sayOver(d, 'n2');
-  await d.push('.wordmark', {scale: 1.025, ms: 5200});
-  await vo2;
-  const vo3 = sayOver(d, 'n3');
+  // ── The posters, and the page the AI built.
+  d.push('.wordmark', {scale: 1.025, ms: 3600});
+  await d.sleep(500);
+  const n2 = speak(d, 'n2');
+  await n2.at(3.7);
+  for (let i = 0; i < 40; i++) { await d.page.mouse.wheel(0, 11); await d.sleep(22); }
+  await n2.done;
+  const n2b = speak(d, 'n2b');
+  await d.unfocus({ms: 500});
+  await d.click('nav a[href="./"]', {ms: 700, after: 100});
+  cf = d.cf();
+  await until('the listings page', () => d.cf().evaluate(() => document.querySelectorAll('#listings > .gig').length === 6 &&
+    !!(window.__devtool_core && window.__devtool_core.isConnected())).catch(() => false), 10000, 50);
+  cf = d.cf();
+  spot = cf.locator('#__devtool-board-spot');
+  board = cf.locator('[data-agnt-board]');
+  props = board.locator('.insp');
+  const before = await cards(d);
+  if (before.length !== 6 || before.some((c) => c.background !== 'rgb(255, 255, 255)' || c.size !== '15px' || c.order[0] !== 'gig-date')) {
+    throw new Error('unexpected starting page: ' + JSON.stringify(before));
+  }
+  // "It all lines up": along the first row, then the second.
+  await n2b.at(3.6);
+  const cb = [];
+  for (const c of before) cb.push(await d.boxOf('#' + c.id));
+  await d.moveTo(cb[0].x + cb[0].width * 0.6, cb[0].y + 40, {ms: 500});
+  await d.moveTo(cb[2].x + cb[2].width * 0.6, cb[2].y + 40, {ms: 900});
+  await n2b.at(6.6);
   await d.label(CARD, 'band, date, price: all one weight', {tone: 'bad', side: 'bottom'});
-  await vo3;
+  await n2b.done;
+  await d.clearLabels();
+
+  // The card in your head, and the words for it.
+  const n3 = speak(d, 'n3');
+  await n3.at(1.5);
+  await d.moveTo(cb[1].x + cb[1].width * 0.62, cb[1].y + cb[1].height * 0.3, {ms: 600});
+  await d.label(CARD, '', {spot: true});
+  d.push('.wordmark', {scale: 1.03, ms: 4700});
+  await n3.at(6.9);
+  await d.label(CARD, '“Make it pop”', {tone: 'bad', side: 'bottom', spot: true, only: true});
+  await n3.done;
   await d.clearLabels();
   await d.unfocus({ms: 500});
 
   // ── agnt, Inspect, one card, Redesign.
-  const vo4 = sayOver(d, 'n4');
-  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 2600, sfx: false});
-  await d.sleep(1200);
+  const n4 = speak(d, 'n4');
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 4300, sfx: false});
+  await n4.at(4.7);
   await togglePanel(d, true);
-  await d.click(d.page.locator('.__devtool-compose-bar .__devtool-inspect-btn'), {ms: 500, after: 350});
+  await d.click(d.page.locator('.__devtool-compose-bar .__devtool-inspect-btn'), {ms: 450, after: 200});
   await togglePanel(d, false, {sfx: false});
+  await d.moveTo(cb[1].x + cb[1].width * 0.6, cb[1].y + cb[1].height * 0.4, {ms: 500});
+  await n4.done;
+  const n4b = speak(d, 'n4b');
   const c0 = await d.boxOf(CARD);
-  await d.click(at(c0.x + c0.width * 0.8, c0.y + 12 * d.uiZoom), {ms: 700, after: 600});
+  await d.click({x: c0.x + c0.width * 0.8, y: c0.y + 12 * d.uiZoom, width: 1, height: 1}, {ms: 500, after: 400});
   const sel = await cf.evaluate(() => window.__devtool_style_editor.getState());
   if (sel.selector !== CARD) throw new Error('Inspect did not select the card: ' + JSON.stringify(sel));
-  await d.click(cf.locator('#__devtool-style-design-menu-btn'), {ms: 600, after: 450});
-  await d.click(cf.locator('#__devtool-style-redesign-btn'), {ms: 450, after: 200});
+  await d.click(cf.locator('#__devtool-style-design-menu-btn'), {ms: 500, after: 350});
+  await d.click(cf.locator('#__devtool-style-redesign-btn'), {ms: 400, after: 200});
   await spot.locator('article img').waitFor({timeout: 15000});
-  await vo4;
+  await n4b.done;
   d.beat('board');
-  const vo5 = sayOver(d, 'n5');
+  const n5 = speak(d, 'n5');
   await d.label(spot, 'a copy, in the card’s own place', {tone: 'info', side: 'bottom', outline: false});
-  await vo5;
+  await n5.at(1.9);
+  await d.clearLabels();
+  const s1 = await d.boxOf(spot);
+  await d.moveTo(s1.x + s1.width * 0.5, s1.y + s1.height * 0.4, {ms: 400});
+  await n5.at(2.7);
+  for (const f of ['gig-card.js', 'styles.css']) {
+    if (!fs.readFileSync(path.join(PROJECT, f)).equals(fs.readFileSync(path.join(SEED, f)))) throw new Error(`${f} changed before anything was sent`);
+  }
+  await d.label(spot, 'gig-card.js and styles.css: untouched', {tone: 'good', side: 'bottom', outline: false});
+  await n5.done;
   await d.clearLabels();
 
   // ── The picture: to the top, then as wide as the card. Properties is moved
   // beside the card by its header first, so the two fill the picture together.
-  const vo6 = sayOver(d, 'n6');
+  const n6 = speak(d, 'n6');
   const img = spot.locator('article img').first();
   await d.click(img, {ms: 500, after: 250});
   const head = board.locator('.fp[aria-label="Properties"] .ph'), h0 = await d.boxOf(head), s0 = await d.boxOf(spot);
@@ -155,56 +205,74 @@ async function film(d) {
   const wide = s0.x + s0.width - p0.x + 8, z = 1920 / wide;
   await d.focus({x: p0.x, y: 0, width: wide, height: 980 / z}, {scale: z, ms: 700});
   const i0 = await d.boxOf(img), a0 = await d.boxOf(spot.locator('article').first());
-  await d.moveTo(i0.x + i0.width / 2, i0.y + i0.height / 2, {ms: 400});
-  await vo6;
-  const vo6b = sayOver(d, 'n6b');
-  await dragTo(at(i0.x + i0.width / 2, i0.y + i0.height / 2), {x: a0.x + a0.width * 0.5, y: a0.y + 16 * d.cam.s}, 900);
+  await n6.at(4.1);
+  for (const c of ['p >> nth=0', 'h3', 'p >> nth=1']) {
+    const b = await d.boxOf(spot.locator('article').first().locator(c));
+    await d.moveTo(b.x + 150 * d.cam.s, b.y + b.height / 2, {ms: 260});
+  }
+  await d.moveTo(i0.x + i0.width / 2, i0.y + i0.height / 2, {ms: 350});
+  await n6.done;
+  const n6b = speak(d, 'n6b');
+  await dragTo(at(i0.x + i0.width / 2, i0.y + i0.height / 2), {x: a0.x + a0.width * 0.5, y: a0.y + 16 * d.cam.s}, 1000);
   d.sfx('pop');
   await d.sleep(300);
   if ((await doc()).children[0].kind !== 'image') throw new Error('the picture did not move to the top');
-  await vo6b;
-  const vo6c = sayOver(d, 'n6c');
   await group('Size');
+  await n6b.done;
+  const n6c = speak(d, 'n6c');
   const width = props.locator('input[aria-label="width"]');
   await d.click(width, {ms: 450, after: 100});
   await d.page.keyboard.press('Control+A');
   await d.page.keyboard.type('100%', {delay: 90});
   await d.page.keyboard.press('Enter');
   await d.sleep(350);
-  const H = await slide('height', 104, 900);
-  await vo6c;
+  const H = await slide('height', 104, 500);
+  await n6c.done;
 
   // ── The band name: the poster typeface, then poster size.
-  const vo7 = sayOver(d, 'n7');
-  await d.click(spot.locator('article h3').first(), {ms: 500, after: 450});
+  const n7 = speak(d, 'n7');
+  await d.click(spot.locator('article h3').first(), {ms: 500, after: 300});
+  await n7.at(3.0);
+  const dt = await d.boxOf(spot.locator('article p').first()), hb = await d.boxOf(spot.locator('article h3').first());
+  await d.moveTo(hb.x + 95 * d.cam.s, hb.y + hb.height * 0.7, {ms: 400});
+  await d.moveTo(dt.x + 95 * d.cam.s, dt.y + dt.height * 0.7, {ms: 500});
+  await n7.at(4.6);
   await group('Typography');
-  await d.click(props.locator('[data-font-button]').first(), {ms: 400, after: 500});
-  await d.click(props.locator('[data-font-option="--font-poster"]'), {ms: 450, after: 450});
-  await d.click(props.locator('[data-board-back]'), {ms: 400, after: 350});
+  await d.click(props.locator('[data-font-button]').first(), {ms: 400, after: 350});
+  await d.click(props.locator('[data-font-option="--font-poster"]'), {ms: 450, after: 300});
+  await d.click(props.locator('[data-board-back]'), {ms: 400, after: 200});
   const S = await slide('font-size', 46, 900);
-  await vo7;
+  await n7.done;
 
   // ── The paper: this card's own stock, by its token.
-  const vo8 = sayOver(d, 'n8');
+  const n8 = speak(d, 'n8');
   const a1 = await d.boxOf(spot.locator('article').first());
   await d.click(at(a1.x + 9 * d.cam.s, a1.y + a1.height * 0.75), {ms: 500, after: 450});
   await group('Colour');
   const token = props.locator('[data-token-for="background-color"]');
   await token.evaluate((e) => e.scrollIntoView({block: 'center'}));
-  await d.moveTo(token, {ms: 600});
-  await d.sleep(250);
+  await d.moveTo(props.locator('input[aria-label="background-color"]'), {ms: 600});
+  await n8.at(3.0);
+  await d.moveTo(token, {ms: 500});
+  const paper = await token.locator('option[value="var(--stock)"]').count();
+  if (paper !== 1) throw new Error('the board does not offer the --stock token');
+  await d.label(token, '--stock: the paper for this gig', {tone: 'info', side: 'bottom'});
+  await n8.at(5.0);
+  await d.clearLabels();
   d.sfx('click');
   await token.selectOption('var(--stock)');
-  await d.sleep(350);
+  await n8.at(6.5);
   await d.label(props.locator('input[aria-label="background-color"]'), 'the token, not a hex', {tone: 'good', side: 'bottom'});
-  await vo8;
+  await n8.done;
   await d.clearLabels();
 
   // ── Square corners.
-  const vo9 = sayOver(d, 'n9');
+  const n9 = speak(d, 'n9');
   await group('Borders');
   const R = await slide('border-radius', 0, 700);
-  await vo9;
+  const a2 = await d.boxOf(spot.locator('article').first());
+  await d.moveTo(a2.x + a2.width - 6 * d.cam.s, a2.y + 8 * d.cam.s, {ms: 700});
+  await n9.done;
 
   const want = {H: `${H}px`, S: `${S}px`, R: `${R}px`};
   const root = await doc();
@@ -213,17 +281,21 @@ async function film(d) {
       got.h3.fontSize !== want.S || got.h3.fontFamily !== 'var(--font-poster)' || want.R !== '0px') {
     throw new Error('the board does not hold the edits: ' + JSON.stringify({want, got}));
   }
+  if (want.S !== '46px') throw new Error('the voice says forty-six, the board says ' + want.S);
   console.log('  designed', JSON.stringify(want));
 
   // ── Before and after, then send.
-  const vo9b = sayOver(d, 'n9b');
+  const n9b = speak(d, 'n9b');
   await d.click(board.locator('button[aria-label="Close Properties"]'), {ms: 400, after: 50, sfx: false});
+  await d.hideCursor();
   await d.unfocus({ms: 500});
-  await vo9b;
+  await d.push('.wordmark', {scale: 1.03, ms: 2300, wait: true});
+  await n9b.done;
+  await d.unfocus({ms: 300});
   await d.click(cf.locator('button:visible', {hasText: 'Send to AI'}).first(), {ms: 600, after: 200});
   await board.locator('.review .drawing').nth(1).waitFor({timeout: 15000});
   d.beat('review');
-  const vo10 = sayOver(d, 'n10');
+  const n10 = speak(d, 'n10');
   const review = board.locator('.review');
   await d.sleep(500);
   const text = await review.innerText();
@@ -231,10 +303,13 @@ async function film(d) {
     if (!text.includes(part)) throw new Error(`the review does not list "${part}": ` + text);
   }
   await d.focus(review.locator('.pictures'), {scale: 1.45, ms: 700});
-  await d.sleep(900);
+  await n10.at(3.1);
   await d.focus(review.locator('.details'), {scale: 1.55, ms: 800});
-  await vo10;
-  const vo10b = sayOver(d, 'n10b');
+  const db = await d.boxOf(review.locator('.details'));
+  await d.moveTo(db.x + db.width * 0.94, db.y + 20, {ms: 400});
+  await d.moveTo(db.x + db.width * 0.94, db.y + db.height - 20, {ms: 1500});
+  await n10.done;
+  const n10b = speak(d, 'n10b');
   await d.click(review.locator('footer button', {hasText: 'Send to AI'}), {ms: 600, after: 300});
   d.sfx('whoosh');
   const sent = await until('the redesign reaching Claude', () => aiLog().find((e) => e.msg && e.msg.startsWith('from agnt browser: Redesign ')), 15000);
@@ -247,15 +322,15 @@ async function film(d) {
   await until('the panel opening with the message', () => panelOpen(d), 5000);
   // It opens at the end of a long message: scroll back to where it starts.
   await d.moveTo(300, 330, {ms: 500});
-  await vo10b;
-  const vo10c = sayOver(d, 'n10c');
+  await n10b.done;
+  const n10c = speak(d, 'n10c');
   for (let i = 0; i < 8; i++) { await d.page.mouse.wheel(0, -400); await d.sleep(40); }
   await d.sleep(1200);
-  await vo10c;
+  await n10c.done;
 
   // ── Claude's side: what arrived, what it changed.
   d.beat('received');
-  const vo11 = sayOver(d, 'n11');
+  const n11 = speak(d, 'n11');
   // The board stays up until the page really changes.
   await togglePanel(d, false, {sfx: false});
   await d.hideCursor();
@@ -263,24 +338,26 @@ async function film(d) {
   const show = async (...ls) => { log.push(...ls); await d.hud(log, {pos: 'lane', maxLines: 15, title: 'Claude · via agnt run'}); };
   await d.lane(720, {ms: 500, fit: 'scale'});
   const bit = (cls, re) => { const m = re.exec(line(cls)); if (!m) throw new Error(`no ${re} in ${line(cls)}`); return m[0]; };
-  await show({t: 'user', s: sent.msg.split('\n')[0].split(' (')[0]},
-    {t: 'out', s: '.gig-band ' + bit('gig-band', /font-size/) + ' ' + bit('gig-band', /"15px"/) + ' → ' + bit('gig-band', new RegExp(`"${want.S}"`))});
-  await d.sleep(1100);
-  await show({t: 'out', s: bit('gig', /background-color/) + ' → ' + bit('gig', /"var\(--stock\)"/)},
-    {t: 'hot', s: bit('gig', /Use the token\. Do not write the value\./)});
-  await d.sleep(1400);
+  await show({t: 'user', s: sent.msg.split('\n')[0].split(' (')[0]});
+  await n11.at(2.6);
+  await show({t: 'out', s: '.gig-band ' + bit('gig-band', /font-size/) + ' ' + bit('gig-band', /"15px"/) + ' → ' + bit('gig-band', new RegExp(`"${want.S}"`))});
+  await n11.at(4.9);
+  await show({t: 'out', s: '.gig ' + bit('gig', /background-color/) + ' → ' + bit('gig', /"var\(--stock\)"/)});
+  await n11.at(6.9);
+  await show({t: 'hot', s: bit('gig', /Use the token\. Do not write the value\./)});
   await until('the edits in the source', () => { const l = aiLog(); const e = l.find((x) => x.error); if (e) throw new Error('Claude: ' + e.error); return l.find((x) => x.done); }, 20000);
   if (aiLog().some((e) => e.reloaded)) throw new Error('Claude reloaded the page too early');
   const edits = aiLog().filter((e) => e.edited);
-  for (const e of edits.filter((x) => x.rule)) {
-    await show({t: 'call', s: `Edit styles.css  ${e.rule}`}, ...e.changes.map((c) => ({t: 'ok', s: `  ${c.prop}: ${c.to}`})));
-    await d.sleep(900);
-  }
-  await vo11;
-  const vo11b = sayOver(d, 'n11b'), order = edits.find((e) => e.edited === 'gig-card.js');
+  await n11.done;
+  const n11b = speak(d, 'n11b'), order = edits.find((e) => e.edited === 'gig-card.js');
   await show({t: 'call', s: 'Edit gig-card.js'}, ...order.after.slice(0, 3).map((c, i) => ({t: 'ok', s: `  ${i + 1}. ${c}`})));
   await d.label('#slow-ferry', 'one component, all six cards', {tone: 'info', side: 'bottom', outline: false});
-  await vo11b;
+  await n11b.at(3.5);
+  for (const e of edits.filter((x) => x.rule)) {
+    await show({t: 'call', s: `Edit styles.css  ${e.rule}`}, ...e.changes.map((c) => ({t: 'ok', s: `  ${c.prop}: ${c.to}`})));
+    await d.sleep(450);
+  }
+  await n11b.done;
   await d.clearLabels();
 
   // ── Reload: from the source alone.
@@ -294,7 +371,7 @@ async function film(d) {
   await until('the reply', () => aiLog().find((e) => e.replied), 5000);
   d.beat('reloaded');
   d.sfx('chime');
-  const vo12 = sayOver(d, 'n12');
+  const n12 = speak(d, 'n12');
   await d.sleep(700);
   await d.unhud();
   await d.lane(0, {ms: 600});
@@ -312,35 +389,71 @@ async function film(d) {
   if (!/background-color: var\(--stock\);/.test(css) || /!important|data-devtool/.test(css)) throw new Error('styles.css does not hold the token');
   console.log('  verified', JSON.stringify(after.map((c) => [c.id, c.background, c.size, c.art.join('x')])));
   d.beat('six');
-  d.push('.wordmark', {scale: 1.025, ms: 4000});
-  await vo12;
-  await d.say('n12b');
+  d.push('.wordmark', {scale: 1.025, ms: 8000});
+  await n12.done;
+  const n12b = speak(d, 'n12b');
+  // Six papers, by the names the Posters page prints under them.
+  const gigs = await (await fetch(`http://127.0.0.1:${d.env.UPSTREAM_PORT}/api/gigs`)).json();
+  for (const g of gigs) {
+    const same = await d.cf().evaluate(({id, stock}) => {
+      const i = document.createElement('i');
+      i.style.color = `var(--${stock})`;
+      document.body.append(i);
+      const c = getComputedStyle(i).color;
+      i.remove();
+      return c === getComputedStyle(document.getElementById(id)).backgroundColor;
+    }, g);
+    if (!same) throw new Error(`${g.id} is not on ${g.stock}`);
+  }
+  const name = async (g) => {
+    const b = await d.boxOf(`#${g.id} .gig-date`);
+    await d.label({x: b.x + b.width, y: b.y - 6, width: 1, height: b.height}, g.stock, {tone: 'info', side: 'left', outline: false});
+    d.sfx('tick');
+  };
+  await n12b.at(2.3);
+  await name(gigs[0]);
+  await n12b.at(3.5);
+  await name(gigs[2]);
+  await n12b.at(4.7);
+  for (const i of [1, 3, 4, 5]) { await name(gigs[i]); await d.sleep(200); }
+  await n12b.done;
+  await d.sleep(200);
+  await d.clearLabels();
 
   // ── The real page still works: buy a ticket.
-  const vo13 = sayOver(d, 'n13');
+  const n13 = speak(d, 'n13');
   const price = () => d.cf().locator('#slow-ferry .gig-price').innerText();
   const left = await price();
+  await d.push('.wordmark', {scale: 1.025, ms: 4600, wait: true});
+  // "The tickets remaining for each show", from card to card.
+  for (const id of ['low-tide-choir', 'moth-parade', 'ada-marl', 'the-fuse-box']) {
+    await d.label(`#${id} .gig-price`, '', {tone: 'info'});
+    await d.sleep(260);
+  }
+  await n13.at(6.5);
+  await d.clearLabels();
   // As near as the card allows without a neighbour's words in the picture.
-  await d.frame(['#slow-ferry .gig-date', '#slow-ferry .gig-foot'], {scale: 3.55, max: 3.55, ms: 900});
-  await d.sleep(500);
-  await d.click('#slow-ferry .gig-buy', {ms: 600, after: 200});
+  await d.frame(['#slow-ferry .gig-date', '#slow-ferry .gig-foot'], {scale: 3.55, max: 3.55, ms: 1100});
+  await d.moveTo('#slow-ferry .gig-buy', {ms: 700});
+  // Six is on screen while the voice says six; then the click.
+  await n13.at(9.4);
+  await d.click('#slow-ferry .gig-buy', {ms: 100, after: 100});
   await until('the ferry count dropping', async () => (await price()) === '£12, 5 left', 5000);
   if (left !== '£12, 6 left') throw new Error('unexpected count before buying: ' + left);
   const basket = await d.cf().locator('#basket').innerText();
   if (basket !== '1 × Slow Ferry') throw new Error('the basket says ' + basket);
-  await vo13;
+  console.log('  bought', left, '→', await price(), '·', basket);
+  await n13.done;
+
+  // ── Back to the whole page, then the tagline over a slow push.
+  const n14 = speak(d, 'n14a', {breathMs: 0});
+  await d.hideCursor();
   await d.unfocus({ms: 700});
   await d.label('#basket', 'ticket bought', {tone: 'good', side: 'bottom'});
-  console.log('  bought', left, '→', await price(), '·', basket);
-  await d.sleep(800);
-
-  // ── Tagline over a slow push.
+  await n14.at(2.5);
   await d.clearLabels();
-  await d.hideCursor();
-  await d.unfocus({ms: 500});
-  const vo14 = sayOver(d, 'n14a', {breathMs: 0});
-  await d.push('.wordmark', {scale: 1.025, ms: 2600});
-  await vo14;
+  d.push('.wordmark', {scale: 1.025, ms: 3400});
+  await n14.done;
   d.mark('tagline');
   await d.sleep(700);
 }

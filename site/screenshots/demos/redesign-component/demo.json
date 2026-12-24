@@ -37,8 +37,8 @@
       "id": "hook",
       "type": "coldopen",
       "from": "page",
-      "at": "mark:say:n13-3.4",
-      "dur": 3.8,
+      "at": "mark:say:n13",
+      "dur": 4.6,
       "text": "One card designed. Six changed.",
       "push": 1.015,
       "textAt": "middle"
@@ -73,79 +73,90 @@
     "segments": [
       {
         "id": "n1",
-        "text": "You designed one of these cards. <#0.2#> Just the one.",
+        "text": "See these six cards? You only designed one of them. <#0.2#> Let me show you how.",
         "at": "hook"
       },
       {
         "id": "n2",
-        "text": "Rewind. Tympan is a small music venue in an old print works. Its posters are one ink on bright paper. The page your AI built is... <#0.2#> tidy."
+        "text": "This is Tympan. It's a little music venue in an old print works, and they still make their own posters: one dark ink, on really bright paper."
+      },
+      {
+        "id": "n2b",
+        "text": "Then your AI built them a listings page, and... <#0.2#> well, it's tidy. The bands, the dates and the prices all line up. It just doesn't make you want to go out on a Saturday night."
       },
       {
         "id": "n3",
-        "text": "You can picture the fix. Now try describing it to your AI. <#0.2#> Make it pop has never once worked."
+        "text": "And here's the annoying part. You can already picture the card you want, but now you've got to explain it to your AI. We've all typed make it pop, <#0.2#> and we've all seen what comes back.",
+        "minimax": {
+          "emotion": "calm"
+        }
       },
       {
         "id": "n4",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. So don't describe the card. Pick it, and choose Redesign."
+        "text": "That's where agnt comes in. It wraps your AI coding tools, and gives them an augmented view of the browser. So instead of describing the card, you can just show it."
+      },
+      {
+        "id": "n4b",
+        "text": "Pick the Moth Parade card, and choose Redesign."
       },
       {
         "id": "n5",
-        "text": "You get a copy, right where the card sits. <#0.15#> The real page can't get hurt.",
+        "text": "Now you've got a copy of that card to play with, and nothing touches your code until you send it.",
         "beat": "board"
       },
       {
         "id": "n6",
-        "text": "The moths are the best thing here, and they're stuck under three lines of small print."
+        "text": "Let's start with the moths, because honestly, they're the best thing on here, and they're tucked away under three lines of small print."
       },
       {
         "id": "n6b",
-        "text": "Drag them to the top."
+        "text": "So let's pick them up, and drop them at the top, where they belong."
       },
       {
         "id": "n6c",
-        "text": "Then let them fill the card: full width, and a good deal taller."
+        "text": "And let's make them as wide as the card."
       },
       {
         "id": "n7",
-        "text": "Then the band name. It gets the venue's poster typeface, at poster size. <#0.2#> You can almost hear them."
+        "text": "Next, the band. They're loud, they're late, and their name is the same size as the date. So let's use the typeface from the venue's posters, and make it three times bigger."
       },
       {
         "id": "n8",
-        "text": "Now the background. Not a yellow: <#0.15#> this gig's own paper, a colour token the page already has. Remember that one."
+        "text": "Now the background. We could just pick a nice yellow, but the page already keeps a paper colour for each gig, so let's use that instead. Hang on to that one, <#0.15#> because it matters in a minute."
       },
       {
         "id": "n9",
-        "text": "And square corners. Paper doesn't come rounded."
+        "text": "And let's lose the rounded corners. I've never seen a poster with rounded corners."
       },
       {
         "id": "n9b",
-        "text": "There. The card in your head."
+        "text": "There. That's the card you had in your head."
       },
       {
         "id": "n10",
-        "text": "agnt shows before and after, with every change listed.",
+        "text": "Before you send it, agnt puts the old card next to the new one, and lists every change, so you can check it says what you meant.",
         "beat": "review"
       },
       {
         "id": "n10b",
-        "text": "Send it."
+        "text": "Happy with that? Then send it to your AI."
       },
       {
         "id": "n10c",
-        "text": "There's the paragraph you didn't have to write."
+        "text": "And that's the long, careful message you didn't have to write."
       },
       {
         "id": "n11",
-        "text": "Claude gets the exact values, old and new. And for the colour: use the token, not the yellow.",
+        "text": "Claude doesn't have to guess. It can see the band's name went from fifteen pixels to forty-six, and that the background is the gig's own paper colour, not just some yellow.",
         "beat": "received"
       },
       {
         "id": "n11b",
-        "text": "Then it edits the one component all six cards are made from."
+        "text": "So it opens the gig card component, the one all six cards are made from, and makes the changes there."
       },
       {
         "id": "n12",
-        "text": "You designed one card. <#0.25#> Six changed.",
+        "text": "You designed one card, <#0.25#> and all six of them changed.",
         "beat": "reloaded",
         "minimax": {
           "emotion": "happy"
@@ -153,15 +164,15 @@
       },
       {
         "id": "n12b",
-        "text": "And each gig is on its own paper, because you picked the token."
+        "text": "And remember that paper colour? That's why Low Tide Choir is blue, Ada Marl is salmon, and you're not looking at six yellow cards."
       },
       {
         "id": "n13",
-        "text": "Still the real page, too. Buy a ferry ticket, <#0.15#> and six left becomes five."
+        "text": "And because it's still the real page, all the features on the rest of the page still work, like the tickets remaining for each show. Slow Ferry has six left. Buy one, <#0.15#> and now it's five."
       },
       {
         "id": "n14a",
-        "text": "agnt. <#0.15#> Design one. Change them..."
+        "text": "So next time you can picture it, just show it. <#0.2#> agnt. <#0.15#> Design one. Change them..."
       },
       {
         "id": "n14",

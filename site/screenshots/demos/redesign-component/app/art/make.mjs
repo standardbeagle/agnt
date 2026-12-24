@@ -1,9 +1,10 @@
-// Draws the six one-ink poster pictures (synthetic, made for this film).
+// Draws the six one-ink listing pictures, and the larger cuts the posters use
+// (synthetic, made for this film).
 // Run: node make.mjs   (writes the .svg files beside this one)
 import fs from 'node:fs';
 const INK = '#1d1f5a', W = 300, H = 104, here = new URL('.', import.meta.url);
-const save = (name, body) => fs.writeFileSync(new URL(name + '.svg', here),
-  `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" fill="${INK}">${body}</svg>\n`);
+const save = (name, body, w = W, h = H) => fs.writeFileSync(new URL(name + '.svg', here),
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" fill="${INK}">${body}</svg>\n`);
 const f = (n) => +n.toFixed(1);
 
 // Low Tide Choir: nine open mouths rising out of tide lines.
@@ -33,6 +34,7 @@ const f = (n) => +n.toFixed(1);
     return g + `<ellipse cx="${cx}" cy="${cy + 4 * k}" rx="${4 * k}" ry="${19 * k}"/>`;
   };
   save('moth-parade', moth(150, 54, 1.1) + moth(40, 60, 0.62) + moth(260, 60, 0.62));
+  save('moth', moth(70, 47, 1), 140, 98);
 }
 // Ada Marl: layers of ground, with a small spade standing in the top one.
 {
@@ -79,4 +81,27 @@ const f = (n) => +n.toFixed(1);
   }
   s += '<circle cx="272" cy="30" r="13"/><path d="M250 104q0 -52 22 -54q22 2 22 54z"/>';
   save('understudies', s);
+}
+
+// The posters' cuts.
+save('spade', '<g transform="rotate(7 55 118)"><rect x="30" y="0" width="50" height="13" rx="5"/><rect x="48" y="6" width="14" height="120"/>' +
+  '<path d="M25 116h60v58q-28 56 -30 56q-2 0 -30 -56z"/></g>', 110, 236);
+{
+  let s = '';
+  for (let i = 0; i < 5; i++) {
+    const x = i * 74, blown = i === 3;
+    s += `<g transform="translate(${x} ${blown ? 10 : 0})${blown ? ' rotate(5 30 130)' : ''}"><rect width="60" height="46" rx="4"/><rect y="${blown ? 200 : 216}" width="60" height="46" rx="4"/>` +
+      `<path d="M7 44v176M53 44v176" stroke="${INK}" stroke-width="6"/>` +
+      `<path d="${blown ? 'M30 46l-9 46 17 -7M30 202l10 -44 -18 9' : 'M30 46q-20 21 0 42t0 42t0 42t0 46'}" fill="none" stroke="${INK}" stroke-width="8"/></g>`;
+  }
+  save('fuses', s, 356, 262);
+}
+save('ferry', '<path d="M0 44h320l-30 34h-260z"/><rect x="52" y="20" width="196" height="19"/><rect x="176" y="0" width="28" height="20"/><rect x="74" y="6" width="58" height="11"/>', 320, 78);
+{
+  let s = '';
+  for (let i = 0; i < 4; i++) {
+    s += `<g transform="translate(${(i % 2) * 14} ${i * 92}) scale(1.75)"><path d="M0 18h30q12 0 26 -18v44q-14 -18 -26 -18h-30z"/><rect x="7" y="3" width="4.5" height="14"/><rect x="15" y="3" width="4.5" height="14"/><rect x="23" y="3" width="4.5" height="14"/></g>`;
+  }
+  s += '<circle cx="74" cy="392" r="21"/><path d="M38 470q0 -52 36 -54q36 2 36 54z"/>';
+  save('bells', s, 120, 470);
 }

@@ -146,17 +146,17 @@ async function handle(msg, rx) {
   try {
     const items = plan(msg);
     if (!items) { log({skipped: first.slice(0, 120)}); return; }
-    for (const x of items.filter((i) => Object.keys(i.props).length)) {
-      await spin('Editing styles.css', 400);
-      const changes = editRule('.' + x.cls, x.props);
-      log({edited: 'styles.css', rule: '.' + x.cls, changes});
-      paint(`${c.g}●${c.o} Edit styles.css ${c.dim}.${x.cls}${c.o}\n` + changes.map((ch) => `${c.dim}  ${ch.prop}: ${ch.from} → ${ch.to}${c.o}`).join('\n'));
-    }
     if (items.some((x) => x.to !== null)) {
       await spin('Editing gig-card.js', 700);
       const order = reorder(items);
       log({edited: 'gig-card.js', ...order});
       paint(`${c.g}●${c.o} Edit gig-card.js\n${c.dim}  ${order.after.join(', ')}${c.o}`);
+    }
+    for (const x of items.filter((i) => Object.keys(i.props).length)) {
+      await spin('Editing styles.css', 400);
+      const changes = editRule('.' + x.cls, x.props);
+      log({edited: 'styles.css', rule: '.' + x.cls, changes});
+      paint(`${c.g}●${c.o} Edit styles.css ${c.dim}.${x.cls}${c.o}\n` + changes.map((ch) => `${c.dim}  ${ch.prop}: ${ch.from} → ${ch.to}${c.o}`).join('\n'));
     }
     log({done: true});
     const proxy = /^proxy:\s*(\S+)/m.exec(msg);
