@@ -66,13 +66,28 @@ func TestNaturalExit_KeepsReadiness(t *testing.T) {
 func TestNaturalExit_KeepsProxiesWhenRestartPending(t *testing.T) {
 	d := newReviewBatchDaemon(t)
 	id, proc := startExited(t, d, "web")
-	d.restartPending.Store(id, struct{}{})
+	d.expectRestart(id, proc.ProjectPath)
 	d.watchProcessExit(proc)
 
-	require.Eventually(t, func() bool { _, ok := d.processExitInfo.Get(id); return ok },
+	require.Eventually(t, func() bool { _, ok := d.processExitInfo.Get(id, proc.ProjectPath); return ok },
 		10*time.Second, 10*time.Millisecond)
 	time.Sleep(200 * time.Millisecond) // give a wrongly emitted event time to land
 	assert.Equal(t, []string{"proxy-of-web"}, scriptProxyIDs(d, id))
+}
+
+// Two overlapping restarts of one script: the end of the first must not make
+// the second one's stop look like the end of the script.
+func TestExpectRestart_LastOneEndsIt(t *testing.T) {
+	d := newReviewBatchDaemon(t)
+	id := makeProcessID(normalizePath(t.TempDir()), "web")
+	d.trackScriptProxy(id, "proxy-of-web")
+	first, second := d.expectRestart(id, "/p"), d.expectRestart(id, "/p")
+	first()
+	require.True(t, d.restartWillFollow(id))
+	second()
+	require.False(t, d.restartWillFollow(id))
+	require.Eventually(t, func() bool { return len(scriptProxyIDs(d, id)) == 0 },
+		10*time.Second, 10*time.Millisecond, "nothing runs after the last restart")
 }
 
 // With auto-restart the monitor owns the decision: proxies stay while it
