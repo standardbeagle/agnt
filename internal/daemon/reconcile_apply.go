@@ -201,7 +201,8 @@ func (d *Daemon) ReconcileProjectConfig(ctx context.Context, projectPath string)
 // stopOutdatedProxy stops listed, a proxy the reload found with an old config,
 // or what runs under its id by now: a PROXY RESTART brings the old config back.
 // A proxy that already has the wanted config is kept, and so is one without a
-// snapshot, whose creator still compares it with the config.
+// snapshot: it was started by hand, or by the fallback-port check, which
+// compares it with the config itself.
 func (d *Daemon) stopOutdatedProxy(ctx context.Context, listed *proxy.ProxyServer, want string) error {
 	unlock := d.resourceOps.lock("proxy:" + listed.ID)
 	defer unlock()
