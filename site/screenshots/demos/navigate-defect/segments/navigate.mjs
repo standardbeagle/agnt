@@ -105,7 +105,7 @@ async function take(d) {
   // full, so agnt's round button would sit on the invoice; the panel is the subject.
   const showButton = await hideButton(d);
   const vo1 = d.say('n1', {wait: false});
-  await d.push('.kpis', {scale: 1.15, ms: 2600, wait: true});
+  await d.push('.kpis', {scale: 1.05, ms: 2600, wait: true});
   await vo1;
   // Name the product on screen as the voice does, for viewers with no context.
   const vo1a = d.say('n1a', {wait: false});
