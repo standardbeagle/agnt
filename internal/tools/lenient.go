@@ -142,9 +142,10 @@ func openObjects(s *jsonschema.Schema) {
 // did not provide, and left `map[string]any` fields carrying
 // `"additionalProperties":true`.
 //
-// A `false` subschema is left alone: it marshals to `false`, never `true`, so
-// the closed-struct `additionalProperties:false` that ForType emits is never
-// widened into a permissive one.
+// A `false` subschema stays closed but loses its shorthand too: it is held as
+// `not: {}`, the empty schema in it is replaced like any other, and so the
+// `additionalProperties:false` that ForType emits for a struct is published as
+// `not` any value.
 func normalizeUnrestricted(s *jsonschema.Schema) {
 	normalizeSchemaTree(s, make(map[*jsonschema.Schema]bool))
 }

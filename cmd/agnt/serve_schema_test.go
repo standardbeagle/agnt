@@ -120,8 +120,9 @@ func TestInputSchemasAcceptWhatTheHandlersTake(t *testing.T) {
 
 // statesAShape reports whether a schema says what values it takes. An object
 // must name its properties or what its values are; an array, its items.
+// `not` any value is how "no other properties" is published.
 func statesAShape(s map[string]any) bool {
-	for _, k := range []string{"$ref", "enum", "const", "oneOf", "anyOf", "allOf"} {
+	for _, k := range []string{"$ref", "enum", "const", "oneOf", "anyOf", "allOf", "not"} {
 		if _, ok := s[k]; ok {
 			return true
 		}
