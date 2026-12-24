@@ -1,7 +1,8 @@
 // UNPROTECTED VARIANT of ../daemon-replace-race.kdl: the restart waits only for the socket to stop
-// answering (daemonLifecycle.waitForExit, DaemonUpgrader.waitForDaemonExit before the fix).
-// `statewalk check` must report both invariants broken (models/races/expect-violations.sh): send,
-// seesGone (the listener is closed, the old daemon is still stopping), start.
+// answering (the first `daemon restart` and upgrader; the MCP tool's restart did not wait even for that).
+// `statewalk check` must report `old-stops-itself` and `no-orphaned-work` broken
+// (models/races/expect-violations.sh): send, seesGone (the listener is closed, the old daemon is still
+// stopping), start.
 model "unprotected-daemon-replace-race"
 fixture "daemon-running-with-work"
 
@@ -11,6 +12,7 @@ machine "Old" {
     state "Serving" initial=#true observe="answers on the socket"
     state "Stopping" observe="listener closed (nothing answers on the socket); its pid is alive"
     state "Exited" terminal=#true observe="its pid is gone; it stopped its own work"
+    state "Hung" terminal=#true observe="its pid is alive past DaemonStopBound"
     state "Killed" terminal=#true observe="killed by the new daemon's start while stopping"
     instance "od"
 
@@ -19,11 +21,29 @@ machine "Old" {
         roles "daemon"
         effect instance="w" from="Running" to="Stopped"
     }
+    action "hang" environment=#true description="does not finish stopping within the bound" {
+        move from="Stopping" to="Hung"
+        roles "daemon"
+        effect instance="w" from="Running" to="Held"
+    }
+}
+
+machine "Next" {
+    state "None" initial=#true terminal=#true observe="no new daemon"
+    state "Answering" terminal=#true observe="a new daemon answers on the socket"
+    instance "n"
+
+    action "otherClientStarts" environment=#true description="another client reconnects, finds nothing on the socket and starts a daemon" {
+        move from="None" to="Answering"
+        roles "daemon"
+        requires "od is Exited" bound=#true
+    }
 }
 
 machine "Work" {
     state "Running" initial=#true observe="a managed process of the old daemon runs"
     state "Stopped" terminal=#true observe="stopped by the old daemon's shutdown"
+    state "Held" terminal=#true observe="still the hung daemon's"
     state "Orphaned" terminal=#true observe="runs with no daemon tracking it"
     instance "w"
 }
@@ -33,6 +53,7 @@ machine "Restart" {
     state "Sent" observe="SHUTDOWN sent; waiting for the old daemon"
     state "Starting" observe="decided the old daemon is gone; starting the new one"
     state "Done" terminal=#true observe="the new daemon answers"
+    state "GaveUp" terminal=#true observe="reported the old daemon as still running; started nothing"
     instance "r"
 
     action "send" environment=#true description="reads the old pid, sends SHUTDOWN" {
@@ -45,13 +66,20 @@ machine "Restart" {
         roles "daemon"
         requires "od in (Stopping, Exited, Killed)" bound=#true
     }
-    action "start" environment=#true description="the new daemon starts: its zombie cleanup kills an agnt daemon still on the socket" {
+    action "giveUp" environment=#true description="the bound passed and the old daemon is not gone" {
+        move from="Sent" to="GaveUp"
+        roles "daemon"
+        requires "od is Hung" bound=#true
+    }
+    action "start" environment=#true description="starts the new daemon, or reaches the one another client started: a start's zombie cleanup kills an agnt daemon still on the socket" {
         move from="Starting" to="Done"
         roles "daemon"
         effect instance="od" from="Stopping" to="Killed"
         effect instance="w" from="Running" to="Orphaned"
+        effect instance="n" from="None" to="Answering"
     }
 }
 
 invariant "old-stops-itself" "count(Old, Killed) == 0"
 invariant "no-orphaned-work" "count(Work, Orphaned) == 0"
+invariant "gave-up-on-a-live-daemon" "r is GaveUp => od is Hung"

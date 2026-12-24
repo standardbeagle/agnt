@@ -1,6 +1,8 @@
 package daemonclient
 
 import (
+	"context"
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -13,7 +15,9 @@ const DaemonStopBound = 30 * time.Second
 
 // DaemonPID returns the pid the daemon on socketPath recorded in its pid file
 // (<socket>.pid, written by go-cli-server's socket manager on every platform),
-// or 0 when there is none or it does not parse.
+// or 0 when there is none, it does not parse, or no such process is visible here
+// (a stale file, or a daemon in another pid namespace): that pid would say "gone"
+// of a daemon still answering.
 //
 // Read it before asking the daemon to stop: the daemon closes its listener
 // first and keeps running while it stops its processes, browsers and proxies,
@@ -29,43 +33,92 @@ func DaemonPID(socketPath string) int {
 	}
 	// A daemon running inside this very process (an in-process test daemon)
 	// cannot be waited for by its pid: this process outlives its stop.
-	if pid == os.Getpid() {
+	if pid == os.Getpid() || !ProcessAlive(pid) {
 		return 0
 	}
 	return pid
 }
 
-// daemonGone reports whether the daemon on socketPath has stopped: nothing
-// accepts on the socket and its process (pid, 0 when unknown) has exited.
-func daemonGone(socketPath string, pid int) bool {
-	if IsRunning(socketPath) {
-		return false
+// OldDaemonGone is the one rule for "the daemon that was asked to stop is
+// gone": its process, whose pid was read before the request, has exited.
+//
+// The socket says nothing about that process. It closes seconds before the
+// process exits, and any client may open it again right after with a new
+// daemon, so a caller that waited for it to stay silent reported a stopped
+// daemon as still running (models/races/daemon-replace-race.kdl). Only when the
+// pid is unknown (0) is a silent socket the best answer there is.
+func OldDaemonGone(pid int, alive func(pid int) bool, answers func() bool) bool {
+	if pid > 0 {
+		return !alive(pid)
 	}
-	return pid <= 0 || !ProcessAlive(pid)
+	return !answers()
 }
 
-// stopWaitPoll is how often CleanupZombieDaemonsAfterStop re-checks a stopping
-// daemon. A variable so tests can shorten it.
+// WaitForDaemonExit waits for the daemon that ran as pid on socketPath (from
+// DaemonPID, read before it was asked to stop) to be gone, by OldDaemonGone. It
+// gives up when ctx ends or after bound. Nothing may start a daemon on the
+// socket before it returns nil: the start kills the old one mid-stop.
+func WaitForDaemonExit(ctx context.Context, socketPath string, pid int, bound time.Duration) error {
+	deadline := time.NewTimer(bound)
+	defer deadline.Stop()
+	ticker := time.NewTicker(stopWaitPoll)
+	defer ticker.Stop()
+	for !OldDaemonGone(pid, ProcessAlive, func() bool { return IsRunning(socketPath) }) {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-deadline.C:
+			return fmt.Errorf("the old daemon is still running on %s %s after it was asked to stop", socketPath, bound)
+		case <-ticker.C:
+		}
+	}
+	return nil
+}
+
+// stopWaitPoll is how often a stopping daemon is checked again. A variable so
+// tests can shorten it.
 var stopWaitPoll = 100 * time.Millisecond
 
+// WaitForStoppingDaemon is for a caller that found nothing answering on
+// socketPath and is about to start a daemon there. A daemon someone else asked
+// to stop closes its listener first and then stops its processes, with its pid
+// file still in place; the new daemon's start would kill it mid-stop. So while
+// that process is alive and the socket is silent, this waits, until ctx ends or
+// bound passes. A process still alive then is hung, or a stale pid file names an
+// unrelated one: the caller goes on and the start deals with it as before.
+//
+// The daemon deletes its pid file once its processes have stopped, before it
+// closes its tunnels, browsers and proxies. From then on nothing here can tell
+// it from no daemon, and the start may kill it.
+func WaitForStoppingDaemon(ctx context.Context, socketPath string, bound time.Duration) {
+	pid := DaemonPID(socketPath)
+	if pid == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, bound)
+	defer cancel()
+	ticker := time.NewTicker(stopWaitPoll)
+	defer ticker.Stop()
+	for ProcessAlive(pid) && !IsRunning(socketPath) {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
 // CleanupZombieDaemonsAfterStop is CleanupZombieDaemons for a caller that is
-// about to start or reach a daemon (the overlay's reconnect). A daemon that has
-// closed its socket while its process still runs is usually stopping, not a
-// zombie: it closes its listener first and then stops its processes, browsers
-// and proxies. Killing it then orphans that work (models/races/daemon-replace-race.kdl).
-// So while the recorded daemon process is alive and its socket does not answer,
-// this waits up to bound for the process to exit, and only then runs the zombie
-// cleanup. A daemon still alive after bound is hung and is cleaned up as before.
+// about to start or reach a daemon (the overlay's reconnect). It first gives a
+// daemon that is still stopping up to bound to finish: killing it then orphans
+// its work (models/races/daemon-replace-race.kdl).
 //
 // go-cli-server's own start-up check (checkExisting) still kills such a daemon
-// when a new daemon starts during the window; that path is upstream
+// when another client starts one during the window; that path is upstream
 // (standardbeagle/go-cli-server#4).
 func CleanupZombieDaemonsAfterStop(socketPath string, bound time.Duration) int {
-	if pid := DaemonPID(socketPath); pid > 0 && ProcessAlive(pid) && !IsRunning(socketPath) {
-		deadline := time.Now().Add(bound)
-		for time.Now().Before(deadline) && ProcessAlive(pid) && !IsRunning(socketPath) {
-			time.Sleep(stopWaitPoll)
-		}
+	if !IsRunning(socketPath) {
+		WaitForStoppingDaemon(context.Background(), socketPath, bound)
 		if IsRunning(socketPath) {
 			// A daemon answers again (a restart finished): nothing to clean.
 			return 0
