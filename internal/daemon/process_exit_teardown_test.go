@@ -69,7 +69,7 @@ func TestNaturalExit_KeepsProxiesWhenRestartPending(t *testing.T) {
 	d.restartPending.Store(id, struct{}{})
 	d.watchProcessExit(proc)
 
-	require.Eventually(t, func() bool { _, ok := d.processExitInfo.Get(id); return ok },
+	require.Eventually(t, func() bool { _, ok := d.processExitInfo.Get(id, proc.ProjectPath); return ok },
 		10*time.Second, 10*time.Millisecond)
 	time.Sleep(200 * time.Millisecond) // give a wrongly emitted event time to land
 	assert.Equal(t, []string{"proxy-of-web"}, scriptProxyIDs(d, id))

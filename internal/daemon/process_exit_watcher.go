@@ -64,45 +64,50 @@ const stderrTailLines = 15
 // daemon's in-memory exit-info store and rendered into proc status /
 // proc list responses.
 type ProcessExitInfo struct {
-	ProcessID  string    `json:"process_id"`
-	ExitCode   int       `json:"exit_code"`
-	Reason     string    `json:"reason"` // "stopped" | "crash" | "signal"
-	StartedAt  time.Time `json:"started_at,omitempty"`
-	EndedAt    time.Time `json:"ended_at"`
-	Uptime     time.Duration
-	StderrTail string `json:"stderr_tail,omitempty"`
+	ProjectPath string    `json:"-"`
+	ProcessID   string    `json:"process_id"`
+	ExitCode    int       `json:"exit_code"`
+	Reason      string    `json:"reason"` // "stopped" | "crash" | "signal"
+	StartedAt   time.Time `json:"started_at,omitempty"`
+	EndedAt     time.Time `json:"ended_at"`
+	Uptime      time.Duration
+	StderrTail  string `json:"stderr_tail,omitempty"`
 }
 
 // processExitInfoStore is a TTL-bounded in-memory store of death records
-// keyed by processID. Safe for concurrent use.
+// keyed by process and project. Safe for concurrent use.
 type processExitInfoStore struct {
 	mu      sync.RWMutex
-	entries map[string]*ProcessExitInfo
-	// watched is the process whose exit each id waits for. Only that one may
-	// write the id's record.
-	watched   map[string]*goprocess.ManagedProcess
+	entries map[exitKey]*ProcessExitInfo
+	// watched is the process whose exit each key waits for. Only that one may
+	// write the key's record.
+	watched   map[exitKey]*goprocess.ManagedProcess
 	retention time.Duration
 }
+
+// exitKey names a process as the process manager does: two projects can each
+// have one with the same id.
+type exitKey struct{ id, projectPath string }
 
 func newProcessExitInfoStore(retention time.Duration) *processExitInfoStore {
 	if retention <= 0 {
 		retention = defaultExitInfoRetention
 	}
 	return &processExitInfoStore{
-		entries:   make(map[string]*ProcessExitInfo),
-		watched:   make(map[string]*goprocess.ManagedProcess),
+		entries:   make(map[exitKey]*ProcessExitInfo),
+		watched:   make(map[exitKey]*goprocess.ManagedProcess),
 		retention: retention,
 	}
 }
 
 // Set records a death. Overwrites any prior record for the same
-// processID — matching the "10 min or until next start" contract.
+// process — matching the "10 min or until next start" contract.
 func (s *processExitInfoStore) Set(info *ProcessExitInfo) {
 	if s == nil || info == nil {
 		return
 	}
 	s.mu.Lock()
-	s.entries[info.ProcessID] = info
+	s.entries[exitKey{info.ProcessID, info.ProjectPath}] = info
 	s.mu.Unlock()
 }
 
@@ -112,9 +117,10 @@ func (s *processExitInfoStore) Watch(proc *goprocess.ManagedProcess) {
 	if s == nil {
 		return
 	}
+	key := exitKey{proc.ID, proc.ProjectPath}
 	s.mu.Lock()
-	delete(s.entries, proc.ID)
-	s.watched[proc.ID] = proc
+	delete(s.entries, key)
+	s.watched[key] = proc
 	s.mu.Unlock()
 }
 
@@ -125,25 +131,27 @@ func (s *processExitInfoStore) SetFor(proc *goprocess.ManagedProcess, info *Proc
 	if s == nil || info == nil {
 		return false
 	}
+	key := exitKey{proc.ID, proc.ProjectPath}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.watched[proc.ID] != proc {
+	if s.watched[key] != proc {
 		return false
 	}
-	delete(s.watched, proc.ID)
-	s.entries[proc.ID] = info
+	delete(s.watched, key)
+	s.entries[key] = info
 	return true
 }
 
-// Get returns the death record for processID if one is within the
+// Get returns the project's death record for processID if one is within the
 // retention window. Evicts stale records on read. Returns (nil, false) if
 // no record exists or it is too old.
-func (s *processExitInfoStore) Get(processID string) (*ProcessExitInfo, bool) {
+func (s *processExitInfoStore) Get(processID, projectPath string) (*ProcessExitInfo, bool) {
 	if s == nil {
 		return nil, false
 	}
+	key := exitKey{processID, projectPath}
 	s.mu.RLock()
-	info, ok := s.entries[processID]
+	info, ok := s.entries[key]
 	s.mu.RUnlock()
 	if !ok || info == nil {
 		return nil, false
@@ -151,8 +159,8 @@ func (s *processExitInfoStore) Get(processID string) (*ProcessExitInfo, bool) {
 	if time.Since(info.EndedAt) > s.retention {
 		s.mu.Lock()
 		// Re-check under the write lock to avoid racing with a fresh Set.
-		if cur, ok := s.entries[processID]; ok && cur == info {
-			delete(s.entries, processID)
+		if cur, ok := s.entries[key]; ok && cur == info {
+			delete(s.entries, key)
 		}
 		s.mu.Unlock()
 		return nil, false
@@ -296,7 +304,7 @@ func (d *Daemon) watchProcessExit(proc *goprocess.ManagedProcess) {
 		// record, which is what the user wants). If a DIFFERENT instance
 		// is registered, its own watcher will publish eventually; skip.
 		retireOwner := false
-		if current, err := d.hub.ProcessManager().Get(proc.ID); err == nil {
+		if current, err := d.hub.ProcessManager().GetByPath(proc.ID, proc.ProjectPath); err == nil {
 			if current != proc {
 				return
 			}
@@ -329,7 +337,7 @@ func (d *Daemon) watchProcessExit(proc *goprocess.ManagedProcess) {
 		// The hook can take seconds, long enough for a restart, so look again.
 		// SetFor refuses the record once the new process is watched; the lookup
 		// covers its startup, before that.
-		current, err := d.hub.ProcessManager().Get(proc.ID)
+		current, err := d.hub.ProcessManager().GetByPath(proc.ID, proc.ProjectPath)
 		replaced := err == nil && current != proc
 		if !replaced {
 			replaced = !d.processExitInfo.SetFor(proc, info)
@@ -456,12 +464,13 @@ func captureExitInfo(proc *goprocess.ManagedProcess) *ProcessExitInfo {
 	}
 
 	return &ProcessExitInfo{
-		ProcessID:  proc.ID,
-		ExitCode:   exitCode,
-		Reason:     classifyExitReason(exitCode),
-		StartedAt:  startedAt,
-		EndedAt:    endedAt,
-		Uptime:     proc.Runtime(),
-		StderrTail: tail,
+		ProjectPath: proc.ProjectPath,
+		ProcessID:   proc.ID,
+		ExitCode:    exitCode,
+		Reason:      classifyExitReason(exitCode),
+		StartedAt:   startedAt,
+		EndedAt:     endedAt,
+		Uptime:      proc.Runtime(),
+		StderrTail:  tail,
 	}
 }

@@ -18,7 +18,7 @@ import (
 
 // The exit watcher checked that its process was still the current one, ran the
 // on-crash hook, and then wrote the death record. A process started under the
-// same id while the hook ran was reported dead, and its proxies were stopped.
+// same id while the hook ran was reported dead.
 func TestExitRecord_NotWrittenOverAProcessStartedDuringTheHook(t *testing.T) {
 	// No t.Parallel(): starts real processes.
 	t.Run("replacement watched", func(t *testing.T) { exitRecordAfterReplacement(t, true) })
@@ -62,8 +62,10 @@ func exitRecordAfterReplacement(t *testing.T, watched bool) {
 	wait.Until(t, "the old process's exit to be handled", func() bool {
 		return len(d.alertStore.Query(AlertStoreFilter{ProcessID: old.ID})) > 0
 	})
-	info, dead := d.processExitInfo.Get(id)
+	info, dead := d.processExitInfo.Get(id, dir)
 	require.False(t, dead, "the running process is reported dead: %+v", info)
+	// A guard, not part of the fault: the proxies of a live process are kept
+	// today even if its script is reported stopped.
 	// Proxy events are handled in order: once this later one is, an earlier one
 	// for svc would have been too.
 	d.trackScriptProxy("marker", "proxy-of-marker")

@@ -31,7 +31,7 @@ func TestExitInfoStore_BasicStoreAndGet(t *testing.T) {
 	}
 	store.Set(info)
 
-	got, ok := store.Get("vite:dev")
+	got, ok := store.Get("vite:dev", "")
 	require.True(t, ok, "expected ExitInfo to be present")
 	assert.Equal(t, 1, got.ExitCode)
 	assert.Equal(t, "crash", got.Reason)
@@ -61,10 +61,10 @@ func TestExitInfoStore_Eviction(t *testing.T) {
 		EndedAt:   time.Now(),
 	})
 
-	_, ok := store.Get("stale")
+	_, ok := store.Get("stale", "")
 	assert.False(t, ok, "stale record should be evicted on Get")
 
-	_, ok = store.Get("fresh")
+	_, ok = store.Get("fresh", "")
 	assert.True(t, ok, "fresh record should still be retrievable")
 }
 
@@ -78,7 +78,7 @@ func TestExitInfoStore_SetOverwritesOnRestart(t *testing.T) {
 	store.Set(&ProcessExitInfo{ProcessID: "p1", ExitCode: 1, Reason: "crash", EndedAt: time.Now()})
 	store.Set(&ProcessExitInfo{ProcessID: "p1", ExitCode: 0, Reason: "stopped", EndedAt: time.Now()})
 
-	got, ok := store.Get("p1")
+	got, ok := store.Get("p1", "")
 	require.True(t, ok)
 	assert.Equal(t, 0, got.ExitCode)
 	assert.Equal(t, "stopped", got.Reason)
@@ -93,8 +93,25 @@ func TestExitInfoStore_WatchClears(t *testing.T) {
 	store.Set(&ProcessExitInfo{ProcessID: "p1", ExitCode: 1, Reason: "crash", EndedAt: time.Now()})
 	store.Watch(goprocess.NewManagedProcess(goprocess.ProcessConfig{ID: "p1"}))
 
-	_, ok := store.Get("p1")
+	_, ok := store.Get("p1", "")
 	assert.False(t, ok, "Watch should remove the entry")
+}
+
+// Two projects can each run a process with the same id (the command shims use
+// fixed ones). Watching one kept the other's death from being recorded.
+func TestExitInfoStore_SameIDInTwoProjects(t *testing.T) {
+	t.Parallel()
+	store := newProcessExitInfoStore(10 * time.Minute)
+	a := goprocess.NewManagedProcess(goprocess.ProcessConfig{ID: "p1", ProjectPath: "/a"})
+	b := goprocess.NewManagedProcess(goprocess.ProcessConfig{ID: "p1", ProjectPath: "/b"})
+	store.Watch(a)
+	store.Watch(b)
+
+	require.True(t, store.SetFor(a, &ProcessExitInfo{ExitCode: 1, EndedAt: time.Now()}))
+	_, ok := store.Get("p1", "/a")
+	assert.True(t, ok)
+	_, ok = store.Get("p1", "/b")
+	assert.False(t, ok, "a's death is reported for b")
 }
 
 // TestClassifyExitReason verifies the reason-string policy.
@@ -213,7 +230,7 @@ func TestWatchProcessExit_EndToEnd(t *testing.T) {
 
 	// Give the watcher goroutine a moment to publish.
 	info := wait.Value(t, "process exit info", func() (*ProcessExitInfo, bool) {
-		return d.processExitInfo.Get("test-exit-watch")
+		return d.processExitInfo.Get("test-exit-watch", proc.ProjectPath)
 	}, wait.Within(2*time.Second))
 	require.NotNil(t, info, "ProcessExitInfo should be recorded")
 	assert.Equal(t, 42, info.ExitCode)
@@ -300,10 +317,10 @@ func TestWatchProcessExit_NewWatcherClearsStaleInfo(t *testing.T) {
 
 	// Wait until the exit info has been Set by the old watcher.
 	wait.Until(t, "old watcher death record", func() bool {
-		_, ok := d.processExitInfo.Get("race-test")
+		_, ok := d.processExitInfo.Get("race-test", proc1.ProjectPath)
 		return ok
 	}, wait.Within(2*time.Second))
-	_, oldPublished := d.processExitInfo.Get("race-test")
+	_, oldPublished := d.processExitInfo.Get("race-test", proc1.ProjectPath)
 	require.True(t, oldPublished, "old watcher should have published the death record")
 
 	// Replace proc1 with a fresh instance under the same ID.
@@ -323,17 +340,12 @@ func TestWatchProcessExit_NewWatcherClearsStaleInfo(t *testing.T) {
 	// status for the now-running instance does not show a stale death.
 	d.watchProcessExit(proc2)
 
-	_, stillStale := d.processExitInfo.Get("race-test")
+	_, stillStale := d.processExitInfo.Get("race-test", proc1.ProjectPath)
 	assert.False(t, stillStale, "new watcher must clear stale death record on start")
 }
 
-// TestWatchProcessExit_RaceGuard_LateWatcher verifies the ProcessManager
-// identity check: if the old watcher goroutine is slow and runs AFTER
-// the new instance has been registered, the old watcher sees a
-// different ManagedProcess under its ID and skips the write.
-//
-// This is the harder race — exercised by forcing the Set path to run
-// after a new instance exists under the same ID.
+// TestWatchProcessExit_RaceGuard_LateWatcher verifies that watching a process
+// drops the death record an earlier one left under its id.
 func TestWatchProcessExit_RaceGuard_LateWatcher(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -352,27 +364,20 @@ func TestWatchProcessExit_RaceGuard_LateWatcher(t *testing.T) {
 
 	ctx := context.Background()
 
-	// Simulate a "dead" old process by fabricating a ManagedProcess
-	// that is not registered in the ProcessManager (proc1), but write
-	// its death via Set directly — then register proc2 under the SAME
-	// ID, and call watchProcessExit on it. The test validates that
-	// the new instance's Clear wipes the fabricated stale record.
-	//
-	// Note: we can't easily force the OLD watcher's goroutine to fire
-	// late without touching unexported scheduling internals, so we
-	// simulate the race via direct Set/Clear. The race guard in the
-	// watcher goroutine itself is covered by a unit test:
-	// TestProcessExitStore_SetAfterClearIsSafe.
+	// A record left by an earlier process under the id, written directly.
+	// The late watcher itself is TestExitRecord_NotWrittenOverAProcessStartedDuringTheHook.
+	dir := t.TempDir()
 	d.processExitInfo.Set(&ProcessExitInfo{
-		ProcessID: "late-race",
-		ExitCode:  1,
-		Reason:    "crash",
-		EndedAt:   time.Now(),
+		ProjectPath: dir,
+		ProcessID:   "late-race",
+		ExitCode:    1,
+		Reason:      "crash",
+		EndedAt:     time.Now(),
 	})
 
 	proc2, err := d.hub.ProcessManager().StartCommand(ctx, goprocess.ProcessConfig{
 		ID:          "late-race",
-		ProjectPath: t.TempDir(),
+		ProjectPath: dir,
 		Command:     "/bin/sh",
 		Args:        stayAliveArgs(),
 	})
@@ -382,7 +387,7 @@ func TestWatchProcessExit_RaceGuard_LateWatcher(t *testing.T) {
 	})
 
 	d.watchProcessExit(proc2)
-	_, stillStale := d.processExitInfo.Get("late-race")
+	_, stillStale := d.processExitInfo.Get("late-race", dir)
 	assert.False(t, stillStale, "stale record must be cleared when the new watcher starts")
 }
 
@@ -476,7 +481,7 @@ func TestWatchProcessExit_CleanExit(t *testing.T) {
 	}
 
 	info := wait.Value(t, "process exit info", func() (*ProcessExitInfo, bool) {
-		return d.processExitInfo.Get("test-clean-exit")
+		return d.processExitInfo.Get("test-clean-exit", proc.ProjectPath)
 	}, wait.Within(2*time.Second))
 	require.NotNil(t, info, "exit info is still recorded for clean exits")
 	assert.Equal(t, 0, info.ExitCode)
