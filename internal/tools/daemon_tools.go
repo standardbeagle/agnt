@@ -306,8 +306,9 @@ func (dt *DaemonTools) ensureClient() error {
 			Verbose:         false, // Don't spam logs during auto-upgrade
 		})
 
-		// Run upgrade with timeout
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		// After a package upgrade every client gets here at once. ctx is this
+		// one's time to wait for the client that is already upgrading.
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 
 		if err := upgrader.Upgrade(ctx); err != nil {
@@ -346,18 +347,16 @@ func (dt *DaemonTools) ensureClient() error {
 	return nil
 }
 
-// resetClient closes the daemon client so the next ensureConnected rebuilds
-// it. Used by the daemon stop/restart tools, which invalidate the connection
-// out from under every other in-flight tool call.
+// resetClientLocked closes the daemon client so the next ensureConnected
+// rebuilds it. Used by the daemon stop/restart tools (stopDaemon), which
+// invalidate the connection out from under every other in-flight tool call.
+// The caller holds clientMu.
 //
 // The closed client is left in place rather than set to nil: a handler that
 // passed ensureConnected just before this ran then gets the client's
 // "shut down" error from its request instead of a nil-pointer panic.
 // ensureClient replaces it because a closed client never reports connected.
-func (dt *DaemonTools) resetClient() {
-	dt.clientMu.Lock()
-	defer dt.clientMu.Unlock()
-
+func (dt *DaemonTools) resetClientLocked() {
 	if dt.client != nil {
 		dt.client.Close()
 	}
@@ -366,10 +365,10 @@ func (dt *DaemonTools) resetClient() {
 }
 
 // currentClient returns the daemon client as of now, read under clientMu so
-// it cannot race resetClient or ensureClient swapping it. Every read of
+// it cannot race stopDaemon or ensureClient swapping it. Every read of
 // dt.client outside those two goes through here. It is nil only before the
 // first successful ensureConnected; after that it may be a closed client
-// (resetClient), whose requests fail with an error rather than panic.
+// (resetClientLocked), whose requests fail with an error rather than panic.
 func (dt *DaemonTools) currentClient() *daemonclient.ResilientClient {
 	dt.clientMu.Lock()
 	defer dt.clientMu.Unlock()
@@ -700,7 +699,7 @@ func (dt *DaemonTools) RegisterMCPSession(ctx context.Context, projectPath strin
 			select {
 			case <-ticker.C:
 				// Read the client under clientMu each tick: the daemon
-				// stop/restart tools swap it out via resetClient.
+				// stop/restart tools swap it out (stopDaemon).
 				if c := dt.currentClient(); c != nil && c.IsConnected() {
 					// Best-effort: a missed heartbeat is recovered by the next
 					// tick; log so a persistent failure is diagnosable.
