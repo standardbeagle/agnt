@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -59,6 +60,19 @@ func ResolveRealBinary(cmd string, env []string) string {
 		}
 	}
 	return ""
+}
+
+// DropFromProcessPATH removes every shim bin dir from this process's PATH. The
+// daemon needs it: started from a managed shell it inherits that shell's PATH,
+// and each command it then launched would find its own shim, which asks the
+// daemon to launch the command again.
+func DropFromProcessPATH() error {
+	dirs := filepath.SplitList(os.Getenv("PATH"))
+	kept := slices.DeleteFunc(slices.Clone(dirs), isShimDir)
+	if len(kept) == len(dirs) {
+		return nil
+	}
+	return os.Setenv("PATH", strings.Join(kept, string(os.PathListSeparator)))
 }
 
 // isShimDir reports whether dir is an agnt shim bin dir (…/.agnt/bin).

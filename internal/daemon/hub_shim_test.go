@@ -349,6 +349,39 @@ func TestRouteShim_OneShotRunsManaged(t *testing.T) {
 	}
 }
 
+// A daemon started from a managed shell inherits a PATH with the shim dir
+// first. A command it launched then ran its own shim, which asked the daemon to
+// launch it again, without end.
+func TestDaemonStartedInAManagedShellRunsTheRealCommand(t *testing.T) {
+	// No t.Parallel(): starts a real process and changes PATH.
+	project := shimTestProject(t, `shims {
+    rules {
+        go-version {
+            match "go version"
+            action "route"
+        }
+    }
+}
+`)
+	binDir := shims.BinDir(project)
+	require.NoError(t, os.MkdirAll(binDir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(binDir, "go"), []byte("#!/bin/sh\necho ran the shim\n"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(binDir, "go.cmd"), []byte("@echo ran the shim\r\n"), 0o755))
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	d := shimTestDaemon(t)
+	activeSession(t, d.sessionRegistry, "shim-nested", project, "")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	resp := d.routeShim(ctx, &protocol.ShimExecRequest{
+		ProjectPath: project, Command: "go", Args: []string{"version"},
+	})
+	assert.Equal(t, "handled", resp.Action)
+	assert.Contains(t, resp.Output, "go version")
+	assert.NotContains(t, resp.Output, "ran the shim")
+	assert.NotContains(t, filepath.SplitList(os.Getenv("PATH")), binDir)
+}
+
 // TestShimExecProtocolRoundTrip exercises the full socket path: client
 // ShimExec → hub SHIM EXEC handler → JSON response.
 func TestShimExecProtocolRoundTrip(t *testing.T) {
