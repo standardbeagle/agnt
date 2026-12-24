@@ -226,7 +226,11 @@ test-browser:
 # (scripts/with-chrome.sh finds the browser and fails when there is none);
 # renderer scheduling starvation under CPU oversubscription is non-deterministic.
 # internal/proxy alone takes nearly 10 minutes, Go's default limit.
+# The first step starts Chrome once: where it cannot start, make stops there.
+# On a host that denies Chrome its sandbox, AGNT_CHROME_NO_SANDBOX=1 runs these
+# tests without it (docs/mcp-tools.md, Chrome sandbox).
 test-chrome-e2e:
+	scripts/with-chrome.sh go test -count=1 -tags=chromee2e -run '^TestChromeStarts$$' ./internal/testutil/chromecheck
 	scripts/with-chrome.sh go test -p 1 -count=1 -v -timeout 30m -tags=chromee2e ./internal/proxy/... ./internal/chromedp/... ./internal/replaytest/...
 	scripts/with-chrome.sh go test -count=1 -v -tags=chromee2e -run 'RealChrome' ./internal/daemon/
 
