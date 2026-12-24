@@ -255,7 +255,9 @@ func handleDaemonRestart(ctx context.Context, dt *DaemonTools) (*mcp.CallToolRes
 			return fail[DaemonOutput](fmt.Sprintf("failed to stop daemon, not starting a new one: %v", err))
 		}
 	} else {
+		dt.clientMu.Lock() // as in stopDaemon
 		daemonclient.WaitForStoppingDaemon(ctx, socketPath, daemonclient.DaemonStopBound)
+		dt.clientMu.Unlock()
 		if err := ctx.Err(); err != nil {
 			return fail[DaemonOutput](fmt.Sprintf("restart cancelled, no daemon started: %v", err))
 		}

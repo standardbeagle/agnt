@@ -109,6 +109,9 @@ func (u *DaemonUpgrader) Upgrade(ctx context.Context) error {
 			// Nothing to stop, but one may still be stopping.
 			u.log("No daemon answers; waiting for one that may still be stopping...")
 			WaitForStoppingDaemon(ctx, u.config.SocketPath, DaemonStopBound)
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			u.log("Starting new daemon...")
 			return u.startNewDaemon(ctx)
 		}
