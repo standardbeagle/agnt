@@ -506,6 +506,7 @@ func TestFallbackIgnoresPrunedScript(t *testing.T) {
 	queue := &Daemon{ctx: t.Context(), scriptRegistry: d.scriptRegistry, proxyEvents: make(chan ProxyEvent, 1)}
 	cfg := &config.AgntConfig{Proxies: map[string]*config.ProxyConfig{"web": {Script: "dev", FallbackPort: 8080}}}
 	queue.scheduleFallbackPortChecks(t.Context(), cfg, dir, nil)
+	writeFallbackConfig(t, dir, "web", "dev", 8080) // only the pruned script may stop the proxy
 	d.scriptRegistry.Remove("dev", dir)
 	select {
 	case event := <-queue.proxyEvents:
@@ -515,6 +516,9 @@ func TestFallbackIgnoresPrunedScript(t *testing.T) {
 	}
 	if _, ok := d.exactProxy(makeProcessID(dir, "web")); ok {
 		t.Fatal("fallback created a proxy for a pruned script")
+	}
+	if n := countStartupEntriesByEvent(d, "startup_proxy_fallback_skipped_script_stopped"); n != 1 {
+		t.Fatalf("%d entries for the pruned script's check, want 1", n)
 	}
 }
 
@@ -528,6 +532,7 @@ func TestFallbackReschedulesForRestartedScript(t *testing.T) {
 	queue := &Daemon{ctx: t.Context(), scriptRegistry: d.scriptRegistry, proxyEvents: make(chan ProxyEvent, 1)}
 	cfg := &config.AgntConfig{Proxies: map[string]*config.ProxyConfig{"web": {Script: "dev", FallbackPort: 8080}}}
 	queue.scheduleFallbackPortChecks(t.Context(), cfg, dir, nil)
+	writeFallbackConfig(t, dir, "web", "dev", 8080) // only the restart may stop the proxy
 	entry.IncrementStartCount()
 	select {
 	case event := <-queue.proxyEvents:
@@ -591,6 +596,29 @@ func TestFallbackCheckFollowsAReload(t *testing.T) {
 				t.Errorf("%d skip entries, want one: %v", skipped, want)
 			}
 		})
+	}
+}
+
+// TestFallbackCheckRefusesAnUnapprovedConfig: a config edited but not approved
+// since the check was scheduled gives no proxy, and says so.
+func TestFallbackCheckRefusesAnUnapprovedConfig(t *testing.T) {
+	d, dir := newFallbackTestDaemon(t)
+	writeFallbackConfig(t, dir, "web", "dev", 18091)
+	if err := writeFile(filepath.Join(dir, ".agnt.kdl"), "proxies {\n    web {\n        script \"dev\"\n        fallback-port 18092\n    }\n}\n"); err != nil {
+		t.Fatal(err)
+	}
+	d.handleFallbackPortCheck(ProxyEvent{
+		Type:      FallbackPortCheck,
+		ScriptID:  makeProcessID(dir, "dev"),
+		ProxyName: "web",
+		Config:    &config.ProxyConfig{Script: "dev", FallbackPort: 18091},
+		Path:      dir,
+	})
+	if _, ok := d.exactProxy(makeProcessID(dir, "web")); ok {
+		t.Error("fallback created a proxy from an unapproved config")
+	}
+	if n := countStartupEntriesByEvent(d, "startup_proxy_fallback_failed"); n != 1 {
+		t.Errorf("%d warnings, want 1", n)
 	}
 }
 
