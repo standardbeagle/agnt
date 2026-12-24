@@ -57,11 +57,20 @@
       return sentence(reason, 'omitted from the snapshot');
     }
 
-    function styles(css, parent, note, prov) {
+    // getComputedStyle reports line-height in pixels. A unitless one keeps
+    // following the font size, on the page and so on the board.
+    function lineHeight(css, map) {
+      var value = map && map.get('line-height');
+      return value && value.unit === 'number' ? String(value.value) : css.lineHeight;
+    }
+
+    function styles(css, parent, note, prov, line) {
       var values = {};
       inherited.forEach(function(k) {
-        if (css[k] && (!parent || css[k] !== parent[k])) values[k] = css[k];
+        if (css[k] && (!parent || css[k] !== parent.css[k])) values[k] = css[k];
       });
+      if (parent && line === parent.lineHeight) delete values.lineHeight;
+      else if (line) values.lineHeight = line;
       nonInherited.forEach(function(k) {
         // Outer margins belong to the host in the surrounding page layout.
         if (!parent && /^margin/.test(k)) return;
@@ -97,8 +106,7 @@
 
     // getComputedStyle gives used pixels. Consult Typed OM once to decide
     // which of those sizes the captured layout can reproduce on its own.
-    function frameSizes(element, css, style, parent, computed, componentWidth) {
-      var map = element.computedStyleMap();
+    function frameSizes(element, map, css, style, parent, computed, componentWidth) {
       var absolute = css.position === 'absolute';
       var outer = !parent && element.parentElement && getComputedStyle(element.parentElement).display;
       var stretched = !parent && (absolute || /(^|[- ])(flex|grid)$/.test(outer));
@@ -420,7 +428,8 @@
             Array.prototype.indexOf.call(element.parentNode.childNodes, element), classes: [], rules: [] };
         } else {
           var css = getComputedStyle(element), incomplete = false;
-          if (!element.computedStyleMap) note('fixed sizes');
+          var map = element.computedStyleMap && element.computedStyleMap(), line = lineHeight(css, map);
+          if (!map) note('fixed sizes');
           ['::before', '::after'].forEach(function(pseudo) {
             var content = getComputedStyle(element, pseudo).content;
             if (content && content !== 'none' && content !== 'normal') {
@@ -434,7 +443,7 @@
           if (!skip && focus && focus.element === element) focus.id = n.id;
           if (inspect && inspect.element === element) meta.inspectTarget.id = n.id;
           n.staticNode = true;
-          n.style = styles(css, parent && parent.css, note, prov);
+          n.style = styles(css, parent, note, prov, line);
           var names = new Set();
           if (!skip) {
             recordMarkup(element, prov);
@@ -475,12 +484,12 @@
             Array.prototype.forEach.call(element.attributes, function(a) { attrs[a.name] = a.value; });
             n.attrs = policy.attrs(attrs);
             n.children = [];
-            var context = { css: css, style: n.style, selector: path, tokens: tokens };
+            var context = { css: css, lineHeight: line, style: n.style, selector: path, tokens: tokens };
             // Omissions are known only after visiting the children. Resolve
             // sizes parent first so a percentage sees the emitted height.
-            if (element.computedStyleMap && n.tag !== 'button') {
+            if (map && n.tag !== 'button') {
               sizeFrames.push(function() {
-                if (!incomplete) frameSizes(element, css, n.style, parent, prov.computed, meta.componentWidth);
+                if (!incomplete) frameSizes(element, map, css, n.style, parent, prov.computed, meta.componentWidth);
               });
             }
             Array.prototype.forEach.call(element.childNodes, function(child) {

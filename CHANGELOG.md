@@ -19,6 +19,10 @@
   In full screen, Fit centres small captures and enlarges them up to 2×.
 
 ### Fixed
+- **Redesign: text you make larger gets a taller line.** A unitless
+  `line-height` is kept as the number the page uses. The board held it at the
+  captured pixels, so a larger heading ran over the text around it and did not
+  match the page your AI then built.
 - **Typing a number in Inspect keeps every digit.** The first digit moved the
   row into CHANGED and dropped the cursor, so typing 400 set 4. A row now stays
   put while you type or drag, and moves once you leave the field.
