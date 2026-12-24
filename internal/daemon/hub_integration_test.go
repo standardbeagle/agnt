@@ -2032,7 +2032,6 @@ func TestDaemon_RunAutostart(t *testing.T) {
 // We drive the handler via the channel directly rather than waiting on the
 // real 30s timer, per the task's test-seam constraint.
 func TestHubIntegration_FallbackPortCheck_EventLoopCreatesProxy(t *testing.T) {
-	t.Parallel()
 	tmpDir := sockdir.Short(t)
 	sockPath := filepath.Join(tmpDir, "test.sock")
 
@@ -2049,6 +2048,7 @@ func TestHubIntegration_FallbackPortCheck_EventLoopCreatesProxy(t *testing.T) {
 		Script:       scriptName,
 		FallbackPort: 18089,
 	}
+	writeFallbackConfig(t, tmpDir, proxyName, scriptName, 18089)
 
 	// Emit the event the same way scheduleFallbackPortChecks does after the
 	// 30s timer — put it on the daemon's proxyEvents channel and let

@@ -26,11 +26,12 @@ const defaultCleanupGracePeriod = 5 * time.Second
 const sessionPGIDGracePeriod = 2 * time.Second
 
 // sessionLifecycleGates is a set of mutexes keyed by a string: lock(key)
-// waits for and takes key's mutex, and the returned func releases it. A key's
-// entry exists only while someone holds or waits for it. The daemon keeps one
-// set per kind of key (session code, project path, resource).
+// waits for and takes key's mutex, and the returned func releases it. lockCtx
+// gives the wait up when its context ends. A key's entry exists only while
+// someone holds or waits for it. The daemon keeps one set per kind of key
+// (session code, project path, resource).
 type sessionLifecycleGate struct {
-	mu   sync.Mutex
+	held chan struct{} // capacity 1: full while someone holds the gate
 	refs int
 }
 
@@ -40,21 +41,26 @@ type sessionLifecycleGates struct {
 }
 
 func (g *sessionLifecycleGates) lock(code string) func() {
+	unlock, _ := g.lockCtx(context.Background(), code) // never ends early
+	return unlock
+}
+
+// lockCtx is lock for a caller whose wait can be called off. When ctx has
+// ended it returns its error and the gate is not held.
+func (g *sessionLifecycleGates) lockCtx(ctx context.Context, code string) (func(), error) {
 	g.mu.Lock()
 	if g.gates == nil {
 		g.gates = make(map[string]*sessionLifecycleGate)
 	}
 	gate := g.gates[code]
 	if gate == nil {
-		gate = &sessionLifecycleGate{}
+		gate = &sessionLifecycleGate{held: make(chan struct{}, 1)}
 		g.gates[code] = gate
 	}
 	gate.refs++
 	g.mu.Unlock()
 
-	gate.mu.Lock()
-	return func() {
-		gate.mu.Unlock()
+	unref := func() {
 		g.mu.Lock()
 		gate.refs--
 		if gate.refs == 0 && g.gates[code] == gate {
@@ -62,6 +68,22 @@ func (g *sessionLifecycleGates) lock(code string) func() {
 		}
 		g.mu.Unlock()
 	}
+
+	// An ended context wins over a free gate: select picks either at random.
+	if err := ctx.Err(); err != nil {
+		unref()
+		return nil, err
+	}
+	select {
+	case gate.held <- struct{}{}:
+	case <-ctx.Done():
+		unref()
+		return nil, ctx.Err()
+	}
+	return func() {
+		<-gate.held
+		unref()
+	}, nil
 }
 
 // killSessionPGID reaps every process that inherited the session pgid
@@ -761,12 +783,6 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 	var wg sync.WaitGroup
 
 	if !hasOtherSessions {
-		// The departing project stops contributing its automation quota to the
-		// daemon-wide ceiling.
-		if d.sessionm != nil {
-			d.sessionm.ClearProjectMaxSessions(projectPath)
-		}
-
 		// Last session for this project — stop all proxies and browsers
 		wg.Add(1)
 		go func() {
@@ -815,6 +831,14 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 		go func() {
 			defer wg.Done()
 			pm := d.hub.ProcessManager()
+			// First, so the auto-restart monitor cannot take these stops for
+			// crashes. The last session's end also covers the project's bare
+			// `proc run` processes.
+			ending := orphanedProcessIDs
+			if !hasOtherSessions && d.autoRestarter != nil {
+				ending = append(ending, d.autoRestarter.RegisteredIDs(projectPath)...)
+			}
+			d.cancelAutoRestarts(ctx, ending)
 			for _, pid := range orphanedProcessIDs {
 				if err := pm.Stop(ctx, pid); err != nil {
 					debug.Log("daemon", "error stopping orphaned process %s: %v", pid, err)
@@ -823,9 +847,6 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 				} else {
 					d.retireIncidentProcessOwner(pid)
 					debug.Log("daemon", "stopped orphaned process %s", pid)
-					if d.autoRestarter != nil {
-						d.autoRestarter.Unregister(pid)
-					}
 				}
 			}
 			// Last session: stop everything remaining for the project —
@@ -843,11 +864,6 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 				}
 				if len(stoppedIDs) > 0 {
 					debug.Log("daemon", "stopped processes: %v", stoppedIDs)
-					if d.autoRestarter != nil {
-						for _, id := range stoppedIDs {
-							d.autoRestarter.Unregister(id)
-						}
-					}
 				}
 			}
 		}()
@@ -918,21 +934,19 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 		// just torn down. Pinned errors survive (they live outside the ring).
 		d.maybeRetireOnSessionEnd(projectPath)
 
-		// The project's alerts settings go with it; the next session's
-		// connect applies them again from .agnt.kdl.
-		d.retireProjectAlertsConfig(projectPath)
-
 		// Cancel any in-flight autostart run for this project, then drop the
 		// handle so the next session triggers a fresh autostart. Matching the
 		// "script registry is ephemeral" rule: autostart state does not carry
 		// over between sessions. Cancel must precede Remove — Cancel(projectPath)
 		// looks the handle up by key and is a no-op once the entry is gone.
-		// It also precedes retireMocks: an autostart that has not yet started
-		// the mocks sees it is cancelled (applyMocksCtx) and does not.
+		// It also precedes the retire calls below: an autostart that has not
+		// yet applied the runtime config or started the mocks or the outbox
+		// sees it is cancelled (the apply...Ctx functions) and does not.
 		if d.autostartManager != nil {
 			d.autostartManager.Cancel(projectPath)
 			d.autostartManager.Remove(projectPath)
 		}
+		d.retireProjectRuntimeConfig(projectPath)
 		d.retireMocks(projectPath)
 		d.retireOutbox(projectPath)
 		d.unwatchProject(projectPath)

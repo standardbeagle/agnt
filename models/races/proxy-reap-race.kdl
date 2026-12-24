@@ -1,0 +1,85 @@
+// The reap of a restored proxy against a session of its project coming back, against agnt's
+// reapIfUnclaimed (internal/daemon/proxy_persist.go) and SESSION REGISTER (hub_session.go). A daemon
+// that restarted restores its proxies; when the claim grace is over it stops each one whose project has no
+// session.
+//
+// The protection is the project's gate (sessionLifecycleGates.lock on the project path): the reap holds it
+// from its look at the sessions to the end of the stop, and SESSION REGISTER holds it while it adds one.
+//
+// Steps are the real atomic ones, each a pause point in the `statewalk` build. Reap: taking the gate
+// (proxy.reap.begin -> .locked), the look at the sessions (-> .decided, or it returns), the stop (it
+// returns). Session: taking the gate (session.register.begin -> .locked), the registration (it answers).
+//
+// Safety: a session never registers while a proxy of its project is condemned (`claimed-is-kept`).
+// unprotected/proxy-reap-race.kdl leaves the gate out of the reap, as it was.
+//
+// Driven by internal/daemon/statewalk_race_driver_test.go (`go test -tags statewalk`), in process.
+model "proxy-reap-race"
+fixture "restored-proxy-no-session"
+
+actor "daemon" role="daemon"
+
+machine "Gate" {
+    state "Free" initial=#true terminal=#true observe="neither the reap nor the session holds the project gate"
+    state "Held" observe="one of them holds it"
+    instance "gate"
+}
+
+machine "Proxy" {
+    state "Running" initial=#true terminal=#true observe="proxym.Get(web) finds it"
+    state "Stopped" terminal=#true observe="proxym.Get(web) finds nothing"
+    instance "web"
+}
+
+machine "Reap" {
+    state "Due" initial=#true observe="the grace is over, parked at proxy.reap.begin"
+    state "Locked" observe="holds the gate, parked at proxy.reap.locked"
+    state "Condemned" observe="saw no session, parked at proxy.reap.decided"
+    state "Done" terminal=#true observe="returned"
+    instance "r"
+
+    action "lock" environment=#true description="takes the project gate" {
+        move from="Due" to="Locked"
+        roles "daemon"
+        requires "gate is Free" bound=#true
+        effect instance="gate" from="Free" to="Held"
+    }
+    action "seesSession" environment=#true description="the project has a session: keep the proxy" {
+        move from="Locked" to="Done"
+        roles "daemon"
+        requires "j is Registered" bound=#true
+        effect instance="gate" from="Held" to="Free"
+    }
+    action "seesNone" environment=#true description="the project has no session: the proxy goes" {
+        move from="Locked" to="Condemned"
+        roles "daemon"
+        requires "not (j is Registered)" bound=#true
+    }
+    action "stop" environment=#true description="stops and forgets the proxy, releases the gate" {
+        move from="Condemned" to="Done"
+        roles "daemon"
+        effect instance="web" from="Running" to="Stopped"
+        effect instance="gate" from="Held" to="Free"
+    }
+}
+
+machine "Join" {
+    state "Asked" initial=#true observe="SESSION REGISTER, parked at session.register.begin"
+    state "Locked" observe="holds the gate, parked at session.register.locked"
+    state "Registered" terminal=#true observe="answered, and the registry holds the session"
+    instance "j"
+
+    action "lock" environment=#true description="takes the project gate" {
+        move from="Asked" to="Locked"
+        roles "daemon"
+        requires "gate is Free" bound=#true
+        effect instance="gate" from="Free" to="Held"
+    }
+    action "register" environment=#true description="adds the session and releases the gate" {
+        move from="Locked" to="Registered"
+        roles "daemon"
+        effect instance="gate" from="Held" to="Free"
+    }
+}
+
+invariant "claimed-is-kept" "r is Condemned => not (j is Registered)"
