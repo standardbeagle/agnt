@@ -26,7 +26,10 @@
 // daemonLifecycle's injected probes, internal/tools' TestDaemonToolRestart_* the MCP tool's.
 //
 // Another client's daemon start *inside* the old one's stop is not modelled: that is go-cli-server's start
-// check (standardbeagle/go-cli-server#4), and nothing agnt's restart does prevents it.
+// check (standardbeagle/go-cli-server#4), and nothing agnt's restart does prevents it. Nor is a second
+// restart or upgrade that arrives during someone else's stop: it waits for the process the pid file names
+// (daemonclient.WaitForStoppingDaemon), but the old daemon deletes that file once its processes have stopped,
+// before it closes its tunnels, browsers and proxies. A start in that last part can still kill it.
 //
 // Safety: the old daemon is never killed while it stops (`old-stops-itself`), so the work it was stopping
 // is never orphaned (`no-orphaned-work`), and a restart that reports the old daemon as still running is right

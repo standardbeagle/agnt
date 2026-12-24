@@ -87,8 +87,9 @@ var stopWaitPoll = 100 * time.Millisecond
 // bound passes. A process still alive then is hung, or a stale pid file names an
 // unrelated one: the caller goes on and the start deals with it as before.
 //
-// Near the end of its stop the daemon deletes its pid file too. From then on
-// nothing here can tell it from no daemon.
+// The daemon deletes its pid file once its processes have stopped, before it
+// closes its tunnels, browsers and proxies. From then on nothing here can tell
+// it from no daemon, and the start may kill it.
 func WaitForStoppingDaemon(ctx context.Context, socketPath string, bound time.Duration) {
 	pid := DaemonPID(socketPath)
 	if pid == 0 {
