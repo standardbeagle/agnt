@@ -499,6 +499,20 @@ func TestRouteShim_KillCancelsAutoRestart(t *testing.T) {
 	assert.False(t, d.autoRestarter.IsRegistered(id), "a shimmed kill must cancel auto-restart")
 }
 
+// A quiesced watch that had crashed was not stopped, because it was not
+// running, and auto-restart started it again while the command ran.
+func TestShimStopWatch_CancelsPendingAutoRestart(t *testing.T) {
+	// No t.Parallel(): starts real processes.
+	d := newReviewBatchDaemon(t)
+	dir := normalizePath(shortTempDir(t))
+	id, _ := startCrashedUnderAutoRestart(t, d, dir)
+	cfg := &config.AgntConfig{Shims: &config.ShimsConfig{WatchScript: "crasher"}}
+	require.Equal(t, "crasher", shims.WatchScriptName(cfg))
+
+	assert.Empty(t, d.shimStopWatch(context.Background(), cfg, dir), "nothing was running")
+	assert.False(t, d.autoRestarter.IsRegistered(id), "auto-restart would start the watch during the command")
+}
+
 // TestShimRunOneShot_PostNoteOnStartFailure pins the quiesce guarantee: the
 // watch-restart note runs even when the command never starts.
 func TestShimRunOneShot_PostNoteOnStartFailure(t *testing.T) {

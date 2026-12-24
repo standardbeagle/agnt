@@ -135,8 +135,14 @@ func TestScriptRestart_ExitedProcessCancelsPendingAutoRestart(t *testing.T) {
 	// The script's current settings: another command, no auto-restart.
 	cmd, args := stayAliveExec()
 	d.scriptConfigs.Store(id, &config.ScriptConfig{Command: cmd, Args: args})
+	d.trackScriptProxy(id, "proxy-of-crasher")
 	_, err := client.ScriptRestart("crasher", dir)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = d.hub.ProcessManager().Stop(context.Background(), id) })
 	assert.False(t, d.autoRestarter.IsRegistered(id), "SCRIPT RESTART must drop the old auto-restart registration")
+	// Proxy events are handled in order.
+	d.trackScriptProxy("marker", "proxy-of-marker")
+	d.emitScriptExited("marker")
+	wait.Until(t, "the proxy events to be handled", func() bool { return len(scriptProxyIDs(d, "marker")) == 0 })
+	assert.NotEmpty(t, scriptProxyIDs(d, id), "a restart must keep the script's proxies")
 }

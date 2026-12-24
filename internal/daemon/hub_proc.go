@@ -450,7 +450,7 @@ func (d *Daemon) stopProcess(ctx context.Context, processID, projectPath string,
 	if err != nil {
 		d.retireIncidentProcessOwner(processID)
 		d.markScriptNotRunning(processID)
-		if hadReg {
+		if hadReg && !d.restartWillFollow(processID) {
 			// Its proxies were kept for the restart that is now cancelled.
 			d.emitScriptExited(processID)
 		}
@@ -480,7 +480,7 @@ func (d *Daemon) stopProcess(ctx context.Context, processID, projectPath string,
 	if !proc.IsRunning() && proc.State() != goprocess.StateStopping {
 		d.retireIncidentProcessOwner(processID)
 		d.markScriptNotRunning(processID)
-		if hadReg {
+		if hadReg && !d.restartWillFollow(processID) {
 			// Its proxies were kept for the restart that is now cancelled.
 			d.emitScriptExited(processID)
 		}

@@ -120,6 +120,9 @@ func (d *Daemon) routeShim(ctx context.Context, req *protocol.ShimExecRequest) *
 			return d.shimRestartWatch(ctx, cfg, req.ProjectPath)
 		})
 	case shims.ActionQuiesce:
+		if name := shims.WatchScriptName(cfg); name != "" {
+			defer d.expectRestart(makeProcessID(req.ProjectPath, name), req.ProjectPath)()
+		}
 		stopNote := d.shimStopWatch(ctx, cfg, req.ProjectPath)
 		return d.shimRunOneShot(ctx, req, cmdline, "", func() string { return stopNote }, func() string {
 			return d.shimRestartWatch(ctx, cfg, req.ProjectPath)

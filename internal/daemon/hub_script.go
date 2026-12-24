@@ -287,6 +287,7 @@ func (d *Daemon) hubHandleScriptRestart(ctx context.Context, conn *hubpkg.Connec
 	if proc, err := d.hub.ProcessManager().GetByPath(entry.ProcessID, entry.ProjectPath); err == nil && proc.IsRunning() {
 		d.healthTracker.MarkDaemonInitiatedStop(entry.ProcessID)
 	}
+	defer d.expectRestart(entry.ProcessID, entry.ProjectPath)()
 	// An exited process goes through the stop too: its auto-restart may be
 	// about to relaunch it with the old settings.
 	stopped, err := d.stopProcess(ctx, entry.ProcessID, entry.ProjectPath, false)
@@ -295,7 +296,7 @@ func (d *Daemon) hubHandleScriptRestart(ctx context.Context, conn *hubpkg.Connec
 	}
 	if stopped.wasRunning {
 		// Remove the stopped process so StartScript creates a fresh one
-		d.hub.ProcessManager().RemoveByPath(entry.ProcessID, entry.ProjectPath)
+		d.removeStopped(entry.ProcessID, entry.ProjectPath)
 	}
 
 	// Wait for declared ports to be free before restarting

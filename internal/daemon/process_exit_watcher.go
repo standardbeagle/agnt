@@ -370,6 +370,33 @@ func (d *Daemon) restartWillFollow(processID string) bool {
 	return d.autoRestarter != nil && d.autoRestarter.IsRegistered(processID)
 }
 
+// expectRestart marks a process that the caller is about to stop and start
+// again, so the stop keeps its proxies. Call the returned function when the
+// start is over: with no process running then, the proxies go.
+func (d *Daemon) expectRestart(processID, projectPath string) (over func()) {
+	d.restartPending.Store(processID, struct{}{})
+	return func() {
+		d.restartPending.Delete(processID)
+		if proc, err := d.hub.ProcessManager().GetByPath(processID, projectPath); err == nil && !proc.IsDone() {
+			return
+		}
+		if !d.restartWillFollow(processID) {
+			d.emitScriptExited(processID)
+		}
+	}
+}
+
+// removeStopped drops the process under a registry key unless it is live. A
+// start may have replaced the one the caller stopped, and a removal by key
+// would leave that process running with nothing tracking it.
+func (d *Daemon) removeStopped(processID, projectPath string) {
+	unlock := d.lockProc(processID, projectPath)
+	defer unlock()
+	if proc, err := d.hub.ProcessManager().GetByPath(processID, projectPath); err == nil && proc.IsDone() {
+		d.hub.ProcessManager().RemoveByPath(processID, projectPath)
+	}
+}
+
 // exitInfoToResponse merges a ProcessExitInfo into a response map used by
 // hub_proc.go handlers for proc status / proc list. The caller decides
 // whether the record exists; this helper just adds the keys.
