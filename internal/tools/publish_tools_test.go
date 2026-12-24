@@ -177,6 +177,15 @@ func TestMergeUpstreamCarriesManualControlPlaneInputs(t *testing.T) {
 	}
 }
 
+// A null walkthrough beside an upstream is refused. It decodes to a nil map, and
+// writing the origin into that ended the whole MCP server.
+func TestMergeUpstreamRefusesANullWalkthrough(t *testing.T) {
+	got, err := mergeUpstream(json.RawMessage("null"), "https://shop.example.com")
+	if err == nil {
+		t.Fatalf("a null walkthrough was accepted as %s", got)
+	}
+}
+
 // TestMergeUpstreamExplicitNullEqualsAbsent pins the item-4 null semantics: an
 // `"upstream": null` key is treated exactly like an absent key — a nil
 // *UpstreamConfig ("no upstream") downstream — so a non-empty param FILLS the
