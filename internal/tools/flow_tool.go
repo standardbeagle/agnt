@@ -56,6 +56,10 @@ type flowHandler struct {
 	lic      *license.Manager
 	clientFn func() (flowClient, error)
 
+	// stopping is held by one stop at a time, from finding a kept recording to
+	// saving it: saving redacts the recording in place.
+	stopping sync.Mutex
+
 	mu sync.Mutex
 	// unsaved holds stopped recordings that could not be saved. The proxy has let
 	// go of them, so these are the only copies: the next stop saves them.
@@ -180,6 +184,10 @@ func (h *flowHandler) handle(_ context.Context, in FlowInput) (*mcp.CallToolResu
 	if h.clientFn == nil {
 		return fail[FlowOutput]("flow recording needs daemon mode")
 	}
+	if in.Action == "stop" {
+		h.stopping.Lock()
+		defer h.stopping.Unlock()
+	}
 	unsaved, kept := h.unsavedFor(in.ProxyID)
 	client, err := h.clientFn()
 	if err != nil {
@@ -190,8 +198,8 @@ func (h *flowHandler) handle(_ context.Context, in FlowInput) (*mcp.CallToolResu
 	}
 	switch in.Action {
 	case "start":
-		if !flowhistory.ValidName(in.Name) {
-			return fail[FlowOutput]("start needs a name: letters, digits, dot, dash or underscore (max 64)")
+		if !flowhistory.ValidNewName(in.Name) {
+			return fail[FlowOutput]("start needs a name: letters, digits, dot, dash or underscore (max 59), not ending in .prev, which names the version a recording replaced")
 		}
 		if kept {
 			return fail[FlowOutput](unsaved.note())
@@ -241,7 +249,7 @@ func (h *flowHandler) handle(_ context.Context, in FlowInput) (*mcp.CallToolResu
 
 // save writes a stopped recording, or keeps it for the next stop.
 func (h *flowHandler) save(u unsavedFlow, dir string, raw bool) (*mcp.CallToolResult, FlowOutput, error) {
-	path, err := flowhistory.Save(dir, u.saved)
+	path, replaced, err := flowhistory.Save(dir, u.saved)
 	h.mu.Lock()
 	h.unsaved = slices.DeleteFunc(h.unsaved, func(x unsavedFlow) bool { return x.saved == u.saved })
 	if err != nil {
@@ -249,13 +257,17 @@ func (h *flowHandler) save(u unsavedFlow, dir string, raw bool) (*mcp.CallToolRe
 	}
 	h.mu.Unlock()
 	if err != nil {
-		return fail[FlowOutput]("save recording: " + err.Error() + ". The recording is kept: stop again to retry, with directory to save it elsewhere")
+		return fail[FlowOutput]("save recording: " + err.Error() + ". The recording is kept until this agnt session ends: stop again to retry, with directory to save it elsewhere")
 	}
 	rep := flowhistory.Analyze(u.saved.Recording, u.saved.Storms)
 	if u.stormErr != nil {
 		rep.Limits = append(rep.Limits, "React render storms not read: "+u.stormErr.Error())
 	}
-	return h.reportOut(rep, path, raw)
+	res, out, err := h.reportOut(rep, path, raw)
+	if replaced {
+		out.Summary = fmt.Sprintf("The recording %q saved before is kept as %q.\n", u.name(), u.name()+flowhistory.PrevSuffix) + out.Summary
+	}
+	return res, out, err
 }
 
 // saveUnsaved saves a recording an earlier stop could not, and says so. running
@@ -273,7 +285,7 @@ func (h *flowHandler) saveUnsaved(u unsavedFlow, dir, running string, raw bool) 
 }
 
 func (u unsavedFlow) note() string {
-	return fmt.Sprintf("the last recording, %q, is not saved yet: stop saves it, with directory when it should go elsewhere", u.name())
+	return fmt.Sprintf("the last recording, %q, is not saved yet and is lost when this agnt session ends: stop saves it, with directory when it should go elsewhere", u.name())
 }
 
 // unsavedFor finds the kept recording of a proxy of this project. typed is the

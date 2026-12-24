@@ -23,7 +23,7 @@ func TestPrivateRedactedFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := proxy.FlowCall{URL: "/path?code=private", Page: "/?token=private", RequestBody: "password=private", Body: `{"password":"private"}`}
-	path, err := Save(dir, &Saved{Recording: &proxy.FlowRecording{Name: "sample", Calls: []proxy.FlowCall{c}}})
+	path, _, err := Save(dir, &Saved{Recording: &proxy.FlowRecording{Name: "sample", Calls: []proxy.FlowCall{c}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -370,8 +370,8 @@ func TestStoreRoundTripAndNames(t *testing.T) {
 	dir := t.TempDir()
 	b := newBuilder().nav("/a").get("/a", "/api/x", `{"a":1}`)
 	b.rec.Name = "checkout-before"
-	if _, err := Save(dir, &Saved{Recording: &b.rec}); err != nil {
-		t.Fatal(err)
+	if _, replaced, err := Save(dir, &Saved{Recording: &b.rec}); err != nil || replaced {
+		t.Fatal(replaced, err)
 	}
 	got, err := Load(dir, "checkout-before")
 	if err != nil || len(got.Recording.Calls) != 2 {
@@ -380,6 +380,23 @@ func TestStoreRoundTripAndNames(t *testing.T) {
 	names, _ := List(dir)
 	if len(names) != 1 || names[0] != "checkout-before" {
 		t.Fatalf("names: %v", names)
+	}
+	// A second recording of the name keeps the first, which reads like any other.
+	again := newBuilder().nav("/a")
+	again.rec.Name = "checkout-before"
+	if _, replaced, err := Save(dir, &Saved{Recording: &again.rec}); err != nil || !replaced {
+		t.Fatal(replaced, err)
+	}
+	if got, err := Load(dir, "checkout-before.prev"); err != nil || len(got.Recording.Calls) != 2 {
+		t.Fatalf("the replaced recording: %v %+v", err, got)
+	}
+	if got, err := Load(dir, "checkout-before"); err != nil || len(got.Recording.Calls) != 1 {
+		t.Fatalf("the new recording: %v %+v", err, got)
+	}
+	for name, ok := range map[string]bool{"checkout": true, "checkout.prev": false, strings.Repeat("a", 59): true, strings.Repeat("a", 60): false} {
+		if ValidNewName(name) != ok {
+			t.Fatalf("ValidNewName(%q) = %v", name, !ok)
+		}
 	}
 	for _, bad := range []string{"", "../x", "a/b", ".hidden", strings.Repeat("a", 65)} {
 		if ValidName(bad) {

@@ -155,6 +155,8 @@ func (h *replaytestHandler) handleEdit(in ReplaytestInput) (*mcp.CallToolResult,
 		}
 		target = in.Variant
 	}
+	h.versions.Lock()
+	defer h.versions.Unlock()
 	store := replaytest.NewStore(in.Directory)
 	sc, err := store.LoadScenario(in.Name)
 	if err != nil {
@@ -170,14 +172,10 @@ func (h *replaytestHandler) handleEdit(in ReplaytestInput) (*mcp.CallToolResult,
 	if err := replaytest.ValidateScenario(edited); err != nil {
 		return fail[ReplaytestOutput]("edit refused, nothing was written: " + err.Error())
 	}
-	if prev, err := store.LoadScenario(target); err == nil {
-		if err := store.SavePrevious(prev); err != nil {
-			return fail[ReplaytestOutput]("failed to keep the previous version, nothing was written: " + err.Error())
-		}
-	} else if !os.IsNotExist(err) {
+	if _, err := store.LoadScenario(target); err != nil && !os.IsNotExist(err) {
 		return fail[ReplaytestOutput]("failed to read the previous version, nothing was written: " + err.Error())
 	}
-	if err := store.SaveScenario(edited); err != nil {
+	if err := store.SaveKeepingPrevious(edited); err != nil {
 		return fail[ReplaytestOutput]("failed to save the edited scenario: " + err.Error())
 	}
 	msg := "edited " + in.Name
@@ -199,12 +197,14 @@ func (h *replaytestHandler) handleEdit(in ReplaytestInput) (*mcp.CallToolResult,
 	return replaytestOK(msg), out, nil
 }
 
-// handleUndo swaps a scenario with the version its last edit replaced, so a
+// handleUndo swaps a scenario with the version its last edit or stop replaced, so a
 // second undo redoes the edit.
 func (h *replaytestHandler) handleUndo(in ReplaytestInput) (*mcp.CallToolResult, ReplaytestOutput, error) {
 	if in.Name == "" {
 		return fail[ReplaytestOutput]("provide the scenario name to undo")
 	}
+	h.versions.Lock()
+	defer h.versions.Unlock()
 	store := replaytest.NewStore(in.Directory)
 	prev, err := store.LoadPrevious(in.Name)
 	if err != nil {

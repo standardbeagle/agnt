@@ -185,16 +185,18 @@ func captureLeftOnNote(err error, started time.Time) string {
 // kept as the previous version first, as edit does, so a stop that recorded
 // little, such as after a daemon restart, loses nothing.
 func saveKeepingPrevious(store *replaytest.Store, sc *replaytest.Scenario) error {
-	prev, err := store.LoadScenario(sc.Name)
-	switch {
-	case err == nil:
-		if err := store.SavePrevious(prev); err != nil {
-			return fmt.Errorf("keeping the recording it replaces, which was left as it is: %w", err)
-		}
-	case !errors.Is(err, os.ErrNotExist):
+	if _, err := store.LoadScenario(sc.Name); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("the recording it would replace cannot be read and was left as it is; move %s.json away: %w", sc.Name, err)
 	}
-	return store.SaveScenario(sc)
+	return store.SaveKeepingPrevious(sc)
+}
+
+// saveStopped saves a stopped recording, never between the reads and writes of
+// an edit or undo.
+func (h *replaytestHandler) saveStopped(store *replaytest.Store, sc *replaytest.Scenario) error {
+	h.versions.Lock()
+	defer h.versions.Unlock()
+	return h.saveRecording(store, sc)
 }
 
 // handleStop closes the recording window: it pulls the full-fidelity proxy log
@@ -227,7 +229,7 @@ func (h *replaytestHandler) handleStop(in ReplaytestInput) (*mcp.CallToolResult,
 
 	store := replaytest.NewStore(sess.Directory)
 	if sess.pending != nil {
-		if err := h.saveRecording(store, sess.pending); err != nil {
+		if err := h.saveStopped(store, sess.pending); err != nil {
 			return fail[ReplaytestOutput]("failed to save scenario: " + err.Error())
 		}
 		sess.stopping = false
@@ -282,7 +284,7 @@ func (h *replaytestHandler) handleStop(in ReplaytestInput) (*mcp.CallToolResult,
 		msg += ". The recording it replaced is kept as " + in.Name + ".prev.json: `undo` restores it"
 	}
 	out := ReplaytestOutput{Message: msg, Success: true, Recorded: &st, Redacted: redacted}
-	if err := h.saveRecording(store, sc); err != nil {
+	if err := h.saveStopped(store, sc); err != nil {
 		sess.pending, sess.result = sc, out
 		return fail[ReplaytestOutput]("failed to save scenario; retry stop: " + err.Error())
 	}
