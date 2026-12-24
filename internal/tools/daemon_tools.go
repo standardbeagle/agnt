@@ -306,8 +306,9 @@ func (dt *DaemonTools) ensureClient() error {
 			Verbose:         false, // Don't spam logs during auto-upgrade
 		})
 
-		// Run upgrade with timeout
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		// After a package upgrade every client gets here at once. ctx is this
+		// one's time to wait for the client that is already upgrading.
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 
 		if err := upgrader.Upgrade(ctx); err != nil {

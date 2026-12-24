@@ -11,6 +11,7 @@ import (
 	"time"
 
 	agntconfig "github.com/standardbeagle/agnt/internal/config"
+	"github.com/standardbeagle/agnt/internal/filelock"
 	"github.com/standardbeagle/agnt/internal/updater"
 	goclient "github.com/standardbeagle/go-cli-server/client"
 )
@@ -84,7 +85,8 @@ func NewDaemonUpgrader(config UpgradeConfig) *DaemonUpgrader {
 }
 
 // Upgrade performs an atomic daemon upgrade with the following steps:
-//  1. Acquire upgrade lock (prevents concurrent upgrades)
+//  1. Acquire upgrade lock (waits for a concurrent upgrade, whose daemon step 2
+//     then finds up to date)
 //  2. Connect to running daemon and get current version
 //  3. Request graceful shutdown (stops all processes)
 //  4. Wait for daemon to exit
@@ -92,9 +94,13 @@ func NewDaemonUpgrader(config UpgradeConfig) *DaemonUpgrader {
 //  6. Wait for new daemon to be ready
 //  7. Verify new daemon version
 //  8. Release upgrade lock
+//
+// ctx is checked while waiting for the lock and once more before step 3, or
+// before step 5 when no daemon answers. From then on the upgrade goes on in its
+// own bounded time, whatever becomes of ctx.
 func (u *DaemonUpgrader) Upgrade(ctx context.Context) error {
 	// Step 1: Acquire upgrade lock
-	if err := u.acquireLock(); err != nil {
+	if err := u.acquireLock(ctx); err != nil {
 		return fmt.Errorf("failed to acquire upgrade lock: %w", err)
 	}
 	defer u.releaseLock()
@@ -106,12 +112,15 @@ func (u *DaemonUpgrader) Upgrade(ctx context.Context) error {
 	err := client.Connect()
 	if err != nil {
 		if errors.Is(err, ErrSocketNotFound) {
-			// Nothing to stop, but one may still be stopping.
-			u.log("No daemon answers; waiting for one that may still be stopping...")
-			WaitForStoppingDaemon(ctx, u.config.SocketPath, DaemonStopBound)
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			// Nothing to stop, but one may still be stopping: its upgrade may
+			// have been killed, and then only this one replaces it. The wait has
+			// its own time, as after step 3.
+			ctx = context.WithoutCancel(ctx)
+			u.log("No daemon answers; waiting for one that may still be stopping...")
+			WaitForStoppingDaemon(ctx, u.config.SocketPath, DaemonStopBound)
 			u.log("Starting new daemon...")
 			return u.startNewDaemon(ctx)
 		}
@@ -155,6 +164,19 @@ func (u *DaemonUpgrader) Upgrade(ctx context.Context) error {
 		provisionDaemonBinary()
 	}
 
+	// ctx may be used up by the wait for the lock. Past this point the upgrade
+	// has its own time: it must not stop a daemon and then give up on replacing
+	// it because its caller's time ran out.
+	if err := ctx.Err(); err != nil {
+		client.Close()
+		return err
+	}
+	// The daemon's own stop is bounded at 20s (its shutdown context); a short
+	// GracefulTimeout must not give up on a daemon that is stopping properly.
+	bound := max(u.config.GracefulTimeout, DaemonStopBound)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bound+u.config.Timeout)
+	defer cancel()
+
 	// Step 3: Request graceful shutdown. The pid is read first: only that
 	// process exiting says the daemon is gone (OldDaemonGone).
 	oldPID := DaemonPID(u.config.SocketPath)
@@ -167,9 +189,6 @@ func (u *DaemonUpgrader) Upgrade(ctx context.Context) error {
 
 	// Step 4: Wait for daemon to exit
 	u.log("Waiting for daemon to exit...")
-	// The daemon's own stop is bounded at 20s (its shutdown context); a short
-	// GracefulTimeout must not give up on a daemon that is stopping properly.
-	bound := max(u.config.GracefulTimeout, DaemonStopBound)
 	if err := WaitForDaemonExit(ctx, u.config.SocketPath, oldPID, bound); err != nil {
 		return fmt.Errorf("daemon did not exit: %w", err)
 	}
@@ -198,44 +217,55 @@ func (u *DaemonUpgrader) Upgrade(ctx context.Context) error {
 	return nil
 }
 
-// acquireLock acquires the upgrade lock file.
-// Returns error if another upgrade is in progress or lock acquisition fails.
-func (u *DaemonUpgrader) acquireLock() error {
-	// Two attempts at most: the second follows removing a stale lock. A lock
-	// that cannot be removed must fail here, not retry forever.
-	for attempt := 0; ; attempt++ {
-		// Try to create lock file exclusively
-		f, err := os.OpenFile(u.lockPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-		if err == nil {
-			// Write PID to lock file
-			fmt.Fprintf(f, "%d\n", os.Getpid())
-			u.lockFile = f
-			return nil
-		}
-		// Lock file exists - check if stale
-		if !os.IsExist(err) {
-			return err
-		}
+// upgradeLockPoll is how often a held upgrade lock is tried again.
+const upgradeLockPoll = 100 * time.Millisecond
 
-		// Check if lock is stale (>5 minutes old)
-		info, statErr := os.Stat(u.lockPath)
-		if attempt == 0 && statErr == nil && time.Since(info.ModTime()) > 5*time.Minute {
-			u.log("Removing stale upgrade lock (>5 minutes old)")
-			if rmErr := os.Remove(u.lockPath); rmErr != nil {
-				return fmt.Errorf("stale upgrade lock %s cannot be removed: %w", u.lockPath, rmErr)
-			}
-			continue
-		}
-
-		return errors.New("upgrade already in progress (lock file exists)")
+// acquireLock takes the upgrade lock, waiting for a running upgrade to finish
+// until ctx ends. It is a kernel lock on a file that stays on disk, so an
+// upgrade that was killed blocks nobody (models/races/upgrade-lock-race.kdl).
+func (u *DaemonUpgrader) acquireLock(ctx context.Context) error {
+	f, err := os.OpenFile(u.lockPath, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return err
 	}
+	ticker := time.NewTicker(upgradeLockPoll)
+	defer ticker.Stop()
+	for waiting := false; ; {
+		err := filelock.TryLock(f)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, filelock.ErrHeld) {
+			f.Close()
+			return fmt.Errorf("lock %s: %w", u.lockPath, err)
+		}
+		if !waiting {
+			waiting = true
+			u.log("Another upgrade is running, waiting for it to finish...")
+		}
+		select {
+		case <-ctx.Done():
+			f.Close()
+			return fmt.Errorf("another agnt process is still upgrading the daemon (%s): %w", u.lockPath, ctx.Err())
+		case <-ticker.C:
+		}
+	}
+	// agnt releases before the kernel lock go by the file alone and take one
+	// older than 5 minutes for stale: this write keeps them out while this
+	// upgrade runs. They do not hold the kernel lock, so nothing keeps this one
+	// out while theirs does. A failed write matters only to them.
+	if err := f.Truncate(0); err == nil {
+		_, _ = fmt.Fprintf(f, "%d\n", os.Getpid())
+	}
+	u.lockFile = f
+	return nil
 }
 
 // releaseLock releases the upgrade lock.
 func (u *DaemonUpgrader) releaseLock() {
 	if u.lockFile != nil {
+		_ = filelock.Unlock(u.lockFile)
 		u.lockFile.Close()
-		os.Remove(u.lockPath)
 		u.lockFile = nil
 	}
 }
