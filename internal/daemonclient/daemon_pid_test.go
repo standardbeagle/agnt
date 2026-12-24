@@ -178,7 +178,8 @@ func TestUpgradeAcceptsADaemonAnotherClientStarted(t *testing.T) {
 
 // An upgrade that finds the socket silent may have met someone else's stop. It
 // started the new daemon at once, and the start killed the old one mid-stop.
-// The old process here finishes only once the upgrade says it is waiting.
+// The old process here finishes only once the upgrade says it is waiting, and
+// the caller's time ends in that wait: giving up there left no daemon at all.
 func TestUpgradeWaitsForADaemonSomeoneElseIsStopping(t *testing.T) {
 	dir := t.TempDir()
 	sock := filepath.Join(sockdir.Short(t), "d.sock")
@@ -201,10 +202,13 @@ func TestUpgradeWaitsForADaemonSomeoneElseIsStopping(t *testing.T) {
 	if err := os.WriteFile(next, []byte("#!/bin/sh\necho new-started >>'"+order+"'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	saved := log.Writer()
 	t.Cleanup(func() { log.SetOutput(saved) })
 	log.SetOutput(writerFunc(func(p []byte) {
 		if strings.Contains(string(p), "may still be stopping") {
+			cancel()
 			_ = release.Close()
 		}
 	}))
@@ -212,11 +216,54 @@ func TestUpgradeWaitsForADaemonSomeoneElseIsStopping(t *testing.T) {
 	// The script never listens, so the upgrade itself ends in an error.
 	_ = NewDaemonUpgrader(UpgradeConfig{
 		SocketPath: sock, NewBinaryPath: next, Timeout: 200 * time.Millisecond, Verbose: true,
-	}).Upgrade(context.Background())
+	}).Upgrade(ctx)
 
 	read := func() string { b, _ := os.ReadFile(order); return strings.Join(strings.Fields(string(b)), " ") }
 	wait.Until(t, "the new daemon to start", func() bool { return strings.Contains(read(), "new-started") })
 	if got := read(); got != "old-stopped new-started" {
 		t.Errorf("order = %q, want the old daemon stopped before the new one starts", got)
+	}
+}
+
+// Once the old daemon has been asked to stop, the upgrade finishes even if its
+// caller's time ends: giving up there left no daemon at all.
+func TestUpgradeFinishesWhatItStarted(t *testing.T) {
+	sock := filepath.Join(sockdir.Short(t), "d.sock")
+	old := exec.Command("sleep", "60")
+	if err := old.Start(); err != nil {
+		t.Fatal(err)
+	}
+	reaped := make(chan struct{})
+	go func() { _ = old.Wait(); close(reaped) }()
+	t.Cleanup(func() { _ = old.Process.Kill(); <-reaped })
+	if err := os.WriteFile(sock+".pid", []byte(strconv.Itoa(old.Process.Pid)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var stopped atomic.Bool
+	hub := startFakeHubFunc(t, sock, func() string {
+		if stopped.Load() {
+			return "9.9.9"
+		}
+		return "0.0.1"
+	})
+	// The caller's time ends with the old process still stopping. It exits only
+	// once the upgrade is waiting for it.
+	hub.onShutdown = func() { cancel(); stopped.Store(true) }
+	savedLog := log.Writer()
+	t.Cleanup(func() { log.SetOutput(savedLog) })
+	log.SetOutput(writerFunc(func(p []byte) {
+		if strings.Contains(string(p), "Waiting for daemon to exit") {
+			time.AfterFunc(2*stopWaitPoll, func() { _ = old.Process.Kill() })
+		}
+	}))
+
+	saved := Version
+	Version = "9.9.9"
+	t.Cleanup(func() { Version = saved })
+	if err := NewDaemonUpgrader(UpgradeConfig{SocketPath: sock, Verbose: true}).Upgrade(ctx); err != nil {
+		t.Fatalf("Upgrade whose caller stopped waiting: %v", err)
 	}
 }
