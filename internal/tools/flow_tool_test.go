@@ -2,9 +2,11 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -253,6 +255,67 @@ func TestFlowTool_AFailedSaveKeepsTheRecording(t *testing.T) {
 	}
 	if msg, ok := call(FlowInput{Action: "start", Name: "next", Directory: dir}); !ok {
 		t.Fatal(msg)
+	}
+}
+
+// Two stops at once share one kept recording: one saves it, and the other,
+// aimed at a directory it cannot use, does not bring it back.
+func TestFlowTool_TwoStopsAtOnceSaveAKeptRecordingOnce(t *testing.T) {
+	t.Setenv("AGNT_PROJECT_PATH", t.TempDir())
+	blocked := t.TempDir()
+	if err := os.WriteFile(filepath.Join(blocked, ".agnt"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 20 {
+		dir := t.TempDir()
+		fc := &fakeFlowClient{}
+		h := flowHandlerFor(fc, license.CapWholeSite)
+		h.clientFn = func() (flowClient, error) { return nil, errors.New("daemon gone") }
+		rec := &proxy.FlowRecording{Name: "checkout", ProxyID: "dev", Start: time.Now()}
+		for i := range 200 {
+			rec.Calls = append(rec.Calls, proxy.FlowCall{Seq: i, Kind: proxy.FlowKindCall, Method: "GET", URL: "/api/cart", Page: "/cart", Status: 200, Body: `{"token":"abc"}`})
+		}
+		h.unsaved = []unsavedFlow{{project: getProjectPath(), proxyID: "dev", saved: &flowhistory.Saved{Recording: rec}}}
+		var wg sync.WaitGroup
+		for _, d := range []string{dir, blocked} {
+			wg.Go(func() {
+				_, _, _ = h.handle(context.Background(), FlowInput{Action: "stop", ProxyID: "dev", Directory: d})
+			})
+		}
+		wg.Wait()
+		if _, err := flowhistory.Load(dir, "checkout"); err != nil {
+			t.Fatal(err)
+		}
+		if len(h.unsaved) != 0 {
+			t.Fatal("a saved recording is kept as unsaved")
+		}
+	}
+}
+
+// A stop keeps the recording of the same name it replaces, and says so.
+func TestFlowTool_StopKeepsTheRecordingItReplaces(t *testing.T) {
+	dir := t.TempDir()
+	full := &proxy.FlowRecording{Name: "checkout", Calls: []proxy.FlowCall{{Kind: proxy.FlowKindNavigation, URL: "/cart"}}}
+	fc := &fakeFlowClient{rec: full}
+	h := flowHandlerFor(fc, license.CapWholeSite)
+	stop := func() string {
+		t.Helper()
+		res, out, _ := h.handle(context.Background(), FlowInput{Action: "stop", ProxyID: "dev", Directory: dir})
+		if res != nil && res.IsError {
+			t.Fatal(resultText(res))
+		}
+		return out.Summary
+	}
+	if msg := stop(); strings.Contains(msg, "saved before") {
+		t.Fatal(msg)
+	}
+	fc.rec = &proxy.FlowRecording{Name: "checkout"}
+	if msg := stop(); !strings.Contains(msg, `"checkout" saved before is kept as "checkout.prev"`) {
+		t.Fatal(msg)
+	}
+	old, err := flowhistory.Load(dir, "checkout.prev")
+	if err != nil || len(old.Recording.Calls) != 1 {
+		t.Fatalf("the replaced recording: %+v, %v", old, err)
 	}
 }
 
