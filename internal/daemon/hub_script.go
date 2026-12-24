@@ -290,7 +290,7 @@ func (d *Daemon) hubHandleScriptRestart(ctx context.Context, conn *hubpkg.Connec
 	defer d.expectRestart(entry.ProcessID, entry.ProjectPath)()
 	// An exited process goes through the stop too: its auto-restart may be
 	// about to relaunch it with the old settings.
-	stopped, err := d.stopProcess(ctx, entry.ProcessID, entry.ProjectPath, false)
+	stopped, err := d.stopProcess(ctx, entry.ProcessID, entry.ProjectPath, stopGraceful)
 	if err != nil {
 		return conn.WriteErr(hubproto.ErrInternal, fmt.Sprintf("failed to stop process: %v", err))
 	}
@@ -343,7 +343,7 @@ func (d *Daemon) hubHandleScriptStop(ctx context.Context, conn *hubpkg.Connectio
 		return conn.WriteErr(hubproto.ErrNotFound, fmt.Sprintf("script %q not found in %s", name, projectPath))
 	}
 
-	stopped, err := d.stopProcess(ctx, entry.ProcessID, entry.ProjectPath, false)
+	stopped, err := d.stopProcess(ctx, entry.ProcessID, entry.ProjectPath, stopGraceful)
 	if err != nil {
 		return conn.WriteErr(hubproto.ErrInternal, err.Error())
 	}
