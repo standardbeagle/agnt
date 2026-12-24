@@ -15,6 +15,7 @@ import (
 
 	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/standardbeagle/agnt/internal/sessionhost"
+	"github.com/standardbeagle/agnt/internal/shims"
 	"github.com/standardbeagle/agnt/internal/testutil/sockdir"
 	hubproto "github.com/standardbeagle/go-cli-server/protocol"
 	"github.com/stretchr/testify/require"
@@ -175,6 +176,43 @@ func TestSessionHostKill_ReapsAndRemovesFromBothRegistries(t *testing.T) {
 	require.False(t, ok, "session-host registry should no longer have the killed session")
 	_, ok = d.sessionRegistry.Get(created.SessionID)
 	require.False(t, ok, "shared session registry should no longer have the killed session")
+}
+
+// A classic session can hold the id of a session-host session. Killing the
+// session-host one unregistered the classic one, dropped its messages and
+// removed the shims it was using.
+func TestSessionHostKill_LeavesAClassicSessionWithTheSameID(t *testing.T) {
+	// No t.Parallel(): spawns a real `sh` PTY child reaped via killpg.
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	d, sockPath := newSessionHostTestDaemon(t)
+	project := shimTestProject(t, "scripts {}\n")
+	c := NewConn(sockPath)
+	defer c.Close()
+	var created protocol.SessionHostCreateResult
+	require.NoError(t, c.Request("SESSION-HOST", "CREATE").WithJSON(protocol.SessionHostCreateConfig{
+		ProjectPath: project, Command: "sh", Args: []string{"-c", "cat"},
+	}).JSONInto(&created))
+	id := created.SessionID
+
+	// What is left when the classic session registered first: CREATE then
+	// succeeds without a registry entry of its own.
+	host, ok := d.sessionRegistry.Get(id)
+	require.True(t, ok)
+	require.True(t, d.sessionRegistry.UnregisterExact(id, host))
+	classic := activeSession(t, d.sessionRegistry, id, project, "")
+	binDir, err := shims.Ensure(project)
+	require.NoError(t, err)
+	require.NoError(t, shims.RecordInstall(project, binDir, id))
+	_, err = d.scheduler.Schedule(id, time.Hour, "for the classic session", project)
+	require.NoError(t, err)
+
+	require.NoError(t, c.Request("SESSION-HOST", "KILL", id).OK())
+
+	current, ok := d.sessionRegistry.Get(id)
+	require.True(t, ok, "the classic session was unregistered")
+	require.Same(t, classic, current)
+	require.Len(t, d.scheduler.ListTasks("", true), 1, "the classic session lost its message")
+	require.DirExists(t, binDir, "the classic session lost its shims")
 }
 
 func TestSessionHostKill_RegistryRemovalGatedByLifecycle(t *testing.T) {
