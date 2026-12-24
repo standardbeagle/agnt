@@ -5,6 +5,7 @@ description: agnt's Full Page Audit runs eight audits on a bike hire page from o
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Eight audits. One button.
 
@@ -18,7 +19,7 @@ AI knows where to start.
   poster="/img/audit-full-page-poster.webp"
   label="Demo: a bike hire booking page looks ready. In agnt's panel, the Audit menu opens and Full Page Audit runs eight audits: the grade is C, 71 out of 100. Sent to Claude, the report lists accessibility at 28, security at 59, SEO at 61 and API calls at 64. Claude fixes them in that order, reloads, and the same audit gives an A, 99 out of 100." />
 
-*Narrated, 1:04. The target app is a small booking page built for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/audit-full-page/upstream.mjs)).*
+*Narrated, 1:08. The app is a small booking page made for the film.*
 
 **At a glance**
 
@@ -28,7 +29,7 @@ AI knows where to start.
 
 ## What happens
 
-**One button (0:05).** The panel opens on the page. Tools, Audit, Full Page
+**One button (0:04).** The panel opens on the page. Tools, Audit, Full Page
 Audit. The result attaches to the message box, and Send passes the grade and
 the weakest area to your AI.
 
@@ -44,6 +45,8 @@ together.
 **Measured again.** The page reloads and the same audit runs. No area is
 worse, and the overall grade is A.
 
-## How it's made
+<MadeWithAgnt demo="audit-full-page">
 
-Recorded by the scripted demo engine against the real stack: a live daemon, the proxy injecting agnt's bundle into the app, and a real `PROXY EXEC` for each audit. The menu clicks are real clicks in agnt's panel, and the sent message is read back from the proxy log. The take throws if the report does not hold eight scores, if the panel and the AI's own run disagree, if the order is not the one the voice follows, or if any score drops after the fixes. The API key is fake. `make demo NAME=audit-full-page` re-records it.
+The panel clicks, the message sent to Claude, both Full Page Audits and all eight scores came from agnt during the recording. The exposed API key is fake, and the source edits are scripted so the film runs the same way every time.
+
+</MadeWithAgnt>

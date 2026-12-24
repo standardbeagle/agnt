@@ -27,10 +27,10 @@ const FIX = [
   [H, '<span>Reason for visit</span>', '<label for="reason">Reason for visit</label>'],
   [H, 'class="icon" id="prev"', 'class="icon" id="prev" aria-label="Previous day"'],
   [H, 'class="icon" id="next"', 'class="icon" id="next" aria-label="Next day"'],
-  [H, '<img id="doctor" src="/doctor.svg">', '<img id="doctor" src="/doctor.svg" alt="Dr. Osei in a white coat with a stethoscope">'],
-  ['styles.css', '--hint: #a7a3c9; --book: #a99cf0;', '--hint: #5c5880; --book: #6a5acd;'],
+  [H, '<img id="doctor" src="/doctor.svg">', '<img id="doctor" src="/doctor.svg" alt="Dr. Osei in round glasses beside a red and green eye chart">'],
+  ['styles.css', '--hint: #b3b3ab; --book: #8ccfa8;', '--hint: #4c4c46; --book: #0c7843;'],
 ];
-const FIX_RING = [['styles.css', 'outline: 4px solid #f2a33c;', 'outline: 4px solid #120f33;']];
+const FIX_RING = [['styles.css', 'outline: 4px solid #f2a33c;', 'outline: 4px solid #111111;']];
 
 export async function setup(d) {
   resetWorkCopy();
@@ -57,7 +57,8 @@ async function film(d) {
   for (const s of ['#name', '#dob', '#reason']) {
     const n = await nameOf(d, s);
     if (n) throw new Error(`${s} has the name "${n}"`);
-    await d.label(s, 'screen reader: no name', {tone: 'bad'});
+    // The corners close on each box in turn; one plate speaks for all three.
+    await d.label(s, s === '#reason' ? '3 boxes, no names · a screen reader has nothing to say' : '', {tone: 'bad'});
     await d.sleep(350);
   }
   d.beat('noname');
@@ -67,9 +68,9 @@ async function film(d) {
   d.unfocus({ms: 600, wait: false});
   const vo2 = d.say('n2', {wait: false});
   await d.lane(LANE, {fit: 'scale'});
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
   await d.sleep(3200);
-  await show({t: 'user', s: 'can everyone book a visit?'}, {t: 'call', s: 'proxy exec  auditAccessibility()'});
+  await show({t: 'user', s: 'can everyone book a visit?'}, {t: 'call', s: 'audit the accessibility'});
   const a0 = await audit(d);
   console.log('  before:', JSON.stringify(a0));
   if (a0.mode !== 'axe-core') throw new Error('audit fell back to ' + a0.mode);
@@ -94,11 +95,11 @@ async function film(d) {
   await d.label('#doctor', 'no description', {tone: 'bad', only: true});
   await vo4;
   const vo5 = d.say('n5', {wait: false});
-  await d.label('section > .hint', 'too pale', {tone: 'warn', only: true});
-  await d.label('#policy', 'too pale', {tone: 'warn'});
-  await d.label('aside .hint', 'too pale', {tone: 'warn'});
+  await d.label('section > .hint', '', {tone: 'warn', only: true});
+  await d.label('#policy', '', {tone: 'warn'});
+  await d.label('aside .hint', '', {tone: 'warn'});
   await d.sleep(1300);
-  await d.label('#book', 'too pale', {tone: 'bad'});
+  await d.label('#book', 'too pale, in four places', {tone: 'bad'});
   await vo5;
 
   await d.clearLabels();
@@ -127,7 +128,7 @@ async function film(d) {
   await d.cf().locator('#next').focus();
   console.log('  ring before:', JSON.stringify(r0));
   if (!(r0.n > 0)) throw new Error('the deeper check did not flag the focus ring');
-  await show({t: 'note', s: ''}, {t: 'call', s: "auditAccessibility({mode: 'comprehensive'})"}, {t: 'err', s: `focus ring too faint ×${r0.n}`}, {t: 'out', s: (r0.first.match(/[\d.]+:1 \(min [\d.]+:1\)/) || [''])[0]});
+  await show({t: 'note', s: ''}, {t: 'call', s: 'audit it in depth'}, {t: 'err', s: `focus ring too faint ×${r0.n}`}, {t: 'out', s: (r0.first.match(/[\d.]+:1 \(min [\d.]+:1\)/) || [''])[0]});
   await vo7;
   const vo8 = d.say('n8', {wait: false});
   applyEdits(WORK, FIX_RING);
@@ -145,7 +146,7 @@ async function film(d) {
   const r1 = await ring(d);
   console.log('  after:', JSON.stringify(a1), JSON.stringify(r1));
   if (a1.grade !== 'A' || a1.total !== 0 || r1.n !== 0) throw new Error(`after the fix: ${a1.grade}, ${a1.total} problems, ${r1.n} faint rings`);
-  await show({t: 'note', s: ''}, {t: 'call', s: 'both audits again'}, {t: 'ok', s: `problems ${a0.total} → ${a1.total}`}, {t: 'ok', s: `faint rings ${r0.n} → ${r1.n}`});
+  await show({t: 'note', s: ''}, {t: 'call', s: 'run both audits again'}, {t: 'ok', s: `problems ${a0.total} → ${a1.total}`}, {t: 'ok', s: `faint rings ${r0.n} → ${r1.n}`});
   d.beat('after');
   await d.score('Accessibility  {n}/100', a1.score, {tone: 'good'});
   await d.badge(`${a0.grade} → ${a1.grade}`, `${a0.score} → ${a1.score}, same page, same audit`, {mode: 'stamp', at: 'bottom', tone: 'good', holdMs: 3000});

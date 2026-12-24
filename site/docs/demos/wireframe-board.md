@@ -5,6 +5,7 @@ description: A landing page that does not exist yet is planned on agnt's full-sc
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Draw the plan. Get the page.
 
@@ -24,7 +25,7 @@ that is already built, use [sketch mode](/demos/sketch-build).
   poster="/img/wireframe-board-poster.webp"
   label="Demo: a bike shop has no website, only an empty page. From agnt's Tools menu the design board opens full screen, the Landing page template is named Tern Cycles and gets its own headline, a map is added and dragged up under the picture, and the board is viewed at phone, tablet and desktop widths. Send to AI writes the request, Claude builds the landing page, and its columns match the board at 375, 768 and 1280 pixels." />
 
-*Narrated, 1:11. Tern Cycles is an invented bike hire shop, written for this video.*
+*Narrated, 1:15. Tern Cycles is a small bike hire page made for the film.*
 
 **At a glance**
 
@@ -53,11 +54,8 @@ Send.
 and builds the page with your headline and the shop's own details. When the
 window gets narrower, the page stacks the way the board did.
 
-## How it's made
+<MadeWithAgnt demo="wireframe-board">
 
-The scripted demo engine records the take against the real stack. The board
-editor, the drag, the saved files and the panel message are real. Claude's side
-is scripted, with a real edit to the page source. The take lays out the built
-page and the board's own HTML export at 375, 768 and 1280px, and throws if the
-block order or the number of columns differs at any of them.
-`make demo NAME=wireframe-board` re-records it.
+The design board editor, drag, breakpoint previews, saved files and panel message are all real. Claude's side is scripted and writes a prepared edit to the page's source.
+
+</MadeWithAgnt>

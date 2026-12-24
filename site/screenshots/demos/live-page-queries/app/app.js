@@ -1,6 +1,6 @@
 // Trailhead checkout: a synthetic store page for the live-page-queries demo.
 const money = (n) => '$' + n.toFixed(2);
-const DELIVERY = {standard: {label: 'Standard · free', cost: 0}, express: {label: 'Express · $12', cost: 12}, pickup: {label: 'Store pickup · free', cost: 0}};
+const DELIVERY = {standard: {label: 'Standard, free', cost: 0}, express: {label: 'Express, $12', cost: 12}, pickup: {label: 'Store pickup, free', cost: 0}};
 const state = {items: [], delivery: 'standard', discount: 0};
 
 function render() {
@@ -45,7 +45,7 @@ document.getElementById('apply').addEventListener('click', async () => {
   if (res.ok) {
     state.discount = body.amount;
     msg.textContent = body.label;
-    msg.style.color = '#24713d';
+    msg.style.color = '#1a5230';
     render();
   } else {
     console.error('Promo rejected:', body.error);

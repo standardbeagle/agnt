@@ -6,6 +6,7 @@ description: An order confirmation email has three mistakes. agnt catches it in 
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Read your app's email
 
@@ -19,7 +20,7 @@ and send it to your AI.
   poster="/img/outbox-email-poster.webp"
   label="Demo: a made-up bike shop sends an order confirmation. agnt catches the email and shows it in its Outbox: the greeting is a template placeholder, Total is misspelled and the button is pink. Three corrections are written on the email and sent to the AI as one message. It edits the template, the shop sends the email again, and the Outbox shows both versions side by side." />
 
-*Narrated. The shop and its mistakes are made up for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/outbox-email/upstream.mjs)).*
+*Narrated. The bike shop and its email mistakes were made for the film.*
 
 **At a glance**
 
@@ -50,13 +51,8 @@ again, and reads the new one from the outbox. **Compare** shows both.
 - *Compare* pairs messages by sender, recipients and subject, ignoring numbers in the subject.
   Two different emails with the same subject line can be paired.
 
-## How it's made
+<MadeWithAgnt demo="outbox-email">
 
-Recorded by the scripted demo engine in a throwaway world under
-`/tmp/oe-world`, with its own `HOME`, state directory and agnt daemon. The AI is
-a scripted stand-in installed as `claude`: it logs what agnt sends it and makes
-three fixed edits. The take throws if the mail server listens anywhere but
-`127.0.0.1`, if a mark is on the wrong text, if the AI gets more than one
-message or one without every correction, or if the second email still has a
-placeholder, the misspelling or the wrong button colour as the browser computes
-it.
+The local mail catcher on `127.0.0.1`, the Outbox preview, the marked corrections and the side-by-side comparison are all real, run in an isolated test environment. The AI is a scripted stand-in that logs agnt's message and applies three prepared edits to the template.
+
+</MadeWithAgnt>

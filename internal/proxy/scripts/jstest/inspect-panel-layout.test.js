@@ -870,6 +870,65 @@ describe('Inspect disclosure', () => {
     expect(t.el('a').style.opacity).toBe('');
   });
 
+  // The page a real browser gives a typist: focus stays in one field, and each
+  // key replaces its value.
+  async function typeInto(t, field, text) {
+    field.focus();
+    for (let i = 1; i <= text.length; i++) {
+      expect(t.root.activeElement).toBe(field);
+      expect(field.isConnected).toBe(true);
+      field.value = text.slice(0, i);
+      field.dispatchEvent(new t.win.Event('input', { bubbles: true }));
+      await tick(30);
+    }
+  }
+  const weight = (t) => t.panel().querySelector('[data-property-control="font-weight"] input[type=number]');
+
+  it('takes every digit of a typed number, then lists the row in CHANGED', async () => {
+    const t = await boot();
+    t.el('a').style.fontWeight = '800';
+    t.se.open(t.el('a'));
+    const strip = t.panel().querySelector('[data-changed-strip]');
+    const field = weight(t);
+    await typeInto(t, field, '400');
+    expect(t.el('a').style.fontWeight).toBe('400');
+    expect(strip.style.display).toBe('block');
+    expect(strip.contains(field)).toBe(false);
+    field.blur();
+    await tick(10);
+    expect(strip.firstChild.getAttribute('aria-expanded')).toBe('true');
+    expect(strip.contains(field)).toBe(true);
+    // The row's second edit starts inside CHANGED.
+    await typeInto(t, field, '650');
+    expect(t.el('a').style.fontWeight).toBe('650');
+  });
+
+  it('takes every digit for a selection of several elements', async () => {
+    const t = await boot();
+    for (const id of ['a', 'b']) t.el(id).style.fontWeight = '800';
+    t.se.open(t.el('a'));
+    t.se.setSelection([t.el('a'), t.el('b')]);
+    await typeInto(t, weight(t), '400');
+    expect(['a', 'b'].map((id) => t.el(id).style.fontWeight)).toEqual(['400', '400']);
+  });
+
+  it('moves the row only after the press that left its field has clicked', async () => {
+    const t = await boot();
+    t.el('a').style.fontWeight = '800';
+    t.se.open(t.el('a'));
+    const strip = t.panel().querySelector('[data-changed-strip]');
+    const field = weight(t);
+    await typeInto(t, field, '400');
+    const pointer = (type) => t.panel().dispatchEvent(new t.win.MouseEvent(type, { bubbles: true, composed: true }));
+    pointer('pointerdown');
+    field.blur();
+    await tick(10);
+    expect(strip.contains(field)).toBe(false);
+    pointer('pointerup');
+    await tick(10);
+    expect(strip.contains(field)).toBe(true);
+  });
+
   it('folds defaults, respects authored initial values, and unlocks layout controls on edit', async () => {
     const t = await boot();
     t.el('b').style.opacity = '1';

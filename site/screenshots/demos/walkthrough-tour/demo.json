@@ -56,7 +56,7 @@
       "dur": 3,
       "kicker": "agnt · open source",
       "title": "Let your AI show you what it built",
-      "chip": "tour → share link",
+      "chip": "One tour · share link",
       "sub": "A live walkthrough in your browser. Shared as a link, with feedback back to your AI.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
@@ -76,11 +76,11 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your AI coding assistant just built order-ahead for a coffee shop. Before you read the code, you want to see it work."
+        "text": "Your AI coding assistant just built order-ahead for a coffee shop. Before you read the code, <#0.15#> you want to see it work. Fair enough."
       },
       {
         "id": "n1",
-        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output."
       },
       {
         "id": "n2",
@@ -100,7 +100,7 @@
       {
         "id": "n5",
         "beat": "timer",
-        "text": "The rest run on a timer, hands-free."
+        "text": "The rest run on a timer, hands-free. Sit back."
       },
       {
         "id": "n6",
@@ -125,7 +125,10 @@
       {
         "id": "n9",
         "beat": "feedback",
-        "text": "Claude reads that feedback back through agnt, and gets to work."
+        "text": "Claude reads that feedback back through agnt, and gets to work.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n10a",

@@ -46,7 +46,7 @@
       "kicker": "agnt · open source",
       "title": "Give your AI the live page.",
       "sub": "Real failures caught, fixes verified, designs measured.",
-      "chip": "$0 → $27,532",
+      "chip": "Silent 500 fixed · $0 → $27,532",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt"
@@ -65,19 +65,19 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your AI coding assistant just built this personal finance app."
+        "text": "Your AI coding assistant just built this personal finance app. Pretty, isn't it?"
       },
       {
         "id": "n1",
-        "text": "But the cash-flow card says you saved zero dollars this year."
+        "text": "But the cash-flow card says you saved <#0.2#> zero dollars this year."
       },
       {
         "id": "n1b",
-        "text": "It should say twenty-seven thousand. The server failed once, and the page showed zero instead of an error."
+        "text": "It should say twenty-seven thousand. The server failed once, and the page showed zero instead of an error. That's a nasty little lie."
       },
       {
         "id": "n2",
-        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser and your build output. It caught the real server error, and filed it in its incident inbox."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. It caught the real server error, and filed it in its incident inbox."
       },
       {
         "id": "n3",
@@ -94,15 +94,21 @@
       },
       {
         "id": "n5",
-        "text": "Then the real flaky server: one failure, the retry lands, and agnt verifies the fix."
+        "text": "Then the real flaky server. One failure, and the retry lands. agnt isn't convinced: a retry isn't a fix. <#0.2#> A fresh load works too, so now it's verified.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n6",
-        "text": "It works, but looks like a bank site from 2014. agnt's design audit scores the look: contrast, type and spacing."
+        "text": "It works, but it looks like a bank site from 2014. <#0.2#> agnt's design audit scores the look: contrast, type and spacing."
       },
       {
         "id": "n7",
-        "text": "Claude restyles it in tide tones, with fluid charts. Re-audit, and the grade climbs."
+        "text": "Claude restyles it in tide tones, with fluid charts. Re-audit, and the grade climbs.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n8",
@@ -118,11 +124,17 @@
       },
       {
         "id": "n10",
-        "text": "Three circles in. Three live goal rings out, in the same slots."
+        "text": "Three circles in. Three live goal rings out, in the same slots.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n11",
-        "text": "Same app, same data. Now it tells the truth, and looks the part."
+        "text": "Same app, same data. Now it tells the truth, and looks the part.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n12a",

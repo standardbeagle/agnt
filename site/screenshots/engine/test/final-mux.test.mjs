@@ -218,8 +218,15 @@ test('wordmark: dim in the band throughout, full strength while the name is spok
       wordmark: {image: '/w/wordmark.png', ranges: [[1, 3.5], [6, 7]]}});
   const g = fc(r);
   assert.ok(r.argv.includes('/w/wordmark.png'));
-  assert.match(g, /colorchannelmixer=aa=0\.45\[wmdim\]/);
+  assert.match(g, /colorchannelmixer=aa=0\.72\[wmdim\]/);
   assert.match(g, /\[wmB\]overlay=40:main_h-100\+\(100-overlay_h\)\/2:shortest=1:enable='between\(t,1\.000,3\.500\)\+between\(t,6\.000,7\.000\)'/);
+});
+
+test('the band wordmark clears for a card', () => {
+  const r = buildFinalMuxArgs({name: 'd'}, {silent: '/w/visual.webm', out: '/o/d.webm', srtPath: '/w/captions.srt'},
+    {voiced: NARR, totalDur: 12.5, view: {fps: 25, band: 100}, demoDir: '/demo', cardRanges: [[10, 12.5]],
+      wordmark: {image: '/w/wordmark.png', ranges: [[1, 3.5]]}});
+  assert.match(fc(r), /\[wmdim\]overlay=[^\[]*:enable='not\(between\(t,10\.000,12\.500\)\)'/);
 });
 
 // A narration that never says the product name has no full-strength ranges.
@@ -237,7 +244,7 @@ test('wordmark never spoken: one branch of the looped image, no nullsink', () =>
     assert.doesNotMatch(g, /nullsink/);
     assert.doesNotMatch(g, /split=2\[wmA\]\[wmB\]/);
     assert.doesNotMatch(g, /\[wmB\]/);
-    assert.match(g, /format=rgba\[wmA\];\[wmA\]colorchannelmixer=aa=0\.45\[wmdim\]/);
+    assert.match(g, /format=rgba\[wmA\];\[wmA\]colorchannelmixer=aa=0\.72\[wmdim\]/);
     assert.match(g, /\[wmdim\]overlay=40:main_h-100\+\(100-overlay_h\)\/2:shortest=1/);
   }
 });

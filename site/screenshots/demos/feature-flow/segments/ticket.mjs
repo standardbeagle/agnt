@@ -18,12 +18,12 @@ export default async function run(d) {
   await d.sleep(600);
   await d.label('#title', 'the request · LUM-42', {tone: 'info'});
   await d.sleep(1400);
-  await d.label('.ask', 'reviews · Compare lamps · checkout', {tone: 'good', only: true});
+  await d.label('.ask', 'three things to build', {tone: 'good', only: true, side: 'bottom'});
   await vo1;
   await drift;
   await d.clearLabels();
   const vo2 = d.say('n2', {wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'middle', holdMs: 3000, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'middle', holdMs: 3000, sfx: false});
   await vo2;
   d.mark('ticket-end');
 }

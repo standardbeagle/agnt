@@ -5,6 +5,7 @@ description: Design mode refuses an AI option that uses colours and fonts the pa
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # It refused the purple
 
@@ -20,7 +21,7 @@ ship is checked against its preview after the reload.
   poster="/img/design-defaults-poster.webp"
   label="Demo: on the Lumenfold launch page, design mode refuses a purple-gradient Poppins option with its own refusal card, three on-palette layouts land in the order summary, the one-line layout is flagged for overflowing its slot, and the shipped split header is verified as Matches preview." />
 
-*Narrated · 1:11.*
+*Narrated · 1:16.*
 
 **At a glance**
 
@@ -31,9 +32,8 @@ ship is checked against its preview after the reload.
 
 ## What happens
 
-**Context.** After a two-second cold open on the refusal, the voice says what
-you are looking at (your coding assistant is redesigning this product page's
-order summary) and introduces agnt in plain words, on screen and in the voice.
+**Context.** Your coding assistant is redesigning the order summary on a
+graphite-and-brass product page.
 
 **Pick.** The user clicks the order summary in agnt's design mode. The dock opens
 with agnt's four instant layouts, which are built only from the page's tokens.
@@ -43,7 +43,7 @@ The request goes to the AI with the page's palette, type scale and slot.
 (`__devtool.design.addAlternative`) and comes back as
 `{"error":"off-scheme"}`. The dock's refusal card lists each clash with the
 page value to use instead: `#7b2ff7 → --brass`, `#f107a3 → --brass`,
-`#fde68a → --brass`, `poppins → Avenir Next`. The film shows that markup
+`#fde68a → --brass`, `poppins → Jost`. The film shows that markup
 rendered off the record beside the card, so you can see what never reached
 the page.
 
@@ -55,13 +55,10 @@ fit** before anyone can ship it.
 **Ship and verify.** The user clicks **Ship this** on *split header*. The AI
 reads the ship event from the proxy log, writes its `current_html` into the
 source and reloads. Design mode compares the reloaded element with the
-preview and reports **Matches preview**. The tagline is split across the cut
-to the end card: "agnt. Only your … palette."
+preview and reports **Matches preview**.
 
-## How it's made
+<MadeWithAgnt demo="design-defaults">
 
-Recorded by the scripted demo engine against the real stack, on the Lumen
-Studio showcase app (`site/screenshots/showcase/lumen-studio`). The scripted AI
-is registered as a live agnt session, so the dock shows real delivery. The take
-fails if the refusal, the fit flag or the "Matches preview" check do not
-happen. `make demo NAME=design-defaults` re-records it.
+The scheme refusal, fit guard flag, ship event and preview verification all came from agnt during the recording on a small product page made for the film. The AI is a scripted stand-in registered as a live agnt session so the dock shows real delivery.
+
+</MadeWithAgnt>

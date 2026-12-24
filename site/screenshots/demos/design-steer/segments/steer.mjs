@@ -22,7 +22,7 @@ const F = [
   ['Swap the shade', 'Dome, cone or drum. Each shade lifts off and the next one snaps on in a second.'],
   ['Tunable light', 'A 96 CRI engine that runs from 2200K at night to 5000K for detail work.'],
 ];
-const num = (n, size) => `<div style="font:500 var(${size})/1 var(--serif);color:var(--brass);margin-bottom:16px">0${n}</div>`;
+const num = (n, size) => `<div style="font:500 var(${size})/1 var(--display);color:var(--brass);margin-bottom:16px">0${n}</div>`;
 const R1 = [
   {note: 'numbered columns', html: '<h2 class="features-title">Built to be rearranged</h2>' +
     F.map(([h, p], i) => `<div class="feature" style="border-top:1px solid var(--line);padding-top:24px">${num(i + 1, '--t-76')}<h3>${h}</h3><p>${p}</p></div>`).join('')},
@@ -61,6 +61,17 @@ const settle = async (d, wait = 1200) => {
   }
   throw new Error('could not scroll the features section into place');
 };
+// Design mode centres the section it works on. In the lane's tall pane that
+// leaves it low, and off the frame once the lane closes: bring it back up.
+const home = async (d) => {
+  const top = () => d.cf().evaluate(() => [...document.querySelectorAll('#features, [data-devtool-design-swap]')].find((e) => e.getBoundingClientRect().height > 0).getBoundingClientRect().top);
+  for (let i = 0; i < 6; i++) {
+    if (Math.abs(await top() - TOP) < 4) { if (i) await d.sleep(200); return; }
+    await d.cf().evaluate(place, TOP);
+    await d.sleep(120);
+  }
+  throw new Error(`the features section will not stay at the top of the frame: ${await top()}`);
+};
 const add = (d, o) => execJSON(d, `window.__devtool.design.addAlternative(${JSON.stringify(o.html)}, ${JSON.stringify({label: 'variation', note: o.note, style: o.style})})`);
 const short = (s, n = 40) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 const lastChat = async (d, pred) => waitFor(async () => {
@@ -98,7 +109,7 @@ async function film(d) {
 
   // ── 1. Name agnt and design mode. Pick the section, say what you want.
   const vo1 = d.say('n1', {wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
   await d.focus('#features', {scale: 1.12, ms: 2600, wait: false});
   await d.sleep(1600);
   await cf.evaluate(() => window.__devtool.design.start());
@@ -121,10 +132,11 @@ async function film(d) {
   if (!c1) throw new Error('the typed steer never reached the proxy log');
   await d.unfocus({ms: 500, wait: false});
   await d.lane(LANE, {fit: 'scale'});
+  await home(d);
   const vo2 = d.say('n2', {wait: false});
   const k = c1.constraints || {};
   await show({t: 'user', s: c1.message},
-    call('proxylog  design_chat'),
+    call('read your message'),
     {t: 'out', s: `preserve  ${(k.preserve || []).slice(0, 3).join(', ')}`},
     {t: 'out', s: `vary      ${(k.vary || []).slice(0, 2).join(', ')}`});
   await d.frame([SEC, DOCK], {pad: 30, max: 1.6, ms: 700});
@@ -138,6 +150,7 @@ async function film(d) {
     if (!r.success) throw new Error(`${o.note} was refused: ${JSON.stringify(r)}`);
     d.sfx('pop');
     await d.sleep(900);
+    await home(d);
     const s = await st();
     const tall = (s.fitIssues || []).find((f) => /^Height changes/.test(f));
     if (!tall) throw new Error(`${o.note}: expected the fit guard to flag its height, got ${JSON.stringify(s.fitIssues)}`);
@@ -168,6 +181,7 @@ async function film(d) {
   if (!r2.success) throw new Error('round two was refused: ' + JSON.stringify(r2));
   d.sfx('pop');
   await d.sleep(450);
+  await home(d);
   let s = await st();
   if ((s.fitIssues || []).length) throw new Error('round two was flagged: ' + s.fitIssues.join('; '));
   await show({t: 'ok', s: 'accepted · fits its slot'});
@@ -189,12 +203,12 @@ async function film(d) {
   const src = fs.readFileSync(file, 'utf8');
   if (!ORIGINAL.test(src)) throw new Error('index.html: features section not found');
   fs.writeFileSync(file, src.replace(ORIGINAL, () => html));
-  await show({t: 'note', s: ''}, call('proxylog  design_chat · intent ship'),
+  await show({t: 'note', s: ''}, call('read your choice'),
     call('Edit lumen/index.html'),
     {t: 'err', s: '- <h2 class="features-title">Built to…'},
     {t: 'ok', s: '+ <section … grid-template-columns:…1.15fr…'},
     {t: 'ok', s: '+   <div …color:var(--brass)">01</div>'},
-    call('proxy exec  location.reload()'));
+    call('reload the page'));
   await vo6;
   await reload(d, appReady);
   await settle(d, 700);
@@ -204,8 +218,10 @@ async function film(d) {
   }, 8000);
   if (!verified) throw new Error('design mode did not report "Matches preview" after the reload');
   d.sfx('chime');
+  await home(d);
   await d.unhud();
   await d.lane(0, {ms: 600});
+  await home(d);
   await d.focus(RESULT, {pad: 40, ms: 650});
   d.beat('verified');
   const vo7 = d.say('n7', {wait: false});
@@ -216,6 +232,7 @@ async function film(d) {
   // ── Payoff: the same section, before and after, in one wipe.
   await cf.locator(RESULT).first().evaluate((el) => { el.style.display = 'none'; }).catch(() => {});
   await d.unfocus({ms: 500});
+  await home(d);
   await d.wipe(before, {labels: ['Before', 'Two sentences later'], subject: '#features', to: 0.5, ms: 1300});
   d.beat('wipe');
   const vo8 = d.say('n8', {wait: false});

@@ -2,7 +2,7 @@
 
 **Logline.** Kitebyte's game lobby works on the dev's 27-inch monitor and nowhere else: on a phone it's a 1140px page, and the big "Join lobby" button doesn't respond to clicks. agnt finds the six layout root causes and the five layout traps on the live page. Then design mode turns the flat cards into an acid-lime arcade cabinet that the audit scores 100/A.
 
-Everything here is invented: the studio (Kitebyte), the product (Orbit Arcade), the six games, the players and the logo mark. Key art is procedural SVG drawn by `app/amazing/art.js`. There are no assets, fonts or network calls.
+Everything here is invented: the studio (Kitebyte), the product (Orbit Arcade), the six games, the players and the logo mark. The key art is SVG drawn in code: six posters in `app/app.js`, and procedural scenes in `app/amazing/art.js`. The lobby sets Righteous and Rubik (SIL OFL, sources in `fonts/`), embedded in `styles.css`. There are no image files or network calls.
 
 ## Run it
 
@@ -24,12 +24,12 @@ These numbers come from build3, with the working-tree agnt build and a private d
 
 | Stage | Layout issues | Responsive @375 | Page width @375 | Design audit | auditAll |
 |---|---|---|---|---|---|
-| 00-meh | **5** | **145 critical** | **1140px** | 70 / C (16 warnings) | A (90), a11y 76 |
-| 01-responsive | 5 | 1 critical | 375px | 70 / C (16) | A (90) |
-| 02-layout | **0** | 0 | 375px | 74 / C (15) | A (90) |
+| 00-meh | **5** | **145 critical** | **1140px** | 79 / C (10 warnings) | a11y 100 |
+| 01-responsive | 5 | 1 critical | 375px | 79 / C (10) | a11y 100 |
+| 02-layout | **0** | 0 | 375px | 84 / B (9) | a11y 100 |
 | 03-neon (amazing) | 0 | 0 | 375px | **100 / A (0)** | **A (93)**, a11y 92 |
 
-Re-measured 2026-12-05 after the agnt fixes (design score no longer floors at 0; accessibility scored per failing axe rule, with axe's level rules now applied). The responsive columns are from the earlier run.
+Re-measured 2026-12-05 after the agnt fixes (design score no longer floors at 0; accessibility scored per failing axe rule, with axe's level rules now applied). The responsive columns are from the earlier run. The design and a11y figures of the first three stages were measured again on 2026-12-23 at 1280x653, after the lobby got its own key art and type; the 5 layout findings, the 1140px page and its 6 causes did not move.
 
 ## Beat sheet
 

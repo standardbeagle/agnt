@@ -95,16 +95,21 @@ const box = async (d, r, ms = 450) => { await inPageDrag(d, line({x: r.x, y: r.y
 // is that box's label.
 const write = async (d, x, y, text) => {
   const z = d.uiZoom;
-  await d.click({x: x * z, y: y * z, width: 1, height: 1}, {ms: 260, after: 90, sfx: false});
+  await d.click({x: x * z, y: y * z, width: 1, height: 1}, {ms: 260, after: 90});
   await d.page.keyboard.type(text, {delay: 18});
   await d.page.keyboard.press('Enter');
+  d.sfx('tick');
   await d.sleep(110);
 };
 const tool = (d, id) => d.click('#__devtool-tool-' + id, {ms: 300, after: 60});
-const attach = async (d) => {
+// Saving the sketch takes a few seconds, so the next line can start
+// with the click (next) instead of after a silent, still wait.
+const attach = async (d, next) => {
+  const vo = next ? sayOver(d, next) : null;
   await d.click('#__devtool-sketch-done', {ms: 420, after: 400});
   d.sfx('pop');
   await d.cf().waitForFunction(() => !window.__devtool_sketch.state.isActive, undefined, {timeout: 5000});
+  return {vo};
 };
 // The panel is position: fixed (offsetParent is always null): ask the
 // indicator, and give its enter transition a moment.
@@ -164,7 +169,7 @@ export default async function run(d) {
   await d.sleep(200);
   await openPanel(d);
   const vo2 = sayOver(d, 'n2');
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'middle', holdMs: 3000, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'middle', holdMs: 3000, sfx: false});
   await openSketch(d);
   await vo2;
 
@@ -203,10 +208,9 @@ export default async function run(d) {
   await write(d, sum.x + 24, sum.y + 34, SUM);
   await write(d, buy.x + 40, buy.y + 18, BUY);
   await vo4b;
-  await attach(d);
+  const {vo: vo5} = await attach(d, 'n5');
 
   // 4. Make room on the launch page, above the features.
-  const vo5 = sayOver(d, 'n5');
   const fTop = await cf.evaluate(() => Math.round(document.querySelector('#features').getBoundingClientRect().top + scrollY));
   await scrollPage(d, fTop - 130);
   await openSketch(d);
@@ -235,11 +239,10 @@ export default async function run(d) {
   const vo6b = sayOver(d, 'n6b');
   await tool(d, 'text');
   for (const [i, c] of cards.entries()) await write(d, c.x + 22, c.y + 34, QUOTES[i]);
-  await attach(d);   // under n6b's voice, so no still gap before n7
   await vo6b;
+  const {vo: vo7} = await attach(d, 'n7');
 
   // 6. The Shop menu, open, and its missing button.
-  const vo7 = sayOver(d, 'n7');
   if (await panelOpen(d)) { await indicator(d); if (await panelOpen(d)) await inChrome(d, () => window.__devtool.indicator.togglePanel(false)); }
   await scrollPage(d, 0);
   await d.click('.mega-toggle', {ms: 520, after: 450});
@@ -288,8 +291,8 @@ export default async function run(d) {
   const log = [];
   const show = async (...lines) => { log.push(...lines); await d.hud(log, {pos: 'lane', maxLines: 16}); };
   const cut = (s, n = 74) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
-  await d.lane(720, {reflow: false});
-  await show({t: 'call', s: 'proxylog  panel_message'}, {t: 'user', s: '3 sketches'});
+  await d.lane(720, {ms: 500, fit: 'scale'});
+  await show({t: 'call', s: 'read your message'}, {t: 'user', s: '3 sketches'});
   await d.sleep(400);
   await show({t: 'out', s: cut(sNew)}, {t: 'out', s: cut(sRoom.replace(/^\d+ shapes?: 1\) /, ''))},
     {t: 'out', s: cut(sMenu.replace(/^\d+ shapes?: 1\) /, ''))});
@@ -319,7 +322,7 @@ export default async function run(d) {
     `.reviews { padding: 72px 56px 24px; border-top: 1px solid var(--line); }\n.reviews h2 { margin-bottom: 32px; }\n` +
     `.review-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }\n` +
     `.review { margin: 0; padding: 28px; background: var(--ink-1); border: 1px solid var(--line); border-radius: var(--r); }\n` +
-    `.review blockquote { margin: 0 0 16px; font: 500 var(--t-20)/1.4 var(--serif); color: var(--bone); }\n` +
+    `.review blockquote { margin: 0 0 16px; font: 500 var(--t-20)/1.4 var(--display); color: var(--bone); }\n` +
     `.review figcaption { color: var(--brass); font-size: var(--t-14); letter-spacing: .04em; }\n` +
     `.mega-compare { padding: 10px 20px; font-size: var(--t-14); }\n` +
     `@media (max-width: 1000px) { .review-cards { grid-template-columns: minmax(0, 1fr); } .reviews { padding: 56px 24px 16px; } }\n`);

@@ -46,7 +46,7 @@
       "kicker": "agnt · open source",
       "title": "Give your AI the live page.",
       "sub": "Find it in the browser. Fix it in the source. Verify it live.",
-      "chip": "verified live",
+      "chip": "Every fix · verified live",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt"
@@ -69,7 +69,7 @@
       },
       {
         "id": "n1",
-        "text": "It looks finished. Then you click Incidents."
+        "text": "It looks finished. <#0.2#> Then you click Incidents."
       },
       {
         "id": "n1b",
@@ -77,7 +77,7 @@
       },
       {
         "id": "n2",
-        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output. Claude asks agnt to check the layout. One call finds every layout bug, and what causes it."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. Claude asks agnt to check the layout. One call finds every layout bug, and what causes it."
       },
       {
         "id": "n3",
@@ -85,15 +85,21 @@
       },
       {
         "id": "n4",
-        "text": "Claude fixes the source and runs it again. Zero issues, and the drawer opens."
+        "text": "Claude fixes the source and runs it again. Zero issues, and the drawer opens.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n5",
-        "text": "agnt can also simulate the hard edge cases: here, an overloaded network in the middle of an emergency. The telemetry feed starts failing. The charts freeze, but the badge still says live."
+        "text": "That was the easy part. agnt can also simulate the hard edge cases: here, an overloaded network in the middle of an emergency. The telemetry feed starts failing. The charts freeze, <#0.2#> but the badge still says live."
       },
       {
         "id": "n6",
-        "text": "Operators would trust stale data. agnt notices the page hid the failure, and files an incident. Claude picks it up from agnt's inbox."
+        "text": "Operators would trust stale data. That's worse than an error. agnt notices the page hid the failure, and files an incident. Claude picks it up from agnt's inbox.",
+        "minimax": {
+          "emotion": "calm"
+        }
       },
       {
         "id": "n7",
@@ -102,11 +108,14 @@
       {
         "id": "n7b",
         "beat": "reported",
-        "text": "The page reports the failure, and agnt marks it verified."
+        "text": "The page reports the failure, and agnt marks it verified.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n8",
-        "text": "agnt's responsive mode resizes the live page to phone widths. At 390 pixels, the whole layout spills sideways."
+        "text": "Next, phones. agnt's responsive mode resizes the live page to phone widths. At 390 pixels, the whole layout spills sideways."
       },
       {
         "id": "n9",
@@ -114,11 +123,14 @@
       },
       {
         "id": "n10",
-        "text": "Recheck at the same width. It fits."
+        "text": "Recheck at the same width. It fits.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n11",
-        "text": "Last, agnt's design audit scores the look: contrast, type and spacing. It grades this page a C. It works, but it looks like a template."
+        "text": "Last, agnt's design audit scores the look: contrast, type and spacing. It grades this page <#0.2#> a C. Fair. It works, but it looks like a template."
       },
       {
         "id": "n12",
@@ -126,7 +138,10 @@
       },
       {
         "id": "n13",
-        "text": "Same app. Same data. Every problem found on the live page, and every fix verified."
+        "text": "Same app. Same data. Every problem found on the live page, and every fix verified.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n14a",

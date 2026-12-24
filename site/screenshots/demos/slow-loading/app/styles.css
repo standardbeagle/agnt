@@ -1,25 +1,64 @@
+/* Colvin Freight: the depot's T-card rack. Each route is one colour of card;
+   its driver's card hangs in the slot underneath. */
+@font-face { font-family: Overpass; src: url(/overpass.woff2) format("woff2"); font-weight: 100 900; font-display: block; }
+@font-face { font-family: "Fjalla One"; src: url(/fjalla-one.woff2) format("woff2"); font-weight: 400; font-display: block; }
+@font-face { font-family: Kalam; src: url(/kalam-700.woff2) format("woff2"); font-weight: 700; font-display: block; }
+:root { --wall: #2c3439; --steel: #aab4b4; --steel-hi: #c6cecd; --steel-lo: #7d8989; --slot: #3d4749; --ink: #1c2224; --pen: #18306e;
+  --blue: #8cc7ec; --pink: #f59bb0; --yellow: #ffd84a; --green: #8fd39a; --white: #fbfaf5; --red: #d3202b; }
 * { box-sizing: border-box; }
-body { margin: 0; background: #0e1116; color: #e6e9ef; font: 15px/1.45 "Inter", system-ui, sans-serif; }
-.top { display: flex; align-items: center; justify-content: space-between; padding: 14px 28px; background: #141922; border-bottom: 1px solid #232a36; }
-.brand { display: flex; align-items: center; gap: 10px; }
-.brand .mark { width: 28px; height: 28px; border-radius: 7px; background: #2dd4bf; color: #062a26; display: grid; place-items: center; font-weight: 800; }
-.brand .sub { color: #8b93a7; margin-left: 6px; }
-nav { display: flex; gap: 18px; color: #8b93a7; }
-nav a.on { color: #e6e9ef; border-bottom: 2px solid #2dd4bf; padding-bottom: 3px; }
-main { padding: 44px 28px 24px; }
-#board { position: relative; display: grid; grid-template-columns: 1fr 1.4fr; gap: 40px 18px; max-width: 1180px; }
-.panel { background: #151a23; border: 1px solid #242c3a; border-radius: 12px; padding: 16px 18px; min-height: 196px; }
-.panel h2 { margin: 0 0 12px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: #8b93a7; }
-.body { position: relative; min-height: 140px; }
-.spinner { display: flex; align-items: center; gap: 12px; color: #aab3c2; font-weight: 600; padding: 46px 8px; justify-content: center; }
-#board > .spinner { position: absolute; inset: 0; z-index: 2; background: #0e1116e6; border-radius: 12px; font-size: 17px; }
-.ring { width: 22px; height: 22px; border-radius: 50%; border: 3px solid #2a3344; border-top-color: #2dd4bf; animation: turn .8s linear infinite; }
+body { margin: 0; min-height: 100vh; color: #fff; font: 16px/1.35 Overpass, sans-serif;
+  background: var(--wall) repeating-linear-gradient(#0000 0 62px, #21282c 62px 65px); }
+.top { display: flex; align-items: center; justify-content: space-between; padding: 15px 28px 0; }
+.brand { display: flex; align-items: center; gap: 14px; }
+.brand h1 { margin: 0; line-height: 1.35; font-size: 25px; font-weight: 900; letter-spacing: -.02em; padding-top: 4px; }
+.brand .sub { color: #c3cccd; font-size: 18px; padding-top: 5px; }
+.mark { width: 80px; height: 32px; } .mark .box { fill: var(--yellow); } .mark .cab { fill: #fff; } .mark .glass { fill: var(--wall); }
+.mark circle { fill: #11161a; stroke: #fff; stroke-width: 2.5; }
+nav { display: flex; gap: 24px; font-weight: 600; } nav a { color: #c3cccd; padding: 6px 0 4px; }
+nav a.on { color: #fff; border-bottom: 4px solid var(--yellow); }
+main { padding: 26px 28px 20px; }
+
+/* The rack: four slotted rails hung straight on the wall. */
+#board { position: relative; display: grid; grid-template-columns: 1fr 1.5fr; grid-template-areas: "shift routes" "alerts drivers"; gap: 26px 26px; max-width: 1224px; }
+#slot-shift { grid-area: shift; } #slot-routes { grid-area: routes; } #slot-drivers { grid-area: drivers; } #slot-alerts { grid-area: alerts; }
+.panel { min-width: 0; color: var(--ink); }
+.panel h2 { display: inline-block; margin: 0 0 6px; color: #fff; font-size: 21px; line-height: 27px; font-weight: 800; }
+.body { position: relative; height: 238px; background: linear-gradient(#171c1f 7px, #0000 7px); }
+#slot-drivers .body, #slot-alerts .body { height: 204px; }
+/* empty slots */
+.body::before { content: ""; position: absolute; inset: 14px 8px 0; background: repeating-linear-gradient(90deg, #414b50 0 calc(25% - 7px), #0000 calc(25% - 7px) 25%); border-radius: 2px; }
+#slot-shift .body::before { background: repeating-linear-gradient(90deg, #414b50 0 calc(33.33% - 6px), #0000 calc(33.33% - 6px) 33.33%); }
+#slot-alerts .body::before { background: repeating-linear-gradient(90deg, #414b50 0 calc(50% - 4px), #0000 calc(50% - 4px) 50%); }
+
+/* A T-card: a wide head that rests on the rail, a narrower body below it. */
+.cards { position: absolute; inset: 7px 5px 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 5px; margin: 0; padding: 0; list-style: none; }
+.cards.three { grid-template-columns: repeat(3, minmax(0, 1fr)); } .cards.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.card { --c: var(--white); position: relative; display: flex; flex-direction: column; height: 231px; padding: 9px 19px 12px;
+  background: linear-gradient(#0000 37px, #0000001f 37px 38px, #0000 38px), var(--c); clip-path: polygon(0 0, 100% 0, 100% 38px, calc(100% - 9px) 38px, calc(100% - 9px) 100%, 9px 100%, 9px 38px, 0 38px); }
+.alert { background: linear-gradient(#0000001f, #0000001f) 0 37px / 100% 1px no-repeat, repeating-linear-gradient(#0000 0 26px, #a9c4d8 26px 27px) 0 44px no-repeat, var(--c); }
+#slot-drivers .card, #slot-alerts .card { height: 197px; }
+.R-12 { --c: var(--blue); } .R-15 { --c: var(--pink); } .R-21 { --c: var(--yellow); } .R-27 { --c: var(--green); }
+.no { font: 400 25px/24px "Fjalla One", sans-serif; height: 37px; }
+.to, .card dd { font: 400 23px/27px "Fjalla One", sans-serif; }
+.alert .to { font: 700 19px/27px Kalam, cursive; color: var(--pen); }
+.bay { margin-top: auto; font: 400 19px/25px "Fjalla One", sans-serif; }
+.tag { align-self: flex-start; font-weight: 700; }
+.tag.late { margin: 2px -6px -2px; padding: 4px 7px 1px; background: var(--red); color: #fff; }
+.card dt { font-size: 15px; font-weight: 700; line-height: 24px; height: 36px; white-space: nowrap; margin: 0 -8px; }
+.card dd { margin: 0; } .card dd.big { font-size: 43px; line-height: 68px; white-space: nowrap; margin: 0 -6px; } .card .from { font-size: 19px; }
+.alert { --c: var(--white); } .alert.hi { background: linear-gradient(var(--red) 38px, #0000 38px), repeating-linear-gradient(#0000 0 26px, #a9c4d8 26px 27px) 0 44px no-repeat, var(--white); } .alert.hi .no { color: #fff; } .alert.R-15 { --c: var(--white); background: linear-gradient(var(--pink) 38px, #0000 38px), repeating-linear-gradient(#0000 0 26px, #a9c4d8 26px 27px) 0 44px no-repeat, var(--white); }
+.alert .no { display: flex; justify-content: space-between; align-items: flex-start; } .alert .tag { margin: -3px -8px 0 0; font: 700 16px/1.35 Overpass, sans-serif; }
+
+/* A cord from the late route's card to the alert that explains it. */
+.cord { position: absolute; z-index: 1; left: 75%; width: calc(81.25% + 78px); top: -61px; height: 72px; pointer-events: none; }
+.cord::before, .cord::after { content: ""; position: absolute; box-sizing: border-box; border: 0 solid #ff4f45; }
+.cord::before { left: 0; top: 16px; right: calc(50% - 2px); bottom: 6px; border-width: 5px 0 0 5px; border-top-left-radius: 12px; }
+.cord::after { left: 50%; right: 0; top: -14px; height: 35px; border-width: 0 5px 5px 0; border-bottom-right-radius: 12px; }
+.cord i { position: absolute; width: 17px; height: 17px; border-radius: 50%; background: #ff4f45; border: 3px solid #fff; }
+.cord i:first-child { left: -6px; bottom: -4px; } .cord i:last-child { right: -6px; top: -22px; }
+
+.spinner { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 13px; color: #fff; font-size: 18px; font-weight: 700; }
+#board > .spinner { z-index: 2; background: #2c3439eb; border-radius: 3px; font-size: 24px; }
+.ring { width: 26px; height: 26px; border-radius: 50%; border: 4px solid #ffffff3d; border-top-color: var(--yellow); animation: turn .8s linear infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }
-.kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; }
-.kv dt { color: #8b93a7; } .kv dd { margin: 0; font-weight: 600; }
-.rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
-.rows li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 10px; background: #10151d; border-radius: 8px; }
-.tag { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
-.tag.ok { background: #12372f; color: #5eead4; } .tag.late { background: #3b2410; color: #fbbf24; } .tag.out { background: #1c2a44; color: #93c5fd; }
-.alert { padding: 9px 12px; border-left: 3px solid #fbbf24; background: #1d1a12; border-radius: 6px; margin-bottom: 8px; }
-.alert.hi { border-color: #f87171; background: #221416; }
+@media (prefers-reduced-motion: reduce) { .ring { animation-duration: 2.4s; } }

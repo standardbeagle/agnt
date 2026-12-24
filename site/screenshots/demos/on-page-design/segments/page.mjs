@@ -104,7 +104,7 @@ async function film(d) {
 
   // ── agnt, then Inspect (in the composer bar), then the headline.
   const vo2 = sayOver(d, 'n2');
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'middle', holdMs: 3000, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'middle', holdMs: 3000, sfx: false});
   await sp(d, 1100);
   await d.click(bug(d), {ms: 600, after: 500});
   if (!(await panelOpen(d))) { await d.click(bug(d), {ms: 200, after: 500, sfx: false}); }
@@ -299,7 +299,7 @@ async function film(d) {
     await sp(d, 700);
   }
   await until('the reload', () => aiLog().find((e) => e.reloaded), 10000);
-  await show({t: 'call', s: 'proxy exec  location.reload()'});
+  await show({t: 'call', s: 'reload the page'});
   await shot(d, '10-claude-lane');
   await vo8;
 

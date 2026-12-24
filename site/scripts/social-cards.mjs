@@ -13,7 +13,8 @@
 // Render on a fleet runner, not the hub. The card reads the doc's title, its
 // front-matter description (else its first paragraph) and, when the page shows
 // a demo, that demo's poster frame, or a clean frame from the demo video when
-// agnt's badge covers the poster (see chooseShot). Fonts are vendored in
+// agnt's badge covers the poster (see chooseShot). A title too long to sit
+// beside the frame gets a card without it. Fonts are vendored in
 // scripts/fonts (SIL OFL) so every machine renders the same card. A title or
 // description that does not fit is a hard error, never a clipped card.
 import {fileURLToPath, pathToFileURL} from 'node:url';
@@ -337,7 +338,15 @@ async function render(docs, out) {
       problems.push(`${doc.id}: frame image failed to load`);
       continue;
     }
-    const problem = await fit(page, {hasShot: !!shot});
+    let problem = await fit(page, {hasShot: !!shot});
+    if (problem && shot) {
+      // The words matter more than the picture: give a long title the full width.
+      console.log(`${doc.id}: ${problem} beside the frame; typographic card`);
+      writeFileSync(htmlFile, cardHTML({...doc, shot: null}));
+      await page.goto(fileUrl(htmlFile), {waitUntil: 'load'});
+      await page.evaluate(() => document.fonts.ready);
+      problem = await fit(page, {hasShot: false});
+    }
     if (problem) { problems.push(`${doc.id}: ${problem}`); continue; }
     const file = doc.id === 'site' ? fallbackCard : path.join(out, `${doc.id}.png`);
     mkdirSync(path.dirname(file), {recursive: true});

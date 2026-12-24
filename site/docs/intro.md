@@ -3,7 +3,7 @@ sidebar_position: 1
 slug: /
 title: Your AI sees the live browser
 sidebar_label: Introduction
-description: agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output. It finds the defects that only show up in a real browser, and verifies the fix on the real page.
+description: agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. It finds the defects that only show up in a real browser, and verifies the fix on the real page.
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
@@ -11,7 +11,7 @@ import Link from '@docusaurus/Link';
 
 # agnt
 
-**agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output.**
+**agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output.**
 
 Your AI coding assistant writes code it cannot see run. It says "Fixed" when
 the button still ignores clicks. It ships a dashboard that spills sideways on a

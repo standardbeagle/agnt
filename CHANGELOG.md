@@ -16,6 +16,30 @@
   In full screen, Fit centres small captures and enlarges them up to 2×.
 
 ### Fixed
+- **Typing a number in Inspect keeps every digit.** The first digit moved the
+  row into CHANGED and dropped the cursor, so typing 400 set 4. A row now stays
+  put while you type or drag, and moves once you leave the field.
+- **agnt's button and status capsule keep off the sketch compare bar** instead of
+  covering its left end, also after the page reloads. They return to their place
+  when you dismiss the bar.
+- **agnt's button and status capsule keep off the failure injection bar.** The
+  button could slide behind it, leaving only its badge in view.
+- **agnt's button finds clear space when the page is shifted or scaled.** Beside a
+  side panel it checked the wrong part of the page and could settle on text.
+  It also no longer rests with its edge over a heading or a control.
+- **agnt's status capsule stays with its button** when the window is resized or
+  the page moves the button. It used to stay where it was first drawn.
+- **A failure your page already reported no longer returns as a new card.** When
+  a page starts reporting an injected failure, the card resolves in place. The
+  next alert could show the same report again as a second card.
+- **Hi-fi boards look finished.** The dotted and dashed outlines around
+  component copies and links now show in the wireframe only. They used to stay
+  on top of a Hi-fi design, and around copies in Play too. An image
+  placeholder's caption sits in its middle again.
+- **A second daemon no longer stops the first.** A daemon started with
+  `AGNT_SOCKET` shared the main daemon's saved proxies and process list. On
+  start it could stop the main daemon and everything it ran. Each such daemon
+  now keeps its own files.
 - **On-page Redesign follows the component height.** Small headings keep
   their size and edits move the content below. Properties shares Inspect’s
   numeric controls, shows transparency and hides single-row Layers. Grid

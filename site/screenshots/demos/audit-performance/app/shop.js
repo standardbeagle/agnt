@@ -1,4 +1,4 @@
-// Kestrel shop: the bag counter.
+// Hollin shop: the bag counter.
 (function () {
   var start = function () {
     var n = 0, bag = document.getElementById('bag');

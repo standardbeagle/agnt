@@ -2,7 +2,7 @@
 
 **Logline.** When Tidepool's cash-flow API hiccups, the dashboard tells Maren she saved **$0.00** this year, and it fails so quietly that nobody can see the problem. agnt breaks the API on purpose, catches the swallowed error, and watches the agent's retry turn a real 500 into "Verified fixed". Then the design audit (70/C → 100/A) restyles the bank portal into a calm ocean dashboard, and a three-circle sketch becomes the Goals section.
 
-Everything here is invented: Tidepool, the "Harbor" and "Reserve" accounts, Maren Okafor, the merchants and the logo mark. There are no assets, fonts or network calls.
+Everything here is invented: Tidepool, the "Harbor" and "Reserve" accounts, Maren Okafor, the merchants and the logo mark. There are no network calls: the drawings are inline SVG, and the two faces (Bodoni Moda and Figtree, SIL OFL, sources and licences in `fonts/`) are embedded in the stylesheet.
 
 ## Run it
 
@@ -75,23 +75,22 @@ Re-measured 2026-12-05 after the agnt fixes below: the design score is now a wei
 
 **What the viewer sees.**
 - `proxy exec __devtool.auditDesign()` returns **0 / F with 28 warnings** on the live page:
-  - Low contrast everywhere: `#999` kinds, `#aaa` categories, white on `#f39c12`, `#2ecc71` gains at 2.1:1.
+  - Low contrast everywhere: `#999` kinds, `#aaa` categories, white on `#e58a6d`, `#3fb99a` gains at 2.4:1.
   - `tiny-text` on the 11px labels.
   - `overused-font` (Roboto, 100% of text).
-  - Off-scheme account headers in red, green, purple and orange.
-  - A rainbow donut.
+  - Four coloured account header strips and a flat six-colour donut.
 - Each finding pins to its element.
 
 **Edits.**
 - `styles.css` is swapped for tide tokens:
   - Palette: abyss `#062a33`, deep, tide `#13606b`, current, seaglass `#7cc8b8`, shallows, foam, a cool mist background (not cream), and one warm accent (coral `#e0714f`) for money going out.
-  - Type: a serif display stack for figures, and a scale of 13/15/18/26/34/92.
+  - Type: Bodoni Moda for figures and Figtree for text, and a scale of 13/15/18/26/34/92.
 - `app.js` gets fluid charts:
   - Count-up balances over a moving-water canvas.
   - A smooth Catmull-Rom cash-flow area chart that reveals left to right, with a hover crosshair and tooltip.
   - A two-ring spending sunburst (categories, then merchants) that spins in, with a hoverable legend and bars.
   - The beat 1 retry, kept.
-- `index.html` gets the hero layout (net worth plus four account tiles with sparklines).
+- `index.html` gets the hero layout (net worth plus four account tiles with sparklines, over a drawn rock-pool floor).
 
 **Proof.**
 - Design audit **70/C (27) → 100/A (0)**; auditAll **92 → 94 (A)**; accessibility **76 → 100**.
@@ -110,7 +109,7 @@ Re-measured 2026-12-05 after the agnt fixes below: the design score is now a wei
 - `proxy exec __devtool.sketch.toJSON()` gives three ellipses and their boxes over `#goals-empty`.
 
 **Edits.**
-- `goals.js` is added: one SVG progress ring per `/api/goals` entry, with the stroke animating to its percentage, count-up saved amounts, the monthly pace and months to go. It handles errors through the same `getJSON`.
+- `goals.js` is added: one SVG progress ring per `/api/goals` entry, each a porthole into the pool with the water at the saved share and the goal (kayak, life ring, Lisbon) floating on it, with the stroke animating to its percentage, count-up saved amounts, the monthly pace and months to go. It handles errors through the same `getJSON`.
 - `goals.css` is added.
 - `index.html` swaps the empty state for `#goal-list` and links the two files.
 
@@ -129,7 +128,7 @@ Re-measured 2026-12-05 after the agnt fixes below: the design score is now a wei
    - End on the ocean dashboard counting up to $27,532.
 2. **"From F to A without a designer."**
    - 0-3s hook: the audit badge "0 / F · 28" stamped over the bank portal.
-   - Findings pin to the elements: the 2.1:1 green, the 11px labels, the Roboto.
+   - Findings pin to the elements: the 2.4:1 green, the 11px labels, the Roboto.
    - The stylesheet swap lands: water moves, numbers count up and the sunburst spins in.
    - The badge flips to "94 / A".
 3. **"Draw it, get it."**

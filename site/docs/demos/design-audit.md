@@ -5,6 +5,7 @@ description: A purple-gradient launch page that jumps while it loads fails agnt'
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Score: zero
 
@@ -19,7 +20,7 @@ and runs the same audits after each one.
   poster="/img/design-audit-poster.webp"
   label="Demo: the Lumenfold launch page loads and jumps; auditDesign fails it with its AI-design tells pinned to their elements; three source passes take it to an A, and the layout shift measured on reload drops to zero." />
 
-*Narrated · 1:04.*
+*Narrated · 1:05.*
 
 **At a glance**
 
@@ -30,13 +31,10 @@ and runs the same audits after each one.
 
 ## What happens
 
-**Load.** The voice opens on context (your coding assistant built this launch
-page) and says what should happen instead: it should load in place. The page
-reloads on camera. The banner and the late hero image move
+**Load.** The launch page reloads on camera. The banner and the late hero image move
 everything below them, and `auditPerformance` measures the layout shift (CLS).
 
-**Audit.** agnt is introduced in plain words, on screen and in the voice. The
-AI calls `auditDesign()` through `proxy exec`. The grade, score
+**Audit.** Your AI calls `auditDesign()` through `proxy exec`. The grade, score
 and finding types are read from the result and shown live. The findings are
 pinned to their elements: gradient text, a purple gradient, low contrast, icon
 tiles.
@@ -49,13 +47,10 @@ one brass accent and a seven-step type scale. The audit runs again: an A.
 
 **Pass 3, the jump.** agnt's performance audit names the layout shift, too
 quick to see by eye but enough to cause misclicks. Give the images their size and put the banner in the
-markup. Reload again: the layout shift measures zero. The tagline is split across the
-cut to the end card: "agnt. Give your AI … eyes."
+markup. Reload again: the layout shift measures zero.
 
-## How it's made
+<MadeWithAgnt demo="design-audit">
 
-Recorded by the scripted demo engine against the real stack, on the Lumen
-Studio showcase app. The edits are the showcase's own beat-01 edits
-(`showcase/lumen-studio/beats.mjs`), applied to a per-demo working copy. The
-take fails if the audit does not move in the direction the narration states.
-`make demo NAME=design-audit` re-records it.
+Every design audit grade, finding and layout shift measurement came from agnt during the recording on a small launch page made for the film. The three passes of source edits were prepared in advance so the film runs the same way every time.
+
+</MadeWithAgnt>

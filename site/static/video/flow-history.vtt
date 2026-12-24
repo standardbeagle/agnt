@@ -1,95 +1,119 @@
 WEBVTT
 
-00:00:00.000 --> 00:00:01.700
-Your AI coding assistant built
+00:00:00.001 --> 00:00:01.387
+Your AI coding assistant
 
-00:00:01.700 --> 00:00:03.513
-this order desk: an orders list,
+00:00:01.387 --> 00:00:02.658
+built this order desk:
 
-00:00:03.513 --> 00:00:05.496
-an order page, and a supplies cart.
+00:00:02.658 --> 00:00:04.391
+an orders list, an order page,
 
-00:00:06.039 --> 00:00:07.975
+00:00:04.391 --> 00:00:06.124
+and a supplies cart. It works.
+
+00:00:06.424 --> 00:00:07.729
+But how hard is it working?
+
+00:00:08.272 --> 00:00:10.113
 agnt wraps your AI coding tools,
 
-00:00:07.975 --> 00:00:09.971
-and gives them your live browser.
+00:00:10.113 --> 00:00:11.667
+and gives them an augmented
 
-00:00:09.971 --> 00:00:11.967
+00:00:11.667 --> 00:00:12.817
+view of the browser.
+
+00:00:12.817 --> 00:00:14.716
 Its flow recorder, a Pro feature,
 
-00:00:11.967 --> 00:00:13.903
+00:00:14.716 --> 00:00:16.557
 records every page and every API
 
-00:00:13.903 --> 00:00:15.657
+00:00:16.557 --> 00:00:18.226
 call while you click through.
 
-00:00:16.183 --> 00:00:19.009
+00:00:18.781 --> 00:00:21.723
 Orders. One order. Then the cart.
 
-00:00:25.556 --> 00:00:28.306
-Stop, and agnt names the waste in the whole flow,
+00:00:27.047 --> 00:00:28.229
+Stop, and agnt names
 
-00:00:28.306 --> 00:00:30.158
+00:00:28.229 --> 00:00:29.884
+the waste in the whole flow,
+
+00:00:29.884 --> 00:00:31.835
 with evidence and a fix for each.
 
-00:00:32.038 --> 00:00:34.030
+00:00:34.030 --> 00:00:36.004
 The orders page loads the list,
 
-00:00:34.030 --> 00:00:36.665
-then asks again for every order's status,
+00:00:36.004 --> 00:00:38.106
+then asks again for every order's
 
-00:00:36.665 --> 00:00:39.171
-one call per row. That's an N plus one.
+00:00:38.106 --> 00:00:39.698
+status, one call per row.
 
-00:00:39.697 --> 00:00:41.866
+00:00:39.698 --> 00:00:41.418
+The classic: an N plus one.
+
+00:00:41.977 --> 00:00:44.126
 The header and the sidebar each fetch
 
-00:00:41.866 --> 00:00:43.743
+00:00:44.126 --> 00:00:45.985
 the same profile, on every page.
 
-00:00:43.743 --> 00:00:45.385
+00:00:45.985 --> 00:00:47.611
 And the cart asks the server
 
-00:00:45.385 --> 00:00:47.085
+00:00:47.611 --> 00:00:49.296
 for a count it already holds.
 
-00:00:47.644 --> 00:00:50.213
-agnt's React render tracker, which is free,
+00:00:49.852 --> 00:00:51.431
+agnt's React render tracker,
 
-00:00:50.213 --> 00:00:52.663
-catches a storm: the order rows re-render
+00:00:51.431 --> 00:00:53.180
+which is free, catches a storm:
 
-00:00:52.663 --> 00:00:55.590
-hundreds of times a second, with nothing changed.
+00:00:53.180 --> 00:00:54.533
+the order rows re-render
 
-00:00:56.134 --> 00:00:57.504
+00:00:54.533 --> 00:00:56.056
+hundreds of times a second,
+
+00:00:56.306 --> 00:00:57.460
+with nothing changed.
+
+00:00:58.018 --> 00:00:59.384
 Claude fixes all four:
 
-00:00:57.504 --> 00:01:00.307
-status in the order list, one shared profile,
+00:00:59.384 --> 00:01:00.937
+status in the order list,
 
-00:01:00.307 --> 00:01:02.861
-a count from the cart, and memoized rows.
+00:01:00.937 --> 00:01:02.614
+one shared profile, a count
 
-00:01:03.397 --> 00:01:05.073
+00:01:02.614 --> 00:01:04.663
+from the cart, and memoized rows.
+
+00:01:05.209 --> 00:01:07.071
 Same flow, recorded again.
 
-00:01:10.685 --> 00:01:12.445
+00:01:12.507 --> 00:01:14.445
 agnt compares the two runs.
 
-00:01:12.445 --> 00:01:14.793
-Eighteen API calls are down to four,
+00:01:14.445 --> 00:01:16.598
+Eighteen API calls are down to
 
-00:01:14.793 --> 00:01:16.553
-and every finding is fixed.
+00:01:16.848 --> 00:01:19.453
+four, and every finding is fixed.
 
-00:01:17.086 --> 00:01:17.764
+00:01:19.988 --> 00:01:20.736
 agnt.
 
-00:01:18.014 --> 00:01:19.795
+00:01:20.986 --> 00:01:22.697
 Your AI sees every
 
-00:01:20.150 --> 00:01:20.747
+00:01:23.050 --> 00:01:23.577
 call.
 

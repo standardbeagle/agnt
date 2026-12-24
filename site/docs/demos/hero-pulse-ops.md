@@ -1,15 +1,16 @@
 ---
 id: hero-pulse-ops
 title: "From admin template to command centre"
-description: One continuous take on a microgrid ops console. agnt finds four problems on the live page (a trapped drawer, a swallowed telemetry failure, a phone layout that spills sideways, a failing design audit), Claude fixes each in the source, and agnt verifies every fix.
+description: One continuous run on a microgrid ops console. agnt finds four problems on the live page (a trapped drawer, a swallowed telemetry failure, a phone layout that spills sideways, a failing design audit), Claude fixes each in the source, and agnt verifies every fix.
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # From admin template to command centre
 
 Kestrel Grid's ops console looks finished. Then you click **Incidents**. In
-one continuous take, your coding assistant works the live page through agnt:
+one continuous run, your coding assistant works the live page through agnt:
 each problem is found on the running app, fixed in the source, and measured
 again before the film moves on. It ends on the same data, rebuilt as a
 dark command centre.
@@ -19,7 +20,7 @@ dark command centre.
   poster="/img/hero-pulse-ops-poster.webp"
   label="Demo: an ops console's Incidents drawer opens mid-page; layout diagnostics trace it to a transform and an overlay and find the stat tiles spilling under the event feed, the fix takes the findings to zero; chaos makes telemetry fail while the page still says LIVE, agnt files a swallowed-error incident, the fixed page says RECONNECTING and agnt's card turns verified; responsive mode at 390px shows sideways overflow, a breakpoint and a Recheck make it fit; the design audit grades the old look a C, the command-centre theme lands and takes it to an A, and a full-frame wipe goes from the old page to the new one." />
 
-*Narrated, with captions. About 2:02.*
+*Narrated, with captions. About 2:09.*
 
 **At a glance**
 
@@ -30,10 +31,10 @@ dark command centre.
 
 ## What happens
 
-**Click. Nothing useful (0:04).** The Incidents drawer opens in the middle
+**Click. Nothing useful (0:05).** The Incidents drawer opens in the middle
 of the page, under the charts.
 
-**Layout diagnostics (0:15).** One `proxy exec` of
+**Layout diagnostics (0:14).** One `proxy exec` of
 `__devtool.diagnoseLayoutIssues()` returns every layout finding with its
 cause: a `containing-block-trap` (the drawer is `position: fixed` inside a
 transformed `<main>`), `click-interception` on every map pin from an edge-fade
@@ -52,34 +53,21 @@ fix adds a status check, `console.error` and a backoff retry. Under the same
 chaos the page now says **RECONNECTING**, agnt's card turns to "Failure now
 reported by the page", and no new swallowed error is filed.
 
-**Responsive mode (1:16).** At 390px the workbench measures the page's
+**Responsive mode (1:18).** At 390px the workbench measures the page's
 sideways overflow and its root causes. *Send to AI* hands them over (the
-lane prints the `responsive_request` from `proxylog`), Claude adds a
+terminal prints the `responsive_request` from `proxylog`), Claude adds a
 breakpoint, and **Recheck** at the same width shows it fits.
 
-**Design audit (1:32).** `auditDesign()` grades the admin template a C. Claude
+**Design audit (1:36).** `auditDesign()` grades the admin template a C. Claude
 writes the command-centre theme (tokens, a streaming canvas, a power-flow
 topology map) on the same live data, and the re-audit grade climbs to an A while
 the layout findings stay at zero.
 
-**The reveal (1:49).** A full-frame wipe from the page the film opened on to
+**The reveal (1:54).** A full-frame wipe from the page the film opened on to
 the finished console.
 
-## Why it is truthful
+<MadeWithAgnt demo="hero-pulse-ops">
 
-- The app is the Pulse Ops showcase (`site/screenshots/showcase/pulse-ops`),
-  served from a per-demo working copy. Each fix is that showcase's real
-  source edit (`beats.mjs`), written to the copy, then reloaded through the
-  proxy.
-- Every tool call in the lane is a real call through agnt's daemon: `PROXY
-  EXEC`, `CHAOS`, `PROXYLOG QUERY` and the session inbox.
-- Numbers on screen are read live. The take throws if a proof fails: layout
-  findings must reach zero, the swallowed-error card must turn reported with
-  no new swallow, the page must fit at 390px, and the audit must go from a C to
-  an A.
+Every layout diagnostic, chaos rule, incident, responsive measurement and design audit came from agnt during the recording on a sample ops console made for the film. Each fix is a real edit reloaded through the proxy, prepared in advance so the film runs the same way every time.
 
-## How it's made
-
-Recorded by the scripted demo engine against the real stack, with the
-synthesized music bed and effects, and the pacing lint in strict mode.
-`make demo NAME=hero-pulse-ops` re-records it.
+</MadeWithAgnt>

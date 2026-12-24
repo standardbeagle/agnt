@@ -20,21 +20,31 @@ export async function getJSON(url, {retries = 2} = {}) {
 }
 
 // ---------------------------------------------------------------- count-up
-export function countUp(el, to, {dp = 2, dur = 1400, cents = false, delay = 0} = {}) {
-  const paint = (v) => {
-    if (!cents) { el.textContent = money(v, dp); return; }
-    const s = money(v, 2), i = s.lastIndexOf('.');
-    el.innerHTML = `${s.slice(0, i)}<span class="cents">${s.slice(i)}</span>`;
-  };
-  if (reduced) { paint(to); return; }
-  const t0 = performance.now() + delay;
+// Runs frame(share) from 0 to 1. Figures that add up share one call, so they
+// also add up on the way.
+function ease(frame, dur = 1400) {
+  if (reduced) { frame(1); return; }
+  const t0 = performance.now();
   const step = (t) => {
     const k = Math.max(0, Math.min(1, (t - t0) / dur));
-    paint(to * (1 - Math.pow(1 - k, 4)));
+    frame(1 - Math.pow(1 - k, 4));
     if (k < 1) requestAnimationFrame(step);
   };
-  paint(0);
+  frame(0);
   requestAnimationFrame(step);
+}
+export function countUp(el, to, {dp = 2} = {}) {
+  ease((share) => { el.textContent = money(to * share, dp); });
+}
+// Net worth is the sum of the account balances as shown, to the cent.
+function countBalances(total, balances) {
+  const cells = [...balances].map((el) => [el, Math.round(Number(el.dataset.v) * 100)]);
+  ease((share) => {
+    let sum = 0;
+    for (const [el, cents] of cells) { const c = Math.round(cents * share); sum += c; el.textContent = money(c / 100); }
+    const s = money(sum / 100), i = s.lastIndexOf('.');
+    total.innerHTML = `${s.slice(0, i)}<span class="cents">${s.slice(i)}</span>`;
+  }, 1600);
 }
 
 // ---------------------------------------------------------------- moving water
@@ -88,7 +98,6 @@ async function loadSummary() {
   const s = await getJSON('/api/summary');
   $('#user').textContent = s.holder;
   $('#greeting').textContent = `Good evening, ${s.holder.split(' ')[0]}`;
-  countUp($('#networth'), s.netWorth, {cents: true, dur: 1800});
   const change = s.accounts.reduce((a, b) => a + b.change, 0);
   $('#nw-change').textContent = `+${money(change)} this month`;
   $('#accounts').innerHTML = s.accounts.map((a, i) => `
@@ -97,7 +106,7 @@ async function loadSummary() {
       <span class="acct-bal" data-v="${a.balance}"></span>
       <div class="acct-row"><span class="acct-change ${a.change >= 0 ? '' : 'neg'}">${a.change >= 0 ? '+' : ''}${money(a.change)} this month</span>${spark(i + 1, a.change >= 0)}</div>
     </div>`).join('');
-  document.querySelectorAll('.acct-bal').forEach((el, i) => countUp(el, Number(el.dataset.v), {delay: 150 + i * 90}));
+  countBalances($('#networth'), document.querySelectorAll('.acct-bal'));
 }
 
 // ---------------------------------------------------------------- cash flow
@@ -117,9 +126,10 @@ function drawCashflow(host, months) {
   const x = (i) => padL + i * ((W - padL - 10) / (months.length - 1));
   const y = (v) => padT + (1 - v / max) * (H - padT - padB);
   const inc = months.map((m, i) => [x(i), y(m.income)]), out = months.map((m, i) => [x(i), y(m.spending)]);
-  const grid = [0, 0.25, 0.5, 0.75, 1].map((k) => `<line class="cf-grid" x1="${padL}" x2="${W - 10}" y1="${y(max * k)}" y2="${y(max * k)}"/>` +
+  const grid = Array.from({length: max / 2000 + 1}, (_, i) => (i * 2000) / max).map((k) => `<line class="cf-grid" x1="${padL}" x2="${W - 10}" y1="${y(max * k)}" y2="${y(max * k)}"/>` +
     `<text class="cf-axis" x="${padL - 12}" y="${y(max * k) + 4}" text-anchor="end">$${(max * k / 1000).toFixed(0)}k</text>`).join('');
-  const labels = months.map((m, i) => `<text class="cf-axis" x="${x(i)}" y="${H - 6}" text-anchor="middle">${m.month}</text>`).join('');
+  const every = W < 420 ? 2 : 1; // a phone has room for every other month
+  const labels = months.map((m, i) => i % every ? '' : `<text class="cf-axis" x="${x(i)}" y="${H - 6}" text-anchor="middle">${m.month}</text>`).join('');
   const base = y(0);
   host.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Income and spending, last 12 months">
     <defs>
@@ -167,8 +177,8 @@ async function loadCashflow() {
   const months = data.months;
   const net = months.reduce((a, m) => a + m.income - m.spending, 0);
   countUp($('#cf-net'), net, {dp: 0});
-  countUp($('#cf-in'), months.reduce((a, m) => a + m.income, 0) / months.length, {dp: 0, delay: 120});
-  countUp($('#cf-out'), months.reduce((a, m) => a + m.spending, 0) / months.length, {dp: 0, delay: 240});
+  countUp($('#cf-in'), months.reduce((a, m) => a + m.income, 0) / months.length, {dp: 0});
+  countUp($('#cf-out'), months.reduce((a, m) => a + m.spending, 0) / months.length, {dp: 0});
   drawCashflow(host, months);
   addEventListener('resize', () => drawCashflow(host, months));
 }
@@ -203,8 +213,7 @@ async function loadSpending() {
   host.innerHTML = `<svg viewBox="0 0 300 300" role="img" aria-label="Spending by category and merchant">
     <g class="sb-rings" style="transform-origin:150px 150px">${inner}${outer}</g>
     <text class="sb-label" x="150" y="136" text-anchor="middle">Spent in November</text>
-    <text class="sb-total" x="150" y="172" text-anchor="middle" id="sp-total"></text></svg>`;
-  countUp($('#sp-total'), s.total, {dp: 0});
+    <text class="sb-total" x="150" y="172" text-anchor="middle" id="sp-total">${money(s.total, 0)}</text></svg>`;
   if (!reduced) host.querySelector('.sb-rings').animate([{transform: 'rotate(-90deg) scale(.6)', opacity: 0}, {transform: 'none', opacity: 1}], {duration: 1300, easing: 'cubic-bezier(.22,.8,.24,1)'});
   $('#sp-list').innerHTML = s.categories.map((c, ci) => `
     <li data-c="${ci}"><span class="sw" style="background:${CAT[c.name]}"></span><span>${esc(c.name)}</span><span class="amt">${money(c.amount, 0)}</span>
@@ -219,12 +228,21 @@ async function loadSpending() {
 }
 
 // ---------------------------------------------------------------- activity
+const ICON = {
+  Food: '<path d="M4 10h16l-1.6 9.2H5.6zM8 10l3-6M16 10l-3-6M9.5 13.5v2.5M14.5 13.5v2.5"/>',
+  Income: '<path d="M12 3v10M8 9.5l4 4 4-4M3 17c3-2.6 6-2.6 9 0s6 2.6 9 0M3 21c3-2.6 6-2.6 9 0s6 2.6 9 0"/>',
+  'Getting around': '<path d="M3 15h18l-2.6 5H5.6zM6 15v-4h11v4M9 11V7h5v4M11.5 7V4"/>',
+  Health: '<path d="M2 20 9 7l4 7 2.5-4L22 20zM9 7V3l4 1.6L9 6"/>',
+  Giving: '<path d="M12 20C4 14 3 10.5 4.6 7.8 6.5 5 10.5 5.5 12 9c1.5-3.5 5.5-4 7.4-1.2C21 10.5 20 14 12 20z"/>',
+  Fun: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.6"/><path d="M12 6.2a5.8 5.8 0 0 1 5.8 5.8"/>',
+  Transfer: '<path d="M4 9h15l-4-4M20 15H5l4 4"/>',
+};
 async function loadTransactions() {
   const t = await getJSON('/api/transactions');
-  $('#tx-body').innerHTML = t.slice(0, 7).map((x, i) => {
+  $('#tx-body').innerHTML = t.slice(0, 6).map((x, i) => {
     const col = CAT[x.category] || '#4b6469';
-    return `<li class="rise" style="animation-delay:${0.2 + i * 0.05}s"><span class="tx-mono" style="background:${shade(col, 0.72)}">${esc(x.merchant[0])}</span>
-      <span class="tx-what"><b>${esc(x.merchant)}</b><span>${x.date} · ${esc(x.category)}</span></span>
+    return `<li class="rise" style="animation-delay:${0.2 + i * 0.05}s"><span class="tx-mono" style="background:${shade(col, 0.72)}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[x.category] || ICON.Transfer}</svg></span>
+      <span class="tx-what"><b>${esc(x.merchant)}</b><span>${x.date}, ${esc(x.category.toLowerCase())}</span></span>
       <span class="tx-amt ${x.amount > 0 ? 'in' : ''}">${x.amount > 0 ? '+' : ''}${money(x.amount)}</span></li>`;
   }).join('');
 }

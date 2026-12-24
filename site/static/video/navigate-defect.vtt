@@ -1,68 +1,95 @@
 WEBVTT
 
-00:00:02.366 --> 00:00:05.107
-Your AI coding assistant built this billing app.
+00:00:02.401 --> 00:00:03.792
+Your AI coding assistant
 
-00:00:05.107 --> 00:00:07.676
-A customer says their invoice total is wrong.
+00:00:03.792 --> 00:00:05.125
+built this billing app.
 
-00:00:08.226 --> 00:00:09.949
+00:00:05.125 --> 00:00:06.343
+A customer says their
+
+00:00:06.343 --> 00:00:07.676
+invoice total is wrong.
+
+00:00:07.976 --> 00:00:09.246
+Those are never fun.
+
+00:00:09.775 --> 00:00:11.436
 agnt wraps your AI coding tools,
 
-00:00:09.949 --> 00:00:12.642
-and gives them your live browser and build output.
+00:00:11.436 --> 00:00:13.096
+and gives them an augmented view
 
-00:00:13.186 --> 00:00:15.489
-Tell Claude on the page, in agnt's panel.
+00:00:13.096 --> 00:00:15.016
+of the browser and your build output.
 
-00:00:17.810 --> 00:00:19.017
+00:00:15.564 --> 00:00:17.338
+So tell Claude on the page,
+
+00:00:17.338 --> 00:00:18.390
+in agnt's panel.
+
+00:00:20.271 --> 00:00:21.478
 Claude drives the app
 
-00:00:19.017 --> 00:00:20.110
+00:00:21.478 --> 00:00:22.571
 to the one invoice,
 
-00:00:20.110 --> 00:00:20.972
+00:00:22.571 --> 00:00:23.433
 two pages deep.
 
-00:00:21.511 --> 00:00:22.409
+00:00:23.972 --> 00:00:24.870
 Invoices.
 
-00:00:22.942 --> 00:00:24.061
+00:00:25.404 --> 00:00:26.523
 Ten forty-two.
 
-00:00:24.589 --> 00:00:26.992
-The line items add up to sixteen fifty.
+00:00:27.052 --> 00:00:28.223
+The line items add
 
-00:00:26.992 --> 00:00:29.087
-The total says twenty-one hundred.
+00:00:28.223 --> 00:00:29.524
+up to sixteen fifty.
 
-00:00:29.620 --> 00:00:31.461
+00:00:29.524 --> 00:00:30.435
+The total says
+
+00:00:30.735 --> 00:00:31.819
+twenty-one hundred.
+
+00:00:32.371 --> 00:00:34.212
 Did the page add it wrong?
 
-00:00:31.461 --> 00:00:33.443
+00:00:34.212 --> 00:00:36.194
 No. agnt's traffic log shows
 
-00:00:33.443 --> 00:00:35.708
+00:00:36.194 --> 00:00:38.459
 the API sent twenty-one hundred.
 
-00:00:36.235 --> 00:00:38.689
-In billing, the overage is counted twice.
+00:00:38.989 --> 00:00:40.907
+And there it is. In billing,
 
-00:00:39.214 --> 00:00:42.597
-One line. Reload. Same check: the total matches.
+00:00:40.907 --> 00:00:42.894
+the overage is counted twice.
 
-00:00:43.129 --> 00:00:44.636
+00:00:43.445 --> 00:00:44.669
+One line. Reload.
+
+00:00:44.669 --> 00:00:46.828
+Same check: the total matches.
+
+00:00:47.361 --> 00:00:48.824
 And on the customer's list,
 
-00:00:44.636 --> 00:00:45.920
+00:00:48.824 --> 00:00:50.071
 ten forty-two is right.
 
-00:00:46.470 --> 00:00:47.183
+00:00:50.628 --> 00:00:51.341
 agnt.
 
-00:00:47.683 --> 00:00:49.104
+00:00:51.841 --> 00:00:53.262
 Tell your AI where it
 
-00:00:49.749 --> 00:00:50.346
+00:00:54.283 --> 00:00:54.880
 hurts.
 

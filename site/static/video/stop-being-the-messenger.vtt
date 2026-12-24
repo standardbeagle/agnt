@@ -1,0 +1,80 @@
+WEBVTT
+
+00:00:00.001 --> 00:00:01.259
+Click a site, and this map
+
+00:00:01.259 --> 00:00:02.711
+should tell you who's on call.
+
+00:00:03.011 --> 00:00:04.908
+Nothing. The page just broke.
+
+00:00:05.466 --> 00:00:08.085
+And you know the drill. Open dev tools.
+
+00:00:08.085 --> 00:00:10.369
+Copy the red text. Switch windows.
+
+00:00:10.369 --> 00:00:12.518
+Paste. Explain what you clicked.
+
+00:00:12.818 --> 00:00:14.900
+Congratulations. You're the messenger.
+
+00:00:15.429 --> 00:00:16.544
+Funny thing, though.
+
+00:00:16.544 --> 00:00:17.883
+While I was complaining,
+
+00:00:18.183 --> 00:00:19.558
+Claude already had it.
+
+00:00:20.100 --> 00:00:22.016
+agnt wraps your AI coding tools,
+
+00:00:22.016 --> 00:00:23.932
+and gives them an augmented view
+
+00:00:23.932 --> 00:00:26.327
+of the browser. So when the page throws,
+
+00:00:26.327 --> 00:00:28.363
+the error goes straight to Claude,
+
+00:00:28.363 --> 00:00:29.980
+with the file and the line.
+
+00:00:29.980 --> 00:00:31.596
+It took less than a second,
+
+00:00:31.596 --> 00:00:32.794
+and you did nothing.
+
+00:00:33.340 --> 00:00:35.880
+The bug? This site has no open incident,
+
+00:00:35.880 --> 00:00:37.658
+so there was nobody to name.
+
+00:00:37.658 --> 00:00:39.881
+Claude fixes that line. Same click,
+
+00:00:40.181 --> 00:00:41.370
+and now it answers.
+
+00:00:41.900 --> 00:00:43.633
+You didn't get into this to carry
+
+00:00:43.633 --> 00:00:44.946
+red text between windows.
+
+00:00:45.841 --> 00:00:46.589
+agnt.
+
+00:00:46.839 --> 00:00:48.109
+Give your AI
+
+00:00:48.450 --> 00:00:49.081
+eyes.
+

@@ -1,74 +1,104 @@
 WEBVTT
 
-00:00:02.167 --> 00:00:05.196
-Your coding assistant is about to migrate a shop's
+00:00:02.201 --> 00:00:03.343
+Your coding assistant
 
-00:00:05.196 --> 00:00:08.104
-checkout tests, on a dev box you reach over SSH.
+00:00:03.343 --> 00:00:05.355
+is about to migrate a shop's checkout
 
-00:00:08.638 --> 00:00:10.553
+00:00:05.355 --> 00:00:07.476
+tests, on a dev box you reach over SSH.
+
+00:00:07.776 --> 00:00:08.930
+What could go wrong?
+
+00:00:09.465 --> 00:00:11.397
 agnt wraps your AI coding tools,
 
-00:00:10.553 --> 00:00:12.588
-and gives them a supercharged view
+00:00:11.397 --> 00:00:13.329
+and gives them an augmented view
 
-00:00:12.588 --> 00:00:15.162
-of your live browser and your build output.
+00:00:13.329 --> 00:00:15.562
+of the browser and your build output.
 
-00:00:15.162 --> 00:00:17.616
-agnt ssh opens your terminal on a session
+00:00:15.562 --> 00:00:17.253
+agnt ssh opens your terminal
 
-00:00:17.616 --> 00:00:20.369
-that the dev box's agnt owns. Not your laptop.
+00:00:17.253 --> 00:00:19.124
+on a session that the dev box's
 
-00:00:20.919 --> 00:00:22.630
-Then the Wi-Fi drops.
+00:00:19.124 --> 00:00:20.754
+agnt owns. Not your laptop.
 
-00:00:23.178 --> 00:00:26.259
-Your terminal lost the link. The session didn't:
+00:00:21.309 --> 00:00:21.906
+Then
 
-00:00:26.259 --> 00:00:28.312
+00:00:22.156 --> 00:00:23.426
+the Wi-Fi drops.
+
+00:00:23.964 --> 00:00:25.609
+Your terminal lost the link.
+
+00:00:25.609 --> 00:00:26.726
+The session didn't:
+
+00:00:26.726 --> 00:00:28.607
 it keeps running on the dev box,
 
-00:00:28.312 --> 00:00:31.008
-and agnt ssh keeps retrying, with backoff.
+00:00:28.607 --> 00:00:30.252
+and agnt ssh keeps retrying,
 
-00:00:31.561 --> 00:00:32.481
+00:00:30.252 --> 00:00:31.016
+with backoff.
+
+00:00:31.557 --> 00:00:32.651
 The link is back.
 
-00:00:32.481 --> 00:00:34.485
+00:00:32.651 --> 00:00:35.033
 agnt ssh reattached the same session,
 
-00:00:34.485 --> 00:00:35.730
+00:00:35.033 --> 00:00:36.514
 and Claude kept working
 
-00:00:35.730 --> 00:00:37.463
+00:00:36.514 --> 00:00:38.574
 the whole time you were offline.
 
-00:00:38.001 --> 00:00:41.233
-Now close the terminal. Or close the laptop.
+00:00:39.113 --> 00:00:40.480
+Now do it on purpose.
 
-00:00:41.772 --> 00:00:43.767
-Open a new terminal, run the same command,
+00:00:40.480 --> 00:00:41.716
+Close the terminal.
 
-00:00:43.767 --> 00:00:45.477
+00:00:41.716 --> 00:00:43.018
+Or close the laptop.
+
+00:00:43.567 --> 00:00:44.551
+Open a new terminal,
+
+00:00:44.551 --> 00:00:45.585
+run the same command,
+
+00:00:45.585 --> 00:00:47.356
 and you're back in the same session,
 
-00:00:45.477 --> 00:00:47.709
-with everything it printed while you were gone.
+00:00:47.356 --> 00:00:48.636
+with everything it printed
 
-00:00:48.552 --> 00:00:50.609
+00:00:48.636 --> 00:00:49.620
+while you were gone.
+
+00:00:50.304 --> 00:00:52.489
 The migration finished on the dev box.
 
-00:00:50.609 --> 00:00:51.529
+00:00:52.489 --> 00:00:53.466
 Nothing was lost.
 
-00:00:52.070 --> 00:00:52.783
+00:00:54.002 --> 00:00:54.680
 agnt.
 
-00:00:53.033 --> 00:00:55.115
+00:00:54.930 --> 00:00:57.047
 Close the laptop. Your AI keeps
 
-00:00:55.682 --> 00:00:56.395
+00:00:57.616 --> 00:00:58.247
 working.
 

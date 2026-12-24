@@ -1,50 +1,65 @@
 WEBVTT
 
-00:00:00.087 --> 00:00:01.241
-Claude says it's done.
+00:00:00.095 --> 00:00:01.063
+Claude says it's
 
-00:00:02.543 --> 00:00:04.324
+00:00:01.313 --> 00:00:01.945
+done.
+
+00:00:02.549 --> 00:00:04.330
 But the map pins ignore clicks.
 
-00:00:05.336 --> 00:00:07.535
-And Incidents opens in the middle of the page.
+00:00:05.338 --> 00:00:07.224
+And Incidents opens in the middle
 
-00:00:08.222 --> 00:00:10.009
+00:00:07.224 --> 00:00:08.825
+of the page. Not quite done.
+
+00:00:09.515 --> 00:00:11.186
 agnt wraps your AI coding tools,
 
-00:00:10.009 --> 00:00:11.908
-and gives them a supercharged view
+00:00:11.186 --> 00:00:12.858
+and gives them an augmented view
 
-00:00:11.908 --> 00:00:14.310
-of your live browser and your build output.
+00:00:12.858 --> 00:00:14.790
+of the browser and your build output.
 
-00:00:14.849 --> 00:00:16.727
+00:00:15.346 --> 00:00:17.092
 Claude asks agnt to check the page:
 
-00:00:16.727 --> 00:00:19.196
-fourteen layout problems, each with its cause.
+00:00:17.342 --> 00:00:18.789
+fourteen layout problems,
 
-00:00:19.737 --> 00:00:22.452
-An invisible layer eats the clicks on the map.
+00:00:18.789 --> 00:00:19.947
+each with its cause.
 
-00:00:22.452 --> 00:00:24.341
+00:00:20.484 --> 00:00:21.854
+An invisible layer eats
+
+00:00:21.854 --> 00:00:23.164
+the clicks on the map.
+
+00:00:23.164 --> 00:00:25.070
 A CSS transform traps the panel.
 
-00:00:24.341 --> 00:00:26.348
+00:00:25.070 --> 00:00:27.095
 And four z-index rules do nothing.
 
-00:00:26.897 --> 00:00:28.351
+00:00:27.642 --> 00:00:29.092
 Claude fixes the source.
 
-00:00:28.351 --> 00:00:30.652
-agnt checks the live page again: zero.
+00:00:29.092 --> 00:00:31.025
+agnt checks the live page again:
 
-00:00:32.501 --> 00:00:33.536
+00:00:31.275 --> 00:00:31.953
+zero.
+
+00:00:33.764 --> 00:00:34.788
 Now the pin opens,
 
-00:00:33.536 --> 00:00:35.663
+00:00:34.788 --> 00:00:36.892
 and the panel sits at the right edge.
 
-00:00:38.700 --> 00:00:40.852
+00:00:39.933 --> 00:00:42.085
 agnt. Give your AI eyes.
 

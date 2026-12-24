@@ -56,7 +56,7 @@ export default async function run(d) {
   // What agnt is, and who owns the session.
   d.beat('connected');
   const vo1 = d.say('n1', {wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · keeps their sessions on the dev box', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, keeps their sessions on the dev box', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
   await d.sleep(600);
   await typeIn(d, 1, 'agnt run claude');
   await until('the AI session started on devbox', (s) => s.progress.total > 0, 15000);

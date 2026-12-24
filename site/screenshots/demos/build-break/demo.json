@@ -41,7 +41,7 @@
       "dur": 3,
       "kicker": "agnt · open source",
       "title": "Broken builds, straight to Claude.",
-      "chip": "build_fail → verified",
+      "chip": "Broken build · verified fixed",
       "sub": "agnt reads your dev server's output, files the failure in your AI's inbox, and verifies the clean rebuild.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
@@ -65,17 +65,17 @@
       },
       {
         "id": "n1",
-        "text": "It saves the edit. The page in your browser doesn't change."
+        "text": "It saves the edit. And the page in your browser <#0.2#> doesn't change."
       },
       {
         "id": "n1b",
         "beat": "stale",
-        "text": "The new code never built. The page itself won't tell you, and Claude never reads the build terminal. You'd both keep testing a stale page. That red card is agnt."
+        "text": "The new code never built. The page won't tell you, and Claude never reads the build terminal. You'd both keep testing a stale page. We've all lost an hour to that. That red card is agnt."
       },
       {
         "id": "n2",
         "beat": "card",
-        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output. It read Vite's output, and saw the build fail."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. It read Vite's output, and saw the build fail."
       },
       {
         "id": "n3",
@@ -85,17 +85,23 @@
       {
         "id": "n4",
         "beat": "diff",
-        "text": "One character."
+        "text": "One <#0.15#> character."
       },
       {
         "id": "n5",
         "beat": "verified",
-        "text": "Vite rebuilds cleanly, and agnt retires the incident. The same card turns verified, by the clean build."
+        "text": "Vite rebuilds cleanly, and agnt retires the incident. The same card turns verified, by the clean build.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n6",
         "beat": "live",
-        "text": "Reload, and the discount is live."
+        "text": "Reload, and the discount is live.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n7a",

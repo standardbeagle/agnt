@@ -15,6 +15,7 @@ import {spawn} from 'node:child_process';
 import {PROJECT, resetWorkCopy} from '../upstream.mjs';
 import {FIX1, FIX2, applyEdits} from '../edits.mjs';
 import {startMCP} from '../../replay-testing/segments/mcp.mjs';
+import {hideButton} from '../../hero-pulse-ops/segments/agnt.mjs';
 
 const LANE = 640;
 const PHONE = 375;
@@ -55,6 +56,7 @@ const reload = async (d) => {
   await d.agentExec('setTimeout(function(){location.reload()},30); "reloading"');
   await d.sleep(450);
   await d.cf().waitForFunction(ready, undefined, {timeout: 15000});
+  await hideButton(d); // the reload brought it back
   await d.sleep(300);
 };
 
@@ -106,7 +108,7 @@ async function film(d, st) {
 
   // ── Context on motion: the finished page, at desktop width.
   const vo0 = d.say('n0', {wait: false});
-  await d.push('#classes', {scale: 1.05, ms: 3200});
+  await d.push('#classes', {scale: 1.02, ms: 3200});
   await vo0;
 
   // ── agnt, in plain words; the release gate's one broad check.
@@ -114,7 +116,7 @@ async function film(d, st) {
   await d.lane(LANE, {fit: 'scale'});
   d.beat('gate');
   const vo1 = d.say('n1', {wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
   await d.sleep(2400);
   await show({t: 'user', s: 'ship the new schedule page'}, call('release_qa  audit: responsive'));
   const rq1 = await tool('release_qa', RQ, 'rq1');
@@ -140,6 +142,7 @@ async function film(d, st) {
   d.beat('found');
   const vo2 = d.say('n2', {wait: false});
   await d.page.evaluate((w) => { window.__devtool_responsive.open(); window.__devtool_responsive.setWidth(w); }, PHONE);
+  await hideButton(d); // it would sit on the phone's edge, over the banner and the labels
   await d.sleep(1200);
   await d.cf().waitForFunction(ready, undefined, {timeout: 15000});
   const m0 = await measure(d);
@@ -231,7 +234,8 @@ async function film(d, st) {
   await d.lane(0, {ms: 600});
   await d.sleep(300);
   const vo6 = d.say('n6a', {wait: false, breathMs: 0});
-  await d.push('#classes', {scale: 1.04, ms: 2200});
+  // Slight: any closer and the cookie bar, which spans the page, is cut.
+  await d.push('#classes', {scale: 1.02, ms: 2200});
   await vo6;
   d.mark('tagline');
   await d.sleep(700);

@@ -9,11 +9,11 @@
   "captionBand": 100,
   "quietIndicator": true,
   "env": {
-    "UPSTREAM_PORT": 8191
+    "UPSTREAM_PORT": 18390
   },
   "setup": {
     "upstream": "./upstream.mjs",
-    "waitFor": "http://127.0.0.1:8191/state"
+    "waitFor": "http://127.0.0.1:18390/state"
   },
   "brand": {
     "image": "../../assets/sb-logo-light.png",
@@ -26,9 +26,10 @@
       "id": "hook",
       "type": "coldopen",
       "from": "page",
-      "at": "mark:beat:browser-told+0.6",
+      "at": "mark:beat:browser-told+4.2",
       "dur": 2.2,
       "text": "Five errors. One message.",
+      "textAt": "top",
       "push": 1.06
     },
     {
@@ -36,13 +37,13 @@
       "type": "browser",
       "raw": true,
       "contentFrame": "top",
-      "url": "http://127.0.0.1:8191/",
+      "url": "http://127.0.0.1:18390/",
       "script": "./segments/launch.mjs"
     },
     {
       "id": "page",
       "type": "browser",
-      "url": "http://127.0.0.1:8191/app",
+      "url": "http://127.0.0.1:18390/app",
       "script": "./segments/page.mjs",
       "endAt": "mark:tagline+0.3",
       "keep": [
@@ -66,7 +67,7 @@
       "dur": 3,
       "kicker": "agnt · open source",
       "title": "Just run agnt.",
-      "chip": "agnt",
+      "chip": "One command · agnt",
       "sub": "No config file: agnt runs your dev script, proxies your app, and sends your AI short, filtered errors.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
@@ -86,22 +87,25 @@
     "segments": [
       {
         "id": "n0",
-        "text": "This is an ordinary npm project. It has a dev script, and no agnt config at all. So type one word."
+        "text": "This is an ordinary npm project. It has a dev script, and no agnt config at all. So type <#0.2#> one word."
       },
       {
         "id": "n1",
         "beat": "run",
-        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output."
       },
       {
         "id": "n2",
         "beat": "up",
-        "text": "It found the AI tool, ran npm run dev, and put a proxy in front. Same terminal, no setup."
+        "text": "It found the AI tool, ran npm run dev, and put a proxy in front. Same terminal, no setup.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n3",
         "beat": "build",
-        "text": "Now break the build. A bracket goes missing, and Vite prints a wall of stack trace."
+        "text": "Now break the build. A bracket goes missing, and Vite prints a wall of stack trace. Lovely."
       },
       {
         "id": "n4",
@@ -121,17 +125,17 @@
       {
         "id": "n7",
         "beat": "browser",
-        "text": "While it's busy, the page breaks too. Five clicks on Apply throw the same error five times."
+        "text": "While it's busy, the page breaks too. Five clicks on Apply <#0.15#> throw the same error five times."
       },
       {
         "id": "n8",
         "beat": "browser-told",
-        "text": "agnt waits for your AI to finish, then sends one message. Repeats are counted, not resent."
+        "text": "agnt doesn't nag. It waits for your AI to finish, then sends one message. Repeats are counted, not resent."
       },
       {
         "id": "n9",
         "beat": "audit",
-        "text": "Errors aren't everything. In agnt's panel, one press runs a Full Page Audit."
+        "text": "And errors aren't everything. In agnt's panel, one press runs a Full Page Audit."
       },
       {
         "id": "n10",

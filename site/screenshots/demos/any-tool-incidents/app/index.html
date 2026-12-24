@@ -3,21 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Larkspur Seeds · Catalog</title>
+<title>Seed catalog | Hollow Row Seeds</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<header class="top">
-  <span class="logo">L</span><strong>Larkspur Seeds</strong><span class="crumb">Catalog · spring sowing</span>
-</header>
 <main id="catalog">
-  <h1>Find your seeds</h1>
-  <label class="search"><span>Search the catalog</span>
-    <input id="q" type="search" placeholder="tomato, shade, 60 days…" autocomplete="off">
-  </label>
-  <p id="count" class="count"></p>
+  <header class="top">
+    <p class="name">Hollow Row Seeds</p>
+    <div class="head"><h1>Find your seeds</h1><p id="count" class="count" aria-live="polite"></p></div>
+    <label class="search"><span>Search the catalog</span>
+      <input id="q" type="search" placeholder="tomato, shade, 60 days" autocomplete="off">
+    </label>
+    <button id="clear" class="clear" type="button" hidden>Clear search</button>
+  </header>
   <ul id="list" class="list"></ul>
 </main>
+<script src="art.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

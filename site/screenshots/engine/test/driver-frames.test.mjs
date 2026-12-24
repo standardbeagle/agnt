@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import {BrowserDriver, contentFrameFinder, waitInFrame, FRAME_POLL_MS} from '../lib/browser.mjs';
+import {cardMotionHTML} from '../lib/cards.mjs';
 import {installZoom, applyZoom} from '../lib/stage.mjs';
 import {CHROMIUM_LAUNCH_OPTIONS} from '../lib/util.mjs';
 
@@ -52,12 +53,68 @@ const stagePage = async (url, frameName = '__devtool_content_frame') => {
 };
 const hits = (frame, sel) => frame.locator(sel).evaluate((e) => +(e.dataset.hits || 0));
 
+test('a closing card sets a long result smaller, so its words stay inside the plate', {skip}, async () => {
+  const pg = await browser.newPage({viewport: {width: 1920, height: 1080}});
+  const measure = async (chip) => {
+    await pg.setContent(cardMotionHTML({title: 't', dur: 3, chip}, {width: 1920, height: 1080, band: 100}, undefined, {fromImg: 'data:image/gif;base64,R0lGODlhAQABAAAAACw='}));
+    await pg.evaluate(() => document.fonts.ready.then(() => window.__go()));
+    return pg.evaluate(() => {
+      const c = document.querySelector('.chip'), words = document.createRange();
+      words.selectNodeContents(c);
+      return {px: parseFloat(getComputedStyle(c).fontSize), room: c.getBoundingClientRect().right - words.getBoundingClientRect().right};
+    });
+  };
+  const short = await measure('Motion · F → A'), long = await measure('On a 500 · LIVE → RECONNECTING NOW');
+  assert.equal(short.px, 50, 'a short result keeps its size');
+  assert.ok(long.px < 34, `the long one is set smaller than its length alone asks, got ${long.px}`);
+  assert.ok(long.room >= 20, `and ends ${Math.round(long.room)} px before the plate's edge`);
+  await pg.close();
+});
+
+test('a lane that covers the page moves agnt\'s button off it, and closing puts the button back', {skip}, async () => {
+  const {ctx, pg, d} = await stagePage(await serve('<body style="margin:0"><iframe name="__devtool_content_frame" srcdoc="<p>app</p>" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe><i id="bug" style="position:fixed;bottom:20px;left:20px;width:40px;height:40px"></i></body>'));
+  await pg.evaluate(() => {
+    const bug = document.getElementById('bug'), state = {bug, position: {x: 20, y: 20}};
+    window.__devtool_indicator = {state, setHome: (x, y, minX) => { state.position = {x, y}; state.minX = minX; bug.style.left = x + 'px'; }};
+  });
+  const at = () => pg.evaluate(() => { const {position, minX} = window.__devtool_indicator.state; return {x: position.x, minX}; });
+  await d.lane(720, {reflow: false, ms: 0});
+  const open = await at();
+  assert.ok(open.x > 720 / Z && open.minX >= 720 / Z, `the button clears the 720 px lane, got ${JSON.stringify(open)}`);
+  await d.lane(0, {reflow: false, ms: 0});
+  assert.equal((await at()).x, 20, 'back where it was');
+  await d.lane(720, {reflow: false, ms: 0, side: 'right'});
+  assert.equal((await at()).x, 20, 'a right lane is nowhere near it');
+  await ctx.close();
+});
+
 test('d.lane(0) removes the lane log and the lane terminal; other HUDs stay', {skip}, async () => {
   const app = await serve(`<body>${COUNTER}${BTN('b', 300, 200)}</body>`);
   const {ctx, pg, d} = await stagePage(await serve(`<body style="margin:0"><iframe name="__devtool_content_frame" src="${app}/" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe></body>`));
   const present = (id) => pg.evaluate((i) => !!document.getElementById(i), id);
   await d.lane(640, {ms: 0});
+  // The open lane has its own panel before anything is written in it.
+  assert.equal(await pg.evaluate(() => Math.round(document.getElementById('__agnt_stage_lane').getBoundingClientRect().width)), 640);
   await d.hud([{t: 'call', s: 'proxy exec'}, {t: 'ok', s: 'done'}], {pos: 'lane', title: 'Claude · via agnt'});
+  // A bad score goes quiet when the source is edited, not before.
+  const tone = () => pg.evaluate(() => document.getElementById('__agnt_stage_pill').dataset.tone);
+  await pg.evaluate(() => window.__agntStage.pill('Accessibility 16/100', 'bad'));
+  await d.hud([{t: 'call', s: 'proxy exec'}, {t: 'ok', s: 'done'}, {t: 'err', s: 'grade F'}]);
+  assert.equal(await tone(), 'bad');
+  await d.hud([{t: 'call', s: 'proxy exec'}, {t: 'ok', s: 'done'}, {t: 'call', s: 'Edit index.html'}]);
+  assert.equal(await tone(), 'stale');
+  // A counted score never shows its final number in the old tone.
+  const early = await pg.evaluate(() => new Promise((res) => {
+    window.__agntStage.pill('Design {n}/100', 'bad', {to: 79});
+    window.__agntStage.pill('Design {n}/100', 'good', {from: 79, to: 100, ms: 600});
+    const seen = [], look = () => {
+      const el = document.getElementById('__agnt_stage_pill');
+      if (/100\/100/.test(el.textContent)) seen.push(el.dataset.tone);
+      if (seen.length < 5) requestAnimationFrame(look); else res(seen);
+    };
+    look();
+  }));
+  assert.deepEqual([...new Set(early)], ['good']);
   await d.term('agnt monitor');
   assert.ok(await present('__agnt_stage_hud'));
   assert.ok(await present('__agnt_stage_term'));
@@ -65,6 +122,7 @@ test('d.lane(0) removes the lane log and the lane terminal; other HUDs stay', {s
   await d.sleep(400);
   assert.equal(await present('__agnt_stage_hud'), false, 'lane log left drawn over the app');
   assert.equal(await present('__agnt_stage_term'), false, 'lane terminal left drawn over the app');
+  assert.equal(await present('__agnt_stage_lane'), false, 'lane panel left drawn over the app');
   // A HUD elsewhere is not the lane's.
   await d.hud([{t: 'note', s: 'corner'}], {pos: 'bottom-left'});
   await d.lane(500, {ms: 0});
@@ -206,10 +264,9 @@ test('d.waitFor fires in a cross-origin off-screen frame (animation frames stopp
   await ctx.close();
 });
 
-// d.wipe labels are readable for the whole sweep: both up from the first frame
-// to the last, inside the pane, never overlapping, and on their own side of
-// the divider whenever that side has room for them.
-test('d.wipe keeps BEFORE and AFTER readable for the whole sweep', {skip}, async () => {
+// A d.wipe label shows while its side of the divider has room for all of it,
+// and only then: it is never cut by the divider or by the pane's edge.
+test('d.wipe shows each label whole, on its own side of the divider', {skip}, async () => {
   const app = await serve(`<body style="margin:0;background:#fff">${BTN('b', 300, 200)}</body>`);
   const {ctx, pg, d} = await stagePage(await serve(`<body style="margin:0"><iframe name="__devtool_content_frame" src="${app}/" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe></body>`));
   const before = await d.snapshot();
@@ -228,14 +285,42 @@ test('d.wipe keeps BEFORE and AFTER readable for the whole sweep', {skip}, async
     if (s) samples.push(s);
   }
   await run;
+  assert.ok(samples.some((s) => s.op.every((o) => o === '1')), 'both labels are up mid-wipe');
   assert.ok(samples.length >= 10, `sampled ${samples.length} frames of the wipe`);
   for (const s of samples) {
-    assert.deepEqual(s.op, ['1', '1'], 'both labels shown');
-    for (const r of [s.b, s.a]) assert.ok(r.left >= s.wrap.left - 0.5 && r.right <= s.wrap.right + 0.5, 'label inside the pane');
-    assert.ok(s.b.right <= s.a.left + 0.5, 'BEFORE left of AFTER, not on top of it');
     const mid = s.bar.left + s.bar.width / 2;
-    if (mid - s.wrap.left > s.b.width + 60) assert.ok(s.b.right <= mid, 'BEFORE on its side of the divider');
-    if (s.wrap.right - mid > s.a.width + 60) assert.ok(s.a.left >= mid, 'AFTER on its side of the divider');
+    if (Number(s.op[0]) > 0) assert.ok(s.b.right <= mid, 'the divider never crosses BEFORE');
+    if (Number(s.op[1]) > 0) assert.ok(s.a.left >= mid, 'the divider never crosses AFTER');
+    if (mid - s.wrap.left > s.b.width + 160) assert.ok(Number(s.op[0]) > 0, 'BEFORE shown while it has room');
+    if (s.wrap.right - mid > s.a.width + 320) assert.ok(Number(s.op[1]) > 0, 'AFTER shown while it has room');
   }
   await ctx.close();
+});
+
+// No browser: the driver only needs a page whose wait is cut short.
+test('a take that throws under a playing line keeps its own error', async () => {
+  const closed = new Error('Target page, context or browser has been closed');
+  let cut;
+  const pg = {viewportSize: () => ({width: 1920, height: 980}), waitForTimeout: () => new Promise((_, rej) => { cut = () => rej(closed); })};
+  const d = new BrowserDriver(pg, () => null, () => {}, {}, {sayDurs: {n1: 5}});
+  const unhandled = [];
+  const seen = (e) => unhandled.push(e);
+  process.on('unhandledRejection', seen);
+  try {
+    const vo = d.say('n1', {wait: false});
+    cut();
+    // unhandledRejection fires once the microtask queue drains, before this.
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(unhandled, []);
+    await assert.rejects(vo, closed, 'whoever awaits the line still sees it');
+  } finally {
+    process.off('unhandledRejection', seen);
+  }
+});
+
+test('d.boxOf: an element replaced while it is measured is looked up again; a hidden one still throws', async () => {
+  const boxes = [null, {x: 1, y: 2, width: 3, height: 4}];
+  const d = Object.assign(Object.create(BrowserDriver.prototype), {uiZoom: 1});
+  assert.deepEqual(await d.boxOf({boundingBox: async () => boxes.shift()}), {x: 1, y: 2, width: 3, height: 4});
+  await assert.rejects(d.boxOf({boundingBox: async () => null}), /not visible/);
 });

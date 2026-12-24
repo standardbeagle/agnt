@@ -1,4 +1,6 @@
-:root { --ink: #16213a; --page: #f7f8fc; --card: #fff; --line: #d5dcea; --blue: #2447d8; --coral: #f0603f; --soft: #4c5874; }
+@font-face { font-family: Epilogue; src: url(epilogue.woff2) format("woff2"); font-weight: 100 900; font-display: block; }
+/* A tern: sky, white, a black cap and a red bill. */
+:root { --cap: #121417; --sky: #8fd0f2; --card: #fff; --bill: #e2301a; }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.5 "Noto Sans", system-ui, sans-serif; }
-.empty { margin: 120px auto; text-align: center; color: var(--soft); font-size: 20px; }
+body { margin: 0; background: var(--sky); color: var(--cap); font: 500 16px/1.5 Epilogue, sans-serif; }
+.empty { margin: 120px auto; text-align: center; font-size: 22px; font-weight: 700; }

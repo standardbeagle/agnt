@@ -1,83 +1,110 @@
 WEBVTT
 
-00:00:02.167 --> 00:00:03.657
+00:00:02.201 --> 00:00:03.700
 Your coding assistant built
 
-00:00:03.657 --> 00:00:05.256
+00:00:03.700 --> 00:00:05.310
 this player for sleep sounds.
 
-00:00:05.256 --> 00:00:07.408
+00:00:05.310 --> 00:00:07.476
 It's paused, and nothing seems to move.
 
-00:00:07.954 --> 00:00:09.817
-But Chrome is redoing the page
+00:00:07.776 --> 00:00:08.710
+Seems to.
 
-00:00:09.817 --> 00:00:12.115
+00:00:09.248 --> 00:00:11.862
+Underneath, Chrome is redoing the page
+
+00:00:11.862 --> 00:00:14.407
 layout on every frame, over and over.
 
-00:00:13.733 --> 00:00:15.417
+00:00:16.036 --> 00:00:17.759
 agnt wraps your AI coding tools,
 
-00:00:15.417 --> 00:00:17.205
-and gives them a supercharged view
+00:00:17.759 --> 00:00:19.482
+and gives them an augmented view
 
-00:00:17.205 --> 00:00:19.467
-of your live browser and your build output.
+00:00:19.482 --> 00:00:21.474
+of the browser and your build output.
 
-00:00:19.467 --> 00:00:21.309
+00:00:21.474 --> 00:00:23.358
 Claude runs agnt's animation audit,
 
-00:00:21.309 --> 00:00:23.571
-which checks every animation still running.
+00:00:23.358 --> 00:00:24.865
+which checks every animation
 
-00:00:24.128 --> 00:00:26.527
-Two of them never stop. The glow behind
+00:00:24.865 --> 00:00:25.619
+still running.
 
-00:00:26.527 --> 00:00:28.804
-the cover fades too little to notice.
+00:00:26.143 --> 00:00:27.508
+Two of them never stop.
 
-00:00:28.804 --> 00:00:31.142
+00:00:27.508 --> 00:00:28.992
+The glow behind the cover
+
+00:00:28.992 --> 00:00:30.594
+fades too little to notice.
+
+00:00:30.594 --> 00:00:32.849
 And the progress bar drifts by a hair,
 
-00:00:31.142 --> 00:00:33.664
-which forces a new layout on every frame.
+00:00:32.849 --> 00:00:34.332
+which forces a new layout
 
-00:00:34.205 --> 00:00:36.993
-agnt also names what makes each frame cost more:
+00:00:34.332 --> 00:00:36.113
+on every frame. All that work,
 
-00:00:36.993 --> 00:00:39.200
+00:00:36.113 --> 00:00:37.537
+for nothing you can see.
+
+00:00:38.092 --> 00:00:39.531
+agnt also names what makes
+
+00:00:39.531 --> 00:00:40.693
+each frame cost more:
+
+00:00:40.693 --> 00:00:42.796
 a grain texture over the whole window,
 
-00:00:39.200 --> 00:00:40.885
+00:00:42.796 --> 00:00:44.401
 and a blur behind this panel.
 
-00:00:41.447 --> 00:00:43.577
-Claude lets the glow move only while sound
+00:00:44.972 --> 00:00:46.668
+Claude lets the glow move only while
 
-00:00:43.577 --> 00:00:46.063
-is playing, keeps the bar still, paints the grain
+00:00:46.668 --> 00:00:48.457
+sound is playing, keeps the bar still,
 
-00:00:46.063 --> 00:00:48.092
-into the background, and drops the blur.
+00:00:48.457 --> 00:00:50.200
+paints the grain into the background,
 
-00:00:49.552 --> 00:00:51.749
-Paused again, the audit goes from F
+00:00:50.200 --> 00:00:51.095
+and drops the blur.
 
-00:00:51.749 --> 00:00:54.386
-to A, and Chrome has almost nothing to do.
+00:00:52.543 --> 00:00:54.088
+Paused again, the audit
 
-00:00:54.944 --> 00:00:57.233
+00:00:54.088 --> 00:00:55.968
+goes from F to A. And Chrome
+
+00:00:55.968 --> 00:00:57.647
+has almost nothing to do.
+
+00:00:57.647 --> 00:00:59.595
+As it should, in a sleep app.
+
+00:01:00.131 --> 00:01:02.221
 Press play, and the motion comes back,
 
-00:00:57.233 --> 00:00:59.221
+00:01:02.221 --> 00:01:04.036
 still with almost no layout work.
 
-00:01:00.826 --> 00:01:01.539
+00:01:05.648 --> 00:01:06.361
 agnt.
 
-00:01:01.789 --> 00:01:02.722
+00:01:06.611 --> 00:01:07.730
 Give your AI
 
-00:01:03.449 --> 00:01:04.046
+00:01:08.216 --> 00:01:08.929
 eyes.
 

@@ -55,7 +55,6 @@
       "dur": 3,
       "kicker": "agnt · inspect and resize",
       "title": "Drag it on the page. Get it in the source.",
-      "footer": "Real agnt run session, real source edit, measured on reload.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt"
@@ -76,16 +75,16 @@
       {
         "id": "n1",
         "at": "hook",
-        "text": "Your AI coding assistant built this tea shop page. Two things are off, and you can fix both by hand, right on the page."
+        "text": "Your AI coding assistant built this tea shop page. Two things are off. And honestly, <#0.15#> it's quicker to fix them by hand, right on the page."
       },
       {
         "id": "n2",
-        "text": "agnt wraps your AI coding tools and shows them your browser. In agnt's panel, pick Inspect, and click the headline."
+        "text": "agnt wraps your AI coding tools and gives them an augmented view of the browser. In agnt's panel, pick Inspect, and click the headline."
       },
       {
         "id": "n3",
         "beat": "styles",
-        "text": "agnt's style editor shows the headline's real styles. The brand wants a light serif, so take the weight from eight hundred to four hundred, and watch it change."
+        "text": "agnt's style editor shows the headline's real styles. Way too heavy: the brand wants a light serif. Take the weight from eight hundred to four hundred, and watch it change."
       },
       {
         "id": "n4",
@@ -113,7 +112,10 @@
       {
         "id": "n9",
         "beat": "verified",
-        "text": "Now the page is built from the source alone. The photo measures exactly what you dragged, and the headline is light."
+        "text": "Now the page is built from the source alone. The photo measures exactly what you dragged, and the headline is light.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n10a",

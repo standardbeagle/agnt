@@ -1,113 +1,149 @@
 WEBVTT
 
-00:00:00.006 --> 00:00:02.581
-Your AI coding assistant built this settings page.
+00:00:00.002 --> 00:00:01.334
+Your AI coding assistant
 
-00:00:02.581 --> 00:00:05.053
-Click the help icon next to Recording retention,
+00:00:01.334 --> 00:00:02.722
+built this settings page.
 
-00:00:05.053 --> 00:00:06.907
-and the tooltip opens way over here.
+00:00:02.722 --> 00:00:04.054
+Click the help icon next
 
-00:00:07.454 --> 00:00:09.456
+00:00:04.054 --> 00:00:05.330
+to Recording retention,
+
+00:00:05.330 --> 00:00:06.496
+and the tooltip opens
+
+00:00:06.796 --> 00:00:08.066
+way over here.
+
+00:00:08.599 --> 00:00:10.726
 It should open right beside the icon.
 
-00:00:09.456 --> 00:00:11.675
-The code that places it measures the icon
+00:00:10.726 --> 00:00:13.024
+The maddening part? The code that places
 
-00:00:11.675 --> 00:00:13.623
-correctly, so the numbers look fine.
+00:00:13.024 --> 00:00:14.806
+it measures the icon correctly,
 
-00:00:14.197 --> 00:00:16.381
-agnt wraps your AI coding tools and gives
+00:00:14.806 --> 00:00:16.243
+so the numbers look fine.
 
-00:00:16.381 --> 00:00:18.138
-them a live view of your browser.
+00:00:16.804 --> 00:00:18.347
+agnt wraps your AI coding tools
 
-00:00:18.138 --> 00:00:20.481
-Pick the tooltip with agnt's element picker,
+00:00:18.347 --> 00:00:19.690
+and gives them an augmented
 
-00:00:20.481 --> 00:00:22.665
-and the attachment carries where it sits.
+00:00:19.690 --> 00:00:20.686
+view of the browser.
 
-00:00:25.465 --> 00:00:27.678
-The chip shows a breadcrumb of its parents,
+00:00:20.686 --> 00:00:22.079
+Pick the tooltip with agnt's
 
-00:00:27.678 --> 00:00:29.273
-and marks the one that matters:
+00:00:22.079 --> 00:00:23.771
+element picker, and the attachment
 
-00:00:29.273 --> 00:00:31.485
-the settings panel is its containing block,
+00:00:23.771 --> 00:00:24.866
+carries where it sits.
 
-00:00:31.485 --> 00:00:33.852
-the box a fixed element is positioned against.
+00:00:25.400 --> 00:00:26.854
+The chip shows a breadcrumb
 
-00:00:35.723 --> 00:00:37.568
+00:00:26.854 --> 00:00:28.200
+of its parents, and marks
+
+00:00:28.200 --> 00:00:30.031
+the one that matters: the settings
+
+00:00:30.031 --> 00:00:32.078
+panel is its containing block, the box
+
+00:00:32.078 --> 00:00:34.124
+a fixed element is positioned against.
+
+00:00:35.487 --> 00:00:37.354
 This is the message the AI receives.
 
-00:00:37.568 --> 00:00:38.644
-The tooltip is fixed,
+00:00:37.354 --> 00:00:39.118
+The tooltip is fixed, so it should
 
-00:00:38.644 --> 00:00:40.796
-so it should be placed against the screen.
+00:00:39.118 --> 00:00:40.623
+be placed against the screen.
 
-00:00:40.796 --> 00:00:43.204
-But three levels up, the panel has a transform,
+00:00:40.623 --> 00:00:42.179
+But three levels up, the panel
 
-00:00:43.204 --> 00:00:45.561
-and that makes the panel its containing block.
+00:00:42.179 --> 00:00:43.787
+has a transform, and that makes
 
-00:00:46.120 --> 00:00:48.649
-The panel's slide-in animation holds its last
+00:00:43.787 --> 00:00:45.395
+the panel its containing block.
 
-00:00:48.649 --> 00:00:51.458
-frame forever: translate Y zero. It moves nothing,
+00:00:45.918 --> 00:00:47.894
+And it's a sneaky one. The panel's
 
-00:00:51.458 --> 00:00:53.425
+00:00:47.894 --> 00:00:49.812
+slide-in animation holds its last
+
+00:00:49.812 --> 00:00:51.672
+frame forever: translate Y zero.
+
+00:00:51.672 --> 00:00:52.660
+It moves nothing,
+
+00:00:52.660 --> 00:00:54.694
 but it still counts as a transform.
 
-00:00:53.425 --> 00:00:55.391
+00:00:54.694 --> 00:00:56.729
 Claude stops it holding that frame,
 
-00:00:55.391 --> 00:00:57.920
-and the containing block is the screen again.
+00:00:56.729 --> 00:00:58.124
+and the containing block
 
-00:01:00.037 --> 00:01:02.146
+00:00:58.124 --> 00:00:59.286
+is the screen again.
+
+00:01:00.854 --> 00:01:02.944
 Open the help again, and it sits right
 
-00:01:02.146 --> 00:01:03.977
+00:01:02.944 --> 00:01:04.759
 where it should: beside its icon.
 
-00:01:05.971 --> 00:01:07.533
+00:01:06.729 --> 00:01:08.175
 It works the other way, too.
 
-00:01:07.533 --> 00:01:09.764
+00:01:08.175 --> 00:01:10.241
 This invite link spills out of its card,
 
-00:01:09.764 --> 00:01:10.991
+00:01:10.241 --> 00:01:11.377
 so pick the whole row.
 
-00:01:12.272 --> 00:01:14.012
+00:01:11.904 --> 00:01:13.644
 A picked element also carries
 
-00:01:14.012 --> 00:01:15.992
+00:01:13.644 --> 00:01:15.624
 its children, each with its size.
 
-00:01:17.322 --> 00:01:20.217
-One is flagged: the link overflows on the right.
+00:01:16.183 --> 00:01:17.193
+And one is flagged:
 
-00:01:20.770 --> 00:01:22.175
+00:01:17.193 --> 00:01:18.893
+the link overflows on the right.
+
+00:01:19.449 --> 00:01:20.854
 Claude lets the link shrink,
 
-00:01:22.175 --> 00:01:23.480
+00:01:20.854 --> 00:01:22.159
 and the row fits its card.
 
-00:01:24.537 --> 00:01:25.168
+00:01:23.217 --> 00:01:23.965
 agnt.
 
-00:01:25.418 --> 00:01:27.164
+00:01:24.215 --> 00:01:25.589
 Your AI sees what it's
 
-00:01:27.483 --> 00:01:28.300
+00:01:25.916 --> 00:01:26.733
 inside.
 

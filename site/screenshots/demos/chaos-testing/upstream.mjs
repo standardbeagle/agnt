@@ -32,8 +32,18 @@ function fitFilmZoom(file) {
     if (!css.includes(from)) throw new Error(`chaos-testing upstream: showcase styles.css no longer has "${from}"; update FIT`);
     css = css.replace(from, to);
   }
-  fs.writeFileSync(file, css);
+  fs.writeFileSync(file, css + NARROW);
 }
+// With the terminal lane open the page is ~850 CSS px wide, where four tiles
+// beside two fixed columns clip their own numbers.
+const NARROW = `
+@media (max-width: 1100px) {
+  .brand-sub, .avatar { display: none; }
+  .pin { font-size: 12px; padding: 2px 4px; }
+  .shell { grid-template-columns: 150px minmax(0, 1fr) 250px; gap: 16px; padding: 16px; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+`;
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   resetApp();

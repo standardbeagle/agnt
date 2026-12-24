@@ -1,0 +1,170 @@
+{
+  "name": "component-states",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "capture": {
+    "scale": 2,
+    "slow": 1.6
+  },
+  "output": {
+    "width": 2560,
+    "height": 1440
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "env": {
+    "PROXY_ID": "kiln",
+    "PROXY_URL": "http://127.0.0.1:18231/",
+    "UPSTREAM_PORT": 8394
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8394/",
+    "agntConfig": true,
+    "reconcileMs": 60000
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "app",
+      "type": "browser",
+      "script": "./segments/app.mjs",
+      "endAt": "mark:app-end"
+    },
+    {
+      "id": "library",
+      "type": "browser",
+      "raw": true,
+      "contentFrame": "top",
+      "url": "http://127.0.0.1:18231/__agnt/design-library/",
+      "script": "./segments/library.mjs",
+      "endAt": "mark:tagline+0.08",
+      "keep": [
+        [
+          "mark:lib-start",
+          "mark:fix-a+0.8"
+        ],
+        [
+          "mark:fix-b-0.2",
+          "end"
+        ]
+      ]
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "dissolve": false,
+      "title": "Give your AI eyes.",
+      "chip": "Every state · from your CSS",
+      "sub": "Ask Claude: “Check every state of our components.”",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      },
+      "drift": true,
+      "large": true
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n1",
+        "text": "Your AI built this whole component library in an afternoon. Looks great. <#0.2#> Now watch Export."
+      },
+      {
+        "id": "n2",
+        "text": "Gone. <#0.3#> Here's the thing: nobody checks every hover, every focus ring, every disabled state. Not you, and not your AI. It wrote the CSS. It never saw it run."
+      },
+      {
+        "id": "n3",
+        "text": "agnt closes that gap. It gives your coding assistant an augmented view of the browser, so Claude can go and look, state by state."
+      },
+      {
+        "id": "n3b",
+        "text": "Three pages. 137 states. Three findings. <#0.3#> Not bad, for a library that looked finished.",
+        "minimax": {
+          "emotion": "happy"
+        }
+      },
+      {
+        "id": "n4",
+        "text": "It reads the states straight from your CSS, and renders them in an isolated, throwaway browser. No clicking, no guessing."
+      },
+      {
+        "id": "n5",
+        "text": "Take the button. Seven variants down, six core states across, and every cell is a real render."
+      },
+      {
+        "id": "n6a",
+        "text": "First, that hover, and Filter has it too. A contrast of 1.8 to 1, when the minimum is 4.5. That's not subtle."
+      },
+      {
+        "id": "n6b",
+        "text": "Second, and honestly worse: keyboard focus. On all seven variants, nothing changes. Use a keyboard, and you're lost."
+      },
+      {
+        "id": "n6c",
+        "text": "The third isn't a bug. It's a question. This hover rule needs a link button inside a card, and none was tested there. Dead code, or a missing test? <#0.2#> Your call.",
+        "minimax": {
+          "emotion": "calm"
+        }
+      },
+      {
+        "id": "n7a",
+        "text": "Every finding names its source line, so Claude goes straight there: darker hover text, and a real focus ring."
+      },
+      {
+        "id": "n7b",
+        "text": "Then it rechecks just those two."
+      },
+      {
+        "id": "n8a",
+        "text": "Seconds later, both are resolved. The question stays with you.",
+        "minimax": {
+          "emotion": "happy"
+        }
+      },
+      {
+        "id": "n8",
+        "text": "Hover contrast, from 1.8 to 14.3. And keyboard focus finally has its ring.",
+        "minimax": {
+          "emotion": "happy"
+        }
+      },
+      {
+        "id": "n9a",
+        "text": "agnt. <#0.15#> Give your AI..."
+      },
+      {
+        "id": "n9",
+        "at": "card-outro+0.05",
+        "text": "eyes.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  },
+  "lint": {
+    "strict": true,
+    "maxOutro": 5
+  }
+}

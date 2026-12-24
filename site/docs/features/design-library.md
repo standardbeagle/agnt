@@ -1,145 +1,185 @@
 ---
 sidebar_position: 5
 title: Design library
-description: Crawl your running app and get the design system it actually uses — colours, type, spacing, components with screenshots — plus every off-system value and where it is, and a DESIGN.md your AI assistant can follow.
+description: Inspect colors, typography, spacing and component states in your running app. Review likely drift and export reusable guidance to DESIGN.md.
 ---
 
 # Design library
 
-An app built over months, by several people and several AI sessions, drifts:
-a button blue that is almost the brand blue, 15px of padding next to 16px, a
-card radius one pixel off. Nobody can see that by looking at one page, and a
-Figma file only says what the app was meant to be.
+A button might use the right brand color at rest and become hard to read
+on hover. The design library shows the styles Chrome observed, where the app
+uses them and how they change under interaction. It can also write a
+`DESIGN.md` for your AI assistant.
 
-The design library reads what the app **actually renders**. agnt crawls your
-running app through its proxy in headless Chrome, reads every page the way the
-browser computed it, and builds one library across all of them:
+## Build the library
 
-- **Observed values** include every colour by role (text, background, border), font family,
-  text style (family, size, line height and weight together), spacing value,
-  radius and shadow, with how often and on which pages it is used. Names come
-  from your own CSS custom properties where one holds the value (`--brand`
-  names `#2563eb` "brand").
-- **Components:** repeated pieces of UI grouped into families by structure
-  (buttons, inputs, cards, badges, tables, navigation), each with its variants
-  (primary, ghost), a screenshot of each variant as it rendered, its padding,
-  radius and font, and its text contrast against WCAG AA.
-- **Off-system values:** the drift. A value that is a near-twin of one the site
-  uses far more often, such as `#2463eb` beside your `--brand` `#2563eb`, each
-  with the page and selector that use it, a fix that names your own custom
-  property, and a confidence: `high` when no one could see the difference,
-  `review` when a person should confirm it. Values your CSS declares as custom
-  properties are never called drift.
+Run the app behind an agnt proxy. Install Chrome or Chromium on the daemon
+host. Use `agnt license status` to check your Pro licence for component
+extraction and whole-site crawling.
 
-Use `agnt license status` to check your Pro licence for component extraction
-and whole-site crawling. Install Chrome or Chromium on the daemon host.
+Use a development app with disposable data. Chrome starts signed out in a
+fresh profile. The crawler skips links that look state-changing and guards
+page loads. Same-origin GET handlers and WebSockets can still change server
+data. For login-only screens, use a local fixture with the relevant UI.
 
-## Build it
+Ask your assistant to build the design library, or use these calls.
 
-With your dev server running behind an agnt proxy, ask your AI assistant:
-
-> Build the design library for this app.
-
-It calls `design_library {action: "crawl"}`. The crawl starts at `/`, follows
-the app's own links, and reads one page per route: `/orders/17` stands for
-every order page. It skips links that look state-changing (sign out, delete,
-add to cart, unsubscribe, and links marked `data-method`, `data-turbo-method`,
-htmx write methods or `download`). The browser blocks page loads and
-redirects that would reach those paths or leave your app’s origin. The
-crawler excludes error pages and stops at 40 pages unless you ask for
-more (up to 200). A 20-page inventory takes about a minute. Checking
-component states takes longer.
-
-## Look at it
-
-The library is a page on your proxy:
-
-```
-http://localhost:<proxy port>/__agnt/design-library/
+```text
+design_library {action: "crawl"}
+design_library {action: "status"}
 ```
 
-`design_library {action: "status"}` gives the exact address. It shows an
-overview, colour swatches, type specimens, observed spacing, radii and
-shadows, every component with screenshots of its variants, the off-system
-values with where they are, and the pages it read.
+The crawl starts at `/` and follows links up to four hops by default.
+It reads one page per route, so one order can represent `/orders/:id`.
+The default limit is 40 pages and the maximum is 200. Open the URL in
+`view` on a trusted browser, usually
+`http://localhost:<proxy port>/__agnt/design-library/`.
 
-## Use it
+## Read the inventory
 
-Your AI assistant reads the same library as JSON:
+- **Observed values** include colors by role, text styles, spacing, radii
+  and shadows. Where possible the library uses your CSS variable names.
+- **Components** group similar structures into families. Each variant has
+  a distinct base appearance. Check the example selectors, computed styles
+  and available previews. A crawl saves previews of up to **16 new variants
+  per page and 160 overall**. It samples hover and focus on up to 24
+  controls per page.
+- **Off-system values** flag likely drift. A reference usually needs at
+  least three uses and three times the candidate's frequency. Color
+  comparisons require the same role and a CIEDE2000 distance of at most
+  2.0. Near-duplicate spacing needs a reference used at least ten times
+  as often. Values declared as custom properties are protected. Inspect
+  confidence, example selectors and the proposed fix before editing.
 
-```
+```text
 design_library {action: "summary", section: "outliers"}
-design_library {action: "summary", section: "components", name: "btn-primary"}
+design_library {action: "summary", section: "components", name: "button"}
 ```
-
-Ask it to fix the drift ("make the off-system values use the system ones") or
-to build something new from what exists ("add a settings page using our
-components and tokens").
 
 ## Check component states
 
+Opt into isolated renders on a crawl. For a shorter first pass, add
+`start: ["/settings"], max_pages: 1` to inspect a single route. The
+`family` filter on `states` selects results after rendering.
+
 ```text
-design_library {action: "crawl", states: true, wait_seconds: 600, timeout_seconds: 900}
-design_library {action: "status"}
+design_library {action: "crawl", states: true}
 design_library {action: "states", family: "button"}
 ```
 
-State checks can exceed the default 120-second wait. Allow enough time or
-poll status until the crawl stops. Open **Components → Matrix** to see
-which core states were checked on real variants. Open **How we counted**
-for possible states. These include synthetic combinations of modifiers,
-interactions and media that may never occur together.
+The tool waits 300 seconds by default. Set `wait_seconds: 0` to return
+immediately. If the crawl is still running, check `status` until it
+finishes, then review `crawl.error` and `gaps`.
 
-For mutually exclusive BEM modifiers, Matrix and `exclusive_suggestions`
-can suggest lines like `exclusive "btn--sm" "btn--lg"`. Verify the classes
-cannot coexist before adding a line to `design-library` in `.agnt.kdl`.
-Review the file, run `agnt allow` and crawl again to exclude impossible
-combinations.
+### How state checks run
 
-After a fix, call `design_library {action: "recheck", finding: ["id1", "id2"]}`
-with the IDs from your findings. The `recheck` block describes the checks
-repeated. `family_findings` lists remaining issues in those families.
+State checks are opt-in. Pages load through the guarded, signed-out browser
+and can reach your app. The captured examples then render in a disposable
+browser with no network access.
+
+| Before you start | |
+|---|---|
+| Time | One to three seconds a check, plus page loads. A 3-page sample app with 125 checks took 2 min 34 s on a lightly loaded 32-core machine and almost 6 minutes on a busy 12-core one. |
+| Budget | 64 checks a component and 600 a crawl. Every variant's core states run first. |
+| Previews | `no_shots: true` saves no new previews, and a crawl also deletes the stored ones. |
+| Login | Pages load signed out. Add a development-only route with fake data for screens behind a login. |
+
+See [budgets, timeouts and `no_shots`](https://github.com/standardbeagle/agnt/blob/main/docs/mcp-tools.md#budgets-timeouts-and-no_shots)
+for the details.
+
+In **Components → Matrix**, every cell says its result: the text contrast,
+the finding, `Exempt` for an inactive control, or why there is no measurement.
+The core checks cover rest, hover, keyboard focus, disabled states and forced
+colors. An **isolated** result (`pure` in JSON) can still reveal a failure.
+**Evidence** pairs base and state for each finding, with the CSS behind it. **Compare** crosses two
+conditions on one example. **Transitions** shows what changed between
+measured pairs, including normal against forced colors.
+
+The page inventory can be complete while synthetic combinations remain
+untested. The model multiplies real examples by modifier, interaction and
+media choices after exclusions. Some combinations may never occur.
+Removing a CSS condition can shrink the model while leaving the number of
+checks unchanged. Expand the line that counts synthetic combinations not
+tested to see which ones were left out and why.
+
+### Findings catalogue
+
+High findings flag possible accessibility failures. Review findings need
+context. The `contract` field describes the evidence for each claim.
+
+| Finding | Severity | What to investigate |
+|---|---|---|
+| `contrast` | High | Text passes at rest but falls below 4.50:1, or 3.00:1 for large text, in the checked state. |
+| `no_visible_focus` | High | A Tab-reachable control shows no detected keyboard indicator. Check scripted or distant indicators. |
+| `forced_colours` | High | A visible focus difference disappears in emulated forced colors. |
+| `target_size` | Review | An interactive target is smaller than 24 CSS pixels on either axis. Check spacing and inline exceptions. |
+| `disabled_looks_enabled` | Review | The disabled and enabled controls look alike in the measured styles and pixels. |
+| `no_match` | Review | The rule was not tested in its context. Tested examples lack the same ancestor, sibling or container, so none of them matched the rule. It may be dead CSS or a missing example. First decide whether the selector should apply. |
+| `rule_no_effect` | Review | Matching a rule produced no measured change across the tested pairs. |
+| `declaration_no_effect` | Review | Removing a declaration produced no measured change. Check descendants and effects outside the preview. |
+| `off_system` | Review | A state introduces a value close to a system token. |
+| `not_in_model` | Review | An exhaustive model binding excludes a rule's conditions. Requires a model. |
+
+Each finding cites the CSS your app serves. When the build adds a source map,
+it also names the file and line to edit, relative to the project root. agnt
+shows a line only when the served CSS, the map and the file on disk agree.
+Otherwise it says why: no map, a stale or wrong map, or a missing or ambiguous
+file. See [source locations](https://github.com/standardbeagle/agnt/blob/main/docs/mcp-tools.md#source-locations).
+
+### Project defaults
+
+In `.agnt.kdl`, enable rendering by default and declare only classes that
+can never coexist. For example, a button might support just one size.
+
+```kdl
+design-library {
+    render-states true
+    exclusive "btn--sm" "btn--lg"
+}
+```
+
+Review the file, run `agnt allow` and crawl again. An explicit `states`
+boolean on a crawl overrides `render-states`. Each `exclusive` group needs
+at least two distinct names. Groups cannot overlap. Matrix and
+`exclusive_suggestions` offer candidates based on naming alone.
+
+### Verify a fix
+
+```text
+design_library {action: "recheck", family: "button"}
+design_library {action: "states", family: "button"}
+```
+
+To narrow verification, replace `family` with `finding` and a finding ID or
+list of IDs. The completed `recheck` reports the requested checks and their
+baselines. `verification.summary` says in one sentence what was resolved
+and what is still open in the family. `open_findings_remaining` counts the
+backlog across the selected families. A recheck can
+resolve contrast, focus (normal and forced colors), target size, disabled
+appearance and selector matches. Crawl again to review the other kinds.
 
 ## Export DESIGN.md
 
-```
-design_library {action: "export"}
-```
+`design_library {action: "export"}` writes a project-root
+[DESIGN.md](https://github.com/google-labs-code/design.md). YAML records
+reusable tokens and component variants. The guidance explains single-use
+variants, suspected drift and other omissions. A suggested scale needs
+three repeated steps on a detected grid, with at least 85% of uses above
+2px aligned to 4px. When a state graph is available, check the coverage
+table and finding guidance. The appendix holds evidence IDs.
 
-This writes `DESIGN.md` at the project root in the
-[DESIGN.md format](https://github.com/google-labs-code/design.md): the tokens
-as YAML (only system values; components reference them, such as
-`{colors.brand}`), then sections for colours, typography, layout, shapes,
-components, and a Do's and Don'ts list of the off-system values.
-Spacing and radii are observations. A suggested scale requires a detected
-grid with at least three repeated steps. For state checks, the graph ID
-and crawl time identify the snapshot behind the findings. The Components
-section explains why any family was left out of the YAML.
+agnt protects a hand-written `DESIGN.md` unless you pass `overwrite: true`.
 
-In design mode, agnt tells your AI assistant to follow `DESIGN.md` when
-it proposes alternatives. agnt never replaces a `DESIGN.md` it did not
-write unless you pass `overwrite: true`.
+## Limits and retention
 
-## Limits
-
-- One viewport, 1280×800. Mobile layouts are not read yet.
-- Query strings are dropped, so a state reached only through a query
-  (`?tab=billing`) is not visited.
-- The crawl starts signed out: pages behind sign-in are not read.
-- A page whose content never stops changing is read after 5 seconds and marked
-  as still changing.
-- Each page reads at most 15,000 elements, keeps its 80 most used component
-  variants and follows 1,000 links.
-
-Whenever a limit cuts something out, the library says so: the page shows a
-"Partial library" banner listing what is missing ("the crawl stopped at its
-page limit", "37 routes found but not visited", "/pricing: read 15,000 of
-23,410 elements"), the AI assistant gets the same list with every answer,
-and the exported DESIGN.md is marked partial. A library is called complete
-only when the crawl read every route it found, in full.
-
-The library is stored in `.agnt/design-library/` (git-ignored). It keeps
-selectors, paths (without query strings) and page titles from your app, and
-screenshots of components, which show whatever the page rendered. Crawl with
-`no_shots: true` to keep no images. A crawl that finishes drops pages your app
-no longer links to.
+- The viewport is 1280×800. Query strings are dropped. Screens that need
+  sign-in, a query parameter or an in-app action may be absent.
+- After five seconds a changing page is read and marked as still changing.
+  Each page is limited to 15,000 elements, 80 component variants and
+  1,000 links. A reading over 512 KB is refused.
+- Check the partial-library banner and `gaps`. Failed and unvisited routes
+  can retain earlier readings. A full crawl from `/` prunes unreachable
+  routes when the inventory allows it.
+- The git-ignored `.agnt/design-library/` directory can contain page titles,
+  paths, selectors, labels, declarations and screenshots. A crawl
+  with `no_shots: true` removes stored screenshots and saves no new ones.

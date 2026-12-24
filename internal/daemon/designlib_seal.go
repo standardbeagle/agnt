@@ -416,6 +416,15 @@ func (g *crawlGuard) refuseConnection(id cdp.BrowserContextID) bool {
 func (g *renderSeals) retire(ctx context.Context, id cdp.BrowserContextID) error {
 	done := make(chan struct{})
 	if err := g.sendGuard("", "Browser.getVersion", struct{}{}, nil, func() error {
+		// Chrome 148 can dispose of a context without reporting that its
+		// service worker detached. Disposal is confirmed, so no session of
+		// this context is live: drop what is left of them.
+		g.sessions.Range(func(session, v any) bool {
+			if v.(*renderTarget).id == id {
+				g.detach(session.(string))
+			}
+			return true
+		})
 		g.sealed.Delete(id)
 		g.rendering.Delete(id)
 		close(done)

@@ -6,6 +6,10 @@ import net from 'node:net';
 export const defaultSocketPath = () =>
   process.env.AGNT_SOCKET || `/tmp/devtool-mcp-${process.getuid()}/devtool-mcp.sock`;
 
+// The daemon sends a STATUS frame every few seconds while a slow request (a
+// tunnel starting) still runs. It never completes the request.
+export const isProgress = (reply) => reply.startsWith('STATUS');
+
 // Protocol data framing (FormatCommand): VERB SUBVERB ARGS -- <b64len>\n<base64>;;
 const frame = (line, data) => {
   let out = line;
@@ -23,10 +27,15 @@ const request = (line, socketPath = defaultSocketPath(), timeoutMs = 10000, data
   conn.on('connect', () => conn.write(frame(line, data)));
   conn.on('data', (d) => {
     buf += d.toString();
-    if (buf.includes(';;')) {
+    let i;
+    while ((i = buf.indexOf(';;')) >= 0) {
+      const reply = buf.slice(0, i).trim();
+      buf = buf.slice(i + 2);
+      if (isProgress(reply)) continue;
       clearTimeout(timer);
       conn.end();
-      resolve(buf.split(';;')[0].trim());
+      resolve(reply);
+      return;
     }
   });
   conn.on('error', (e) => { clearTimeout(timer); reject(new Error(`daemon socket ${socketPath}: ${e.message}`)); });

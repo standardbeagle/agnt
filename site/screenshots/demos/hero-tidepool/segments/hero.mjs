@@ -17,6 +17,7 @@
 import path from 'node:path';
 import {APP, applyStage, resetWorkCopy} from '../upstream.mjs';
 import {cards, clearCards, execJSON, incidentsRead, lines, proxylog, reload, swallowDetect, waitFor} from './agnt.mjs';
+import {fitWords} from '../../../engine/lib/util.mjs';
 
 const LANE = 640;
 const TITLE = 'Claude · via agnt';
@@ -62,7 +63,7 @@ export default async function run(d) {
     await d.push('.cashflow', {scale: 1.15, ms: 3200}); // slow drift: never a still frame
     await vo0;
     const vo1 = d.say('n1', {wait: false});
-    const push = d.push('.cf-net', {scale: 2.1, ms: 2500});
+    const push = d.push('#cf-net', {scale: 2.1, ms: 2500});
     await d.sleep(1500);
     await d.label('#cf-net', 'saved this year?', {tone: 'bad'});
     await push;
@@ -80,26 +81,26 @@ export default async function run(d) {
     // ── BEAT 1: the real 500, from agnt's incident inbox ──
     const vo2 = d.say('n2', {wait: false});
     // Name the product on screen as the voice does, for viewers with no context.
-    await d.badge('agnt', 'wraps your AI coding tools · live browser + build output', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
+    await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
     const c500 = await waitFor(async () => (await cards(d)).find((c) => /500/.test(c.title + ' ' + c.detail) && !c.fixed), 9000);
     if (!c500) throw new Error('no http 500 card after the real fault: ' + JSON.stringify(await cards(d)));
     await d.sleep(2600);
     await d.lane(LANE, {ms: 750});
-    await fresh({t: 'user', s: 'why does cash flow say $0.00?'}, call('get_incidents {}'));
+    await fresh({t: 'user', s: 'why does cash flow say $0.00?'}, call('read agnt’s alerts'));
     let inc = [];
     await waitFor(async () => { inc = inc.concat(await incidentsRead(sess.code)); return inc.find((x) => x.source === 'http_5xx'); }, 6000, 400);
     const h5 = inc.find((x) => x.source === 'http_5xx');
     if (!h5 || !/cashflow/.test(h5.summary)) throw new Error('no http_5xx for /api/cashflow in the inbox: ' + JSON.stringify(inc).slice(0, 400));
     const [head, body] = h5.summary.split('\n');
-    await show({t: 'err', s: 'http_5xx · ' + head.replace(/^http_5xx\s*·?\s*/, '').slice(0, 60)});
-    if (body) await show({t: 'note', s: '  ' + body.slice(0, 80)});
+    await show({t: 'err', s: 'http_5xx · ' + fitWords(head.replace(/^http_5xx\s*·?\s*/, ''), 60)});
+    if (body) await show({t: 'note', s: '  ' + fitWords(body, 80)});
     await show({t: 'note', s: 'the page showed $0.00, no error'});
     await vo2;
 
     // ── BEAT 2: reproduce with chaos → swallowed → fix → verified ──
     const vo3 = d.say('n3', {wait: false});
-    await show({t: 'note', s: ''}, call('proxy {action:"chaos", chaos_operation:'), {t: 'out', s: '  "add_rule", type:"http_error",'},
-      {t: 'out', s: '  url_pattern:"/api/cashflow", error_codes:[500]}'});
+    await show({t: 'note', s: ''}, call('break the server on purpose'), {t: 'out', s: 'every call fails: 500'},
+      {t: 'out', s: 'on /api/cashflow'});
     await chaos('ADD-RULE', {chaos_rule: {id: 'fail-cashflow', type: 'http_error', enabled: true, url_pattern: '/api/cashflow',
       error_codes: [500], error_message: 'chaos: injected failure', probability: 1.0}});
     await chaos('ENABLE');
@@ -110,8 +111,8 @@ export default async function run(d) {
     let sw = [];
     await waitFor(async () => { sw = sw.concat((await incidentsRead(sess.code)).filter((x) => x.source === 'chaos_swallowed_error')); return sw.length; }, 6000, 400);
     if (!sw.length) throw new Error('no chaos_swallowed_error in the inbox');
-    await show(call('get_incidents {}'), {t: 'err', s: 'chaos_swallowed_error'},
-      {t: 'note', s: '  ' + sw[0].summary.split('\n')[0].replace(/^chaos injected /, 'injected ').slice(0, 90)});
+    await show(call('read agnt’s alerts'), {t: 'err', s: 'the page hid the error'},
+      {t: 'note', s: '  ' + sw[0].summary.split('\n')[0].replace(/^chaos injected /, 'injected ').replace(/ — possible.*$/, '')});
     await d.score('Swallowed errors  {n}', sw.length, {tone: 'bad'});
     await vo3;
 
@@ -123,7 +124,7 @@ export default async function run(d) {
       {t: 'err', s: '- data = {months: []}; // TODO'}, {t: 'ok', s: '+ console.error(…); show "Try again"'});
     await reload(d, () => !!document.querySelector('#cf-error'));
     const tR = Date.now();
-    await d.label('#cf-error', 'says it failed · Try again', {tone: 'good'});
+    await d.label('#cf-net', 'says it failed', {tone: 'good'});
     // Failures from before the reload can still close a 2s swallow window:
     // drain those, then judge only what the fixed page does.
     await waitFor(() => Date.now() - tR > 2600, 4000);
@@ -136,7 +137,7 @@ export default async function run(d) {
     const vo4b = d.say('n4b', {wait: false});
     const again = (await incidentsRead(sess.code)).filter((x) => x.source === 'chaos_swallowed_error').length;
     if (again) throw new Error(`narration says the page stopped swallowing; ${again} new swallowed`);
-    await show(call('get_incidents {}'), {t: 'ok', s: 'no new swallowed errors'});
+    await show(call('read agnt’s alerts'), {t: 'ok', s: 'no new swallowed errors'});
     await d.score('Swallowed errors  {n}', 0, {tone: 'good'});
     await vo4b;
 
@@ -145,10 +146,18 @@ export default async function run(d) {
     await d.clearLabels();
     await chaos('CLEAR');
     await fault(1);
-    await show({t: 'note', s: ''}, call('proxy {action:"chaos", chaos_operation:"clear"}'),
-      {t: 'note', s: 'backend: next /api/cashflow → real 500'}, call('proxy exec  location.reload()'));
+    await show({t: 'note', s: ''}, call('stop breaking the server'),
+      {t: 'note', s: 'backend: next /api/cashflow → real 500'}, call('reload the page'));
     await reload(d, () => /\$27,532/.test((document.querySelector('#cf-net') || {}).textContent || ''));
     await d.label('#cf-net', '500, then the retry: 200', {tone: 'good'});
+    // A success on the load that failed proves only that the fault went away:
+    // agnt says "succeeded on retry" and waits for a success on a new load.
+    const retried = await waitFor(async () => (await cards(d)).find((c) => c.fp === c500.fp && (c.kind === 'retried' || c.fixed)), 25000);
+    if (!retried || retried.fixed) throw new Error('the retry alone should leave the 500 card unverified: ' + JSON.stringify(retried));
+    await show({t: 'note', s: 'agnt: succeeded on retry · no change observed'}, call('reload the page'));
+    await d.clearLabels();
+    await reload(d, () => /\$27,532/.test((document.querySelector('#cf-net') || {}).textContent || ''));
+    await d.label('#cf-net', 'fresh load: 200', {tone: 'good'});
     const tF = Date.now();
     const fixed = await waitFor(async () => (await cards(d)).find((c) => c.fp === c500.fp && c.fixed), 25000);
     console.log('  http card verified after', Date.now() - tF, 'ms');
@@ -161,7 +170,7 @@ export default async function run(d) {
     // ── BEAT 4: design audit, then the tide restyle ──
     await clearCards(d);            // the incident receipts have had their moment
     const vo6 = d.say('n6', {wait: false});
-    await fresh(call('proxy {action:"exec", code:'), {t: 'out', s: '  "__devtool.audit.auditDesign()"}'});
+    await fresh(call('audit the design'));
     const A0 = await audit(d);
     // The scoring curve is the product's to tune: the narration names no grade,
     // only that the audit finds problems here and that the grade climbs.
@@ -180,7 +189,7 @@ export default async function run(d) {
     await d.sleep(700);
     const A1 = await audit(d);
     if (!(A1.score >= A0.score + 15) || !/[AB]/.test(A1.grade)) throw new Error(`narration says the grade climbs; audit ${A0.grade} ${A0.score} → ${A1.grade} ${A1.score}`);
-    await show(call('reload · auditDesign()'), {t: 'ok', s: `grade ${A0.grade} → ${A1.grade} · ${A0.score} → ${A1.score}/100`});
+    await show(call('audit the design again'), {t: 'ok', s: `grade ${A0.grade} → ${A1.grade} · ${A0.score} → ${A1.score}/100`});
     await d.score('Design  {n}/100', A1.score, {tone: 'good'});
     await vo7;
 
@@ -227,13 +236,13 @@ export default async function run(d) {
     await d.page.evaluate(() => window.__devtool.indicator.togglePanel(false));
     await d.hideCursor();
     await d.lane(LANE, {ms: 700});
-    await fresh(call('proxylog {types:["panel_message"]}'));
+    await fresh(call('read your message'));
     const pm = await waitFor(async () => (await proxylog(d, {types: ['panel_message'], limit: 5})).map((e) => e.panel_message).filter(Boolean).pop(), 6000, 300);
     if (!pm) throw new Error('panel message never reached the proxy log');
     const att = (pm.attachments || []).find((a) => a.type === 'sketch');
     if (!att) throw new Error('panel message carries no sketch: ' + JSON.stringify(pm).slice(0, 300));
-    await show({t: 'user', s: pm.message.split('\n')[0]}, {t: 'out', s: '  + ' + String(att.summary || 'sketch').toLowerCase().slice(0, 60)});
-    await show(call('proxy exec  __devtool.sketch.toJSON()'));
+    await show({t: 'user', s: pm.message.split('\n')[0]}, {t: 'out', s: '  + ' + fitWords(String(att.summary || 'sketch').toLowerCase(), 60)});
+    await show(call('read your sketch'));
     const shapes = await execJSON(d, `(function(){return window.__devtool.sketch.toJSON().elements.filter(function(e){return e.type==='ellipse'}).map(function(e){var x=Math.min(e.x,e.x+e.width),y=Math.min(e.y,e.y+e.height),w=Math.abs(e.width),h=Math.abs(e.height);var el=document.elementFromPoint(x+w/2-scrollX,y+h/2-scrollY);var c=el&&el.closest('[id]');return {x:Math.round(x),y:Math.round(y),w:Math.round(w),h:Math.round(h),hit:c?'#'+c.id:''}})})()`).catch(() => null);
     const ellipses = shapes || [];
     if (ellipses.length !== 3) throw new Error('narration says three circles; sketch has ' + ellipses.length + ' ellipses');
@@ -251,9 +260,11 @@ export default async function run(d) {
     await d.unhud();
     await d.lane(0, {ms: 500});
     await d.sleep(900);
-    await d.compare(sketchShot, null, {labels: ['YOUR SKETCH', 'WHAT CLAUDE BUILT'], subject: '#goals', pad: 40});
+    await d.compare(sketchShot, null, {labels: ['Your sketch', 'What Claude built'], subject: '#goals', pad: 40});
     await vo10;
     await d.sleep(600);
+    // agnt's own compare bar has had its beat: dismiss it, as its close button does.
+    await cf.evaluate(() => window.__devtool_sketch.hideCompare());
     await d.uncompare();
 
     // ── REVEAL: full frame, $0.00 bank portal → the ocean dashboard ──
@@ -261,7 +272,7 @@ export default async function run(d) {
     await cf.evaluate(() => window.scrollTo({top: 0}));
     await d.sleep(900);
     const vo11 = d.say('n11', {wait: false});
-    await d.wipe(d.prep.before, {labels: [`BEFORE · $0.00 · design ${A0.grade}`, `AFTER · $27,532 · design ${A1.grade} · verified`],
+    await d.wipe(d.prep.before, {labels: [`BEFORE · $0.00 · design grade ${A0.grade}`, `AFTER · $27,532 · design grade ${A1.grade} · verified`],
       ms: 2200, to: 0.5});
     await d.sleep(1500);
     await d.wipe(null, {ms: 1300, from: 0.5, to: 1});

@@ -59,8 +59,8 @@ export const FIXES = [
         'const {createElement: h, useState, useEffect, useCallback, memo, Fragment} = React;'],
       ['app.js', '  function OrderRow({order, onSelect, selected}) {', '  const OrderRow = memo(function OrderRow({order, onSelect, selected}) {'],
       ['app.js', "onClick: onSelect},", 'onClick: () => onSelect(order.id)},'],
-      ['app.js', `'Open →')));
-  }`, `'Open →')));
+      ['app.js', `'Open')));
+  }`, `'Open')));
   });`],
       ['app.js', `  function OrdersPage() {`, `  // The "updated" stamp ticks once a second, in its own component.
   function UpdatedAgo() {

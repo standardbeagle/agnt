@@ -86,7 +86,7 @@ export default async function run(d) {
 
     // agnt, named in plain words, then its chaos mode breaks the network.
     const vo1 = d.say('n1', {wait: false});
-    await d.badge('agnt', 'wraps your AI coding tools · gives them your live browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
+    await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
     await d.sleep(3000);
     await st.chaos('ADD-RULE', {chaos_rule: RULE});
     await st.chaos('ENABLE');
@@ -158,7 +158,7 @@ export default async function run(d) {
       {t: 'ok', s: '+ console.error(`telemetry fetch failed …`)'},
       {t: 'ok', s: "+ setLink('stale'); retry in 1, 2, 4, 8 s"},
       {t: 'err', s: '- "updated" stamped on failure too'},
-      {t: 'call', s: 'proxy exec location.reload()'});
+      {t: 'call', s: 'reload the page'});
     await d.agentExec('location.reload()');
     await d.moveTo(760, 620, {ms: 400});
     await d.sleep(300);
@@ -223,6 +223,8 @@ export default async function run(d) {
     const vo8 = d.say('n8a', {wait: false, breathMs: 0});
     await d.unfocus({ms: 2400});
     await vo8;
+    d.mark('tagline');
+    await d.sleep(700);
   } finally {
     await st.chaos('CLEAR').catch(() => {});
     st.watch?.kill();

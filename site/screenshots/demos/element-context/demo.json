@@ -43,7 +43,7 @@
       "dur": 3,
       "kicker": "agnt · open source",
       "title": "Send the element, and where it sits.",
-      "chip": "3 levels up → found",
+      "chip": "Cause found · 3 levels up",
       "sub": "A picked element carries its parents and its children, with the cause marked.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
@@ -63,16 +63,16 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your AI coding assistant built this settings page. Click the help icon next to Recording retention, and the tooltip opens way over here."
+        "text": "Your AI coding assistant built this settings page. Click the help icon next to Recording retention, and the tooltip opens <#0.2#> way over here."
       },
       {
         "id": "n2",
         "beat": "open",
-        "text": "It should open right beside the icon. The code that places it measures the icon correctly, so the numbers look fine."
+        "text": "It should open right beside the icon. The maddening part? The code that places it measures the icon correctly, so the numbers look fine."
       },
       {
         "id": "n3",
-        "text": "agnt wraps your AI coding tools and gives them a live view of your browser. Pick the tooltip with agnt's element picker, and the attachment carries where it sits."
+        "text": "agnt wraps your AI coding tools and gives them an augmented view of the browser. Pick the tooltip with agnt's element picker, and the attachment carries where it sits."
       },
       {
         "id": "n4",
@@ -86,12 +86,15 @@
       },
       {
         "id": "n6",
-        "text": "The panel's slide-in animation holds its last frame forever: translate Y zero. It moves nothing, but it still counts as a transform. Claude stops it holding that frame, and the containing block is the screen again."
+        "text": "And it's a sneaky one. The panel's slide-in animation holds its last frame forever: translate Y zero. It moves nothing, but it still counts as a transform. Claude stops it holding that frame, and the containing block is the screen again."
       },
       {
         "id": "n7",
         "beat": "fixed",
-        "text": "Open the help again, and it sits right where it should: beside its icon."
+        "text": "Open the help again, and it sits right where it should: beside its icon.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "c1",
@@ -105,11 +108,14 @@
       {
         "id": "c3",
         "beat": "flag",
-        "text": "One is flagged: the link overflows on the right."
+        "text": "And one is flagged: the link overflows on the right."
       },
       {
         "id": "c4",
-        "text": "Claude lets the link shrink, and the row fits its card."
+        "text": "Claude lets the link shrink, and the row fits its card.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n8a",

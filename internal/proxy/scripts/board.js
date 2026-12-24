@@ -635,6 +635,8 @@
     '.agb th, .agb td { text-align: left; padding: 6px 8px; }',
     '.agb .s-x { position: absolute; inset: 0; width: 100%; height: 100%; }',
     '.agb .s-caption { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; height: 100%; }',
+    // height: 100% resolves to nothing under a min-height, so the caption sat at the top.
+    '.agb [data-k="image"] > .s-caption, .agb .s-image > .s-caption, .agb .s-video > .s-caption, .agb .s-map > .s-caption, .agb .s-chart > .s-caption { position: absolute; inset: 0; }',
     '.agb img.s-img { display: block; width: 100%; height: auto; max-width: 100%; object-fit: cover; }'
   ].join('\n');
 
@@ -1528,9 +1530,11 @@
     '.stage.pan-ready, .stage.pan-ready .frame * { cursor: grab !important; }',
     '.stage.playing .frame * { cursor: default !important; }',
     '.stage.playing .frame [data-link], .stage.playing .frame [data-link] * { cursor: pointer !important; }',
-    '.stage:not(.playing) .frame [data-link] { outline: 1px dashed #7c3aed; outline-offset: 2px; }',
+    // Marks for links and component copies belong to the wireframe. Over a
+    // finished design, or in Play, they read as part of the page.
+    '.stage:not(.playing) .frame .agb.wf [data-link] { outline: 1px dashed #7c3aed; outline-offset: 2px; }',
+    '.stage:not(.playing) .frame .agb.wf .s-instance { outline: 1px dotted #a855f7; outline-offset: 1px; }',
     '.stage.playing .frame .sel, .stage.playing .frame .hover { outline: none !important; }',
-    '.frame .s-instance { outline: 1px dotted #a855f7; outline-offset: 1px; }',
     '.bar select.pages { max-width: 160px; padding: 4px; font: inherit; }',
     '.btn[aria-pressed="true"] { background: #7c3aed; color: #fff; border-color: #7c3aed; }',
     '.stage.panning, .stage.panning .frame * { cursor: grabbing !important; user-select: none; }',

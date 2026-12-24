@@ -43,9 +43,18 @@
       "type": "browser",
       "script": "./segments/builder.mjs",
       "keep": [
-        ["start", "mark:rec-a"],
-        ["mark:rec-b", "mark:asm-a"],
-        ["mark:asm-b", "end"]
+        [
+          "start",
+          "mark:rec-a"
+        ],
+        [
+          "mark:rec-b",
+          "mark:asm-a"
+        ],
+        [
+          "mark:asm-b",
+          "end"
+        ]
       ],
       "endAt": "mark:tagline+0.3"
     },
@@ -55,7 +64,7 @@
       "dur": 3,
       "kicker": "agnt · open source",
       "title": "Your AI writes the demo.",
-      "chip": "lint clean",
+      "chip": "Pacing check · clean",
       "sub": "agnt records it through the real proxy, lints the pacing, and assembles a narrated video.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
@@ -75,12 +84,12 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your coding assistant just shipped a team filter for these release notes. Now the feature needs a demo video."
+        "text": "Your coding assistant just shipped a team filter for these release notes. Now somebody has to make the demo video. <#0.2#> Not you."
       },
       {
         "id": "n1",
         "beat": "spec",
-        "text": "agnt gives your AI a live browser, and a scripted demo engine. Claude writes the spec: a browser segment that drives this page, three narrated lines, and a closing card."
+        "text": "agnt gives your AI an augmented view of the browser, and a scripted demo engine. Claude writes the spec: a browser segment that drives this page, three narrated lines, and a closing card."
       },
       {
         "id": "n2",
@@ -90,7 +99,7 @@
       {
         "id": "n3",
         "beat": "lint",
-        "text": "Strict mode runs a pacing lint before anything ships. The closing card holds too long, with dead air at the end, so the render stops."
+        "text": "Strict mode runs a pacing lint before anything ships. And it's picky. The closing card holds too long, with dead air at the end, so the render stops."
       },
       {
         "id": "n4",
@@ -100,12 +109,18 @@
       {
         "id": "n4b",
         "beat": "clean",
-        "text": "This time, the lint is clean."
+        "text": "This time, the lint is clean.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n5",
         "beat": "play",
-        "text": "The finished video: narrated and captioned, from a spec your AI wrote."
+        "text": "The finished video: narrated and captioned, from a spec your AI wrote.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n5b",
