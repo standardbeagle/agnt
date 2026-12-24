@@ -6,11 +6,11 @@ description: Narrated demo videos of agnt finding and verifying real defects in 
 
 # Demos
 
-Each demo follows the same loop. Your AI coding assistant builds something
-that looks done. A real defect shows up only in a live browser or under a hard
-edge case. agnt finds it with a named check, the AI fixes it from structured
-evidence, and agnt runs the same check again to verify the fix on the real
-page. For the defects side by side, see [What agnt catches](/scenarios).
+Your AI says the page is done. Then you click something. Most of these films
+start there: agnt finds what's wrong in the live browser, your AI fixes it, and
+agnt checks the same page again. Others cover designing, sharing, testing and
+working on a remote machine. For the defects side by side, see
+[What agnt catches](/scenarios).
 
 Every film runs in a real browser against a running app, through agnt's proxy.
 The errors, audits and numbers on screen come from real runs against the sample
@@ -18,117 +18,131 @@ apps, and each page says what was scripted or prepared in advance.
 
 ## Start here
 
+New to agnt? Take the tour, or watch *Just run agnt* to see how you'd start it.
+
 | Demo | What it covers | Length |
 |------|----------------|--------|
-| [Meet agnt](./intro.md) | The tour: layout problems named and fixed, a crash that reports itself, a hidden outage, phone width, an element you point at, and the design audit from C to A | 1:45 |
-| [More than dev tools](./vs-browser-access.md) | One broken page given to a Playwright script, a page snapshot, dev tools and a screenshot, then to agnt, which names the cause | 1:36 |
-| [Stop being the messenger](./stop-being-the-messenger.md) | A click crashes the page and the error reaches Claude by itself, with file and line, before you could copy it | 0:51 |
-| [Point. Don't describe.](./point-dont-describe.md) | Pick the broken tile on the page instead of explaining which one it is; Claude gets that exact element | 0:50 |
-| [Done, says Claude. 14 layout problems, says agnt.](./readme-hero.md) | The README film: layout diagnostics on the live page find 14 problems with their causes, Claude fixes the source, agnt checks again and finds 0, and the same clicks work | 0:44 |
-| [Just run agnt](./zero-config.md) | In a standard npm project with no `.agnt.kdl`, one word starts your AI coding tool, `npm run dev` and a proxy; build, server and browser errors reach your AI as short messages that name the cause, and a Full Page Audit is sent from the panel | 1:22 |
-| [Set up a project with agnt init](./agnt-init.md) | Your AI writes a detailed `.agnt.kdl` for an API, a worker and a web page: start order, a hook, auto-restart and a proxy. Nothing runs until you run `agnt allow`, a later change waits for a new approval, and an edit in agnt's own editor applies live and restarts only what changed | 1:28 |
-| [From admin template to command centre](./hero-pulse-ops.md) | One continuous run on an ops console: layout diagnostics (including `content-spill`), chaos simulating an overloaded network, responsive mode, and the design audit from C to A, each fixed in the source and verified live | 2:09 |
-| [You saved $0](./hero-tidepool.md) | A finance dashboard hides a real 500 behind $0.00: incident inbox, chaos simulating a flaky network, a fix verified against the real backend, a design audit and a sketch-to-section | 1:43 |
+| [Meet agnt](./intro.md) | The tour: a crash that reports itself, a hidden outage, a broken phone layout, and a design that goes from C to A | 1:45 |
+| [More than dev tools](./vs-browser-access.md) | The Playwright test passes, yet the panel opens in the wrong place. Four usual checks don't explain it; agnt names the cause | 1:36 |
+| [Stop being the messenger](./stop-being-the-messenger.md) | A click crashes the page. Claude has the file and line in under a second, and you copied nothing | 0:51 |
+| [Point. Don't describe.](./point-dont-describe.md) | Explaining which tile is broken takes four tries. Pick it on the page, and one edit makes it fit | 0:50 |
+| [Done, says Claude. 14 layout problems, says agnt.](./readme-hero.md) | Nine map pins ignore every click. One check finds the invisible layer on top, plus 13 more problems; after the fix, none are left | 0:44 |
+| [Just run agnt](./zero-config.md) | In an npm project with a dev script, type `agnt`. Your AI tool and dev server start, and errors reach your AI with their cause | 1:22 |
+| [Set up a project with agnt init](./agnt-init.md) | An API, a worker and a web page must start in order. Your AI writes the setup; nothing runs until you approve it | 1:28 |
+| [From admin template to command centre](./hero-pulse-ops.md) | A power-grid dashboard hides an outage from its operators. One unbroken run fixes that, the layout, the phone view and the design | 2:09 |
+| [You saved $0](./hero-tidepool.md) | One failed request turns $27,532 of savings into $0.00. A retry looks like a fix; see why agnt isn't convinced yet | 1:43 |
 
 ## Debugging and errors
 
+Something is broken, and the page doesn't say why.
+
 | Demo | What it covers | Length |
 |------|----------------|--------|
-| [Three blind guesses vs one measured fix](./vhs-spiral.md) | "Join lobby" ignores clicks: three blind guesses each say "Fixed", then layout diagnostics find the invisible layer on top | 0:57 |
-| [Nothing happened](./nothing-happened.md) | A click does nothing and the report is two words: agnt's record of the click finds the invisible layer, the drawer transform behind it, and the crash it was hiding | 1:25 |
-| [Your AI can ask the page](./live-page-queries.md) | A person uses a checkout page and agnt's panel while your AI asks the live page what's open, what they did, what the network and console said, and how it's laid out: ten real queries find a message hidden by overflow: hidden, then fixed and checked clean | 1:25 |
-| [What's really on top](./page-structure.md) | A filter menu loses its last option under the next card: agnt's Page structure view tags every stacking context and containing block with its cause, and three problems go to none | 1:24 |
-| [Three levels up](./element-context.md) | A help tooltip opens far from its icon: the picked element goes to your AI with its parent chain, which names the panel three levels up as the trap. Then a row goes with its children, the overflowing one flagged | 1:29 |
-| [The bug that reports itself](./incident-inbox.md) | A vague "Something went wrong" reaches the incident inbox with file and line; one-line fix, and the same card rolls 500 → 201, Verified fixed | 0:55 |
-| [Any tool. Every browser error.](./any-tool-incidents.md) | A terminal coding tool with no MCP connection gets each browser error as its next input through `agnt incidents watch`: a shopper's paste crashes the search, the error arrives with file and line in under a second, the shell command inside it arrives as plain text and never runs, and the tool's fix holds on the same search | 1:01 |
-| [The build that broke quietly](./build-break.md) | A Vite build fails after an AI edit and the open page still shows the old build; agnt reads the build output, files it in the incident inbox with file and line, and the same card turns verified on the clean rebuild | 0:58 |
-| [It said LIVE.](./chaos-testing.md) | Chaos fails every telemetry call while the console says LIVE; agnt catches the swallowed error, the fix says RECONNECTING, then recovers | 1:00 |
-| [The defect is two pages in](./navigate-defect.md) | A disputed invoice: your AI drives the app to it, follows the extra $450 through the traffic log to the source, fixes one line and re-checks | 0:57 |
-| [Every page. Every API call.](./flow-history.md) | The flow recorder (Pro) records a click-through of an order desk and names an N+1, a duplicate profile fetch, a computable cart count and two render storms; Claude fixes them and the compare proves 18 API calls down to 4 | 1:26 |
-| [One wait, not four](./slow-loading.md) | A shift board loads four panels one loader at a time: agnt's API audit names a 4-request waterfall and its loading audit a 4-loader cascade; Claude starts the requests together behind one loader, and the same reload measures loaders on screen 3.0 s → 0.9 s | 0:57 |
-| [From bug report to e2e coverage](./debug-to-e2e.md) | One sentence in the panel → layout diagnostics → fix verified on the page → two Playwright tests that fail on the old code and pass on the fix | 1:06 |
+| [Three blind guesses vs one measured fix](./vhs-spiral.md) | "Join lobby" ignores every click. Without a browser, the AI says "Fixed" three times. With agnt, it finds what covers the button | 0:57 |
+| [Nothing happened](./nothing-happened.md) | The whole bug report is two words. Claude follows the recorded click to a covered button, and a second bug behind it | 1:25 |
+| [Your AI can ask the page](./live-page-queries.md) | A promo code fails and the shopper sees nothing. Claude questions the open page and finds the error message, cut off by its box | 1:25 |
+| [What's really on top](./page-structure.md) | A menu's last option hides under the next card, even at `z-index: 100`. See the layers, and why a bigger number won't help | 1:24 |
+| [Three levels up](./element-context.md) | A tooltip opens far from its icon, though its coordinates are right. Pick it, and agnt points to the panel that traps it | 1:29 |
+| [The bug that reports itself](./incident-inbox.md) | Leave an optional field blank and sign-up fails. Claude gets the real server error, fixes one line, and the same form goes through | 0:55 |
+| [Any tool. Every browser error.](./any-tool-incidents.md) | Your terminal AI tool can't see the browser. It still gets a search crash in under a second, and the shell command in it never runs | 1:01 |
+| [The build that broke quietly](./build-break.md) | Your AI's edit breaks the build, but the open page still looks fine. agnt sends your AI the build error, then confirms the fix | 0:58 |
+| [It said LIVE.](./chaos-testing.md) | A power-grid screen says LIVE over frozen data. agnt fails the network on purpose, and the fixed page admits it's reconnecting | 1:00 |
+| [The defect is two pages in](./navigate-defect.md) | An invoice is $450 too high. Your AI follows the total from the page to the code and finds a charge counted twice | 0:57 |
+| [Every page. Every API call.](./flow-history.md) | One trip through an order desk makes 18 API calls. agnt's flow recorder (Pro) shows the waste, and the same trip drops to 4 | 1:26 |
+| [One wait, not four](./slow-loading.md) | Four loaders appear one after another. Load everything together and the wait drops from 3.0 s to 0.9 s | 0:57 |
+| [From bug report to e2e coverage](./debug-to-e2e.md) | One sentence of bug report becomes a fix and two Playwright tests, which fail on the old code and pass on the new | 1:06 |
 
 ## Audits
 
-agnt's audits, each run on a page that looks finished. Claude fixes what
-it finds and the same audit measures the page again.
+Each audit runs on a page that looks finished. Claude works through the
+findings, and the same audit checks the page again.
 
 | Demo | What it covers | Length |
 |------|----------------|--------|
-| [Eight audits. One button.](./audit-full-page.md) | The Full Page Audit on a bike hire page, sent from the panel: the report names the area to fix first, and the same audit goes from C 71 to A 99 | 1:08 |
-| [Boxes with no names](./audit-accessibility.md) | A clinic's booking form: ten accessibility problems, each tied to its element, and a focus ring too faint to follow; F 16 to A 100 | 1:07 |
-| [A customer typed that button](./audit-security.md) | A customer types a button into an order note and the desk draws it; the audit names stored XSS and four more issues, F to A, and the same payload is stopped at the form, the API and on output | 1:28 |
-| [Great page. Called "Home".](./audit-seo.md) | A page with no description, link preview or main heading; Claude writes them from the page's own words, F 56 to A 100 | 1:09 |
-| [Fast for everyone, not just you](./audit-performance.md) | A bike shop on a slow connection: three scripts and four photos hold up the page, and the main picture goes from 4.8 s to 0.2 s | 1:06 |
-| [Looks the same. Easier to change.](./audit-code-health.md) | The DOM and CSS audits on a vet clinic's front desk: duplicate IDs, 320 rows at once and 1,304 inline styles, cleaned up without changing how the forms look | 1:17 |
-| [Find it before your customers do](./audit-text-and-widths.md) | The responsive and text checks on a ferry booking page: a timetable that won't fit a phone and German words that get cut off, then clean in both languages at three widths | 1:14 |
-| [When it's paused, let it rest](./audit-motion.md) | The animation audit on a paused player: two animations that never stop and two costly effects, F 39 to A 100 | 1:11 |
+| [Eight audits. One button.](./audit-full-page.md) | Is this bike hire page ready to launch? Eight checks say what to fix first, and the score goes from 71 to 99 | 1:08 |
+| [Boxes with no names](./audit-accessibility.md) | A screen reader can't name the fields on a clinic's booking form, and keyboard focus barely shows. Ten problems go to none | 1:07 |
+| [A customer typed that button](./audit-security.md) | A customer types a Refund button into a delivery note, and your order desk draws a real one. Claude shuts it out | 1:28 |
+| [Great page. Called "Home".](./audit-seo.md) | Share this event page and the link has no summary or picture. Claude fills in the missing tags, and the preview appears | 1:09 |
+| [Fast for everyone, not just you](./audit-performance.md) | Three scripts and oversized photos hold up the main picture. On the same slow connection, it goes from over four seconds to under one | 1:06 |
+| [Looks the same. Easier to change.](./audit-code-health.md) | Click a phone label and the cursor lands in the wrong form. Claude fixes the shared ID, plus over a thousand pasted-in styles | 1:17 |
+| [Find it before your customers do](./audit-text-and-widths.md) | A booking page is fine in English on a laptop. On a phone the timetable spills over; in German the words are cut off | 1:14 |
+| [When it's paused, let it rest](./audit-motion.md) | The player is paused, yet Chrome redoes its layout on every frame. Stop two endless animations and it's nearly idle | 1:11 |
 
 ## Responsive
 
+Fine on your screen, broken on someone else's. Drag the page narrower, or check the common widths in one go.
+
 | Demo | What it covers | Length |
 |------|----------------|--------|
-| [Drag until it breaks](./drag-resize.md) | One pull from 1440px to 375px: the page is really 1140px wide, six numbered causes, a live fix preview, then Recheck takes the spill to zero | 1:10 |
-| [Every width, measured live](./resize-components.md) | Check all widths on a game lobby: 5 of 6 break; three components named and their fixes previewed; after the edit, ten widths all fit | 1:08 |
+| [Drag until it breaks](./drag-resize.md) | Pull a game lobby down to phone width and 765px hangs off the side. Preview each fix, and Claude's edit takes the spill to zero | 1:10 |
+| [Every width, measured live](./resize-components.md) | "It's responsive," says your AI. 5 of 6 preset widths break. After the fix, agnt checks both sides of every new breakpoint | 1:08 |
 
 ## Design
 
+Plan a page, change the look, or adjust what's already there, in the browser.
+
 | Demo | What it covers | Length |
 |------|----------------|--------|
-| [Draw the plan. Get the page.](./wireframe-board.md) | A landing page that does not exist yet, laid out on the full-screen design board from a template, checked as a phone, a tablet and a desktop, then sent to Claude, which builds the same layout at all three widths | 1:15 |
-| [Design it where it lives.](./board-on-page.md) | An empty Dashboard.tsx in a running React app becomes a live, empty page; agnt's design tools open on that page at its real width, and Claude fills in the same file with the app's own components, each block where the board had it | 1:14 |
-| [Design it with your AI, in the browser.](./hifi-design.md) | A ferry timetable on the design board: one crossing becomes a component, a card links to the seats page, the wireframe switches to a finished look, and Claude restyles the open board when you ask | 1:08 |
-| [Every look a component can take](./component-states.md) | Kiln's component library, crawled with state rendering: the Button matrix of every variant and state, three findings from its CSS, and two fixes rechecked | 1:43 |
-| [Score: zero](./design-audit.md) | A purple launch page that jumps while it loads: the design audit goes F to A in two source passes, and a third takes the measured layout shift to zero | 1:05 |
-| [Say it. See it. Ship it.](./design-steer.md) | Two typed prompts steer a plain section to an editorial layout; the fit guard flags options that outgrow the slot; the shipped source matches the preview | 1:20 |
-| [It refused the purple](./design-defaults.md) | Design mode refuses an off-palette option, flags the option that overflows its slot, and checks the shipped source against the preview | 1:16 |
-| [Drag it on the page. Get it in the source.](./direct-edit.md) | Inspect a tea shop page: the headline's weight changes live in the style editor, the photo is dragged to 416 × 272 with a live size readout, and Claude writes both into the stylesheet, measured on reload | 1:20 |
+| [Draw the plan. Get the page.](./wireframe-board.md) | The page doesn't exist yet. Lay it out for phone, tablet and desktop, and Claude builds the same layout at all three | 1:15 |
+| [Design it where it lives.](./board-on-page.md) | Plan a new page inside your running app, at its real width. Claude builds it with components you already have | 1:14 |
+| [Design it with your AI, in the browser.](./hifi-design.md) | Grey boxes become a ferry timetable you'd book from: your photo, a working link, then your brand's look from Claude | 1:08 |
+| [Every look a component can take](./component-states.md) | Hover text that all but vanishes, buttons with no keyboard focus. agnt draws all 137 component states, and Claude fixes both | 1:43 |
+| [Score: zero](./design-audit.md) | A purple launch page looks AI-made and jumps as it loads. Three rounds of fixes take it from F to A | 1:05 |
+| [Say it. See it. Ship it.](./design-steer.md) | A features section works but is forgettable. Describe a better one, choose from versions on the live page, and ship the one that fits | 1:20 |
+| [It refused the purple](./design-defaults.md) | Your AI offers a purple gradient. agnt rejects colours and fonts your site never uses before they reach the page | 1:16 |
+| [Drag it on the page. Get it in the source.](./direct-edit.md) | A headline too heavy, a photo too small. Fix both by hand on the live page, and Claude writes them into your stylesheet | 1:20 |
 
 ## Sketch
 
+Draw on your running app instead of describing it.
+
 | Demo | What it covers | Length |
 |------|----------------|--------|
-| [Draw it, don't describe it](./live-sketch.md) | Three circles scribbled on an empty Goals panel arrive as elements and come back as goal rings, measured against the sketch | 0:57 |
-| [Sketch it on your app. Get it built.](./sketch-build.md) | Three labelled boxes over a pricing TODO become pricing cards in the source, each measured Δ0px from its box | 0:59 |
-| [Don't write the ticket. Mark it up.](./sketch-markup.md) | Two numbered pins, a circle and an arrow drawn on a theatre's live page become four corrections in the source, each one measured | 1:08 |
-| [Not where you drew it? Send it back.](./sketch-revise.md) | A build from a sketch lands in the wrong place: agnt measures the miss, Edit sketch brings the drawing back, and the next build passes the same check | 1:04 |
-| [New page, new room, new button](./boards.md) | New page in this layout wireframes a checkout in the app's own header and footer; Make room opens a gap for reviews; a button is sketched into an open mega menu; Claude builds all three | 1:34 |
-| [From the ticket to the release](./feature-flow.md) | A ticket answered by sketching on the running app; Claude builds it, a share link to the dev server goes on the ticket, the requester's feedback in the demo reaches Claude, and the ticket moves to Released | 2:26 |
+| [Draw it, don't describe it](./live-sketch.md) | Three circles scribbled on an empty panel come back as working savings goals, within 3px of where you drew them | 0:57 |
+| [Sketch it on your app. Get it built.](./sketch-build.md) | Pricing is still a TODO. Draw three boxes over it and get three pricing cards, each the size you drew | 0:59 |
+| [Don't write the ticket. Mark it up.](./sketch-markup.md) | A typo, a wrong price, a weak button, a misplaced notice. Mark all four on the page and Claude fixes them | 1:08 |
+| [Not where you drew it? Send it back.](./sketch-revise.md) | You drew two panels side by side; Claude stacked them. Add a note to the same sketch, and the next build matches | 1:04 |
+| [New page, new room, new button](./boards.md) | Three jobs, drawn in place: a checkout in your app's own layout, a gap opened for reviews, and a button in an open menu | 1:34 |
+| [From the ticket to the release](./feature-flow.md) | Sketch a request, share the working build on its ticket, and your teammate's comments go straight to Claude, right up to release | 2:26 |
 
 ## Sign-in and sharing
 
+Show a build to someone else, or test it as someone else.
+
 | Demo | What it covers | Length |
 |------|----------------|--------|
-| [Your AI shows its work](./walkthrough-tour.md) | Your AI gives a five-step live tour of a new order page (timer, labelled click gesture, wait for checkout, replay), then shares it as a link and reads the viewer's feedback back | 1:05 |
-| [It broke on your phone.](./phone-tunnel.md) | agnt's tunnel puts the dev server on a public link and a phone-sized browser opens it; the phone's error reaches Claude labelled untrusted, Claude reproduces it at phone width on its own page, fixes it, the phone books through the same link, and the link is closed | 1:17 |
-| [Play every part. Stay in your flow.](./dev-oidc-personas.md) | A three-person approval flow on agnt's dev sign-in: you stay on the employee's page while persona handoffs approve as the manager and ship as IT | 1:18 |
-| [Share the build with the people you choose](./cloudflare-access.md) | A staging build shared with Dana, a client outside your team, behind Cloudflare Access: she gets in, a stranger with the same link is stopped at the sign-in, a forged pass sent around Cloudflare is refused by agnt, and nobody outside the list reaches your AI | 1:16 |
+| [Your AI shows its work](./walkthrough-tour.md) | Claude walks you through the coffee order it built, waiting for your clicks. Share the tour, and viewers' comments come back to Claude | 1:05 |
+| [It broke on your phone.](./phone-tunnel.md) | Booking works on a laptop and fails on a phone. Open a temporary public link; Claude gets the error, fixes it and closes the link | 1:17 |
+| [Play every part. Stay in your flow.](./dev-oidc-personas.md) | Testing an approval means signing in as three people. Let agnt play the other two while your half-typed note stays put | 1:18 |
+| [Share the build with the people you choose](./cloudflare-access.md) | Show a client your staging build and nobody else. A stranger with the same link is stopped, and so is a forged pass | 1:16 |
 
 ## Testing
 
+Catch what a fix broke, or test a checkout with its servers off.
+
 | Demo | What it covers | Length |
 |------|----------------|--------|
-| [Check the fix, then check everything](./release-gate.md) | A class schedule fails agnt's release gate on two phone-only problems; Claude fixes both and `verify_change` resolves every recorded finding, then `release_qa`'s one broad pass catches a new overflow the fix introduced, and one more edit gets a clean PASS | 1:10 |
-| [Record once. Replay offline.](./replay-testing.md) | Claude records a plant shop's checkout once; replay testing (Pro) passes with the backend and a rates service stopped, compare measures live against replay, and a front-end regression fails replay on its page error until it is fixed | 1:19 |
+| [Check the fix, then check everything](./release-gate.md) | Claude fixes two phone bugs and both rechecks pass. One look at the whole page finds the new bug the fix caused | 1:10 |
+| [Record once. Replay offline.](./replay-testing.md) | Checkout tests break when a server does. Replay testing (Pro) runs one with every server off, and still catches a real crash | 1:19 |
 
 ## Remote work
 
 | Demo | What it covers | Length |
 |------|----------------|--------|
-| [Close the laptop. The work keeps going.](./remote-sessions.md) | Claude works in a session the dev box's agnt owns: the SSH link drops and `agnt ssh` reconnects to the same session, the terminal closes and a new one reattaches with the scrollback, and the work never stopped | 1:01 |
+| [Close the laptop. The work keeps going.](./remote-sessions.md) | The Wi-Fi drops mid-job on a remote machine. Claude keeps working, and you reconnect to everything it did meanwhile | 1:01 |
 
 ## Security
 
 | Demo | What it covers | Length |
 |------|----------------|--------|
-| [Safe by default](./safe-by-default.md) | A cloned teammate's repo whose `.agnt.kdl` declares a dev server, a hook and hook-rules overrides runs none of them until you review it and run `agnt allow`; a pull that changes the file stops them again; your AI is told why, and everything agnt opens starts on 127.0.0.1 | 1:10 |
-| [A customer typed that button](./audit-security.md) | The page audit finds stored XSS in an order note; the feature page is [Security audit](../features/security-audit.md) | 1:28 |
+| [Safe by default](./safe-by-default.md) | A teammate's project wants to run scripts on your machine. Nothing starts until you approve it, and changes need approval again | 1:10 |
+| [A customer typed that button](./audit-security.md) | A delivery note puts a working Refund button on the order desk. Same film as in Audits; see also [Security audit](../features/security-audit.md) | 1:28 |
 
 ## Demo videos
 
 | Demo | What it covers | Length |
 |------|----------------|--------|
-| [A spec in. A narrated video out.](./video-builder.md) | Claude writes a demo spec for a new release-notes filter; agnt's demo engine records it through a real proxy and voices it; the strict pacing lint stops a closing card that runs too long; one edit, reassembled from the same takes, and the narrated video plays | 1:03 |
+| [A spec in. A narrated video out.](./video-builder.md) | Claude writes the script; agnt films the real app and adds the voice. When the ending drags, it's cut without filming again | 1:03 |
 
 Shorter, silent feature clips live inline throughout the docs. See the
 [frontend API pages](../api/frontend/indicator.md) for the per-tool loops.
