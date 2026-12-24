@@ -120,6 +120,9 @@ func (d *Daemon) routeShim(ctx context.Context, req *protocol.ShimExecRequest) *
 			return d.shimRestartWatch(ctx, cfg, req.ProjectPath)
 		})
 	case shims.ActionQuiesce:
+		if name := shims.WatchScriptName(cfg); name != "" {
+			defer d.expectRestart(makeProcessID(req.ProjectPath, name), req.ProjectPath)()
+		}
 		stopNote := d.shimStopWatch(ctx, cfg, req.ProjectPath)
 		return d.shimRunOneShot(ctx, req, cmdline, "", func() string { return stopNote }, func() string {
 			return d.shimRestartWatch(ctx, cfg, req.ProjectPath)
@@ -331,7 +334,7 @@ func (d *Daemon) shimKill(ctx context.Context, req *protocol.ShimExecRequest, cm
 
 	var stopped []string
 	for _, proc := range targets {
-		if err := pm.Stop(ctx, proc.ID); err != nil {
+		if _, err := d.stopProcess(ctx, proc.ID, proc.ProjectPath, stopGraceful); err != nil {
 			return shimErrorResponse(cmdline, err)
 		}
 		stopped = append(stopped, fmt.Sprintf("%q (pid %d)", proc.ID, proc.PID()))
@@ -375,13 +378,14 @@ func (d *Daemon) shimStopWatch(ctx context.Context, cfg *config.AgntConfig, proj
 	if name == "" {
 		return ""
 	}
-	processID := makeProcessID(projectPath, name)
-	proc, err := d.hub.ProcessManager().GetByPath(processID, projectPath)
-	if err != nil || proc == nil || !proc.IsRunning() {
-		return ""
-	}
-	if err := d.hub.ProcessManager().Stop(ctx, processID); err != nil {
+	// A crashed watch goes through the stop too: auto-restart would start it
+	// again while the command runs.
+	stopped, err := d.stopProcess(ctx, makeProcessID(projectPath, name), projectPath, stopGraceful)
+	if err != nil {
 		return fmt.Sprintf("failed to stop watch script %q: %v", name, err)
+	}
+	if !stopped.wasRunning {
+		return ""
 	}
 	return fmt.Sprintf("stopped watch script %q while the command runs", name)
 }

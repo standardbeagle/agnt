@@ -184,6 +184,7 @@ from a race found in a review of the daemon, and each protection was added with 
 | `proxy-reap-race` | the reap of a restored proxy that no session claimed, a session of its project coming back | the project's gate, held by the reap from its look at the sessions to the end of the stop (`reapIfUnclaimed`) and by SESSION REGISTER | a session never registers while a proxy of its project is condemned | the session registers between the look and the stop, and loses the proxy it came back for |
 | `session-end-race` | two cleanups of a project's sessions, one SESSION REGISTER | the project gate (`Daemon.projectLifecycle`), held from the "last session?" scan to the session's removal, and taken by a registration | the project's work runs exactly when a session is registered; a joined session's work survives | each cleanup sees the other and neither retires the project; or the last one retires it under a session that just joined |
 | `idle-exit-race` | the idle watcher, a client | the command admission gate (`commandAdmission`): the decision is taken with no command in flight, and refuses every later one | work a client was told was started is never killed by an idle exit | decide, connect, RUN answered, shutdown kills it |
+| `reload-proxy-race` | a config reload restarting a script, the proxy event loop with a URL event of the old process | the event queue: the reload removes the script's proxies by an event behind the old process's, and waits for it, 5s at most (`dropStoppedScriptProxies`) | no proxy to the old process runs beside its replacement | the loop finds the old process registered; the reload stops it, removes the proxies and starts the replacement; the loop then creates a proxy to the old port |
 | `daemon-replace-race` | `agnt daemon restart`, the old daemon, the new one | wait for the old daemon's process (`daemonclient.DaemonPID`, `ProcessAlive`), not its socket | the old daemon is never killed while it stops; its work is never orphaned | the socket closes, the new daemon starts and kills the old one mid-stop as a zombie |
 
 ### Pause points
@@ -228,8 +229,8 @@ models/races/expect-violations.sh                       # each unprotected varia
 go test -tags statewalk -run '^TestRace' ./internal/daemon   # each race's interleaving as a plain test
 ```
 
-`internal/daemon/race_seams_test.go` forces each race's counterexample interleaving as a test, using only
-points that existed before the fixes: each one failed before its fix. `daemon-replace-race` is checked and
+`internal/daemon/race_seams_test.go` forces each race's counterexample interleaving as a test. Each one
+failed before its fix; a point added with a fix marks a place the code before it had too. `daemon-replace-race` is checked and
 model-checked but not driven: its actors are three processes, and the step that breaks it (the new
 daemon's zombie kill) is in vendored go-cli-server, where no point can go; cmd/agnt's
 `TestDaemonRestart_WaitsForTheOldProcessNotJustItsSocket` drives the restart command's side through

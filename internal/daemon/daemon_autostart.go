@@ -442,10 +442,11 @@ func (d *Daemon) registerAndStartScripts(ctx context.Context, cfg *config.AgntCo
 		processID := makeProcessID(projectPath, name)
 		if existing, err := d.hub.ProcessManager().Get(processID); err == nil {
 			state := existing.State()
-			if state != process.StateRunning && state != process.StateStarting {
+			// Not one that is still stopping: the start waits for that.
+			if state != process.StateRunning && state != process.StateStarting && state != process.StateStopping {
 				log.Info(name, "stale_cleanup",
 					fmt.Sprintf("removing stale process (state=%s)", state))
-				d.hub.ProcessManager().RemoveByPath(processID, projectPath)
+				d.removeStopped(processID, projectPath)
 			}
 		}
 	}

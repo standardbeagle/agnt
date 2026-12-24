@@ -833,6 +833,14 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 		go func() {
 			defer wg.Done()
 			pm := d.hub.ProcessManager()
+			// First, so the auto-restart monitor cannot take these stops for
+			// crashes. The last session's end also covers the project's bare
+			// `proc run` processes.
+			ending := orphanedProcessIDs
+			if !hasOtherSessions && d.autoRestarter != nil {
+				ending = append(ending, d.autoRestarter.RegisteredIDs(projectPath)...)
+			}
+			d.cancelAutoRestarts(ctx, ending)
 			for _, pid := range orphanedProcessIDs {
 				if err := pm.Stop(ctx, pid); err != nil {
 					debug.Log("daemon", "error stopping orphaned process %s: %v", pid, err)
@@ -841,9 +849,6 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 				} else {
 					d.retireIncidentProcessOwner(pid)
 					debug.Log("daemon", "stopped orphaned process %s", pid)
-					if d.autoRestarter != nil {
-						d.autoRestarter.Unregister(pid)
-					}
 				}
 			}
 			// Last session: stop everything remaining for the project —
@@ -861,11 +866,6 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 				}
 				if len(stoppedIDs) > 0 {
 					debug.Log("daemon", "stopped processes: %v", stoppedIDs)
-					if d.autoRestarter != nil {
-						for _, id := range stoppedIDs {
-							d.autoRestarter.Unregister(id)
-						}
-					}
 				}
 			}
 		}()

@@ -42,6 +42,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/daemonclient"
 	"github.com/standardbeagle/agnt/internal/proxy"
+	"github.com/standardbeagle/agnt/internal/scope"
 	"github.com/standardbeagle/agnt/internal/seams"
 	goprocess "github.com/standardbeagle/go-cli-server/process"
 	hubproto "github.com/standardbeagle/go-cli-server/protocol"
@@ -309,6 +310,10 @@ func bindingFor(model string) raceBinding {
 		}
 	case "proxy-restart-race":
 		return &proxyRestartBinding{protected: protected}
+	case "reload-proxy-race":
+		if protected {
+			return &reloadProxyBinding{}
+		}
 	case "session-end-race":
 		return &sessionEndBinding{protected: protected}
 	case "idle-exit-race":
@@ -559,7 +564,7 @@ func (ab *autoRestartStopBinding) reset(w *raceWorld, fixture string) swReply {
 		return swFault("%v", err)
 	}
 	s := newActor("s", func() any {
-		_, err := d.stopProcess(context.Background(), ab.id, ab.path, false)
+		_, err := d.stopProcess(context.Background(), ab.id, ab.path, stopGraceful)
 		return err
 	})
 	w.actors["s"] = s
@@ -1220,4 +1225,131 @@ func (ib *idleExitBinding) observe(w *raceWorld, machine, instance string) swRep
 		return swState("Killed")
 	}
 	return swFault("no observation for %s %s", machine, instance)
+}
+
+// ---------------------------------------------------------------------------------------------------
+// reload-proxy-race
+
+// reloadProxyConfig links a proxy to the script dev, created for each URL dev prints.
+const reloadProxyConfig = "proxies {\n    web {\n        script \"dev\"\n    }\n}\n"
+
+type reloadProxyBinding struct {
+	path, id string
+	old      *goprocess.ManagedProcess
+	loop     *seams.Parked // where the proxy event loop is parked
+	replaced bool
+}
+
+func (xb *reloadProxyBinding) reset(w *raceWorld, fixture string) swReply {
+	if fixture != "dev-running-url-event-taken" {
+		return swReply{Result: "unsupported", Message: "fixture " + fixture}
+	}
+	path := normalizePath(filepath.Join(w.root, "proj"))
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		return swFault("%v", err)
+	}
+	writeConfig(w.t, path, reloadProxyConfig)
+	d := newDriverDaemon(w, DaemonConfig{StartupMonitorTimeout: 150 * time.Millisecond})
+	*xb = reloadProxyBinding{path: path, id: makeProcessID(path, "dev")}
+	w.unblock = func() {
+		if xb.loop != nil {
+			xb.loop.Release()
+			xb.loop = nil
+		}
+	}
+	if err := xb.start(d); err != nil {
+		return swFault("dev did not start: %v", err)
+	}
+	old, err := d.hub.ProcessManager().Get(xb.id)
+	if err != nil {
+		return swFault("dev is not registered: %v", err)
+	}
+	xb.old = old
+	seams.Arm("proxy.events.url.current", 1)
+	seams.Arm("proxy.events.url.handled", 1)
+	seams.Arm("reconcile.proxies.queued", 1)
+	d.proxyEvents <- ProxyEvent{Type: URLDetected, ScriptID: xb.id, URL: "http://localhost:3002", Path: path, process: old}
+	if xb.loop, err = seams.Expect(nil, "proxy.events.url.current", settleWindow); err != nil {
+		return swFault("%v", err)
+	}
+	w.actors["rl"] = newActor("rl", func() any {
+		return d.stopReconcileScript(context.Background(), "dev", path, false)
+	})
+	return swOK()
+}
+
+func (xb *reloadProxyBinding) start(d *Daemon) error {
+	_, err := d.StartScript(context.Background(), StartScriptConfig{
+		ProcessID: xb.id, ProjectPath: xb.path, WorkingDir: xb.path, Command: "sleep", Args: []string{"300"},
+	})
+	return err
+}
+
+func (xb *reloadProxyBinding) perform(w *raceWorld, r swRequest) swReply {
+	rl := w.actors["rl"]
+	switch r.Action {
+	case "handle":
+		xb.loop.Release()
+		xb.loop = nil
+		var err error
+		if xb.loop, err = seams.Expect(nil, "proxy.events.url.handled", settleWindow); err != nil {
+			return swFault("handle: %v", err)
+		}
+	case "stop":
+		if err := rl.advance("reconcile.proxies.queued"); err != nil {
+			return swFault("stop: %v", err)
+		}
+	case "clean":
+		w.unblock()
+		if err := rl.advance("end"); err != nil {
+			return swFault("clean: %v", err)
+		}
+		if rl.result != nil {
+			return swFault("clean: %v", rl.result)
+		}
+	case "start":
+		if err := xb.start(w.d); err != nil {
+			return swFault("start: %v", err)
+		}
+		xb.replaced = true
+	default:
+		return swFault("no binding for %s", r.Action)
+	}
+	return swDone()
+}
+
+func (xb *reloadProxyBinding) observe(w *raceWorld, machine, _ string) swReply {
+	at := w.actors["rl"].at
+	switch machine {
+	case "Reload":
+		switch {
+		case xb.replaced:
+			return swState("Done")
+		case at == "end":
+			return swState("Cleaned")
+		case at == "reconcile.proxies.queued":
+			return swState("Queued")
+		}
+		return swState("Asked")
+	case "Event":
+		if xb.loop != nil && xb.loop.Point == "proxy.events.url.current" {
+			return swState("Taken")
+		}
+		return swState("Handled")
+	case "Script":
+		cur, err := w.d.hub.ProcessManager().Get(xb.id)
+		switch {
+		case err != nil:
+			return swState("Gone")
+		case cur == xb.old:
+			return swState("Old")
+		}
+		return swState("New")
+	case "Proxy":
+		if len(w.d.proxym.ListScoped(scope.Project(xb.path))) > 0 {
+			return swState("OldPort")
+		}
+		return swState("Absent")
+	}
+	return swFault("no machine %s", machine)
 }
