@@ -1,6 +1,6 @@
-// UNPROTECTED VARIANT of ../autorestart-stop-race.kdl: the stop as it was. It looked the process up first,
+// UNPROTECTED VARIANT of ../autorestart-stop-race.kdl: a stop without the gate. It looked the process up first,
 // with nothing ordering it against the monitor's relaunch. An exited process was "already stopped" and
-// kept its registration (SCRIPT STOP); a process between two lifetimes was "not found" (PROC STOP). Only a
+// kept its registration; a process between two lifetimes was "not found" (PROC STOP). Only a
 // running one was unregistered and stopped. `statewalk check` on it must report `stopped-stays-stopped`
 // broken, and TLC must find the same; models/races/expect-violations.sh checks both.
 //

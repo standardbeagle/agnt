@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/standardbeagle/agnt/internal/daemonclient"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // PROC STOP on a process that crashed under auto-restart answered "already
@@ -39,6 +40,9 @@ func TestProcStop_ExitedProcessCancelsPendingAutoRestart(t *testing.T) {
 	}, 10*time.Second, 10*time.Millisecond)
 	require.True(t, d.autoRestarter.IsRegistered(id))
 
+	// The proxy is kept while a restart is due.
+	d.trackScriptProxy(id, "proxy-of-crasher")
+
 	client := daemonclient.NewClient(daemonclient.WithSocketPath(d.config.SocketPath))
 	require.NoError(t, client.Connect())
 	t.Cleanup(func() { _ = client.Close() })
@@ -46,7 +50,37 @@ func TestProcStop_ExitedProcessCancelsPendingAutoRestart(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.False(t, d.autoRestarter.IsRegistered(id), "PROC STOP must cancel the pending auto-restart")
+	wait.Until(t, "the proxy kept for the restart to go", func() bool { return len(scriptProxyIDs(d, id)) == 0 })
 	time.Sleep(restartDelay + time.Second)
 	assert.Empty(t, startupEvents(d, id, "restarted"), "a stopped process must not be relaunched")
 	t.Cleanup(func() { _ = d.hub.ProcessManager().Stop(context.Background(), id) })
+}
+
+// A process between two lifetimes is in no registry list, only in the
+// auto-restart registrations. A stop by short name must count it: with another
+// project's process of that name running, the name looked unique and the stop
+// ended the wrong one.
+func TestResolveProcToStop_CountsAProcessBeingRelaunched(t *testing.T) {
+	// No t.Parallel(): starts real processes.
+	d := newReviewBatchDaemon(t)
+	running, relaunching := normalizePath(shortTempDir(t)), normalizePath(shortTempDir(t))
+	cmd, args := stayAliveExec()
+	started, err := d.StartScript(context.Background(), StartScriptConfig{
+		ProcessID: makeProcessID(running, "dev"), ProjectPath: running, WorkingDir: running, Command: cmd, Args: args,
+	})
+	require.NoError(t, err)
+	// Registered with no process: what a relaunch looks like midway. (Register
+	// would start a monitor, which drops a registration with no process.)
+	d.autoRestarter.mu.Lock()
+	d.autoRestarter.processes[makeProcessID(relaunching, "dev")] = &processRestartState{
+		projectPath: relaunching, monitorCancel: func() {},
+	}
+	d.autoRestarter.mu.Unlock()
+
+	client := daemonclient.NewClient(daemonclient.WithSocketPath(d.config.SocketPath))
+	require.NoError(t, client.Connect())
+	t.Cleanup(func() { _ = client.Close() })
+	_, err = client.ProcStop("dev", false)
+	require.Error(t, err, "the name belongs to two processes")
+	assert.True(t, started.Process.IsRunning(), "the other project's process was stopped")
 }

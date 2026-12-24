@@ -16,7 +16,7 @@
 //
 // Safety: once the stop has answered, nothing of the process runs (`stopped-stays-stopped`).
 // unprotected/autorestart-stop-race.kdl looks first and withdraws only when it finds a running process,
-// as SCRIPT STOP did for an exited process and PROC STOP did for one between two lifetimes.
+// so it misses an exited process whose relaunch is due and one between two lifetimes.
 //
 // Driven by internal/daemon/statewalk_race_driver_test.go (`go test -tags statewalk`), in process,
 // against a daemon from NewForTest and real processes.

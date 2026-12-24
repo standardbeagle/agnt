@@ -330,6 +330,20 @@ func (r *ProcessAutoRestarter) RegisteredProject(processID string) (string, bool
 	return state.projectPath, true
 }
 
+// RegisteredNamed returns the registered processes with this short name, as id
+// to project path.
+func (r *ProcessAutoRestarter) RegisteredNamed(name string) map[string]string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	named := map[string]string{}
+	for id, state := range r.processes {
+		if stripProcessPrefix(id) == name {
+			named[id] = state.projectPath
+		}
+	}
+	return named
+}
+
 // Registration returns the current registration for a process, if any.
 func (r *ProcessAutoRestarter) Registration(processID string) (autoRestartRegistration, bool) {
 	r.mu.RLock()
@@ -549,6 +563,9 @@ func (r *ProcessAutoRestarter) monitorProcess(processID string, myState *process
 		proc, startupErr, outcome := r.relaunch(processID, proc, myState)
 		switch outcome {
 		case relaunchWithdrawn:
+			// Ends the Restarting state set above; the withdrawal may have
+			// come from something other than a stop.
+			r.daemon.markScriptNotRunning(processID)
 			return
 		case relaunchReplaced:
 			continue
@@ -667,8 +684,13 @@ func (r *ProcessAutoRestarter) relaunch(processID string, dead *process.ManagedP
 	proc, startupErr := r.daemon.startScriptWithRetry(myState.monitorCtx, processID, myState.projectPath, myState.workingDir, myState.command, myState.args, myState.env, myState.expectedPorts, true)
 	if startupErr != nil {
 		if myState.monitorCtx.Err() != nil {
-			// Withdrawn mid-launch: the stop explains the end, not a failure.
-			r.daemon.markScriptNotRunning(processID)
+			// Withdrawn mid-launch: the stop explains the end, so it is not
+			// logged as a failure. What waited for this launch must still
+			// hear that it will not come.
+			r.daemon.readySignaler.SignalFailed(processID, startupErr)
+			if !r.daemon.restartWillFollow(processID) {
+				r.daemon.emitScriptExited(processID)
+			}
 			return nil, nil, relaunchWithdrawn
 		}
 		return nil, startupErr, relaunchTried

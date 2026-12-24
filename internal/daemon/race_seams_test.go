@@ -350,6 +350,12 @@ func TestRaceReconnectWithNoProjectWaitsForTheProjectsCleanup(t *testing.T) {
 // process and not yet started the new one. Before the monitor took the per-process gate, the stop found
 // nothing under the id and answered "not found", and the monitor then started the process.
 func TestRaceProcStopDuringAutoRestartLaunch(t *testing.T) {
+	t.Run("full id", func(t *testing.T) { procStopDuringAutoRestartLaunch(t, func(id string) string { return id }) })
+	// The client is bound to no session, so the name is looked up daemon-wide.
+	t.Run("short name", func(t *testing.T) { procStopDuringAutoRestartLaunch(t, stripProcessPrefix) })
+}
+
+func procStopDuringAutoRestartLaunch(t *testing.T, stopArg func(id string) string) {
 	w := raceWorldFor(t)
 	defer w.close()
 	d := newDriverDaemon(w, DaemonConfig{StartupMonitorTimeout: 150 * time.Millisecond})
@@ -375,7 +381,7 @@ func TestRaceProcStopDuringAutoRestartLaunch(t *testing.T) {
 
 	client := raceClient(t, w)
 	stop := newActor("stop", func() any {
-		_, err := client.ProcStop(id, false)
+		_, err := client.ProcStop(stopArg(id), false)
 		return err
 	})
 	w.actors["stop"] = stop

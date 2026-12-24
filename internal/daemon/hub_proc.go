@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -385,15 +386,23 @@ func (d *Daemon) hubHandleProcStop(ctx context.Context, conn *hubpkg.Connection,
 // resolveProcToStop resolves the argument of a stop to a process registry key.
 // It is resolveProc, plus a process that auto-restart is relaunching right
 // now: the registry holds nothing under its id until the new process starts,
-// but there is something to stop. On failure it returns the argument.
+// but there is something to stop. A short name follows resolveProc's rules, and
+// counts such a process too: a name two projects use stays ambiguous while one
+// of them is being relaunched. On failure it returns the argument.
 func (d *Daemon) resolveProcToStop(conn *hubpkg.Connection, processID string) (id, projectPath string, err error) {
 	proc, err := d.resolveProc(conn, processID)
 	if err == nil {
-		return proc.ID, proc.ProjectPath, nil
+		id, projectPath = proc.ID, proc.ProjectPath
+	} else if !errors.Is(err, goprocess.ErrProcessNotFound) {
+		return processID, "", err
 	}
-	if d.autoRestarter != nil && errors.Is(err, goprocess.ErrProcessNotFound) {
+	if d.autoRestarter == nil || id == processID {
+		return cmp.Or(id, processID), projectPath, err
+	}
+	own := d.getSessionProjectPath(conn)
+	if id == "" {
 		candidates := []string{processID}
-		if own := d.getSessionProjectPath(conn); own != "" {
+		if own != "" {
 			candidates = []string{makeProcessID(own, processID), processID}
 		}
 		for _, candidate := range candidates {
@@ -402,7 +411,18 @@ func (d *Daemon) resolveProcToStop(conn *hubpkg.Connection, processID string) (i
 			}
 		}
 	}
-	return processID, "", err
+	if own == "" {
+		for registeredID, path := range d.autoRestarter.RegisteredNamed(processID) {
+			if id != "" && id != registeredID {
+				return processID, "", goprocess.ErrProcessAmbiguous
+			}
+			id, projectPath = registeredID, path
+		}
+	}
+	if id == "" {
+		return processID, "", err
+	}
+	return id, projectPath, nil
 }
 
 // procStopOutcome is what a stop found and did.
@@ -430,6 +450,10 @@ func (d *Daemon) stopProcess(ctx context.Context, processID, projectPath string,
 	if err != nil {
 		d.retireIncidentProcessOwner(processID)
 		d.markScriptNotRunning(processID)
+		if hadReg {
+			// Its proxies were kept for the restart that is now cancelled.
+			d.emitScriptExited(processID)
+		}
 		return procStopOutcome{state: goprocess.StateStopped.String(), cancelledRestart: hadReg}, nil
 	}
 
@@ -455,6 +479,10 @@ func (d *Daemon) stopProcess(ctx context.Context, processID, projectPath string,
 	if !proc.IsRunning() {
 		d.retireIncidentProcessOwner(processID)
 		d.markScriptNotRunning(processID)
+		if hadReg {
+			// Its proxies were kept for the restart that is now cancelled.
+			d.emitScriptExited(processID)
+		}
 		return procStopOutcome{state: proc.State().String(), cancelledRestart: hadReg}, nil
 	}
 
