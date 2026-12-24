@@ -90,6 +90,25 @@ func TestScheduler_SessionRetiredDuringDeliveryEndsTheTask(t *testing.T) {
 	assert.Empty(t, savedTasks(t, s, project), "the cancelled task was saved")
 }
 
+// A retry that was delivered while its save as pending was still under way was
+// saved after its removal, and stayed in the project's state file for good.
+func TestScheduler_RequeueDoesNotSaveADeliveredTask(t *testing.T) {
+	project := normalizePath(t.TempDir())
+	s, task, answer := deliveryUnderWay(t, project)
+	close(answer)
+	s.Stop(context.Background()) // no delivery of its own from here on
+
+	task.status.Store(uint32(taskStatusDelivering))
+	s.stateMgr.mu.Lock() // holds the save
+	saved := make(chan struct{})
+	go func() { defer close(saved); s.requeue(task) }()
+	wait.Until(t, "the task to be pending again", func() bool { return task.Status() == TaskStatusPending })
+	task.status.Store(uint32(taskStatusDelivered))
+	s.stateMgr.mu.Unlock()
+	wait.For(t, "the save", saved)
+	assert.Empty(t, savedTasks(t, s, project), "the delivered task was saved")
+}
+
 // Stopping the daemon cut a delivery off and counted it as a failed attempt.
 // On the last attempt the message was dropped as undeliverable.
 func TestScheduler_StopDuringDeliveryKeepsTheTask(t *testing.T) {
