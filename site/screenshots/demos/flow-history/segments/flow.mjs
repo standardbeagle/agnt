@@ -107,7 +107,7 @@ export default async function run(d) {
     if ((rep.limits || []).length) throw new Error('recording hit a limit: ' + rep.limits.join('; '));
     st.before = rep;
 
-    await d.lane(LANE, {ms: 600});
+    await d.lane(LANE, {fit: 'scale', ms: 600});
     d.beat('report');
     const vo3 = d.say('n3', {wait: false});
     await show(d, {t: 'call', s: 'flow stop'},

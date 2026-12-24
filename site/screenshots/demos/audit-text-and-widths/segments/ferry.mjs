@@ -129,7 +129,7 @@ async function film(d) {
   const vo5b = d.say('n5b', {wait: false});
   await show(gap, call('check for cut-off text'), ...cut.flatMap((x) => [{t: 'err', s: x.text}, {t: 'out', s: `  ${x.details.hiddenContent} hidden`}]));
   await d.label('.what', `${cut.find((x) => x !== book).details.hiddenContent} hidden`, {tone: 'bad'});
-  await d.label('#book', `${book.details.hiddenContent} hidden`, {tone: 'bad'});
+  await d.label('#book', `${book.details.hiddenContent} hidden`, {tone: 'bad', side: 'bottom'});
   await vo5b;
 
   // ── The fix.

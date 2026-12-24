@@ -29,7 +29,7 @@
       "id": "hook",
       "type": "coldopen",
       "from": "public",
-      "at": "mark:beat:allowed+1.0",
+      "at": "mark:beat:https+0.1",
       "dur": 2.4,
       "text": "Only the people you choose get in",
       "push": 1.07

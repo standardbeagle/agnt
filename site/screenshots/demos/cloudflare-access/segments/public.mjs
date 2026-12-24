@@ -47,11 +47,11 @@ export default async function run(d) {
   d.beat('https');
   const vo8 = d.say('n8', {wait: false});
   await d.push(app(d).locator('.panel'), {scale: 1.35, ms: 2400});
-  await d.label(app(d).locator('tr', {hasText: 'Reached at'}).locator('td'), 'https, at the address you shared', {tone: 'good'});
+  await d.label(app(d).locator('tr', {hasText: 'Reached at'}).locator('td'), 'https, at the address you shared', {tone: 'good', side: 'bottom'});
   await vo8;
 
   d.beat('guard');
-  await d.label(app(d).locator('tr', {hasText: 'Cloudflare Access'}).locator('td'), 'checked again by agnt', {tone: 'good'});
+  await d.label(app(d).locator('tr', {hasText: 'Cloudflare Access'}).locator('td'), 'checked again by agnt', {tone: 'good', only: true, side: 'bottom'});
   await d.say('n9');
 
   // Tagline, said over a slow pull back; the cut is the hesitation.

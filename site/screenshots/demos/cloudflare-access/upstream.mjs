@@ -68,7 +68,7 @@ const page = (req) => {
   @media (max-width: 860px) {
     main { grid-template-columns:minmax(0,1fr) 368px; gap:20px; }
     h1 { font-size:82px; } .when { font-size:19px; } .acts b { font-size:25px; } .acts li { font-size:16px; }
-    .panel { padding-inline:18px; } .gate { margin:0 -18px; padding:0 18px; font-size:29px; gap:12px; } .stamp { width:76px; height:76px; } table { font-size:15px; } tr { grid-template-columns:138px minmax(0,1fr); } tr:first-child td { font-size:19px; }
+    .panel { padding-inline:18px; } .gate { margin:0 -18px; padding:0 18px; font-size:29px; gap:12px; } .stamp { width:76px; height:76px; } table { font-size:15px; } tr { grid-template-columns:152px minmax(0,1fr); } tr:first-child td { font-size:19px; }
   }
   @media (max-width: 660px) { main { grid-template-columns:1fr; gap:0; padding-bottom:40px; } .pass { margin-top:60px; } }
 </style></head><body>
