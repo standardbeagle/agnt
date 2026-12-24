@@ -173,7 +173,7 @@ func (s *Store) SavePrevious(sc *Scenario) error {
 }
 
 // SaveKeepingPrevious saves sc and keeps the scenario it replaces, if any, as
-// <name>.prev.json. When it fails, both files are as they were.
+// <name>.prev.json. A failed write changes neither file.
 func (s *Store) SaveKeepingPrevious(sc *Scenario) error {
 	path, err := s.file(sc.Name, ".json")
 	if err != nil {

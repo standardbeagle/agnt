@@ -491,7 +491,7 @@ func DesignMD(s *Summary, name string) []byte {
 		}
 		b.WriteString("\n\n")
 		if s.Crawl != nil && s.Crawl.StatesKept {
-			b.WriteString(statesFromEarlierCrawl + "\n\n")
+			b.WriteString(statesFromOtherCrawls + "\n\n")
 		}
 		if saved := s.Graph.Recheck; saved != nil {
 			r := saved.Describe(names)

@@ -591,7 +591,7 @@ func TestDesignLib_ACrawlWithoutResultsKeepsTheLastOnes(t *testing.T) {
 			require.NotNil(t, st.StateGraph(), "the findings are gone")
 			require.Equal(t, graph.ID, st.StateGraph().ID)
 			require.True(t, st.Summary().Crawl.StatesKept)
-			require.Contains(t, st.Summary().Crawl.StateMessage(), "from an earlier crawl")
+			require.Contains(t, st.Summary().Crawl.StateMessage(), "come from other crawls")
 			require.FileExists(t, shot)
 			reopened, err := designlib.Open(dir)
 			require.NoError(t, err)
