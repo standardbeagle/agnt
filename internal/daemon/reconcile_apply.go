@@ -366,13 +366,15 @@ func (d *Daemon) stopReconcileScript(ctx context.Context, name, projectPath stri
 	return dropErr
 }
 
-// dropStoppedScriptProxies stops the proxies of a script whose process was
-// stopped and removed, and returns once they are gone. Call it before a
-// replacement starts: a ScriptStopped event handled after that keeps them.
+// dropStoppedScriptProxies has the proxy event loop stop the proxies of a
+// script whose process was stopped and removed, and waits until it has. A
+// proxy that will not stop is reported by the loop, in the startup log. Call
+// this before a replacement starts: a ScriptStopped event handled after that
+// keeps the proxies.
 //
 // It goes through the proxy event queue, behind the events the old process
-// left there. A URL it printed just before the stop would otherwise create a
-// proxy on its old port once the replacement runs.
+// left there: the loop may be creating a proxy for one of its URLs right now.
+// When ctx ends the wait, URLs still queued are refused by handleURLDetected.
 //
 // Never call it from the proxy event loop: it waits for that loop.
 func (d *Daemon) dropStoppedScriptProxies(ctx context.Context, processID string) error {

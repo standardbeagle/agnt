@@ -1155,11 +1155,11 @@ func (xb *reloadProxyBinding) reset(w *raceWorld, fixture string) swReply {
 		return swFault("dev is not registered: %v", err)
 	}
 	xb.old = old
-	seams.Arm("proxy.events.url", 1)
+	seams.Arm("proxy.events.url.current", 1)
 	seams.Arm("proxy.events.url.handled", 1)
 	seams.Arm("reconcile.proxies.queued", 1)
-	d.proxyEvents <- ProxyEvent{Type: URLDetected, ScriptID: xb.id, URL: "http://localhost:3002", Path: path}
-	if xb.loop, err = seams.Expect(nil, "proxy.events.url", settleWindow); err != nil {
+	d.proxyEvents <- ProxyEvent{Type: URLDetected, ScriptID: xb.id, URL: "http://localhost:3002", Path: path, process: old}
+	if xb.loop, err = seams.Expect(nil, "proxy.events.url.current", settleWindow); err != nil {
 		return swFault("%v", err)
 	}
 	w.actors["rl"] = newActor("rl", func() any {
@@ -1222,7 +1222,7 @@ func (xb *reloadProxyBinding) observe(w *raceWorld, machine, _ string) swReply {
 		}
 		return swState("Asked")
 	case "Event":
-		if xb.loop != nil && xb.loop.Point == "proxy.events.url" {
+		if xb.loop != nil && xb.loop.Point == "proxy.events.url.current" {
 			return swState("Taken")
 		}
 		return swState("Handled")

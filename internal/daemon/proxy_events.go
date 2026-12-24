@@ -148,6 +148,14 @@ func (d *Daemon) handleProxyEvents() {
 func (d *Daemon) handleURLDetected(event ProxyEvent) {
 	debug.Log("daemon", "URL detected from %s: %s (path: %s)", event.ScriptID, event.URL, event.Path)
 
+	if event.process != nil && !d.isRegisteredProcess(event.process) {
+		debug.Log("daemon", "Ignoring URL %s: the run of %s that printed it has ended", event.URL, event.ScriptID)
+		return
+	}
+	if seams.Enabled {
+		seams.At("proxy.events.url.current")
+	}
+
 	// Get project path from event
 	projectPath := event.Path
 	if projectPath == "" {
@@ -629,6 +637,13 @@ func (d *Daemon) processKnownStopped(processID string) bool {
 		return false
 	}
 	return !d.processIsLive(processID)
+}
+
+// isRegisteredProcess reports whether the ProcessManager still holds this very
+// process, not a later one under the same id.
+func (d *Daemon) isRegisteredProcess(p *process.ManagedProcess) bool {
+	current, err := d.hub.ProcessManager().GetByPath(p.ID, p.ProjectPath)
+	return err == nil && current == p
 }
 
 // processIsLive reports whether the ProcessManager currently holds a running

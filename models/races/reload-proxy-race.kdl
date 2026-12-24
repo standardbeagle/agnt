@@ -2,16 +2,17 @@
 // against the proxy event loop (handleProxyEvents, proxy_events.go), which still has an event of the old
 // process to handle: the URL it printed just before the reload.
 //
-// The loop creates a proxy for that URL whenever it gets to the event. Handled after the replacement
-// started, the proxy points at the port the script no longer uses, and nothing removes it: the exit event
+// The loop ignores a URL whose process is no longer registered, but it checks that before it creates the
+// proxy. When the replacement starts between the two, the proxy points at the port the script no longer uses, and nothing removes it: the exit event
 // of the old process finds the script running and keeps its proxies.
 //
 // The protection is the event queue itself. The reload removes the script's proxies by an event of its own
 // and waits until the loop has handled it, so everything the old process queued was handled before. The
-// replacement starts after that.
+// replacement starts after that. The model leaves out that the wait is bounded (5s): after that the reload
+// reports an error and starts the replacement anyway.
 //
 // Steps (each a pause point in the `statewalk` build): the stop, which ends with the cleanup queued
-// (-> reconcile.proxies.queued); the loop handling the URL event (proxy.events.url ->
+// (-> reconcile.proxies.queued); the loop handling the URL event (proxy.events.url.current ->
 // proxy.events.url.handled); the cleanup, which ends stopReconcileScript; the start of the replacement.
 model "reload-proxy-race"
 fixture "dev-running-url-event-taken"
@@ -44,7 +45,7 @@ machine "Reload" {
 }
 
 machine "Event" {
-    state "Taken" initial=#true observe="the loop took it from the queue, parked at proxy.events.url"
+    state "Taken" initial=#true observe="the loop is handling it and found the old process registered, parked at proxy.events.url.current"
     state "Handled" terminal=#true observe="handleURLDetected returned"
     instance "url"
 

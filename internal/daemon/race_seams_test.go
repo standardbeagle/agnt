@@ -488,9 +488,11 @@ func TestRaceReloadDropsProxiesBeforeTheReplacementStarts(t *testing.T) {
 	for _, tc := range []struct {
 		name, point string
 		event       ProxyEventType
+		giveUp      bool // the reload stops waiting before the loop gets to its cleanup
 	}{
-		{"exit event handled late", "proxy.events.stopped", ScriptStopped},
-		{"url event handled late", "proxy.events.url", URLDetected},
+		{"exit event handled late", "proxy.events.stopped", ScriptStopped, false},
+		{"url event half handled", "proxy.events.url.current", URLDetected, false},
+		{"url event handled after the reload gave up", "proxy.events.url", URLDetected, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := raceWorldFor(t)
@@ -508,7 +510,11 @@ func TestRaceReloadDropsProxiesBeforeTheReplacementStarts(t *testing.T) {
 				}
 			}
 			start()
-			oldURL := ProxyEvent{Type: URLDetected, ScriptID: id, URL: "http://localhost:3002", Path: path}
+			old, err := d.hub.ProcessManager().Get(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			oldURL := ProxyEvent{Type: URLDetected, ScriptID: id, URL: "http://localhost:3002", Path: path, process: old}
 			held := oldURL
 			if tc.event == ScriptStopped {
 				d.handleURLDetected(oldURL)
@@ -527,18 +533,24 @@ func TestRaceReloadDropsProxiesBeforeTheReplacementStarts(t *testing.T) {
 			release := func() { once.Do(loop.Release) }
 			w.unblock = release
 
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
 			seams.Arm("reconcile.proxies.queued", 1)
 			stop := newActor("reload", func() any {
-				return d.stopReconcileScript(context.Background(), "dev", path, false)
+				return d.stopReconcileScript(ctx, "dev", path, false)
 			})
 			w.actors["reload"] = stop
 			mustAdvance(t, stop, "reconcile.proxies.queued", "end")
 			if stop.at != "end" {
-				release()
+				if tc.giveUp {
+					cancel()
+				} else {
+					release()
+				}
 				mustAdvance(t, stop, "end")
 			}
-			if stop.result != nil {
-				t.Fatal(stop.result)
+			if (stop.result != nil) != tc.giveUp {
+				t.Fatalf("the stop returned %v", stop.result)
 			}
 			start()
 			release()
@@ -549,6 +561,15 @@ func TestRaceReloadDropsProxiesBeforeTheReplacementStarts(t *testing.T) {
 			}
 			if ps := d.proxym.ListScoped(scope.Project(path)); len(ps) != 0 {
 				t.Errorf("a proxy to %s still runs beside the replacement", ps[0].TargetURL)
+			}
+			// The replacement's own URL still gets its proxy.
+			cur, err := d.hub.ProcessManager().Get(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			d.handleURLDetected(ProxyEvent{Type: URLDetected, ScriptID: id, URL: "http://localhost:3003", Path: path, process: cur})
+			if ids := scriptProxyIDs(d, id); len(ids) != 1 {
+				t.Errorf("the replacement's URL gave it the proxies %v, want one", ids)
 			}
 		})
 	}

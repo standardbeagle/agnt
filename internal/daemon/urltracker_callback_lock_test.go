@@ -50,11 +50,11 @@ func TestURLTracker_CallbackRunsWithoutHoldingTheLock(t *testing.T) {
 	tracker.SetURLMatchers(proc.ID, []string{`Local:\s*{url}`})
 
 	var seen []string
-	tracker.onURLDetected = func(processID, url string) {
+	tracker.onURLDetected = func(p *goprocess.ManagedProcess, url string) {
 		// Re-enter the tracker, as a real callback reaching back for state would.
 		// Under the writer lock this blocks forever.
 		seen = append(seen, url)
-		_ = tracker.GetURLs(processID)
+		_ = tracker.GetURLs(p.ID)
 	}
 
 	done := make(chan struct{})
@@ -82,11 +82,29 @@ func TestURLTracker_CallbackFiresOncePerURL(t *testing.T) {
 	tracker.SetURLMatchers(proc.ID, []string{`Local:\s*{url}`})
 
 	var calls int
-	tracker.onURLDetected = func(string, string) { calls++ }
+	tracker.onURLDetected = func(*goprocess.ManagedProcess, string) { calls++ }
 
 	tracker.scanProcess(proc)
 	require.Equal(t, 1, calls, "first scan should report the URL once")
 
 	tracker.scanProcess(proc)
 	require.Equal(t, 1, calls, "rescan found no new URL, so it must not notify again")
+}
+
+// A scan copies the output, then stores what it found. ClearProcess between the
+// two (a stop, a restart) ends the lifetime: storing its URLs would hand them to
+// the next process under the id.
+func TestURLTracker_ScanOverlappingClearReportsNothing(t *testing.T) {
+	_, proc := startURLPrintingProcess(t)
+
+	tracker := NewURLTracker(nil, DefaultURLTrackerConfig())
+	tracker.SetURLMatchers(proc.ID, []string{`Local:\s*{url}`})
+	// Runs inside the scan, before it stores anything.
+	tracker.onProcessFirstSeen = tracker.ClearProcess
+	var calls int
+	tracker.onURLDetected = func(*goprocess.ManagedProcess, string) { calls++ }
+
+	tracker.scanProcess(proc)
+	require.Zero(t, calls, "a cleared lifetime reported a URL")
+	require.Empty(t, tracker.GetURLs(proc.ID), "a cleared lifetime left its URL behind")
 }

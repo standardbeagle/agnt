@@ -32,7 +32,7 @@ machine "Reload" {
 }
 
 machine "Event" {
-    state "Taken" initial=#true observe="the loop took it from the queue, parked at proxy.events.url"
+    state "Taken" initial=#true observe="the loop is handling it and found the old process registered, parked at proxy.events.url.current"
     state "Handled" terminal=#true observe="handleURLDetected returned"
     instance "url"
 
