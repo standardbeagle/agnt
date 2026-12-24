@@ -9,6 +9,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/agentadapter"
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/debug"
+	"github.com/standardbeagle/agnt/internal/pathutil"
 )
 
 // Managed-block markers delimiting the agnt-owned region inside an agent's
@@ -132,15 +133,12 @@ func writePersistentContext(adapterName, projectDir, prompt string) bool {
 	}
 
 	// Atomic write: temp file + rename, so a crash mid-write cannot truncate
-	// the user's AGENTS.md.
-	tmp := path + ".agnt.tmp"
-	if err := os.WriteFile(tmp, []byte(updated), 0o644); err != nil {
-		debug.Log("run", "persist context: write temp %s: %v", tmp, err)
-		return false
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		debug.Log("run", "persist context: rename %s: %v", path, err)
-		_ = os.Remove(tmp)
+	// the user's AGENTS.md. The temp name is this call's own: two `agnt run`
+	// starts in one project used to share a fixed one, so the second could
+	// truncate, or go on writing into, the file the first had just renamed onto
+	// AGENTS.md.
+	if err := pathutil.WriteFileAtomic(path, []byte(updated), 0o644); err != nil {
+		debug.Log("run", "persist context: write %s: %v", path, err)
 		return false
 	}
 	return true

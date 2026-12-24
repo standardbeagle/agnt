@@ -125,11 +125,39 @@ func TestWritePersistentContextIgnoresProcessCwd(t *testing.T) {
 	dir := t.TempDir()
 	require.True(t, writePersistentContext("gemini", dir, "some prompt"))
 	assert.FileExists(t, filepath.Join(dir, "GEMINI.md"))
-	_, err = os.Stat(filepath.Join(dir, "GEMINI.md.agnt.tmp"))
-	assert.True(t, os.IsNotExist(err), "atomic rename must leave no temp file behind")
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	assert.Len(t, entries, 1, "atomic rename must leave no temp file behind")
 
 	// Claude never gets a context file (it uses --append-system-prompt).
 	assert.False(t, writePersistentContext("claude", dir, "some prompt"))
 	_, err = os.Stat(filepath.Join(dir, "CLAUDE.md"))
 	assert.True(t, os.IsNotExist(err), "claude must not get a persisted context file")
+}
+
+// Two `agnt run` starts in one project write the context file at the same time.
+// The second one has opened its temp file and not written yet when the first
+// writes and renames. With one fixed temp name they shared the file: the first
+// renamed it onto AGENTS.md and the second then wrote into AGENTS.md itself. A
+// kill there, or a third start reading it then, lost the user's own text.
+func TestWritePersistentContextIsNotSharedWithAConcurrentStart(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "AGENTS.md")
+	const own = "# My project\n\nMy own instructions.\n"
+	require.NoError(t, os.WriteFile(path, []byte(own), 0o644))
+
+	// The second start, stopped between the open and the write of its
+	// os.WriteFile on the name every start used.
+	second, err := os.OpenFile(path+".agnt.tmp", os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	require.NoError(t, err)
+	defer second.Close()
+
+	require.True(t, writePersistentContext("codex", dir, "some prompt"))
+	_, err = second.WriteString("half a wri")
+	require.NoError(t, err)
+
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, upsertManagedBlock(own, "some prompt"), string(got),
+		"another start's unfinished write reached the user's AGENTS.md")
 }
