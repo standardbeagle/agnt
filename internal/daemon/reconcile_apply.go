@@ -149,15 +149,14 @@ func (d *Daemon) ReconcileProjectConfig(ctx context.Context, projectPath string)
 		if !ok || !stopProxies[value.(configuredProxy).name] {
 			continue
 		}
-		if err := d.proxym.Stop(ctx, p.ID); err != nil {
+		if seams.Enabled {
+			seams.At("reconcile.proxies.stop")
+		}
+		// The fallback-port check may have replaced p under the same id by now.
+		if err := d.stopExactProxy(ctx, p); err != nil {
 			log.Warn("", "reconcile_proxy_stop_failed", fmt.Sprintf("stop proxy %s: %v", p.ID, err))
 			applyErrs = append(applyErrs, fmt.Sprintf("stop proxy %s: %v", p.ID, err))
-			if _, registered := d.exactProxy(p.ID); registered {
-				continue
-			}
 		}
-		d.retireIncidentProxyOwner(p.ID)
-		d.unpersistProxy(p.ID)
 		if d.proxyEntries != nil {
 			d.proxyEntries.Remove(projectPath, value.(configuredProxy).name)
 		}

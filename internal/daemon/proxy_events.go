@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/url"
@@ -650,7 +651,10 @@ func (d *Daemon) handleFallbackPortCheck(event ProxyEvent) {
 	// a reload after this read finds the proxy itself.
 	if d.proxyConfigChanged(event.Path, event.ProxyName, event.Config) {
 		debug.Log("daemon", "Fallback proxy %s: its config changed while it was created, checking again", fallbackProxyID)
-		d.dropCreatedProxy(server, event.ScriptID, event.ProxyName)
+		if err := d.stopExactProxy(d.ctx, server); err != nil {
+			d.recordStartupEntry(event.ScriptID, event.ProxyName, "warning", "proxy_stop_failed",
+				fmt.Sprintf("dropping proxy %s: its shutdown failed: %v", server.ID, err), 0)
+		}
 		d.handleFallbackPortCheck(event)
 		return
 	}
@@ -668,18 +672,16 @@ func (d *Daemon) proxyConfigChanged(projectPath, name string, used *config.Proxy
 	return err == nil && proxySignature(cfg.Proxies[name]) != proxySignature(used)
 }
 
-// dropCreatedProxy undoes the creation of server. The bookkeeping goes by id,
-// so it is left alone when another proxy has the id by now.
-func (d *Daemon) dropCreatedProxy(server *proxy.ProxyServer, scriptID, proxyName string) {
+// stopExactProxy stops server and forgets it, never a proxy created meanwhile
+// under the same id. The bookkeeping goes by id, so it goes first, while server
+// still holds the id, and stays when another proxy has it.
+func (d *Daemon) stopExactProxy(ctx context.Context, server *proxy.ProxyServer) error {
 	if now, ok := d.exactProxy(server.ID); !ok || now == server {
 		d.retireIncidentProxyOwner(server.ID)
 		d.retireExplicitProxyEntry(server.Path, server.ID)
 		d.unpersistProxy(server.ID)
 	}
-	if err := d.proxym.StopServer(d.ctx, server); err != nil {
-		d.recordStartupEntry(scriptID, proxyName, "warning", "proxy_stop_failed",
-			fmt.Sprintf("dropping proxy %s: its shutdown failed: %v", server.ID, err), 0)
-	}
+	return d.proxym.StopServer(ctx, server)
 }
 
 // processKnownStopped reports whether the ProcessManager holds processID in a
