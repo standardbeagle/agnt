@@ -16,6 +16,16 @@
   In full screen, Fit centres small captures and enlarges them up to 2×.
 
 ### Fixed
+- **Ending Pro work never needs a license, and what it made stays readable.**
+  `flow stop`, `replaytest stop` and `cancel`, and `design_library stop` work
+  after a license ends; so do `replaytest undo`, `flow report` and `compare`, and
+  `summary` and `export` of a saved design library. Starting stays Pro.
+- **A stop no longer costs an earlier recording.** `replaytest stop` keeps the
+  scenario it replaces for `undo`, and `flow stop` keeps the recording it replaces
+  as `<name>.prev`. A flow recording that could not be saved is kept until the
+  session ends, and the next `stop` saves it. New flow names have at most 59
+  characters and don't end in `.prev`. A crawl that ends without state results
+  keeps the last ones.
 - **Typing a number in Inspect keeps every digit.** The first digit moved the
   row into CHANGED and dropped the cursor, so typing 400 set 4. A row now stays
   put while you type or drag, and moves once you leave the field.

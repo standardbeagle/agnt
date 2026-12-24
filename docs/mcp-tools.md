@@ -51,8 +51,8 @@ for an explicit audit request, not routine debugging.
 | `error_queue` | Queue an external failure (CI, deploy, hosted service) — it appears in `get_incidents` with source `external` for every session on that project, and in `proc snapshot` |
 | `walkthrough` | Live in-browser walkthrough step list (load, start, stop, next, prev, play, pause, status, list) |
 | `devauth` | Dev OIDC personas (personas, as, token, handoffs, handoff) — see [devauth](#devauth-dev-oidc-personas) |
-| `replaytest` | Record browser sessions, replay them over CDP and compare live and replay runs (Pro: `advanced_testing`): record, stop, cancel, edit, undo, refine, replay, compare, explore; list and show are free — see [replaytest](#replaytest-tool) |
-| `flow` | Multi-page flow recording and API-waste report (Pro: `whole_site`): start, stop, status, report, compare; list is free — see [flow](#flow-tool) |
+| `replaytest` | Record browser sessions, replay them over CDP and compare live and replay runs (Pro: `advanced_testing`): record, edit, refine, replay, compare, explore; stop, cancel, undo, list and show are free — see [replaytest](#replaytest-tool) |
+| `flow` | Multi-page flow recording and API-waste report (Pro: `whole_site`): start, status; stop, report, compare and list are free — see [flow](#flow-tool) |
 | `watch` | Get monitor command for streaming events (errors, interactions, process, all) |
 | `channel_reply` | Send messages to developer's browser overlay (channel mode beta; registered only when channel mode and its reply tool are enabled) |
 | `board` | Wireframe and hi-fi design boards in `.agnt/designs` (list, templates, create, validate, export, open). Used only when the user asks for a board or sends one |
@@ -183,7 +183,7 @@ replay_cursor: 2026-07-06T01:20:00Z
 
 ## replaytest Tool
 
-Records a run through the proxy. A Go replay server answers requests in headless Chrome through the Chrome DevTools Protocol (CDP `Fetch.fulfillRequest`). Static assets and, for scenarios without documents, pages still load live. Pro (`advanced_testing`) except `list` and `show`. Code: `internal/tools/replaytest_tool.go`, `internal/replaytest/`.
+Records a run through the proxy. A Go replay server answers requests in headless Chrome through the Chrome DevTools Protocol (CDP `Fetch.fulfillRequest`). Static assets and, for scenarios without documents, pages still load live. Pro (`advanced_testing`) except `stop`, `cancel`, `undo`, `list` and `show`. Code: `internal/tools/replaytest_tool.go`, `internal/replaytest/`.
 
 | Action | Does |
 |---|---|
@@ -895,7 +895,7 @@ design_library {action: "states", detail: "fix"}
 
 | Preflight | What to expect |
 |---|---|
-| Chrome and license | Needs Chrome or Chromium on the daemon host. agnt looks for an installed browser, then on the `PATH`, then for Playwright's (`npx playwright install chromium`). Crawling one component and its states from one page is free. The full library needs Pro `component_extract`, and whole-site crawls need `whole_site` (`agnt license status`). |
+| Chrome and license | Needs Chrome or Chromium on the daemon host. agnt looks for an installed browser, then on the `PATH`, then for Playwright's (`npx playwright install chromium`). Crawling one component and its states from one page is free. The full library needs Pro `component_extract`, and whole-site crawls need `whole_site` (`agnt license status`). A saved library stays readable without a license, and `stop` always works. |
 | Signed-out page loads | Pages load signed out at 1280×800 with query strings dropped; use a disposable local app because [page loads](#crawl-safety-limits-and-retention) can change server state. For a screen behind a login or an in-app action, add a development-only route that shows it with fake data, then crawl `start: ["/dev/checkout"], max_pages: 1`. |
 | Sealed state checks | State checks run in disposable browser copies with network access refused. |
 | Fixed budgets | A full crawl: 128 checks per component family and 600 per crawl. A crawl of one component: no per-component limit, only the room the library has left under its 600 (not configurable). See [Budgets, timeouts and `no_shots`](#budgets-timeouts-and-no_shots). |
@@ -957,7 +957,9 @@ page is free and keeps one component at a time in `.agnt/component-states/`,
 replacing the previous component on each crawl. agnt Pro (`component_extract`
 for the library and `whole_site` for app-wide crawls) keeps every component
 in `.agnt/design-library/`, merges single-component crawls without touching
-other components, and unlocks `summary`, `export` and whole-site crawls.
+other components, and unlocks whole-site crawls. `summary` and `export` read
+a library that a license made, also after the license ends; without one they
+need Pro.
 
 **Times.** On Kiln, a full crawl with states took about 39 seconds and crawling
 `button` alone about 24 seconds. See [Kiln timing and coverage](#kiln-timing-and-coverage).
@@ -1505,7 +1507,7 @@ Pro (`whole_site`). Records a whole multi-page flow through the proxy and report
   - 3000 calls;
   - 512 KB per body;
   - 8 MB of bodies in all.
-- **Lifetime.** One recording per proxy. A proxy restart discards it, and `stop` says so.
+- **Lifetime.** One recording per proxy. A proxy restart discards it, and `stop` says so. A recording `stop` could not save is kept until the agnt session ends; the next `stop` saves it.
 
 **Findings.** Each finding has evidence, the avoidable calls, ms and bytes, and a fix:
 
@@ -1521,10 +1523,10 @@ Pro (`whole_site`). Records a whole multi-page flow through the proxy and report
 | Action | Parameters | Licence |
 |---|---|---|
 | `start` | `proxy_id`, `name` | Pro |
-| `stop` | `proxy_id` — analyses, saves `.agnt/flows/<name>.json`, returns the report | Pro |
+| `stop` | `proxy_id` — analyses, saves `.agnt/flows/<name>.json`, returns the report. A recording of the same name is kept as `<name>.prev` | Free |
 | `status` | `proxy_id` | Pro |
-| `report` | `name` — re-analyses a saved recording | Pro |
-| `compare` | `before`, `after` — per-finding `fixed` / `reduced` / `unchanged` / `worse` / `new`, plus calls, bytes and request time | Pro |
+| `report` | `name` — re-analyses a saved recording | Free |
+| `compare` | `before`, `after` — per-finding `fixed` / `reduced` / `unchanged` / `worse` / `new`, plus calls, bytes and request time | Free |
 | `list` | — | Free |
 
 All actions take an optional `directory` (default: the session project) and `raw` (full JSON).
