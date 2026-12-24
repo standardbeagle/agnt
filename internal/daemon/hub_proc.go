@@ -840,8 +840,8 @@ func (d *Daemon) restartProcess(ctx context.Context, proc *goprocess.ManagedProc
 			// the registry and launching a second copy would orphan it, holding
 			// its port, with nothing tracking it. Leave it as it was.
 			if !proc.IsDone() {
-				// Not when another stop is ending it: that one means it to
-				// stay stopped.
+				// Not for one that is already being ended, by this stop or by
+				// another: relaunching it would undo that stop.
 				if proc.State() != goprocess.StateStopping {
 					restoreAutoRestart()
 				}
