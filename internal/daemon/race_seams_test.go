@@ -650,58 +650,84 @@ func TestRaceFallbackCheckSeesAReloadDuringCreation(t *testing.T) {
 	}
 }
 
-// The reload is about to stop a proxy when the fallback check replaces it under
-// the same id, with the new config. The reload must leave the new one alone.
-func TestRaceReloadStopsOnlyTheProxyItListed(t *testing.T) {
-	w := raceWorldFor(t)
-	defer w.close()
-	d := newDriverDaemon(w, DaemonConfig{})
-	d.fallbackCheckDelay = time.Hour // the reload's own check must not fire during the test
-	dir := normalizePath(t.TempDir())
-	scriptID, id := makeProcessID(dir, "dev"), makeProcessID(dir, "web")
-	check := ProxyEvent{
-		Type: FallbackPortCheck, ScriptID: scriptID, ProxyName: "web", Path: dir,
-		Config: &config.ProxyConfig{Script: "dev", FallbackPort: 18091},
-	}
-	writeFallbackConfig(t, dir, "web", "dev", 18091)
-	d.proxyEvents <- check
-	drainProxyEvents(t, d)
-	old, ok := d.exactProxy(id)
-	if !ok {
-		t.Fatal("no fallback proxy")
-	}
+// The reload is about to stop a proxy when another takes its id. One that has
+// the new config must stay, one restarted with the old config must go.
+func TestRaceReloadStopsTheOutdatedProxyOnly(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		replace func(t *testing.T, d *Daemon, old *proxy.ProxyServer, check ProxyEvent)
+		target  string
+	}{
+		{"replaced by the fallback check", func(t *testing.T, d *Daemon, old *proxy.ProxyServer, check ProxyEvent) {
+			if err := d.stopExactProxy(d.ctx, old); err != nil {
+				t.Error(err)
+			}
+			d.proxyEvents <- check
+			drainProxyEvents(t, d)
+		}, "http://localhost:18092"},
+		{"restarted with the old config", func(t *testing.T, d *Daemon, old *proxy.ProxyServer, _ ProxyEvent) {
+			cfg := proxy.ProxyConfig{ID: old.ID, TargetURL: "http://localhost:18091", ListenPort: -1, Path: old.Path}
+			if _, err := d.proxym.Replace(d.ctx, old, cfg, nil); err != nil {
+				t.Error(err)
+			}
+		}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := raceWorldFor(t)
+			defer w.close()
+			d := newDriverDaemon(w, DaemonConfig{})
+			d.fallbackCheckDelay = time.Hour // the reload's own check must not fire during the test
+			dir := normalizePath(t.TempDir())
+			scriptID, id := makeProcessID(dir, "dev"), makeProcessID(dir, "web")
+			check := ProxyEvent{
+				Type: FallbackPortCheck, ScriptID: scriptID, ProxyName: "web", Path: dir,
+				Config: &config.ProxyConfig{Script: "dev", FallbackPort: 18091},
+			}
+			writeFallbackConfig(t, dir, "web", "dev", 18091)
+			d.proxyEvents <- check
+			drainProxyEvents(t, d)
+			old, ok := d.exactProxy(id)
+			if !ok {
+				t.Fatal("no fallback proxy")
+			}
 
-	writeFallbackConfig(t, dir, "web", "dev", 18092)
-	seams.Arm("reconcile.proxies.stop", 1)
-	reloaded := make(chan error, 1)
-	go func() {
-		_, err := d.ReconcileProjectConfig(context.Background(), dir)
-		reloaded <- err
-	}()
-	reload, err := seams.Expect(nil, "reconcile.proxies.stop", settleWindow)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := d.stopExactProxy(d.ctx, old); err != nil {
-		t.Error(err)
-	}
-	d.proxyEvents <- check
-	drainProxyEvents(t, d)
-	reload.Release()
-	select {
-	case err := <-reloaded:
-		if err != nil {
-			t.Errorf("reload: %v", err)
-		}
-	case <-time.After(settleWindow):
-		t.Fatal("the reload did not finish")
-	}
+			writeFallbackConfig(t, dir, "web", "dev", 18092)
+			seams.Arm("reconcile.proxies.stop", 1)
+			reloaded := make(chan error, 1)
+			go func() {
+				_, err := d.ReconcileProjectConfig(context.Background(), dir)
+				reloaded <- err
+			}()
+			reload, err := seams.Expect(nil, "reconcile.proxies.stop", settleWindow)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.replace(t, d, old, check)
+			reload.Release()
+			select {
+			case err := <-reloaded:
+				if err != nil {
+					t.Errorf("reload: %v", err)
+				}
+			case <-time.After(settleWindow):
+				t.Fatal("the reload did not finish")
+			}
 
-	if p, ok := d.exactProxy(id); !ok || p.Stats().TargetURL != "http://localhost:18092" {
-		t.Error("the reload stopped the proxy that has the new config")
-	}
-	if _, ok := d.proxyConfigs.Load(id); !ok || len(scriptProxyIDs(d, scriptID)) != 1 {
-		t.Error("the new proxy lost its config or its script link")
+			target, want := "", 0
+			if p, ok := d.exactProxy(id); ok {
+				target = p.Stats().TargetURL
+			}
+			if target != tc.target {
+				t.Errorf("proxy targets %q, want %q", target, tc.target)
+			}
+			if tc.target != "" {
+				want = 1
+			}
+			_, known := d.proxyConfigs.Load(id)
+			if ids := scriptProxyIDs(d, scriptID); known != (want == 1) || len(ids) != want {
+				t.Errorf("config known: %v, linked proxies %v, want %d", known, ids, want)
+			}
+		})
 	}
 }
 

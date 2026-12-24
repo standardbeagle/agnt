@@ -673,15 +673,17 @@ func (d *Daemon) proxyConfigChanged(projectPath, name string, used *config.Proxy
 }
 
 // stopExactProxy stops server and forgets it, never a proxy created meanwhile
-// under the same id. The bookkeeping goes by id, so it goes first, while server
-// still holds the id, and stays when another proxy has it.
+// under the same id. The bookkeeping goes by id, so it stays when another proxy
+// has it by then. It goes last: events of the stop still need the proxy's
+// project and owner.
 func (d *Daemon) stopExactProxy(ctx context.Context, server *proxy.ProxyServer) error {
+	err := d.proxym.StopServer(ctx, server)
 	if now, ok := d.exactProxy(server.ID); !ok || now == server {
 		d.retireIncidentProxyOwner(server.ID)
 		d.retireExplicitProxyEntry(server.Path, server.ID)
 		d.unpersistProxy(server.ID)
 	}
-	return d.proxym.StopServer(ctx, server)
+	return err
 }
 
 // processKnownStopped reports whether the ProcessManager holds processID in a
