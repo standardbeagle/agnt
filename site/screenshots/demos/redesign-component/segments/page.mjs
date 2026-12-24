@@ -392,7 +392,7 @@ async function film(d) {
   d.push('.wordmark', {scale: 1.025, ms: 8000});
   await n12.done;
   const n12b = speak(d, 'n12b');
-  // Six papers, by the names the Posters page prints under them.
+  // Six papers, each the one its poster is printed on.
   const gigs = await (await fetch(`http://127.0.0.1:${d.env.UPSTREAM_PORT}/api/gigs`)).json();
   for (const g of gigs) {
     const same = await d.cf().evaluate(({id, stock}) => {
@@ -405,11 +405,9 @@ async function film(d) {
     }, g);
     if (!same) throw new Error(`${g.id} is not on ${g.stock}`);
   }
-  const name = async (g) => {
-    const b = await d.boxOf(`#${g.id} .gig-date`);
-    await d.label({x: b.x + b.width, y: b.y - 6, width: 1, height: b.height}, g.stock, {tone: 'info', side: 'left', outline: false});
-    d.sfx('tick');
-  };
+  const name = async (g) => { await d.label('#' + g.id, '', {tone: 'info'}); d.sfx('tick'); };
+  await n12b.at(1.2);
+  await d.unfocus({ms: 800}); // the whole of every card, for the frames
   await n12b.at(2.3);
   await name(gigs[0]);
   await n12b.at(3.5);
