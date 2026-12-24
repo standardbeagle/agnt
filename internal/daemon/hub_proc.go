@@ -908,6 +908,9 @@ func procGateKey(processID, projectPath string) string {
 // under way, so whatever they started is in the process registry when it
 // returns. Call it before the stop: a process that exits while its siblings
 // are still stopping is otherwise relaunched. ctx bounds the wait.
+//
+// It does not cover a PROC RESTART under way, which has taken the registration
+// out and puts it back when the new process runs.
 func (d *Daemon) cancelAutoRestarts(ctx context.Context, processIDs []string) {
 	if d.autoRestarter == nil {
 		return
