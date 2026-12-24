@@ -168,9 +168,7 @@ func (d *Daemon) ReconcileProjectConfig(ctx context.Context, projectPath string)
 			applyErrs = append(applyErrs, err.Error())
 		}
 	}
-	var restartsOver []func()
 	for _, name := range plan.RestartScripts {
-		restartsOver = append(restartsOver, d.expectRestart(makeProcessID(projectPath, name), projectPath))
 		if err := d.stopReconcileScript(ctx, name, projectPath, false); err != nil {
 			applyErrs = append(applyErrs, err.Error())
 		}
@@ -180,9 +178,6 @@ func (d *Daemon) ReconcileProjectConfig(ctx context.Context, projectPath string)
 	// materialization to the autostart path. Idempotent for unchanged running
 	// scripts (StartScriptExplicit skips them).
 	result := d.RunAutostart(ctx, projectPath)
-	for _, over := range restartsOver {
-		over()
-	}
 	applyErrs = append(applyErrs, result.Errors...)
 	// A running script need not print its URL again after a config edit.
 	// Replay its known URLs so new or changed script-linked proxies can start.
