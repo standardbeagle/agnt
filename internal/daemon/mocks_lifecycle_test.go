@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -62,4 +63,25 @@ func TestMocks_ApprovedWhileOpenIsPickedUp(t *testing.T) {
 	assert.Equal(t, true, r["active"], "the approved block is picked up by the open session")
 	assert.Len(t, r["services"], 2)
 	assert.NotNil(t, d.outboxFor(dir), "the outbox block too")
+}
+
+// An autostart whose session left while it was loading the config started the
+// project's outbox after retireOutbox had run: a mail catcher with no session,
+// which nothing would stop. It left the project's alerts settings and
+// automation quota behind the same way.
+func TestAutostart_CancelledAppliesNothing(t *testing.T) {
+	d := newReviewBatchDaemon(t)
+	dir := normalizePath(t.TempDir())
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".agnt.kdl"), []byte("outbox {\n}\nautomation {\n    max-sessions 77\n}\nscripts {\n    dev {\n        command \"sleep\"\n    }\n}\n"), 0o600))
+	allowTestProjects(t, dir)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	result := d.RunAutostartAsync(ctx, dir, nil)
+	require.Empty(t, result.Errors)
+	require.Empty(t, result.Warning, "the config must load, or the test proves nothing")
+	assert.Nil(t, d.outboxFor(dir))
+	assert.Empty(t, d.scriptRegistry.List(dir))
+	_, applied := d.projectTransport.Load(dir)
+	assert.False(t, applied, "alerts settings applied for a project with no session")
+	assert.NotEqual(t, 77, d.sessionm.ProjectMaxSessions(dir))
 }

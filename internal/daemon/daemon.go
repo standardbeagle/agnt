@@ -300,6 +300,7 @@ type Daemon struct {
 	incidentBus          *incident.MPSCBus                      // Incident pipeline event bus (L8+)
 	incidentProxyOwner   sync.Map                               // proxy ID -> *health.ResourceOwner for one lifetime
 	devIssuers           sync.Map                               // normalized project path -> *devoidc.Issuer (dev-oidc block)
+	runtimeConfigMu      sync.Mutex                             // orders applying a project's runtime config against its retirement
 	outboxMu             sync.Mutex                             // guards outboxes and every projectOutbox in it
 	mocksMu              sync.Mutex                             // guards mocks
 	mocks                map[string]*projectMocks               // normalized project path -> its mock services (mocks block)

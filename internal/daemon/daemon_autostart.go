@@ -174,10 +174,15 @@ func (d *Daemon) RunAutostartAsync(
 	// the debug file.
 	d.surfaceConfigWarnings(projectPath, agntConfig.Warnings)
 
-	d.applyProjectRuntimeConfig(projectPath, agntConfig)
+	d.applyProjectRuntimeConfigCtx(ctx, projectPath, agntConfig)
 	// Before any script starts: the scripts are given its addresses.
-	d.applyOutbox(projectPath, agntConfig)
+	d.applyOutboxCtx(ctx, projectPath, agntConfig)
 	d.applyMocksCtx(ctx, projectPath, agntConfig)
+	if ctx.Err() != nil {
+		// The project's last session left: registering its scripts would put
+		// back the entries its cleanup removed.
+		return result
+	}
 
 	// Honor this project's session.orphan-pgid-scan setting the first time
 	// we see a concrete projectPath and its .agnt.kdl. The daemon's only
@@ -288,7 +293,19 @@ func (d *Daemon) RunAutostartAsync(
 // caller of this logic, so a reconcile with no script/proxy delta used to
 // skip calling RunAutostart entirely and these settings never applied).
 func (d *Daemon) applyProjectRuntimeConfig(projectPath string, cfg *config.AgntConfig) {
+	d.applyProjectRuntimeConfigCtx(context.Background(), projectPath, cfg)
+}
+
+// applyProjectRuntimeConfigCtx is applyProjectRuntimeConfig for an autostart
+// that can be called off. The check is made under the lock that
+// retireProjectRuntimeConfig takes, as in applyMocksCtx.
+func (d *Daemon) applyProjectRuntimeConfigCtx(ctx context.Context, projectPath string, cfg *config.AgntConfig) {
 	if cfg == nil {
+		return
+	}
+	d.runtimeConfigMu.Lock()
+	defer d.runtimeConfigMu.Unlock()
+	if ctx.Err() != nil {
 		return
 	}
 	d.ApplyAlertsConfig(projectPath, cfg.Alerts)
@@ -297,6 +314,19 @@ func (d *Daemon) applyProjectRuntimeConfig(projectPath string, cfg *config.AgntC
 		// the daemon-wide ceiling is the largest quota any connected project
 		// declares. Cleared when the project's last session leaves.
 		d.sessionm.SetProjectMaxSessions(projectPath, cfg.Automation.MaxSessionsOrDefault())
+	}
+}
+
+// retireProjectRuntimeConfig undoes applyProjectRuntimeConfig when the
+// project's last session leaves; the next session's connect applies it again.
+// The project's autostart must be cancelled first, or it could still apply
+// the config afterwards, for a project that has no session.
+func (d *Daemon) retireProjectRuntimeConfig(projectPath string) {
+	d.runtimeConfigMu.Lock()
+	defer d.runtimeConfigMu.Unlock()
+	d.retireProjectAlertsConfig(projectPath)
+	if d.sessionm != nil {
+		d.sessionm.ClearProjectMaxSessions(projectPath)
 	}
 }
 
