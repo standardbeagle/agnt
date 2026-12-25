@@ -46,7 +46,14 @@ function Convert-AgntInfo($output) {
 
 function Invoke-AgntInfo {
     $output = & $AgntPath daemon info --socket $SocketPath 2>&1
-    if ($LASTEXITCODE -ne 0) {
+    $code = $LASTEXITCODE
+    if ($code -ne 0) {
+        # A client that dies without a word was killed (exit code 1) or never
+        # got through Windows' own process start (0xC0000142): only the code
+        # and what else is running tell the two apart.
+        $running = Get-Process | Group-Object ProcessName | Sort-Object Count -Descending |
+            Select-Object -First 12 | ForEach-Object { "$($_.Name)=$($_.Count)" }
+        Write-Info ("daemon info exited with {0} (0x{0:X8}); running: {1}" -f $code, ($running -join " "))
         throw "daemon info failed: $($output | Out-String)"
     }
     return Convert-AgntInfo $output
