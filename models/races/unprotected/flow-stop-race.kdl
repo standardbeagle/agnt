@@ -1,6 +1,6 @@
 // UNPROTECTED VARIANT of ../flow-stop-race.kdl: the stop does not wait for open requests or count them.
 // `statewalk check` must report `no-call-is-lost-in-silence` broken (models/races/expect-violations.sh):
-// answer, stop.
+// shortest by ask alone, with the call still running; the reported fault is answer, ask, tooLate.
 model "unprotected-flow-stop-race"
 fixture "flow-recording-one-call-running"
 

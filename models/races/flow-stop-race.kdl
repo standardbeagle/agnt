@@ -7,6 +7,9 @@
 // waits until none is open, for at most flowStopGrace, and counts the rest in `in_flight`. Without it
 // (unprotected/) the recording is returned without the call and says nothing.
 //
+// graceOver has no clock: it may come before a call that is about to end, which is then counted, not
+// lost. That stop really waits for such a call is TestFlowStop_KeepsACallTheClientHasTheAnswerTo's.
+//
 // Not driven (../README.md). Tests: TestFlowStop_* in internal/proxy/flow_stop_test.go.
 model "flow-stop-race"
 fixture "flow-recording-one-call-running"
