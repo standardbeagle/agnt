@@ -379,6 +379,48 @@ describe('the agent\'s work in the thread', { timeout: 30_000 }, () => {
     expect((await recheck([{ issues: 3 }, { issues: 3 }])).events).toEqual([['check.failed', 'No change on re-check']]);
   });
 
+  const longName = 'missingAlternativeTextOnProductImages';
+  const manyCounts = (last) => Object.assign({ issues: last ? 0 : 5 },
+    ...Array.from({ length: 12 }, (_, i) => ({ ['errors' + 'ABCDEFGHIJKL'[i]]: 0 })), { brokenImages: 3 });
+  it.each([
+    ['another count did not move', { issues: 5, errors: 2 }, { issues: 0, errors: 2 }, 'errors 2'],
+    ['another count only went down', { issues: 5, errors: 4 }, { issues: 0, errors: 2 }, null],
+    ['a flag still says no', { issues: 5, ok: false }, { issues: 0, ok: false }, 'ok false'],
+    ['a flag passed but a count remains', { passed: false, errors: 2 }, { passed: true, errors: 2 }, 'errors 2'],
+    ['the count left has a long name', { issues: 5, [longName]: 3 }, { issues: 0, [longName]: 3 }, longName + ' 3'],
+    ['the count left comes after twelve others', manyCounts(false), manyCounts(true), 'brokenImages 3'],
+    ['the count left is a small fraction', { issues: 5, diff: 0.003 }, { issues: 0, diff: 0.003 }, 'diff 0.003'],
+  ])('is not Verified while a problem is left: %s', async (_name, before, after, left) => {
+    const r = await recheck([before, after]);
+    expect(r.verdict).toBe('changed');
+    expect(r.stage).not.toBe('verified');
+    expect(r.card.textContent).toContain('Re-checked · still failing');
+    expect(r.card.textContent).toContain('Better than before.');
+    if (left) expect(r.card.textContent).toContain('Left to fix: ' + left + '.');
+    else expect(r.card.textContent).not.toContain('Left to fix');
+    expect(r.events.map((e) => e[0])).toEqual(['check.failed']);
+  });
+
+  it('does not call a re-check better when a count rose', async () => {
+    const r = await recheck([{ issues: 5, errors: 0 }, { issues: 0, errors: 1 }]);
+    expect(r.verdict).toBe('changed');
+    expect(r.card.textContent).not.toContain('Better than before');
+  });
+
+  it('is not Verified when a count is gone from the second answer', async () => {
+    const r = await recheck([{ issues: 5, errors: 3 }, { issues: 0 }]);
+    expect(r.verdict).toBe('unknown');
+    expect(r.stage).not.toBe('verified');
+    expect(r.events).toEqual([]);
+  });
+
+  it('becomes Verified once the last count reaches zero', async () => {
+    const r = await recheck([{ issues: 5, errors: 2 }, { issues: 0, errors: 2 }, { issues: 0, errors: 0 }]);
+    expect(r.verdict).toBe('verified');
+    expect(r.events.map((e) => e[0])).toEqual(['check.failed', 'check.verified']);
+    expect(r.card.textContent).toContain('errors2 → 0');
+  });
+
   it('a later run of the same check replaces the result it had', async () => {
     const fixed = await recheck([{ issues: 5 }, { issues: 2 }, { issues: 0 }]);
     expect(fixed.verdict).toBe('verified');
