@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"image/png"
+	"maps"
 	"math"
 	"net/url"
 	"reflect"
@@ -922,7 +923,7 @@ func (p *renderPage) checkBaseline(base renderSample, e *designlib.Evidence) {
 		// Unstable screenshots alone prove no difference from the
 		// reference. A completed second style read can prove one.
 		if e.Render == "impure: unstable pixels" && p.baseDigest != base.baseDigest {
-			e.Diagnostics = append(e.Diagnostics, e.Render)
+			e.Diagnostics = append(e.Diagnostics, e.Render, "not_rendered: baseline differs: page styles")
 			e.Render = "not_rendered: baseline mismatch"
 		}
 		return
@@ -935,27 +936,71 @@ func (p *renderPage) checkBaseline(base renderSample, e *designlib.Evidence) {
 		if e.Render != "" && e.Render != "pure" {
 			e.Diagnostics = append(e.Diagnostics, e.Render)
 		}
+		e.Diagnostics = append(e.Diagnostics, designlib.StateText("not_rendered: baseline differs: first capture was "+expected, 200))
 		e.Render = "not_rendered: baseline mismatch"
 		return
 	}
 	e.Render = "pure"
-	if base.baseDigest != p.baseDigest || base.sheetDigest != p.sheetDigest ||
-		!sameRuleIdentity(base.evidence.MatchedRules, e.MatchedRules) ||
-		!reflect.DeepEqual(base.evidence.Longhands, e.Longhands) || base.evidence.PadRect != e.PadRect || base.evidence.Subject != e.Subject {
+	if diffs := base.differences(renderSample{evidence: *e, sheetDigest: p.sheetDigest, baseDigest: p.baseDigest}); len(diffs) > 0 {
+		e.Diagnostics = append(e.Diagnostics, diffs...)
 		e.Render = "not_rendered: baseline mismatch"
 		return
 	}
 	if len(base.png) > 0 {
+		what := "pixels"
 		diff, err := designlib.PixelsDiffer(base.png, shot, 8)
 		if err == nil && !diff && len(base.background) > 0 {
+			what = "background pixels"
 			diff, err = designlib.PixelsDiffer(base.background, p.background, 8)
 		}
 		if err != nil {
 			e.Render = "not_rendered: pixel comparison failed"
 		} else if diff {
+			e.Diagnostics = append(e.Diagnostics, "not_rendered: baseline differs: "+what)
 			e.Render = "not_rendered: baseline mismatch"
 		}
 	}
+}
+
+// differences names each part of a second capture that is not as in the first,
+// one line per part, for the evidence of a baseline mismatch. The pixels are
+// compared separately.
+func (base renderSample) differences(now renderSample) []string {
+	var out []string
+	add := func(format string, args ...any) {
+		out = append(out, designlib.StateText("not_rendered: baseline differs: "+fmt.Sprintf(format, args...), 200))
+	}
+	was, is := base.evidence, now.evidence
+	if base.baseDigest != now.baseDigest {
+		add("page styles")
+	}
+	if base.sheetDigest != now.sheetDigest {
+		add("style sheets")
+	}
+	if !sameRuleIdentity(was.MatchedRules, is.MatchedRules) {
+		add("matched rules (%d, now %d)", len(was.MatchedRules), len(is.MatchedRules))
+	}
+	if !reflect.DeepEqual(was.Longhands, is.Longhands) {
+		names := map[string]string{}
+		maps.Copy(names, was.Longhands)
+		maps.Copy(names, is.Longhands)
+		var changed []string
+		for _, name := range slices.Sorted(maps.Keys(names)) {
+			before, had := was.Longhands[name]
+			after, has := is.Longhands[name]
+			if before != after || had != has {
+				changed = append(changed, fmt.Sprintf("%s %q, now %q", name, before, after))
+			}
+		}
+		add("%d properties: %s", len(changed), strings.Join(changed, "; "))
+	}
+	if was.PadRect != is.PadRect {
+		add("captured area %+v, now %+v", was.PadRect, is.PadRect)
+	}
+	if was.Subject != is.Subject {
+		add("element box %+v, now %+v", was.Subject, is.Subject)
+	}
+	return out
 }
 
 func (p *renderPage) read(s renderState, e *designlib.Evidence) []byte {
