@@ -15,7 +15,7 @@
 // taking the gate (-> .locked), the lookup with the stop of what it finds (the stop returns).
 //
 // Safety: once the stop has answered, nothing of the process runs (`stopped-stays-stopped`).
-// unprotected/autorestart-stop-race.kdl looks first and withdraws only when it finds a running process,
+// variant `unprotected` looks first and withdraws only when it finds a running process,
 // so it misses an exited process whose relaunch is due and one between two lifetimes.
 //
 // Driven by internal/daemon/statewalk_race_driver_test.go (`go test -tags statewalk`), in process,
@@ -119,3 +119,56 @@ machine "Stop" {
 
 invariant "stopped-stays-stopped" "s is Answered => not (new is Running)"
 invariant "live-is-registered" "new is Running => key is New"
+
+variant "unprotected" expect="stopped-stays-stopped" description="a stop without the gate. It looked the process up first, with nothing ordering it against the monitor's relaunch. An exited process was \"already stopped\" and kept its registration; a process between two lifetimes was \"not found\" (PROC STOP). Only a running one was unregistered and stopped" {
+    remove "Gate"
+    change "Monitor.Due" {
+        observe "the restart delay is over"
+    }
+    remove "Monitor.Locked"
+    change "Monitor.Launched" {
+        observe "started the new process, parked at proc.autorestart.launched"
+    }
+    remove "Monitor.GaveUp"
+    remove "Monitor.lock"
+    remove "Monitor.giveUpWaiting"
+    remove "Monitor.giveUpLocked"
+    change "Monitor.remove" {
+        description #null
+    }
+    remove "Monitor.remove" "move" from="Locked"
+    add "Monitor.remove" {
+        move from="Due" to="Removed"
+    }
+    change "Monitor.spawn" {
+        description #null
+    }
+    remove "Monitor.spawn" "effect" instance="gate" from="Held"
+    change "Stop.Asked" {
+        observe "the stop has not looked the process up yet"
+    }
+    remove "Stop.Cancelled"
+    remove "Stop.Locked"
+    remove "Stop.withdraw"
+    remove "Stop.lock"
+    remove "Stop.stop"
+    add "Stop" {
+        action "answerExited" environment=#true description="finds the exited process: already stopped, registration kept" {
+            move from="Asked" to="Answered"
+            roles "daemon"
+            requires "key is Old" bound=#true
+        }
+        action "answerNotFound" environment=#true description="finds nothing under the id" {
+            move from="Asked" to="Answered"
+            roles "daemon"
+            requires "key is Empty" bound=#true
+        }
+        action "stopRunning" environment=#true description="finds the relaunched process: unregister it, stop it" {
+            move from="Asked" to="Answered"
+            roles "daemon"
+            requires "key is New" bound=#true
+            effect instance="reg" from="Registered" to="Withdrawn"
+            effect instance="new" from="Running" to="Stopped"
+        }
+    }
+}

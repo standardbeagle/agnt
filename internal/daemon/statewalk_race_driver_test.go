@@ -296,8 +296,10 @@ func TestStatewalkRaceDriver(t *testing.T) {
 }
 
 func bindingFor(model string) raceBinding {
-	protected := !strings.HasPrefix(model, "unprotected-")
-	switch strings.TrimPrefix(model, "unprotected-") {
+	// statewalk calls the variant "unprotected" of a model "<model>-unprotected".
+	model, unprotected := strings.CutSuffix(model, "-unprotected")
+	protected := !unprotected
+	switch model {
 	case "proc-restart-race":
 		return &procRestartBinding{protected: protected}
 	case "autorestart-stop-race":

@@ -112,3 +112,33 @@ machine "Upgrade" {
 
 invariant "one-upgrade-at-a-time" "count(Upgrade, Holding, Waiting, Replacing) <= 1"
 invariant "no-start-over-a-stopping-daemon" "count(Upgrade, Replacing) > 0 => d in (Down, Current)"
+
+variant "unprotected" expect="deadlock nobody-fails one-upgrade-at-a-time" description="the lock was a file created with O_EXCL. An upgrade that found it failed at once, a killed upgrade left it behind, and one older than 5 minutes was removed by whoever judged it stale" {
+    add "Lock" {
+        state "Stale" terminal=#true observe="the lock file of a killed upgrade"
+    }
+    change "Upgrade.killed" "effect" instance="l" from="Held" to="Stale"
+    add "Upgrade" {
+        state "SawStale" observe="judged the lock file stale, has not removed it yet"
+        state "Failed" terminal=#true observe="returned: upgrade already in progress"
+        action "refused" environment=#true description="the lock file exists: gives up at once" {
+            move from="Asked" to="Failed"
+            roles "client"
+            requires "l in (Held, Stale)" bound=#true
+        }
+        action "seesStale" environment=#true description="the lock file is older than 5 minutes" {
+            move from="Asked" to="SawStale"
+            roles "client"
+            requires "l is Stale" bound=#true
+        }
+        action "breaks" environment=#true description="removes the lock file, whoever's it is by now, and creates its own" {
+            move from="SawStale" to="Holding"
+            roles "client"
+            effect instance="l" from="Stale" to="Held"
+            effect instance="l" from="Free" to="Held"
+        }
+    }
+    add {
+        invariant "nobody-fails" "count(Upgrade, Failed) == 0"
+    }
+}

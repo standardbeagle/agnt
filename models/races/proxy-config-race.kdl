@@ -80,3 +80,18 @@ machine "Proxy" {
 }
 
 invariant "runs-with-the-config-on-disk" "(loop is Finished and reload is Done) => web is NewConfig"
+
+variant "unprotected" expect="runs-with-the-config-on-disk" description="the loop does not read the config again after it registered the proxy" {
+    remove "Loop.Registered"
+    remove "Loop.ReadNew"
+    change "Loop.createOld" "move" from="ReadOld" to="Finished"
+    remove "Loop.keep"
+    remove "Loop.drop"
+    remove "Loop.createNew"
+    change "Proxy.Absent" {
+        terminal #true
+    }
+    change "Proxy.OldConfig" {
+        terminal #true
+    }
+}

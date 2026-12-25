@@ -115,3 +115,14 @@ machine "Terminal" {
 invariant "never-typed-twice" "count(Terminal, TypedTwice) == 0"
 invariant "delivered-means-typed" "count(Message, Delivered) > 0 => t is TypedOnce"
 invariant "sent-is-on-record" "count(Message, Sent) > 0 => f is SaysSending"
+
+variant "unprotected" expect="never-typed-twice" description="the state file kept saying \"pending\" while the message was sent, and a delivery without an answer was tried again" {
+    remove "Message.send" "requires" from="f is SaysSending"
+    remove "Message.refused" "effect" instance="f" from="SaysSending"
+    change "Message.cutOff" "move" from="Sent" to="Pending"
+    remove "Message.restoreUnconfirmed"
+    remove "File.SaysSending"
+    remove "File.record"
+    remove "delivered-means-typed"
+    remove "sent-is-on-record"
+}

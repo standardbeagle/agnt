@@ -70,3 +70,13 @@ machine "Proxy" {
 }
 
 invariant "no-old-proxy-beside-the-replacement" "dev is New => web is Absent"
+
+variant "unprotected" expect="no-old-proxy-beside-the-replacement" description="the reload removes the script's proxies directly, not through the event queue" {
+    change "Reload.Queued" {
+        observe "dev is stopped, its proxies are not removed yet"
+    }
+    change "Reload.clean" {
+        description "stops the proxies linked to dev at this moment"
+    }
+    remove "Reload.clean" "requires" from="url is Handled"
+}

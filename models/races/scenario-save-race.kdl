@@ -12,7 +12,7 @@
 // returns). Edit and undo save under the lock as stop does.
 //
 // Safety: a recording that stop answered as saved stays the scenario (`recording-survives`).
-// unprotected/scenario-save-race.kdl saves without the check, as it was; -lock-only and -check-only leave
+// variant `unprotected` saves without the check, as it was; -lock-only and -check-only leave
 // out one half each.
 //
 // Driven by internal/tools/statewalk_race_driver_test.go (`go test -tags statewalk`), in process.
@@ -96,3 +96,79 @@ machine "Stop" {
 }
 
 invariant "recording-survives" "s is Saved => cart is Recorded"
+
+variant "unprotected" expect="recording-survives" description="replay, compare and refine as they were, saving with neither the lock nor the check" {
+    remove "LongAction.Locked"
+    remove "LongAction.Unchanged"
+    remove "LongAction.Refused"
+    remove "LongAction.lock"
+    remove "LongAction.seesUnchanged"
+    remove "LongAction.seesChanged"
+    change "LongAction.save" {
+        description "replaces the file"
+    }
+    remove "LongAction.save" "move" from="Unchanged"
+    remove "LongAction.save" "effect" instance="lock" from="Held"
+    add "LongAction.save" {
+        move from="Worked" to="Saved"
+        requires "cart is Loaded" bound=#true
+    }
+    add "LongAction" {
+        action "saveOverRecording" environment=#true description="writes the version it loaded over the new recording" {
+            move from="Worked" to="Saved"
+            roles "client"
+            requires "cart is Recorded" bound=#true
+            effect instance="cart" from="Recorded" to="Baselined"
+        }
+    }
+}
+
+variant "check-only" expect="recording-survives" description="the long action checks the file and saves without the versions lock" {
+    remove "LongAction.Locked"
+    remove "LongAction.lock"
+    remove "LongAction.seesUnchanged" "move" from="Locked"
+    add "LongAction.seesUnchanged" {
+        move from="Worked" to="Unchanged"
+    }
+    remove "LongAction.seesChanged" "move" from="Locked"
+    remove "LongAction.seesChanged" "effect" instance="lock" from="Held"
+    add "LongAction.seesChanged" {
+        move from="Worked" to="Refused"
+    }
+    change "LongAction.save" {
+        description "replaces the file"
+    }
+    remove "LongAction.save" "effect" instance="lock" from="Held"
+    add "LongAction.save" {
+        requires "cart is Loaded" bound=#true
+    }
+    add "LongAction" {
+        action "saveOverRecording" environment=#true description="writes the version it loaded over the new recording" {
+            move from="Unchanged" to="Saved"
+            roles "client"
+            requires "cart is Recorded" bound=#true
+            effect instance="cart" from="Recorded" to="Baselined"
+        }
+    }
+}
+
+variant "lock-only" expect="recording-survives" description="the long action takes the versions lock and saves without checking the file. The lock orders the two saves and does not say which is newer" {
+    remove "LongAction.Unchanged"
+    remove "LongAction.Refused"
+    remove "LongAction.seesUnchanged"
+    remove "LongAction.seesChanged"
+    remove "LongAction.save" "move" from="Unchanged"
+    add "LongAction.save" {
+        move from="Locked" to="Saved"
+        requires "cart is Loaded" bound=#true
+    }
+    add "LongAction" {
+        action "saveOverRecording" environment=#true description="writes the version it loaded over the new recording" {
+            move from="Locked" to="Saved"
+            roles "client"
+            requires "cart is Recorded" bound=#true
+            effect instance="cart" from="Recorded" to="Baselined"
+            effect instance="lock" from="Held" to="Free"
+        }
+    }
+}
