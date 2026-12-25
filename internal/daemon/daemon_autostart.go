@@ -440,29 +440,7 @@ func (d *Daemon) registerAndStartScripts(ctx context.Context, cfg *config.AgntCo
 	// This handles the case where scripts were removed from .agnt.kdl between sessions.
 	for _, entry := range d.scriptRegistry.List(projectPath) {
 		if _, inConfig := cfg.Scripts[entry.Name]; !inConfig {
-			// A process started by the RUN verb is in the registry by design
-			// and in no config. Autostart runs asynchronously after SESSION
-			// REGISTER, so an agent's first `run` can land before this prune;
-			// removing its entry would leave a live process the registry no
-			// longer tracks (no cleanup, no state). Config reconcile skips
-			// these for the same reason (reconcile_apply.go).
-			if d.isAdHocLaunch(entry.ProcessID) {
-				continue
-			}
-			// A failed reconcile stop leaves the process registered.
-			if p, err := d.hub.ProcessManager().Get(entry.ProcessID); err == nil && !p.IsDone() {
-				continue
-			}
-			d.scriptRegistry.Remove(entry.Name, projectPath)
-			d.scriptConfigs.Delete(entry.ProcessID)
-			d.portKillDeclined.Delete(entry.ProcessID)
-			d.launchEnv.Delete(entry.ProcessID)
-			d.runLaunches.Delete(entry.ProcessID)
-			if d.autoRestarter != nil {
-				d.autoRestarter.Unregister(entry.ProcessID)
-			}
-			log.Info(entry.Name, "pruned_stale_script",
-				fmt.Sprintf("removed script %q (no longer in config)", entry.Name))
+			d.pruneStaleScript(entry, projectPath)
 		}
 	}
 
@@ -488,6 +466,50 @@ func (d *Daemon) registerAndStartScripts(ctx context.Context, cfg *config.AgntCo
 		return
 	}
 	d.startAutostartProxies(ctx, cfg, projectPath, failedScripts, result)
+}
+
+// pruneStaleScript removes a script the config no longer has from the registry,
+// unless its process runs or is being started, restarted or stopped.
+//
+// It decides under the process's operation gate. Auto-restart holds the gate
+// from removing the exited process to starting the new one, when the process
+// registry has none; without the gate the prune took such a script for stale,
+// and the new process then ran with no script entry and no auto-restart. See
+// models/races/autorestart-prune-race.kdl.
+//
+// It never waits for the gate: a start can hold it until a monitor slot is
+// free (ProcessAutoRestarter.Register), and the other scripts would wait too.
+func (d *Daemon) pruneStaleScript(entry *script.Entry, projectPath string) {
+	unlock, free := d.resourceOps.tryLock(procGateKey(entry.ProcessID, projectPath))
+	if !free {
+		return
+	}
+	defer unlock()
+
+	// A process started by the RUN verb is in the registry by design
+	// and in no config. Autostart runs asynchronously after SESSION
+	// REGISTER, so an agent's first `run` can land before this prune;
+	// removing its entry would leave a live process the registry no
+	// longer tracks (no cleanup, no state). Config reconcile skips
+	// these for the same reason (reconcile_apply.go).
+	if d.isAdHocLaunch(entry.ProcessID) {
+		return
+	}
+	// A failed reconcile stop leaves the process registered.
+	if p, err := d.hub.ProcessManager().Get(entry.ProcessID); err == nil && !p.IsDone() {
+		return
+	}
+
+	d.scriptRegistry.Remove(entry.Name, projectPath)
+	d.scriptConfigs.Delete(entry.ProcessID)
+	d.portKillDeclined.Delete(entry.ProcessID)
+	d.launchEnv.Delete(entry.ProcessID)
+	d.runLaunches.Delete(entry.ProcessID)
+	if d.autoRestarter != nil {
+		d.autoRestarter.Unregister(entry.ProcessID)
+	}
+	d.startupLog(projectPath).Info(entry.Name, "pruned_stale_script",
+		fmt.Sprintf("removed script %q (no longer in config)", entry.Name))
 }
 
 // resumeAutostart continues a paused autostart after port conflict resolution.

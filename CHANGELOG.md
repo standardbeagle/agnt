@@ -19,6 +19,10 @@
   In full screen, Fit centres small captures and enlarges them up to 2×.
 
 ### Fixed
+- **agnt no longer loses track of a script that is being restarted.** When a
+  project's autostart ran while auto-restart was replacing a crashed script that
+  `.agnt.kdl` does not have, agnt forgot the script. The new process was missing
+  from the script list, was not restarted, and could outlive the session.
 - **Ending Pro work never needs a license, and what it made stays readable.**
   `flow stop`, `replaytest stop` and `cancel`, and `design_library stop` work
   after a license ends; so do `replaytest undo`, `flow report` and `compare`, and

@@ -4,7 +4,7 @@ package daemon
 
 // Each test here forces one interleaving of a race the models in models/races/ describe, through the
 // pause points of package seams (compiled only into this `statewalk` build), and checks the invariant the
-// model states. Every one of them failed before its fix. A point added with a fix marks a place the code
+// model states. Each failed before its fix, unless its comment says otherwise. A point added with a fix marks a place the code
 // before it had too.
 //
 //	go test -tags statewalk -run 'TestRace' ./internal/daemon
@@ -393,10 +393,16 @@ func procStopDuringAutoRestartLaunch(t *testing.T, stopArg func(id string) strin
 // not yet started the second.
 func parkRelaunch(t *testing.T, w *raceWorld) (id, path string, parked *seams.Parked) {
 	t.Helper()
+	return parkRelaunchAt(t, w, "proc.autorestart.launching")
+}
+
+// parkRelaunchAt is parkRelaunch with the monitor parked at another point.
+func parkRelaunchAt(t *testing.T, w *raceWorld, point string) (id, path string, parked *seams.Parked) {
+	t.Helper()
 	d := w.d
 	path = normalizePath(w.root)
 	id = makeProcessID(path, "dev")
-	seams.Arm("proc.autorestart.launching", 1)
+	seams.Arm(point, 1)
 
 	// dev crashes on its first run and stays up on its second.
 	cfg := DefaultAutoRestartConfig()
@@ -409,7 +415,7 @@ func parkRelaunch(t *testing.T, w *raceWorld) (id, path string, parked *seams.Pa
 	}); err != nil {
 		t.Fatal(err)
 	}
-	parked, err := seams.Expect(nil, "proc.autorestart.launching", settleWindow)
+	parked, err := seams.Expect(nil, point, settleWindow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -481,6 +487,48 @@ func TestRaceProjectStopsDuringAutoRestartLaunch(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+// autorestart-prune-race: autostart prunes the scripts the config does not have, while dev is between two
+// lifetimes. It used to take dev for stale: the relaunch still started the new process, with no
+// registration and no script entry, and a session that ended before that did not find it.
+func TestRaceAutostartPruneDuringAutoRestartLaunch(t *testing.T) {
+	w := raceWorldFor(t)
+	defer w.close()
+	d := newDriverDaemon(w, DaemonConfig{StartupMonitorTimeout: 150 * time.Millisecond})
+	id, path, parked := parkRelaunch(t, w)
+	// Without waiting for the relaunch: the other scripts would wait too.
+	d.registerAndStartScripts(context.Background(), &config.AgntConfig{}, path, &AutostartResult{}, nil)
+	parked.Release()
+
+	wait.Until(t, "the new process to run", func() bool {
+		cur, err := d.hub.ProcessManager().GetByPath(id, path)
+		return err == nil && pidLive(cur.PID())
+	})
+	if !d.autoRestarter.IsRegistered(id) {
+		t.Error("the new process runs and auto-restart does not watch it")
+	}
+	if _, ok := d.scriptRegistry.Get("dev", path); !ok {
+		t.Error("the new process runs and has no script entry")
+	}
+	d.StopAllResources(context.Background())
+	assertStaysStopped(t, d, id, path)
+}
+
+// The other order: the prune comes first, while the crashed process waits for its relaunch.
+// This held before the fix too: the prune has to withdraw the registration as well as take the gate.
+func TestRaceAutostartPruneBeforeAutoRestartLaunch(t *testing.T) {
+	w := raceWorldFor(t)
+	defer w.close()
+	d := newDriverDaemon(w, DaemonConfig{StartupMonitorTimeout: 150 * time.Millisecond})
+	id, path, parked := parkRelaunchAt(t, w, "proc.autorestart.begin")
+	d.registerAndStartScripts(context.Background(), &config.AgntConfig{}, path, &AutostartResult{}, nil)
+	parked.Release()
+
+	assertStaysStopped(t, d, id, path)
+	if _, ok := d.scriptRegistry.Get("dev", path); ok {
+		t.Error("the stale script entry is still there")
 	}
 }
 

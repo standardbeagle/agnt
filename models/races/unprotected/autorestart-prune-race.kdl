@@ -1,0 +1,65 @@
+// UNPROTECTED VARIANT of ../autorestart-prune-race.kdl: the prune looks for a running process without the
+// gate. `statewalk check` must report `running-is-watched` broken (models/races/expect-violations.sh):
+// remove m, prune p, spawn m.
+model "unprotected-autorestart-prune-race"
+fixture "dev-crashed-relaunch-due"
+
+actor "daemon" role="daemon"
+
+machine "Registration" {
+    state "Registered" initial=#true terminal=#true observe="dev is registered for auto-restart and has a script entry"
+    state "Withdrawn" terminal=#true observe="dev has neither"
+    instance "reg"
+}
+
+machine "Proc" {
+    state "Exited" initial=#true terminal=#true observe="GetByPath(dev) is the exited process"
+    state "None" observe="GetByPath(dev) finds nothing"
+    state "Running" terminal=#true observe="GetByPath(dev) is the relaunched process"
+    instance "dev"
+}
+
+machine "Monitor" {
+    state "Due" initial=#true observe="the restart delay is over"
+    state "Removed" observe="checked the registration and removed the exited process, parked at proc.autorestart.launching"
+    state "Launched" terminal=#true observe="started the new process"
+    state "GaveUp" terminal=#true observe="returned without starting anything"
+    instance "m"
+
+    action "giveUp" environment=#true {
+        move from="Due" to="GaveUp"
+        roles "daemon"
+        requires "reg is Withdrawn" bound=#true
+    }
+    action "remove" environment=#true {
+        move from="Due" to="Removed"
+        roles "daemon"
+        requires "reg is Registered" bound=#true
+        effect instance="dev" from="Exited" to="None"
+    }
+    action "spawn" environment=#true {
+        move from="Removed" to="Launched"
+        roles "daemon"
+        effect instance="dev" from="None" to="Running"
+    }
+}
+
+machine "Prune" {
+    state "Looking" initial=#true observe="dev is not in the config"
+    state "Done" terminal=#true observe="went on to the next script"
+    instance "p"
+
+    action "keep" environment=#true description="a process runs: leave it" {
+        move from="Looking" to="Done"
+        roles "daemon"
+        requires "dev is Running" bound=#true
+    }
+    action "prune" environment=#true description="none runs: remove the entry and the registration" {
+        move from="Looking" to="Done"
+        roles "daemon"
+        requires "dev is Exited or dev is None" bound=#true
+        effect instance="reg" from="Registered" to="Withdrawn"
+    }
+}
+
+invariant "running-is-watched" "dev is Running => reg is Registered"
