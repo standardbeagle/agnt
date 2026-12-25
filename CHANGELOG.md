@@ -31,7 +31,8 @@
   keeps the last ones.
 - **`flow stop` keeps the last call.** A call answered just before the stop could
   be missing from the recording without a word. Stop now waits up to a second for
-  requests that have not ended, and the report says how many never did.
+  requests that have not ended, and the report says how many still had not. A
+  recording holds only requests that began after its start.
 - **A long replay no longer overwrites a newer recording.** `replaytest replay`,
   `compare` and `refine` saved the scenario as they had loaded it, minutes later,
   over a recording, edit or undo made meanwhile. They now save nothing then, fail

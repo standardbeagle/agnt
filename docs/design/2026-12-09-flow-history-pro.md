@@ -36,6 +36,7 @@ Each finding carries a fix suggestion and measured counts, time and bytes.
 - Scripts, styles, images and fonts are skipped.
 - A request without Fetch Metadata (curl, a test client) counts as a call when its response is JSON.
 - agnt's own routes are never recorded.
+- A request that began before `start` is not part of the recording, whenever it ends.
 
 **Page.** Each call's page is its `Referer`. A browser sends the document's current URL, and `history.pushState` moves it, so SPA route changes become separate page views with no page-side code. A page view is a maximal run of calls that share a referring URL, opened by its navigation.
 
@@ -47,7 +48,7 @@ Each finding carries a fix suggestion and measured counts, time and bytes.
 | One captured body | 512 KB | Body marked truncated |
 | All bodies together | 8 MB | Later bodies dropped, `bodies_dropped` counted |
 
-`stop` waits up to one second for requests that have not ended, because a call is recorded after its client has the answer. A request that still runs then (an event stream) is counted in `in_flight` and reported.
+`stop` waits up to one second for requests that have not ended, because a call is recorded after its client has the answer. A request that still runs then (an event stream) is counted in `in_flight` and reported. Without Fetch Metadata the count can include a file that would not have been recorded: only its response says what it is.
 
 The three bounds keep the stop reply under the IPC frame cap (16 MiB). gzip and deflate bodies are decoded at analysis time (the proxy already narrows `Accept-Encoding` to those). A body in any other coding is reported as not analysable.
 

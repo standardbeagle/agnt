@@ -113,13 +113,15 @@ func (ps *ProxyServer) StartFlow(name string) error {
 
 // StopFlow ends the running recording and returns it. It waits up to
 // flowStopGrace for the requests that have not ended, and counts the rest.
-func (ps *ProxyServer) StopFlow() (*FlowRecording, error) {
+func (ps *ProxyServer) StopFlow() (*FlowRecording, error) { return ps.stopFlow(flowStopGrace) }
+
+func (ps *ProxyServer) stopFlow(grace time.Duration) (*FlowRecording, error) {
 	fr := ps.flow.Swap(nil)
 	if fr == nil {
 		return nil, ErrNoFlow
 	}
 	end := time.Now()
-	fr.waitIdle(flowStopGrace)
+	fr.waitIdle(grace)
 	fr.mu.Lock()
 	defer fr.mu.Unlock()
 	fr.closed = true
@@ -147,21 +149,45 @@ func (fr *FlowRecorder) waitIdle(limit time.Duration) {
 	}
 }
 
-// begin counts one request; end must follow.
-func (fr *FlowRecorder) begin() {
-	fr.mu.Lock()
-	fr.open++
-	fr.mu.Unlock()
+// flowRequest is one request that began while fr ran. It stays open until it
+// is recorded or ends, whichever comes first.
+type flowRequest struct {
+	fr   *FlowRecorder
+	over bool // guarded by fr.mu
 }
 
-// end marks a begun request as ended, after it was added.
-func (fr *FlowRecorder) end() {
+func (fr *FlowRecorder) begin() *flowRequest {
 	fr.mu.Lock()
 	defer fr.mu.Unlock()
-	fr.open--
-	if fr.open == 0 && fr.idle != nil {
-		close(fr.idle)
-		fr.idle = nil
+	fr.open++
+	return &flowRequest{fr: fr}
+}
+
+// record adds the request's call. The call and the count of open requests
+// change together: a stop finds the request in one of them, never in both.
+func (q *flowRequest) record(c FlowCall) {
+	q.fr.mu.Lock()
+	defer q.fr.mu.Unlock()
+	q.fr.add(c)
+	q.closeLocked()
+}
+
+// end closes a request that was not recorded.
+func (q *flowRequest) end() {
+	q.fr.mu.Lock()
+	defer q.fr.mu.Unlock()
+	q.closeLocked()
+}
+
+func (q *flowRequest) closeLocked() {
+	if q.over {
+		return
+	}
+	q.over = true
+	q.fr.open--
+	if q.fr.open == 0 && q.fr.idle != nil {
+		close(q.fr.idle)
+		q.fr.idle = nil
 	}
 }
 
@@ -197,10 +223,8 @@ func (fr *FlowRecorder) Name() string {
 	return fr.rec.Name
 }
 
-// add appends one call, applying the call and body budgets.
+// add appends one call, applying the call and body budgets. Caller holds fr.mu.
 func (fr *FlowRecorder) add(c FlowCall) {
-	fr.mu.Lock()
-	defer fr.mu.Unlock()
 	if fr.closed {
 		return
 	}
@@ -249,12 +273,12 @@ func flowClassify(r *http.Request, respCT string) (kind string, ok bool) {
 }
 
 // beginFlow counts r in the running recording when it may belong in it, and
-// returns that recording, or nil. The caller calls end when the request is
-// over. withBody: r may be a call, so its response body is wanted; navigations
+// returns it, or nil. The caller calls end when the request is over. A
+// recording holds only requests that began while it ran. withBody: r may be a call, so its response body is wanted; navigations
 // keep none. Decided before the response, so a request lacking Fetch Metadata
 // is captured provisionally and judged on its content type afterwards.
-func (ps *ProxyServer) beginFlow(r *http.Request) (fr *FlowRecorder, withBody bool) {
-	fr = ps.flow.Load()
+func (ps *ProxyServer) beginFlow(r *http.Request) (q *flowRequest, withBody bool) {
+	fr := ps.flow.Load()
 	if fr == nil || IsAgntRoute(r.URL.Path) {
 		return nil, false
 	}
@@ -265,18 +289,12 @@ func (ps *ProxyServer) beginFlow(r *http.Request) (fr *FlowRecorder, withBody bo
 	default:
 		return nil, false
 	}
-	fr.begin()
-	return fr, withBody
+	return fr.begin(), withBody
 }
 
-// recordFlow appends the finished transaction to the recording it began in, or
-// to the running one when none ran then.
+// recordFlow appends the finished transaction to the recording it began in.
 func (ps *ProxyServer) recordFlow(r *http.Request, start time.Time, dur time.Duration, status int, reqBody string, rr *responseRecorder) {
-	fr := rr.flow
-	if fr == nil {
-		fr = ps.flow.Load()
-	}
-	if fr == nil {
+	if rr.flow == nil {
 		return
 	}
 	ct := rr.Header().Get("Content-Type")
@@ -305,7 +323,7 @@ func (ps *ProxyServer) recordFlow(r *http.Request, start time.Time, dur time.Dur
 	} else {
 		c.Page = r.URL.RequestURI()
 	}
-	fr.add(c)
+	rr.flow.record(c)
 }
 
 // flowPage reduces a Referer to its path and query — the page a call came
