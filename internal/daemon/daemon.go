@@ -399,6 +399,10 @@ type Daemon struct {
 	restoreReapTimer atomic.Pointer[time.Timer]
 	pidTracker       *process.FilePIDTracker
 
+	// stopManaged is ProcessManager.StopProcess. A test has no process that
+	// survives a kill, so it replaces this to stand for one.
+	stopManaged func(context.Context, *process.ManagedProcess) error
+
 	// publishStore is the durable, authoritative store for public walkthrough
 	// shares + their token lifecycle (P6). Unlike every other daemon-side state
 	// above (caches, rebuilt-from-config or evicted on session end), its on-disk
@@ -701,6 +705,7 @@ func New(config DaemonConfig) *Daemon {
 	d := &Daemon{
 		config:             config,
 		hub:                h,
+		stopManaged:        h.ProcessManager().StopProcess,
 		proxym:             proxy.NewProxyManager(),
 		tunnelm:            tunnel.NewManager(),
 		browserm:           browser.NewManager(),

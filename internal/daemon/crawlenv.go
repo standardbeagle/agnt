@@ -75,12 +75,17 @@ func (e *liveDriverEnv) RunScript(ctx context.Context, name string, budget time.
 		return fmt.Errorf("%s: %w", name, err)
 	}
 
-	defer pm.RemoveByPath(id, r.project)
 	select {
 	case <-ctx.Done():
-		pm.StopProcess(context.Background(), p)
+		if err := r.d.stopManaged(context.Background(), p); err != nil && !p.IsDone() {
+			// It stays registered, so it can still be seen and stopped.
+			r.d.removeOnceDone(p)
+			return fmt.Errorf("%s (%s): %w", name, budget, errors.Join(ctx.Err(), err))
+		}
+		pm.RemoveByPath(id, r.project)
 		return fmt.Errorf("%s (%s): %w", name, budget, ctx.Err())
 	case <-p.Done():
+		pm.RemoveByPath(id, r.project)
 		if p.ExitCode() != 0 {
 			return fmt.Errorf("%s exited %d", name, p.ExitCode())
 		}

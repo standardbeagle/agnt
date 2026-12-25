@@ -295,13 +295,16 @@ func handleDaemonStopAll(dt *DaemonTools, global *bool) (*mcp.CallToolResult, Da
 
 	processesStopped := getInt(result, "processes_stopped")
 	proxiesStopped := getInt(result, "proxies_stopped")
+	processesFailed := getInt(result, "processes_failed")
+	message, _ := result["message"].(string)
 
 	return nil, DaemonOutput{
 		Running:          true,
 		ProcessesStopped: processesStopped,
 		ProxiesStopped:   proxiesStopped,
-		Success:          true,
-		Message:          fmt.Sprintf("Stopped %d processes and %d proxies", processesStopped, proxiesStopped),
+		ProcessesFailed:  processesFailed,
+		Success:          processesFailed == 0,
+		Message:          message,
 	}, nil
 }
 

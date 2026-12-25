@@ -286,7 +286,7 @@ func (d *Daemon) stopCancelledLaunch(proc *goprocess.ManagedProcess, name string
 	}
 	stopCtx, cancel := context.WithTimeout(d.ctx, 5*time.Second)
 	defer cancel()
-	if err := pm.StopProcess(stopCtx, proc); err != nil {
+	if err := d.stopManaged(stopCtx, proc); err != nil {
 		d.recordStartupEntry(processID, name, "warning", "stop_failed",
 			fmt.Sprintf("PROC RUN %s was cancelled while launching and could not be stopped: %v", name, err), 0)
 		return

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/debug"
@@ -47,25 +48,40 @@ func (d *Daemon) hubHandleStopAll(ctx context.Context, conn *hubpkg.Connection, 
 	}
 
 	// Count resources before stopping, scoped to the resolved project.
-	var procsBefore, proxiesBefore, tunnelsBefore int
+	pm := d.hub.ProcessManager()
+	procsBefore := pm.List()
+	var proxiesBefore, tunnelsBefore int
 	if global {
-		procsBefore = len(d.hub.ProcessManager().List())
 		proxiesBefore = len(d.proxym.ListScoped(scope.Unscoped("STOP-ALL global: count every proxy")))
 		tunnelsBefore = d.tunnelm.ActiveCount()
 		d.StopAllResources(ctx)
 	} else {
-		procsBefore = len(procsForProject(d.hub.ProcessManager().List(), projectPath))
+		procsBefore = procsForProject(procsBefore, projectPath)
 		proxiesBefore = len(d.proxym.ListScoped(scope.Project(projectPath)))
 		tunnelsBefore = len(d.tunnelm.ListByPath(projectPath))
 		d.StopProjectResources(ctx, projectPath)
 	}
 
+	// A process that did not end is still registered.
+	var remaining []string
+	for _, proc := range procsBefore {
+		if cur, err := pm.GetByPath(proc.ID, proc.ProjectPath); err == nil && cur == proc && !proc.IsDone() {
+			remaining = append(remaining, proc.ID)
+		}
+	}
+	procsStopped := len(procsBefore) - len(remaining)
+	message := fmt.Sprintf("Stopped %d processes, %d proxies, %d tunnels", procsStopped, proxiesBefore, tunnelsBefore)
+	if len(remaining) > 0 {
+		message += fmt.Sprintf("; still running: %s", strings.Join(remaining, ", "))
+	}
+
 	resp := map[string]interface{}{
-		"success":           true,
-		"processes_stopped": procsBefore,
+		"success":           len(remaining) == 0,
+		"processes_stopped": procsStopped,
+		"processes_failed":  len(remaining),
 		"proxies_stopped":   proxiesBefore,
 		"tunnels_stopped":   tunnelsBefore,
-		"message":           fmt.Sprintf("Stopped %d processes, %d proxies, %d tunnels", procsBefore, proxiesBefore, tunnelsBefore),
+		"message":           message,
 	}
 
 	data, _ := json.Marshal(resp)

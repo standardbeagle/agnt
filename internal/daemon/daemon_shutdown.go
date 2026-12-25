@@ -638,7 +638,7 @@ func (d *Daemon) StopAllResources(ctx context.Context) {
 				return true
 			}
 			proc, getErr := d.hub.ProcessManager().Get(id)
-			if getErr != nil || !proc.IsRunning() {
+			if getErr != nil || proc.IsDone() {
 				d.retireIncidentProcessOwner(id)
 			}
 			return true
@@ -684,8 +684,8 @@ func (d *Daemon) quiesceLaunchers(ctx context.Context, projectPath string) {
 func (d *Daemon) markStoppedScripts(entries []*script.Entry) {
 	pm := d.hub.ProcessManager()
 	for _, entry := range entries {
-		if proc, err := pm.GetByPath(entry.ProcessID, entry.ProjectPath); err == nil && proc.IsRunning() {
-			continue
+		if proc, err := pm.GetByPath(entry.ProcessID, entry.ProjectPath); err == nil && !proc.IsDone() {
+			continue // still running: its stop failed
 		}
 		state := entry.State()
 		if state == script.StateRunning || state == script.StateStarting || state == script.StateRestarting {
