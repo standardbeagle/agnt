@@ -965,7 +965,8 @@ func TestStates_RenderOptIn(t *testing.T) {
 		require.Equal(t, enabled, rec.StatesRendered, "%+v", rec)
 		if enabled {
 			require.Empty(t, rec.StatesSkipped)
-			require.Equal(t, "pure", renderFind(t, st.StateGraph(), "self.pseudo.hover=on").Render)
+			hover := renderFind(t, st.StateGraph(), "self.pseudo.hover=on")
+			require.Equal(t, "pure", hover.Render, "%q", hover.Diagnostics)
 			require.Greater(t, visits.Load(), int32(1))
 		} else {
 			require.Equal(t, "disabled", rec.StatesSkipped)
