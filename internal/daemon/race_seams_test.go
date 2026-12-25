@@ -743,6 +743,41 @@ func drainProxyEvents(t *testing.T, d *Daemon) {
 	}
 }
 
+// The project's last session ends while its autostart is about to store its errors as alerts. They were
+// stored after the end had cleared the project's alerts, and the next session found them.
+func TestRaceSessionEndAgainstAutostartAlerts(t *testing.T) {
+	w := raceWorldFor(t)
+	defer w.close()
+	d := newDriverDaemon(w, DaemonConfig{})
+	dir := normalizePath(w.root)
+	writeConfig(t, dir, "proxies {") // does not parse
+	if err := d.sessionRegistry.Register(&Session{
+		Code: "last", ProjectPath: dir, Command: "claude", StartedAt: time.Now(), LastSeen: time.Now(), Status: SessionStatusActive,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	seams.Arm("autostart.alerts.current", 1)
+	run := newActor("autostart", func() any {
+		<-d.autostartManager.GetOrCreate(dir, d.makeAutostartStartFn(dir, dir, "last")).Done()
+		return nil
+	})
+	end := newActor("session end", func() any { d.CleanupSessionResources("last"); return nil })
+	w.actors["run"], w.actors["end"] = run, end
+
+	mustAdvance(t, run, "autostart.alerts.current")
+	_ = tryAdvance(end, "end") // waits for the alerts, which it then clears
+	mustAdvance(t, run, "end")
+	if end.at != "end" {
+		mustAdvance(t, end, "end")
+	}
+	if _, ok := d.sessionRegistry.Get("last"); ok {
+		t.Fatal("the session is still registered")
+	}
+	if n := d.alertStore.Len(); n != 0 {
+		t.Errorf("%d alerts are left for the next session", n)
+	}
+}
+
 // proxy-reap-race: a session of the project registers after the reap of a restored proxy found none and
 // before it stops the proxy. Without the project gate the session registered, and then lost the proxy.
 func TestRaceProxyReapAgainstReturningSession(t *testing.T) {
