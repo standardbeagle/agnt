@@ -33,6 +33,21 @@
   `compare` and `refine` saved the scenario as they had loaded it, minutes later,
   over a recording, edit or undo made meanwhile. They now save nothing then, fail
   and say so, also when they had nothing to save.
+- **A scheduled message is never typed twice.** When the daemon ended, or the
+  answer was lost, while a message was being delivered, it was sent again, so an
+  agent could get the same instruction twice. Such a message is now kept as
+  `unconfirmed`: the project's startup log and `agnt session tasks` show it,
+  also after a restart, and you decide whether to schedule it again.
+  `agnt session cancel` removes it.
+- **Redesign shows a canvas as it looks on the page.** A chart or sparkline was
+  a pale block in the copy. The copy now has its pixels at capture, with
+  transparency. If they cannot be read, a see-through box marked **Canvas**
+  keeps the space and Capture notes says why. Your AI is told to keep the live
+  canvas and not to replace it with an image.
+- **Redesign works on a component whose text keeps changing.** A reading that
+  updated every second made Redesign refuse to open, or put the original back
+  while you worked. The board now keeps the text it copied. Only your own text
+  edits reach your AI. A changed structure, class, link or key still refuses.
 - **Redesign: text you make larger gets a taller line.** A unitless
   `line-height` is kept as the number the page uses. The board held it at the
   captured pixels, so a larger heading ran over the text around it and did not

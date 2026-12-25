@@ -54,6 +54,8 @@ function Invoke-AgntInfo {
         $running = Get-Process | Group-Object ProcessName | Sort-Object Count -Descending |
             Select-Object -First 12 | ForEach-Object { "$($_.Name)=$($_.Count)" }
         Write-Info ("daemon info exited with {0} (0x{0:X8}); running: {1}" -f $code, ($running -join " "))
+        Write-Host ($output | Out-String)
+        & "$PSScriptRoot\record-desktop-heap.ps1"
         throw "daemon info failed: $($output | Out-String)"
     }
     return Convert-AgntInfo $output

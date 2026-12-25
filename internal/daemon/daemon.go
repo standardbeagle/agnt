@@ -737,6 +737,10 @@ func New(config DaemonConfig) *Daemon {
 	// A scheduled message dropped after its retries are exhausted would
 	// otherwise vanish; tell the project's startup log.
 	d.scheduler.SetTaskFailedHandler(func(task *ScheduledTask, errMsg string) {
+		if task.Status() == TaskStatusUnconfirmed {
+			d.logUnconfirmedTask(task)
+			return
+		}
 		d.startupLog(task.ProjectPath).Error("", "scheduled_task_failed",
 			fmt.Sprintf("scheduled message %s for session %s was dropped after %d failed deliveries: %s", task.ID, task.SessionCode, task.Attempts(), errMsg))
 	})

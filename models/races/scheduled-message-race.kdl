@@ -1,0 +1,117 @@
+// A scheduled message, against a daemon that is killed while it delivers it (internal/daemon/scheduler.go).
+//
+// The daemon sends a due message to the session's overlay, which types it into the agent's terminal. The
+// overlay cannot tell a message it already typed from a new one, so a message sent again is typed again: an
+// agent told twice to deploy deploys twice. Whether it was typed is unknown whenever the answer is missing.
+//
+// The protection: the state file says "delivering" before the request is written (SaveTaskNow), and a
+// delivery cut off after that ends as "unconfirmed", in this daemon or the next. It is kept, reported in the
+// project's startup log and SESSION TASKS, and never sent again by itself; its sender can. A message that is
+// known not to have gone out (no connection, no record, refused by the overlay) stays pending.
+//
+// Checked by statewalk and TLC only, not driven: the kill is the operating system's. internal/daemon's
+// TestScheduler_KilledDuringADeliveryDoesNotTypeTwice and TestScheduler_LostAnswerIsNotRetried force the
+// unprotected variant's two counterexamples through the real scheduler, and
+// TestScheduler_KilledBeforeTheMessageWentOutDeliversIt the message that is still delivered.
+//
+// Outside this model:
+//   - the last retry (a refused message is dropped and reported after 3 attempts);
+//   - what the overlay does after its answer: it answers once it has the message, and types it then;
+//   - a power cut: the state file is not flushed to the disk itself, only out of the daemon.
+//
+// Safety: the message is never typed twice (`never-typed-twice`). A run ends only with the message delivered
+// or reported (statewalk's deadlock check).
+model "scheduled-message-race"
+fixture "scheduled-message"
+
+actor "daemon" role="daemon"
+
+machine "Message" {
+    state "Pending" initial=#true observe="waits for its time, or for another attempt"
+    state "Claimed" observe="a delivery has it; nothing has been sent"
+    state "Sent" observe="sent to the overlay, not answered yet"
+    state "Unconfirmed" terminal=#true observe="kept and reported: it may not have arrived"
+    state "Delivered" terminal=#true observe="the overlay answered"
+    state "Gone" observe="the daemon was killed; only the state file is left"
+    instance "m"
+
+    action "claim" environment=#true description="checkDueTasks claims it" {
+        move from="Pending" to="Claimed"
+        roles "daemon"
+    }
+    action "send" environment=#true description="writes the request to the overlay" {
+        move from="Claimed" to="Sent"
+        roles "daemon"
+        requires "f is SaysSending" bound=#true
+        effect instance="r" from="None" to="InFlight"
+    }
+    action "refused" environment=#true description="the overlay refuses the message before typing any of it" {
+        move from="Sent" to="Pending"
+        roles "daemon"
+        requires "r is InFlight" bound=#true
+        effect instance="r" from="InFlight" to="None"
+        effect instance="f" from="SaysSending" to="SaysPending"
+    }
+    action "answered" environment=#true description="the overlay's answer arrives" {
+        move from="Sent" to="Delivered"
+        roles "daemon"
+        requires "r is None" bound=#true
+    }
+    action "cutOff" environment=#true description="the answer never arrives: a timeout, a lost connection, the daemon stopping" {
+        move from="Sent" to="Unconfirmed"
+        roles "daemon"
+    }
+    action "killed" environment=#true description="the daemon is killed" {
+        move from="Pending" to="Gone"
+        move from="Claimed" to="Gone"
+        move from="Sent" to="Gone"
+        roles "daemon"
+    }
+    action "restorePending" environment=#true description="the next daemon reads the file (RestoreProject)" {
+        move from="Gone" to="Pending"
+        roles "daemon"
+        requires "f is SaysPending" bound=#true
+    }
+    action "restoreUnconfirmed" environment=#true description="the next daemon reads the file: nobody knows the outcome" {
+        move from="Gone" to="Unconfirmed"
+        roles "daemon"
+        requires "f is SaysSending" bound=#true
+    }
+}
+
+machine "File" {
+    state "SaysPending" initial=#true terminal=#true observe="the state file has the message as pending"
+    state "SaysSending" terminal=#true observe="the state file has it as being delivered"
+    instance "f"
+
+    action "record" environment=#true description="SaveTaskNow, before the request is written" {
+        move from="SaysPending" to="SaysSending"
+        roles "daemon"
+        requires "m is Claimed" bound=#true
+    }
+}
+
+machine "Request" {
+    state "None" initial=#true terminal=#true observe="nothing is on its way to the overlay"
+    state "InFlight" terminal=#true observe="the overlay has the message, or will have it: a killed daemon does not take it back"
+    instance "r"
+}
+
+machine "Terminal" {
+    state "Untyped" initial=#true terminal=#true observe="the agent has not seen the message"
+    state "TypedOnce" terminal=#true observe="the message was typed once"
+    state "TypedTwice" terminal=#true observe="the message was typed twice"
+    instance "t"
+
+    action "type" environment=#true description="the overlay types what it received" {
+        move from="Untyped" to="TypedOnce"
+        move from="TypedOnce" to="TypedTwice"
+        roles "daemon"
+        requires "r is InFlight" bound=#true
+        effect instance="r" from="InFlight" to="None"
+    }
+}
+
+invariant "never-typed-twice" "count(Terminal, TypedTwice) == 0"
+invariant "delivered-means-typed" "count(Message, Delivered) > 0 => t is TypedOnce"
+invariant "sent-is-on-record" "count(Message, Sent) > 0 => f is SaysSending"

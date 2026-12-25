@@ -188,6 +188,7 @@ from a race found in a review of the daemon, and each protection was added with 
 | `scenario-save-race` | a long replay, compare or refine with a result to save, a stop saving a new recording of the same name | the `versions` lock that every save of a scenario takes, and under it the check that the file still holds what was loaded (`finishWorkedOn`) | a recording that stop answered as saved stays the scenario | stop saves the new recording; the long action writes the version it had loaded over it. Without the lock (`-check-only`) the stop comes between the check and the write; without the check (`-lock-only`) the order is the same as with neither |
 | `daemon-replace-race` | `agnt daemon restart`, the old daemon, the new one, another client | the old daemon's process decides (`daemonclient.OldDaemonGone`), never its socket | the old daemon is never killed while it stops; its work is never orphaned; it is reported as still running only when it is | the socket closes, the new daemon starts and kills the old one mid-stop as a zombie. Or (`-silent-socket`) another client's new daemon answers and the restart gives up on an old one that has stopped |
 | `upgrade-lock-race` | three clients upgrading one older daemon, one of them killed | a kernel file lock (`internal/filelock`) the others wait for; the version is read once it is held | one upgrade at a time; none is refused because another runs; no new daemon while the old one is seen stopping (the limits are in its header) | the lock file exists: the second client's connection fails. Or a killed upgrade leaves it, two clients judge it stale, and the second removes the first one's new lock |
+| `scheduled-message-race` | the daemon delivering a scheduled message, a kill of it, the next daemon | the state file says "delivering" before the message goes out, and a delivery without an answer ends as `unconfirmed` (`Scheduler.unconfirmed`) | the message is never typed twice | the daemon is killed after the overlay typed the message, and the next one finds it pending and sends it again. Or the answer is lost and the retry sends it again |
 
 ### Pause points
 
@@ -239,7 +240,9 @@ model-checked but not driven: its actors are three processes, and the step that 
 daemon's zombie kill) is in vendored go-cli-server, where no point can go; cmd/agnt's
 `TestDaemonRestart_*` tests drive the restart command's side through `daemonLifecycle`'s injected probes,
 and internal/tools' `TestDaemonToolRestart_*` the MCP tool's. `upgrade-lock-race` is not driven either: its actors
-are processes and one is killed; internal/daemonclient's upgrade tests force its counterexamples.
+are processes and one is killed; internal/daemonclient's upgrade tests force its counterexamples. Nor is
+`scheduled-message-race`, whose kill is the operating system's; internal/daemon's `TestScheduler_Killed*` and
+`TestScheduler_LostAnswerIsNotRetried` do.
 
 In `testwalk.kdl`: each race model's `check` and `tlc` are in the `models` tier, the unprotected variants in
 `models-races-unprotected`, and the driven runs in the named-only `models-races` tier.

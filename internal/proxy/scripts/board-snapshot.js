@@ -39,8 +39,16 @@
       function sentence(noun, action) {
         return count + ' ' + noun + (plural ? 's were ' : ' was ') + action + '.';
       }
+      if (reason === 'canvas picture') {
+        return count + (plural ? ' live canvases shown as still pictures of their pixels at capture.' :
+          ' live canvas shown as a still picture of its pixels at capture.');
+      }
+      if (/^canvas: /.test(reason)) {
+        return count + (plural ? ' canvases shown as placeholders' : ' canvas shown as a placeholder') +
+          ' because ' + reason.slice(8) + '.';
+      }
       if (placeholderKind(reason)) {
-        return count + ' ' + reason + (plural ? (reason === 'canvas' ? 'es' : 's') + ' shown as placeholders.' : ' shown as a placeholder.');
+        return count + ' ' + reason + (plural ? 's shown as placeholders.' : ' shown as a placeholder.');
       }
       if (reason === 'token') return sentence('unsafe or unresolved design token', 'omitted');
       if (reason === 'long token') return sentence('design token value', 'over the 400-character limit and omitted');
@@ -55,6 +63,41 @@
       if (reason === 'pseudo') return 'Generated content from ' + count +
         (plural ? ' pseudo-elements' : ' pseudo-element') + ' was omitted.';
       return sentence(reason, 'omitted from the snapshot');
+    }
+
+    // Leave a quarter of the 512 KiB board limit for edits. Each picture
+    // counts twice, in the board and in its baseline.
+    var PICTURE_ROOM = 384 * 1024, MAX_CANVAS_PIXELS = 16 * 1024 * 1024;
+    var UNREADABLE_CANVAS = 'the browser could not read the pixels';
+    var NO_ROOM = 'the pictures would take the snapshot over 384 KiB';
+
+    // Read a canvas as it is now: {src}, or {why} there is no true picture.
+    // Never ask the page's canvas for a context: that would create one.
+    function canvasPicture(canvas) {
+      var width = canvas.width, height = canvas.height, src, data;
+      if (!width || !height) return { why: 'the drawing size is zero' };
+      if (width * height > MAX_CANVAS_PIXELS) return { why: 'the drawing is over 16 megapixels' };
+      try {
+        src = canvas.toDataURL('image/png');
+        if (typeof src !== 'string' || !/^data:image\/png;base64,/.test(src)) return { why: UNREADABLE_CANVAS };
+        if (src.length * 2 > PICTURE_ROOM) return { why: NO_ROOM };
+        if (!policy.image(src)) return { why: UNREADABLE_CANVAS };
+        var copy = document.createElement('canvas');
+        copy.width = width;
+        copy.height = height;
+        var ctx = copy.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(canvas, 0, 0);
+        data = new Uint32Array(ctx.getImageData(0, 0, width, height).data.buffer);
+      } catch (error) {
+        return { why: error && error.name === 'SecurityError' ?
+          'the browser blocks reading pixels that came from another site' : UNREADABLE_CANVAS };
+      }
+      // WebGL clears its buffer once a frame is shown, to transparent or, for
+      // an opaque context, to black. Either would pass for a real picture.
+      if ((data[0] === 0 || data[0] === 0xff000000) && data.every(function(pixel) { return pixel === data[0]; })) {
+        return { why: 'the canvas is blank, or WebGL had already cleared it' };
+      }
+      return { src: src };
     }
 
     // getComputedStyle reports line-height in pixels. A unitless one keeps
@@ -275,7 +318,7 @@
 
     function capture(el, source, progress, focus, inspect) {
       var notes = Object.create(null), count = 0, pending = [], matched = new Map();
-      var unfinished = new Set(), animations = [], markup = new Set();
+      var pictures = [], unfinished = new Set(), animations = [], markup = new Set();
       var api = window.__devtool_provenance;
       function recordMarkup(element, prov) {
         if (!api) return;
@@ -404,6 +447,25 @@
         return boundary('previousSibling') || boundary('nextSibling');
       }
 
+      function canvasPlaceholder(entry, why) {
+        entry.reason = 'canvas (' + why + ') kept in the original';
+        note('canvas: ' + why);
+      }
+      // Without its pictures the component still has to fit, so a picture
+      // never makes Redesign refuse a component that it could open.
+      function placePictures(doc) {
+        if (!pictures.length) return;
+        var size = new Blob([JSON.stringify(doc)]).size;
+        pictures.forEach(function(item) {
+          var cost = 2 * (item.src.length + 20);
+          if (size + cost > PICTURE_ROOM) return canvasPlaceholder(item.entry, NO_ROOM);
+          size += cost;
+          item.node.snapshotSrc = item.src;
+          item.entry.reason = 'canvas, shown as its pixels at capture, kept in the original';
+          note('canvas picture');
+        });
+      }
+
       var sizeFrames = [];
       function visit(element, parent, depth) {
         if (element.nodeType !== 1 && element.nodeType !== 3) return null;
@@ -413,7 +475,7 @@
             if (!placeholderKind(skip)) { note(skip); return null; }
             var box = element.getBoundingClientRect();
             if (!box.width || !box.height || getComputedStyle(element).display === 'none') return null;
-            note(skip);
+            if (skip !== 'canvas') note(skip);
           }
         }
         if (element.nodeType === 3 && discardedSpace(element, parent.css)) return null;
@@ -467,7 +529,13 @@
             if (!css.display || css.display === 'inline') n.style.display = 'inline-block';
             if (!n.style.width) n.style.width = (element.offsetWidth || box.width) + 'px';
             if (!n.style.height) n.style.height = (element.offsetHeight || box.height) + 'px';
-            meta.unresolved.push({ id: n.id, reason: skip + ' kept in the original' });
+            var entry = { id: n.id, reason: skip + ' kept in the original' };
+            meta.unresolved.push(entry);
+            if (skip === 'canvas') {
+              var picture = canvasPicture(element);
+              if (picture.src) pictures.push({ node: n, entry: entry, src: picture.src });
+              else canvasPlaceholder(entry, picture.why);
+            }
           } else if (element.localName === 'img') {
             n.kind = 'image';
             n.text = element.alt;
@@ -546,6 +614,7 @@
         window.clearTimeout(timer);
         checkTarget();
         target.fingerprint = results[1];
+        placePictures(doc);
         var skipped = Object.keys(notes).map(function(k) { return describe(k, notes[k]); });
         meta.summary = 'Captured at a ' + meta.viewportWidth + 'px window. Component width at capture was ' + meta.componentWidth + 'px.' +
           (meta.componentWidth !== rect.width ? ' Painted width after transform: ' + rect.width + 'px.' : '') +
