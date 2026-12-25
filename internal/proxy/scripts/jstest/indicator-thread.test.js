@@ -329,6 +329,64 @@ describe('the agent\'s work in the thread', { timeout: 30_000 }, () => {
     expect(t.rows()[0].querySelector('.__devtool-receipt').getAttribute('data-stage')).not.toBe('verified');
   });
 
+  // Runs the same check once per answer and returns the last result card.
+  async function recheck(answers) {
+    const t = await boot();
+    const events = [];
+    for (const kind of ['check.failed', 'check.verified']) t.win.__devtool_activity.on(kind, (ev) => events.push([kind, ev.detail]));
+    await logged(t);
+    answers.forEach((value, i) => {
+      t.serverSends({ type: 'execute', id: 'k' + i, code: MEASURE });
+      t.serverSends({ type: 'exec_done', id: 'k' + i, ok: true, result: JSON.stringify(value) });
+    });
+    const card = t.root.querySelector('.__devtool-result');
+    const stage = t.rows()[0].querySelector('.__devtool-receipt').getAttribute('data-stage');
+    return { t, card, events, stage, verdict: card.getAttribute('data-verdict') };
+  }
+
+  it.each([
+    [{ overflowCount: 5 }, { overflowCount: 0 }],
+    [{ totalIssues: 4, scanned: 90 }, { totalIssues: 0, scanned: 91 }],
+    [{ contrast_failures: 2 }, { contrast_failures: 0 }],
+    [{ brokenImages: ['a.png'] }, { brokenImages: [] }],
+  ])('reads a problem count under a longer name: %j to %j is verified', async (before, after) => {
+    const r = await recheck([before, after]);
+    expect(r.verdict).toBe('verified');
+    expect(r.events).toEqual([['check.verified', 'Re-checked on /page']]);
+    expect((await recheck([after, before])).card.textContent).toContain('still failing');
+  });
+
+  it.each([
+    [{ overlaps: 5 }, { overlaps: 0 }],
+    [{ rowCount: 12 }, { rowCount: 0 }],
+    [{ errorsFixed: 0 }, { errorsFixed: 3 }],
+    [{ maxErrors: 5 }, { maxErrors: 0 }],
+    // The count is gone from the second answer, so nothing measured it again.
+    [{ issues: 5, cards: 2 }, { cards: 2 }],
+  ])('claims neither a fix nor a failure when it cannot read the count: %j to %j', async (before, after) => {
+    const r = await recheck([before, after]);
+    expect(r.verdict).toBe('unknown');
+    expect(r.card.textContent).toContain('Re-checked · could not compare');
+    expect(r.card.textContent).not.toMatch(/still failing|no change/i);
+    expect(r.events).toEqual([]);
+    expect(r.stage).not.toBe('verified');
+  });
+
+  it('reports no failure for an unchanged answer without a problem in it', async () => {
+    const same = await recheck([{ width: 40 }, { width: 40 }]);
+    expect(same.verdict).toBe('unchanged');
+    expect(same.events).toEqual([]);
+    expect((await recheck([{ issues: 3 }, { issues: 3 }])).events).toEqual([['check.failed', 'No change on re-check']]);
+  });
+
+  it('a later run of the same check replaces the result it had', async () => {
+    const fixed = await recheck([{ issues: 5 }, { issues: 2 }, { issues: 0 }]);
+    expect(fixed.verdict).toBe('verified');
+    expect(fixed.stage).toBe('verified');
+    expect(fixed.card.textContent).toContain('2 → 0');
+    expect((await recheck([{ issues: 5 }, { issues: 0 }, { issues: 0 }])).verdict).toBe('verified');
+  });
+
   it('a message no agent reads gets a connect hint after a while; a read removes it', async () => {
     const hintTimers = [];
     const t = await boot({
