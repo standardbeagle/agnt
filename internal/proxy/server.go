@@ -798,6 +798,8 @@ func NewProxyServer(config ProxyConfig) (*ProxyServer, error) {
 }
 
 // Start begins the proxy server.
+// ctx is the lifetime of the proxy and of every request it serves, not a limit
+// on starting: once it ends, requests are canceled. Wait on Ready for the start.
 func (ps *ProxyServer) Start(ctx context.Context) error {
 	debug.Log("proxy", "Start: id=%s addr=%s", ps.ID, ps.ListenAddr)
 	// Build the injected-script bundles now, while the browser is still on
