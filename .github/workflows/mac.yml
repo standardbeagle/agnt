@@ -1,0 +1,22 @@
+name: Mac
+
+# The macOS tests for a pull request that carries the label `mac`. Hosted macOS machines are few and shared by all our
+# repositories, so not every pull request takes one: put the label on the last one of a stack, or on a change that behaves
+# differently on macOS. main and develop run them without a label. A workflow of its own: the run that another label starts
+# and skips must not have the name of the real check.
+on:
+  pull_request: # on any base: the last one of a stack is based on the one before it
+    types: [labeled, synchronize, reopened]
+
+# A new commit replaces the run before it. Another label's event gets a group of its own, so it cancels nothing.
+concurrency:
+  group: mac-${{ github.ref }}-${{ github.event.action == 'labeled' && github.event.label.name != 'mac' && github.run_id || 'mac' }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    if: ${{ contains(github.event.pull_request.labels.*.name, 'mac') && (github.event.action != 'labeled' || github.event.label.name == 'mac') }}
+    uses: ./.github/workflows/test-macos.yml

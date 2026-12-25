@@ -7,12 +7,14 @@ name: macOS Tests
 #
 # -p 1 for the same reason as the Linux job: parallel `./...` fails on
 # cross-package port and socket contention.
+#
+# Hosted macOS machines are few and shared by all our repositories: main and develop always run this, a pull request only
+# with the label `mac` (mac.yml).
 
 on:
   push:
     branches: [main, develop]
-  pull_request:
-    branches: [main]
+  workflow_call:
   workflow_dispatch:
 
 jobs:
