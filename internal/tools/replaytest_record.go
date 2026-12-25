@@ -231,7 +231,7 @@ func (h *replaytestHandler) finishWorkedOn(store *replaytest.Store, sc *replayte
 	case err != nil:
 		return false, fmt.Errorf("%s cannot be read again, so nothing was saved over it: %w", sc.Name, err)
 	case change == replaytest.Replaced:
-		return false, fmt.Errorf("%s changed while this ran (recorded again, edited, undone or removed). It worked on the earlier version, so nothing was saved over the new one; run it again", sc.Name)
+		return false, fmt.Errorf("%s changed while this ran (recorded again, edited, refined, undone or removed). It worked on the earlier version, so nothing was saved over the new one; run it again", sc.Name)
 	case change == replaytest.BaselinesChanged || !save:
 		return false, nil
 	}
@@ -245,7 +245,7 @@ func (h *replaytestHandler) finishWorkedOn(store *replaytest.Store, sc *replayte
 }
 
 // otherBaselinesNote is for a run whose captured DOM baselines were not saved.
-const otherBaselinesNote = " — the scenario's DOM baselines changed while this ran (another replay saved its own); those were kept, and this run was not compared against them"
+const otherBaselinesNote = " — the scenario's DOM baselines changed while this ran (another replay saved its own, or an edit or undo changed them); those were kept, and this run was not compared against them"
 
 // handleStop closes the recording window: it pulls the full-fidelity proxy log
 // captured since record, assembles a scenario (interactions → steps, HTTP →

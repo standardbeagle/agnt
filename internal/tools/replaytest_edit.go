@@ -56,7 +56,7 @@ func (h *replaytestHandler) refineWith(ctx context.Context, in ReplaytestInput, 
 		return fail[ReplaytestOutput](err.Error())
 	}
 	if !saved {
-		return fail[ReplaytestOutput]("the DOM baselines of " + sc.Name + " changed while refine ran (a replay saved its own), so the refined version was not saved over them; run refine again")
+		return fail[ReplaytestOutput]("the DOM baselines of " + sc.Name + " changed while refine ran (a replay saved its own, or an edit or undo changed them), so the refined version was not saved over them; run refine again")
 	}
 	data, err := sc.MarshalJSON()
 	if err != nil {
