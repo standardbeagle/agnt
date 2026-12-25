@@ -29,6 +29,10 @@
   session ends, and the next `stop` saves it. New flow names have at most 59
   characters and don't end in `.prev`. A crawl that ends without state results
   keeps the last ones.
+- **Redesign works on a component whose text keeps changing.** A reading that
+  updated every second made Redesign refuse to open, or put the original back
+  while you worked. The board now keeps the text it copied. Only your own text
+  edits reach your AI. A changed structure, class, link or key still refuses.
 - **Redesign: text you make larger gets a taller line.** A unitless
   `line-height` is kept as the number the page uses. The board held it at the
   captured pixels, so a larger heading ran over the text around it and did not

@@ -545,7 +545,7 @@ it('rejects changed and ambiguous replacements and never hides a reused list slo
   const {B, main, card, capture, P} = boot();
   const doc = await capture();
   B.open({doc});
-  for (const html of ['<article id="card" class="card">Two</article>', '<div id="card" class="card">One</div>',
+  for (const html of ['<article id="card" class="card" data-record="two">One</article>', '<div id="card" class="card">One</div>',
     '<article id="card" class="other">One</article>', '<article id="card" class="card">One<b></b></article>']) {
     main.innerHTML = html;
     await tick();
@@ -582,7 +582,7 @@ it('checks node count, route, viewport and target again after mapping', async ()
   w.innerWidth++;
   await expect(result).rejects.toThrow(/width changed/);
   result = capture();
-  card.textContent = 'different';
+  card.className = 'different';
   await expect(result).rejects.toThrow(/uniquely/);
   result = capture();
   w.history.pushState({}, '', '/next');
@@ -620,10 +620,10 @@ it('releases the marker on eviction and when an existing node is repurposed', as
   const doc = await capture(), spot = P.spot(doc.target,{});
   try {
     expect(spot.start()).toBe('placed');
-    card.firstChild.nodeValue = 'other';
+    card.dataset.record = 'other';
     await tick();
     expect(card.hasAttribute('data-agnt-board-replace')).toBe(false);
-    card.textContent = 'One';
+    delete card.dataset.record;
     for (let i=0; i<22 && spot.state() !== 'evicted'; i++) {
       spot.host.remove();
       spot.start();
@@ -1435,18 +1435,22 @@ it('unhides a reused slot when its linked item or key changes', async () => {
   expect(P.fingerprint(copy)).toBe('');
 });
 
-it('refuses an equal-looking sibling at a different ordinal', () => {
-  const {P,card,main} = boot();
+it('refuses a sibling that takes its ordinal, and allows one with its own key', () => {
+  const {P,card,main} = boot('<a href="/one">One</a>');
   card.removeAttribute('id');
-  card.dataset.id = 'one';
-  const first = P.fingerprint(card);
-  const peer = card.cloneNode(true);
-  peer.dataset.id = 'two';
+  const plain = P.fingerprint(card), peer = card.cloneNode(true);
+  peer.querySelector('a').href = '/two';
   main.prepend(peer);
-  expect(P.fingerprint(card)).not.toBe(first);
-  const selector = 'article:last-child';
-  const target = {kind:'component',relation:'replace',path:'/',selector,fingerprint:P.fingerprint(card)};
+  expect(P.fingerprint(card)).not.toBe(plain);
+  peer.dataset.id = 'two';
+  card.dataset.id = 'one';
+  const target = {kind:'component',relation:'replace',path:'/',selector:'article:last-child',fingerprint:P.fingerprint(card)};
   expect(P.resolve(target)).toBe(card);
+  // Siblings that tick to the same text, or arrive in a live list, move nothing.
+  peer.textContent = card.textContent;
+  main.prepend(Object.assign(peer.cloneNode(true),{textContent:'New'}));
+  expect(P.resolve(target)).toBe(card);
+  peer.replaceChildren(...card.cloneNode(true).childNodes);
   peer.dataset.id = 'one';
   expect(P.resolve(target)).toBeNull();
 });
@@ -1473,7 +1477,46 @@ it('unhides immediately when a descendant data key changes and reports why', asy
   expect(card.hasAttribute('data-agnt-board-replace')).toBe(false);
   const reasons = [];
   expect(P.resolve(doc.target, reason => reasons.push(reason))).toBeNull();
-  expect(reasons).toEqual(['The component’s identity, content or position has changed.']);
+  expect(reasons).toEqual(['The component’s identity, structure or position has changed.']);
+});
+
+it('opens, edits and sends while the page keeps changing its text', async () => {
+  const {B,P,card,capture} = boot('<h2>Load</h2><p data-record="cpu">41%</p>');
+  const reading = card.querySelector('p');
+  const capturing = capture();
+  reading.textContent = '42%';
+  const doc = await capturing;
+  B.open({doc});
+  expect(B.where().state).toBe('placed');
+  for (const value of ['43%','','44%']) {
+    reading.textContent = value;
+    await tick();
+    expect(B.where().state).toBe('placed');
+    expect(card.hasAttribute('data-agnt-board-replace')).toBe(true);
+  }
+  // The board and its baseline hold one captured text, so nothing the page
+  // wrote since can look like an edit.
+  const edited = JSON.parse(JSON.stringify(B.current()));
+  expect(B.redesignDiff(edited).changes).toEqual([]);
+  edited.root.children[1].style.color = 'red';
+  expect(B.redesignDiff(edited).changes).toHaveLength(1);
+  const request = B.buildRequest(edited,['a.html','a.json']);
+  expect(request).toContain('color');
+  expect(request).not.toMatch(/4[1-4]%/);
+  edited.root.children[1].children[0].text = 'Busy';
+  const sent = B.buildRequest(edited,['a.html','a.json']);
+  expect(sent).toContain('Busy');
+  expect(sent).toContain('41%');
+  expect(sent).not.toMatch(/4[2-4]%/);
+  // Reopened later, the reading differs. A real structure change still refuses.
+  B.close({discard:true});
+  B.open({doc});
+  expect(B.where().state).toBe('placed');
+  reading.append(card.ownerDocument.createElement('b'));
+  await tick();
+  expect(B.where().state).toBe('missing');
+  expect(card.hasAttribute('data-agnt-board-replace')).toBe(false);
+  expect(P.resolve(doc.target)).toBeNull();
 });
 
 it('uses the full serialization without Web Crypto and refuses an unavailable local identity', async () => {
@@ -1482,7 +1525,7 @@ it('uses the full serialization without Web Crypto and refuses an unavailable lo
   const doc = await capture();
   expect(doc.target.fingerprint).toMatch(/^local:[0-9a-f]{32}$/);
   expect(P.fingerprint(card)).toContain('data-record');
-  expect(P.fingerprint(card)).toContain('Text');
+  expect(P.fingerprint(card)).not.toContain('Text');
   expect(P.resolve(doc.target)).toBe(card);
   doc.target.fingerprint = 'local:' + '0'.repeat(32);
   B.open({doc});
@@ -1501,22 +1544,22 @@ it('rechecks the live candidate after an asynchronous SHA-256 comparison', async
   const doc = await capture();
   expect(doc.target.fingerprint).toBe(expected);
   // Simulate opening a saved board whose digest has never been seen here.
-  card.textContent = 'Next';
+  card.dataset.record = 'next';
   doc.target.fingerprint = 'sha256:' + createHash('sha256').update(P.fingerprint(card)).digest('hex');
   digest.mockImplementationOnce((algorithm, bytes) => new Promise(resolve => {
     resume = () => resolve(webcrypto.subtle.digest(algorithm, bytes));
   }));
   B.open({doc});
   expect(card.hasAttribute('data-agnt-board-replace')).toBe(false);
-  card.textContent = 'Moved';
+  card.dataset.record = 'moved';
   resume();
   // The real digest settles off the main thread, at no fixed tick.
   const hashed = () => Promise.all(digest.mock.results.map(r => r.value));
   await hashed();
   await tick();
   expect(card.hasAttribute('data-agnt-board-replace')).toBe(false);
-  expect(w.document.querySelector('[data-agnt-board]').shadowRoot.textContent).toContain('identity, content or position has changed');
-  card.textContent = 'Next';
+  expect(w.document.querySelector('[data-agnt-board]').shadowRoot.textContent).toContain('identity, structure or position has changed');
+  card.dataset.record = 'next';
   await tick();
   await hashed();
   await tick();

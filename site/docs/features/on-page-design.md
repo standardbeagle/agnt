@@ -90,7 +90,7 @@ The copy holds text, formatting, supported images and styles at one window width
 
 Form state, shadow content, iframe documents, canvas pixels and video are left out. Inline SVGs, canvases, iframes, videos and custom elements keep their space as locked placeholders, and the message asks the AI to keep the originals. Scripts do not run. **Capture notes** lists what was skipped.
 
-Inspect needs a unique ID, item key, link or image source to recognize the original. If the page redraws it and the match is no longer certain, the board leaves the page visible and explains why. Choose another place or continue in full screen. Without Web Crypto, Inspect keeps the original's identity in page memory only, so capture the component again after a reload.
+Inspect needs a unique ID, item key, link or image source to recognize the original. Text that keeps changing on the page, such as a live reading, is fine: the board keeps the text it copied, and only your own edits are sent. If the page redraws the component and the match is no longer certain, the board leaves the page visible and explains why. Choose another place or continue in full screen. Without Web Crypto, Inspect keeps the original's identity in page memory only, so capture the component again after a reload.
 
 ### States and widths
 

@@ -185,18 +185,19 @@
 
   // Keep the key separate: a change in presentation cannot break a tie.
   var identityAttrs = ['id', 'key', 'href', 'src', 'srcset', 'alt', 'name', 'role', 'aria-label'];
+  function ownIdentity(node) {
+    return node.getAttributeNames().sort().filter(function(attr) {
+      return attr !== 'data-agnt-board-replace' && (identityAttrs.indexOf(attr) >= 0 || attr.indexOf('data-') === 0);
+    }).map(function(attr) { return [attr, node.getAttribute(attr)]; });
+  }
   function identity(el) {
     var parts = [], keys = [];
     function collect(node) {
-      var attrs = [];
-      node.getAttributeNames().sort().forEach(function(attr) {
-        if (attr === 'data-agnt-board-replace' && node === el) return;
-        if (identityAttrs.indexOf(attr) < 0 && attr.indexOf('data-') !== 0) return;
-        var value = node.getAttribute(attr);
-        if (value && value.trim() && /^(id|key|href|src|data-.+)$/.test(attr)) {
-          keys.push([node === el, node.localName, attr, value]);
+      var attrs = ownIdentity(node);
+      attrs.forEach(function(attr) {
+        if (attr[1] && attr[1].trim() && /^(id|key|href|src|data-.+)$/.test(attr[0])) {
+          keys.push([node === el, node.localName, attr[0], attr[1]]);
         }
-        attrs.push([attr, value]);
       });
       parts.push([node.localName, node.getAttribute('class'), node.childElementCount, attrs]);
     }
@@ -205,8 +206,10 @@
     for (var i = 0; i < descendants.length; i++) collect(descendants[i]);
     return keys.length ? { keys: JSON.stringify(keys), parts: parts } : null;
   }
+  // Text is no part of the identity. A page may change it at any time, and
+  // the board edits a copy taken once. The keys tell components apart.
   function presentation(el) {
-    return JSON.stringify([el.localName, el.id, el.getAttribute('class'), el.childElementCount, el.textContent]);
+    return JSON.stringify([el.localName, el.getAttribute('class'), el.childElementCount, ownIdentity(el)]);
   }
   function fingerprint(el, key) {
     key = key || identity(el);
@@ -215,10 +218,10 @@
     for (var prev = el.previousElementSibling; prev; prev = prev.previousElementSibling) {
       if (prev.id !== SPOT_ID && presentation(prev) === view) index++;
     }
-    return JSON.stringify([key.parts, index, el.textContent]);
+    return JSON.stringify([key.parts, index]);
   }
 
-  // Never persist omitted subtree text or arbitrary data-* values in a board.
+  // Never persist arbitrary data-* values in a board.
   // The cache holds exact serializations. A local token only locates one,
   // and cannot establish equality by itself.
   var verified = new Map();
@@ -250,7 +253,7 @@
       if (verify) return verify(value);
       return 'Checking the original component identity.';
     }
-    if (saved !== value) return 'The component’s identity, content or position has changed.';
+    if (saved !== value) return 'The component’s identity, structure or position has changed.';
     // An ordinal can disqualify a moved item, never break an identity tie.
     var peers = document.getElementsByTagName(el.localName);
     for (var i = 0; i < peers.length; i++) {
@@ -530,7 +533,7 @@
       seal(value).then(function(id) {
         if (id !== target.fingerprint) {
           rejected = value;
-          digestError = 'The component’s identity, content or position has changed.';
+          digestError = 'The component’s identity, structure or position has changed.';
         }
       }, function() {
         rejected = value;
@@ -635,7 +638,7 @@
       }
       if (!inPlace()) queue();
     }) : null;
-    if (mo) mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: replace, attributeFilter: replace ? undefined : [REGION_ATTR] });
+    if (mo) mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: replace ? undefined : [REGION_ATTR] });
     var ro = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
     if (ro) ro.observe(host);
     window.addEventListener('resize', measure);
