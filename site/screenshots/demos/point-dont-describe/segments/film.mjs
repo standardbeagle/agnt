@@ -3,7 +3,7 @@
 // picked with agnt's element picker, and the message the AI receives is read
 // back from the proxy log. The fix is measured on the page. Then one tile is
 // designed in Redesign, sent, and all four change.
-import {HOUSE, LANE, PLAIN, WRAP_FIX, appReady, applyEdits, applyRedesign, call, checkRedesign, diagnose, elementLines, enlargeReading, guarded,
+import {clearTag, HOUSE, LANE, PLAIN, WRAP_FIX, appReady, applyEdits, applyRedesign, call, checkRedesign, diagnose, elementLines, enlargeReading, guarded,
   holdFrequency, laneLog, moveLabel, openRedesign, pickElement, prepare, reload, sendMessage, sendRedesign, speak, tagline, workDir} from '../../intro/kit.mjs';
 import {demoDir, reset} from '../upstream.mjs';
 
@@ -54,25 +54,32 @@ export default guarded(async (d) => {
   await v3;
 
   d.beat('fix');
-  const v4 = d.say('p4', {wait: false});
+  const t4 = d.now();
+  const v4 = speak(d, 'p4');
   const L0 = await diagnose(d);
   const spills = L0.findings.filter((f) => f.check === 'content-spill');
   if (!spills.length) throw new Error('the voice says agnt names the tiles as too wide: ' + JSON.stringify(L0));
   await fresh(call('diagnose the layout'), {t: 'err', s: `content-spill: ${spills[0].el}`}, {t: 'note', s: '  columns never shrink below 190px'});
-  await d.sleep(1500);
+  await d.push('.tiles', {scale: 1.25, ms: 3200}); // the cut-off tile stays in the picture while the voice explains it
+  await v4.at(5.1); // "One edit"
   applyEdits(WORK, WRAP_FIX);
   await show(call('Edit styles.css'), {t: 'add', s: '.tiles { repeat(2, minmax(0, 1fr)) }'});
   await reload(d, appReady);
   const L1 = await diagnose(d);
-  await d.lane(0, {ms: 500});
-  await d.unhud();
   const o1 = await overlap(d);
   if (L1.count !== 0 || o1 > 0) throw new Error('the voice says it fits: ' + JSON.stringify({o1, left: L1.findings.slice(0, 3)}));
-  await d.frame('.tiles', {pad: 40, ms: 600});
-  await d.label('#t-lat', `fits · was ${o0}px under the feed`, {tone: 'good'});
+  await v4.at(6.4); // "and it fits"
+  console.log(`  "it fits" at ${((d.now() - t4) / 1000).toFixed(2)}s of the line`);
+  const under = await d.box(d.cf().locator('.charts .card-head').nth(1)); // the tag goes below this heading, over the plot
+  await d.label('#t-lat', '', {tone: 'good'});
+  await d.label({...under, y: under.y + under.height}, `fits · was ${o0}px under the feed`, {tone: 'good', side: 'bottom', outline: false});
+  await clearTag(d);
   d.sfx('chime');
-  await v4;
+  await v4.done;
+  await d.sleep(700);
   await d.clearLabels();
+  await d.unhud();
+  await d.lane(0, {ms: 500});
 
   d.beat('redesign');
   const v4b = speak(d, 'p4b');

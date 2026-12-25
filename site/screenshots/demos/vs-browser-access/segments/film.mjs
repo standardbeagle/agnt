@@ -9,7 +9,7 @@
 //   screenshot  a picture of the panel in the wrong place
 // Then one tile is redesigned on the page, which claims nothing about the others.
 // The MCP servers' own answers on this page are on the film's docs page.
-import {HOUSE, LANE, PLAIN, WRAP_FIX, appReady, applyEdits, applyRedesign, beat, call, checkRedesign, diagnose, drawerRect, enlargeReading, groups,
+import {panelLabel, HOUSE, LANE, PLAIN, WRAP_FIX, appReady, applyEdits, applyRedesign, beat, call, checkRedesign, diagnose, drawerRect, enlargeReading, groups,
   guarded, holdFrequency, laneLog, moveLabel, openRedesign, prepare, reload, sendRedesign, showGroups, speak, tagline, workDir} from '../../intro/kit.mjs';
 import {demoDir, reset} from '../upstream.mjs';
 import {fitWords} from '../../../engine/lib/util.mjs';
@@ -58,7 +58,7 @@ export default guarded(async (d) => {
   await d.unfocus({ms: 600});
   const r0 = await drawerRect(d);
   if (r0.vw - r0.right < 100) throw new Error('the panel should open away from the right edge: ' + JSON.stringify(r0));
-  await d.label('#drawer', 'opens mid-page', {tone: 'bad'});
+  await panelLabel(d, 'opens mid-page', {tone: 'bad'});
   await v0;
   await d.clearLabels();
   const v1 = d.say('c1', {wait: false});
@@ -87,15 +87,15 @@ export default guarded(async (d) => {
   d.beat('screenshot');
   const v5 = d.say('c5', {wait: false});
   await show({t: 'note', s: ''}, call('screenshot'), {t: 'warn', s: '  shows it · cannot say why'});
-  await d.label('.drawer-head', 'you can see it · but not why', {tone: 'warn', side: 'bottom'});
+  await panelLabel(d, 'you can see it · but not why', {tone: 'warn', on: '.drawer-head'});
   await v5;
   await d.clearLabels();
   await d.say('c6');
 
   d.beat('agnt');
-  const v7 = d.say('c7', {wait: false});
-  await d.badge('agnt', HOUSE, {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
-  await d.sleep(1800);
+  const v7 = speak(d, 'c7');
+  await d.badge('agnt', HOUSE, {mode: 'stamp', at: 'bottom', holdMs: 5000, sfx: false});
+  await v7.at(5.6); // "One call"
   await d.hud([call('diagnose the layout')], {title: 'Claude · via agnt', pos: 'lane', maxLines: 18});
   const L0 = await diagnose(d);
   const G = groups(L0.findings);
@@ -105,22 +105,28 @@ export default guarded(async (d) => {
   await agnt.show(call('diagnose the layout'), {t: 'err', s: `${L0.count} problems, each with its cause`});
   await showGroups(d, agnt.show, G.slice(0, 4), 300);
   await d.score('Layout problems  {n}', L0.count, {tone: 'bad'});
-  await d.label('.drawer-head', 'trapped here · by a transform on <main>', {tone: 'bad', side: 'bottom'});
-  await v7;
+  await v7.at(9.4); // "For the panel"
+  await panelLabel(d, 'trapped here · by a transform on <main>', {tone: 'bad', on: '.drawer-head'});
+  await v7.done;
 
-  const v8 = d.say('c8', {wait: false});
+  const v8 = speak(d, 'c8');
   await d.clearLabels();
   applyEdits(WORK, [...beat('01-layout'), ...WRAP_FIX]);
   await reload(d, appReady);
   const L1 = await diagnose(d);
   if (L1.count !== 0) throw new Error('the voice says zero: ' + JSON.stringify(L1.findings.slice(0, 3)));
-  await agnt.fresh(call('Edit index.html, styles.css'), call('check the layout again'), {t: 'ok', s: `${L0.count} → 0 problems`});
+  await agnt.fresh(call('Edit index.html, styles.css'));
+  await v8.at(1.6);
+  await agnt.show(call('check the layout again'));
+  await v8.at(2.6); // "Zero problems"
+  await agnt.show({t: 'ok', s: `${L0.count} → 0 problems`});
   await d.score('Layout problems  {n}', 0, {tone: 'good'});
+  await v8.at(3.7); // "And the panel opens"
   await d.click('#open-incidents', {ms: 420, after: 600});
   const r1 = await drawerRect(d);
   if (Math.abs(r1.right - r1.vw) > 20) throw new Error('the panel should open at the right edge: ' + JSON.stringify(r1));
-  await d.label('.drawer-head', 'where it belongs', {tone: 'good'});
-  await v8;
+  await panelLabel(d, 'where it belongs', {tone: 'good', on: '.drawer-head'});
+  await v8.done;
   await d.clearLabels();
 
   d.beat('more');
@@ -164,10 +170,14 @@ export default guarded(async (d) => {
   } finally { await release().catch(() => {}); }
 
   await d.lane(LANE, {ms: 500, fit: 'scale'});
-  const v10 = d.say('c10', {wait: false});
-  await fresh({t: 'note', s: 'keep them for what they do best'}, {t: 'ok', s: 'Playwright: your test suite'}, {t: 'ok', s: 'computer use: native apps'},
-    {t: 'ok', s: 'Chrome extension: sites you sign in to'}, {t: 'note', s: ''}, {t: 'ok', s: 'agnt: the app you are building'});
-  await v10;
+  const v10 = speak(d, 'c10');
+  await fresh({t: 'note', s: 'keep them for what they do best'});
+  for (const [at, ...ls] of [[0.8, {t: 'ok', s: 'Playwright: your test suite'}], [2.8, {t: 'ok', s: 'computer use: native apps'}],
+    [5, {t: 'ok', s: 'Chrome extension: sites you sign in to'}], [7.4, {t: 'note', s: ''}, {t: 'ok', s: 'agnt: the app you are building'}]]) {
+    await v10.at(at);
+    await show(...ls);
+  }
+  await v10.done;
   await d.unhud();
   await d.lane(0, {ms: 500});
   await tagline(d, 'c11a', '.top-right', 1, 1.12);

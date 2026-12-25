@@ -224,6 +224,48 @@ export const speak = (d, id, o = {}) => {
   return {done, at: (s) => d.sleep(Math.max(0, t0 + s * 1000 - d.now()))};
 };
 
+// The box of an element's words, without the empty rest of its line.
+export async function textBox(d, sel) {
+  const b = await d.box(sel), part = await d.cf().evaluate((q) => {
+    const e = document.querySelector(q), r = document.createRange();
+    r.selectNodeContents(e);
+    return r.getBoundingClientRect().width / e.getBoundingClientRect().width;
+  }, sel);
+  return {...b, width: b.width * Math.min(1, part)};
+}
+
+// A label may cover neither a reading nor a heading that the page shows.
+export async function clearTag(d) {
+  const tags = await d.page.evaluate(() => {
+    const k = window.__agntStage.rectScale();
+    return [...document.querySelectorAll('.agnt-tag')].map((t) => { const b = t.getBoundingClientRect(); return {text: t.textContent, x: b.x * k, y: b.y * k, r: b.right * k, b: b.bottom * k}; });
+  });
+  if (!tags.length) throw new Error('no label to check');
+  for (const l of await d.cf().locator('.tile-label, .tile-val, .card-head').all()) {
+    if (!(await l.isVisible())) continue;
+    const e = await d.box(l), hit = tags.find((t) => e.x < t.r && e.x + Math.min(e.width, 200) > t.x && e.y < t.b && e.y + e.height > t.y);
+    if (hit) throw new Error(`the label "${hit.text}" covers "${await l.textContent()}"`);
+  }
+}
+
+// Name the link state in the header's free space, left of it: a tag below it
+// would cover the tiles.
+export async function liveLabel(d, text, {tone}) {
+  const b = await d.box('#live');
+  await d.label('#live', '', {tone});
+  await d.label({x: b.x - 12, y: 42, width: b.width, height: 1}, text, {tone, side: 'left', outline: false});
+  await clearTag(d);
+}
+
+// Name something about the incidents panel in the panel's own empty lower
+// half: a tag at its edge would cover the readings behind it.
+export async function panelLabel(d, text, {tone, on = '#drawer'}) {
+  const b = await d.box('#drawer');
+  await d.label(on, '', {tone});
+  await d.label({x: b.x + 12, y: d.pane().height * 0.6, width: b.width - 24, height: 1}, text, {tone, side: 'bottom', outline: false});
+  await clearTag(d);
+}
+
 // Redesign refuses a component whose own text changes while it is open: the
 // text is part of how agnt knows it still has the right element. This tile's
 // reading changes every second, so the feed repeats the frequency on screen
@@ -278,7 +320,9 @@ export async function openRedesign(d, work, version) {
   const start = {source: styles(work), tiles: await readTiles(d, version.reading), work, version};
   if (start.tiles.some((t) => t.size !== version.size + 'px')) throw new Error('unexpected tiles to start from: ' + JSON.stringify(start.tiles));
   await d.click(d.page.locator('[aria-label="Toggle agnt developer panel"]'), {frame: 'chrome', ms: 450, after: 350});
-  await d.click(d.page.locator('.__devtool-compose-bar .__devtool-inspect-btn'), {frame: 'chrome', ms: 400, after: 150});
+  const inspect = d.page.locator('.__devtool-compose-bar .__devtool-inspect-btn');
+  await inspect.evaluate((e) => e.scrollIntoView({block: 'nearest'})); // a long thread leaves the panel's tools below its fold
+  await d.click(inspect, {frame: 'chrome', ms: 400, after: 150});
   await panel(d, false);
   const b = await d.boxOf(TILE);
   await d.click({x: b.x + b.width - 14, y: b.y + 8, width: 1, height: 1}, {ms: 600, after: 250});
