@@ -567,6 +567,10 @@ type Daemon struct {
 	// what is registered now. See models/races/proc-restart-race.kdl and
 	// proxy-restart-race.kdl.
 	resourceOps sessionLifecycleGates
+	// scriptProxyCreation serializes the two that create proxies for a script's
+	// URLs: the event loop, and a config reload replaying the URLs it knows.
+	// Both find no proxy and create it, and the second one's port is taken.
+	scriptProxyCreation sync.Mutex
 	// autostartAlertMu makes "not cancelled, so store the alerts" of an
 	// autostart one step for the session end that cancels it and then clears
 	// the project's alerts.

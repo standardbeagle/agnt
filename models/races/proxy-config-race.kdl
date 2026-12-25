@@ -1,0 +1,82 @@
+// A proxy created from the config while the config changes: handleURLDetected and handleFallbackPortCheck
+// (internal/daemon/proxy_events.go) against a config reload (ReconcileProjectConfig, reconcile_apply.go).
+//
+// The event loop reads the config, creates the proxy, and registers it. A reload in between lists the
+// project's proxies and finds none to replace.
+//
+// The protection is dropOutdatedProxy: once the proxy is registered the loop reads the config again, and
+// when it changed it stops the proxy and starts over. The edit is on disk before the reload lists the
+// proxies, so either the loop sees the edit or the reload sees the proxy. Without it (unprotected/) the
+// proxy keeps the old config until the next edit.
+//
+// The model leaves out that the reload may create the proxy itself (it replays the URLs it knows): that
+// takes turns with the loop (Daemon.scriptProxyCreation, TestRaceURLReplayedDuringCreation). It has one
+// edit: after a second one the loop starts over once more.
+//
+// Not driven (../README.md). Tests: TestRaceDetectedURLSeesAReloadDuringCreation and
+// TestRaceFallbackCheckSeesAReloadDuringCreation in internal/daemon/race_seams_test.go.
+model "proxy-config-race"
+fixture "dev-running-url-detected"
+
+actor "user" role="user"
+actor "daemon" role="daemon"
+
+machine "Disk" {
+    state "Old" initial=#true observe=".agnt.kdl is as the loop read it"
+    state "New" terminal=#true observe=".agnt.kdl declares the proxy differently"
+    instance "config"
+    action "edit" environment=#true {
+        move from="Old" to="New"
+        roles "user"
+    }
+}
+
+machine "Reload" {
+    state "Waiting" initial=#true observe="the edit is not reloaded yet"
+    state "Done" terminal=#true observe="ReconcileProjectConfig returned"
+    instance "reload"
+    action "reconcile" environment=#true description="replaces the project's proxies that run with an old config" {
+        move from="Waiting" to="Done"
+        roles "daemon"
+        requires "config is New" bound=#true
+        effect instance="web" from="OldConfig" to="NewConfig"
+    }
+}
+
+machine "Loop" {
+    state "ReadOld" initial=#true observe="read the config before the edit, parked at proxy.events.url.config"
+    state "Registered" observe="the proxy made from the old config is registered"
+    state "ReadNew" observe="read the config after the edit"
+    state "Finished" terminal=#true observe="handled the event"
+    instance "loop"
+    action "createOld" environment=#true {
+        move from="ReadOld" to="Registered"
+        roles "daemon"
+        effect instance="web" from="Absent" to="OldConfig"
+    }
+    action "keep" environment=#true description="the config on disk is the one it used" {
+        move from="Registered" to="Finished"
+        roles "daemon"
+        requires "config is Old" bound=#true
+    }
+    action "drop" environment=#true description="the config changed: stops its own proxy, never the reload's" {
+        move from="Registered" to="ReadNew"
+        roles "daemon"
+        requires "config is New" bound=#true
+        effect instance="web" from="OldConfig" to="Absent"
+    }
+    action "createNew" environment=#true {
+        move from="ReadNew" to="Finished"
+        roles "daemon"
+        effect instance="web" from="Absent" to="NewConfig"
+    }
+}
+
+machine "Proxy" {
+    state "Absent" initial=#true observe="no proxy runs"
+    state "OldConfig" observe="it runs with the config from before the edit"
+    state "NewConfig" terminal=#true observe="it runs with the config on disk"
+    instance "web"
+}
+
+invariant "runs-with-the-config-on-disk" "(loop is Finished and reload is Done) => web is NewConfig"
