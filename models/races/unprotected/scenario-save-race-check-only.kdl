@@ -1,0 +1,81 @@
+// UNPROTECTED VARIANT of ../scenario-save-race.kdl: the long action checks the file and saves without the
+// versions lock. `statewalk check` must report `recording-survives` broken
+// (models/races/expect-violations.sh): it finds its version, stop saves, it writes.
+model "unprotected-scenario-save-race-check-only"
+fixture "cart-replayed-while-recorded"
+
+actor "agent" role="client"
+
+machine "Lock" {
+    state "Free" initial=#true terminal=#true observe="neither save holds the versions lock"
+    state "Held" observe="one of them holds it"
+    instance "lock"
+}
+
+machine "Scenario" {
+    state "Loaded" initial=#true terminal=#true observe="cart.json is what the long action loaded"
+    state "Baselined" terminal=#true observe="cart.json is that version with the captured baseline"
+    state "Recorded" terminal=#true observe="cart.json is the new recording"
+    instance "cart"
+}
+
+machine "LongAction" {
+    state "Worked" initial=#true observe="has a result to save, parked at replaytest.save.begin"
+    state "Unchanged" observe="found the version it loaded, parked at replaytest.save.unchanged"
+    state "Saved" terminal=#true observe="answered with its result"
+    state "Refused" terminal=#true observe="answered: cart changed while this ran"
+    instance "a"
+
+    action "seesUnchanged" environment=#true description="the file holds what was loaded" {
+        move from="Worked" to="Unchanged"
+        roles "client"
+        requires "cart is Loaded" bound=#true
+    }
+    action "seesChanged" environment=#true description="the file holds another version: save nothing" {
+        move from="Worked" to="Refused"
+        roles "client"
+        requires "cart is Recorded" bound=#true
+    }
+    action "save" environment=#true description="replaces the file" {
+        move from="Unchanged" to="Saved"
+        roles "client"
+        requires "cart is Loaded" bound=#true
+        effect instance="cart" from="Loaded" to="Baselined"
+    }
+    action "saveOverRecording" environment=#true description="writes the version it loaded over the new recording" {
+        move from="Unchanged" to="Saved"
+        roles "client"
+        requires "cart is Recorded" bound=#true
+        effect instance="cart" from="Recorded" to="Baselined"
+    }
+}
+
+machine "Stop" {
+    state "Assembled" initial=#true observe="has the new recording, parked at replaytest.stop.begin"
+    state "Locked" observe="holds the lock, parked at replaytest.stop.locked"
+    state "Saved" terminal=#true observe="answered: saved"
+    instance "s"
+
+    action "lock" environment=#true description="takes the versions lock" {
+        move from="Assembled" to="Locked"
+        roles "client"
+        requires "lock is Free" bound=#true
+        effect instance="lock" from="Free" to="Held"
+    }
+    action "saveOverLoaded" environment=#true description="replaces the version the long action loaded" {
+        move from="Locked" to="Saved"
+        roles "client"
+        requires "cart is Loaded" bound=#true
+        effect instance="cart" from="Loaded" to="Recorded"
+        effect instance="lock" from="Held" to="Free"
+    }
+    action "saveOverBaselined" environment=#true description="replaces the version with the baseline" {
+        move from="Locked" to="Saved"
+        roles "client"
+        requires "cart is Baselined" bound=#true
+        effect instance="cart" from="Baselined" to="Recorded"
+        effect instance="lock" from="Held" to="Free"
+    }
+}
+
+invariant "recording-survives" "s is Saved => cart is Recorded"
