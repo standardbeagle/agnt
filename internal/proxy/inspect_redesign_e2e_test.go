@@ -130,6 +130,7 @@ func TestE2E_Inspect_RedesignReflow(t *testing.T) {
 	  article {background:white; padding:16px; border:1px solid #ccc}
 	  .row {display:flex}
 	  .half {width:50%; box-sizing:border-box; padding:4px}
+	  h2 {font-size:15px; line-height:1.1}
 	</style><main><article id="card">
 	  <h2>Orders</h2><p>Ready to ship</p>
 	  <div class="row"><div class="half">First</div><div>Second</div></div>
@@ -168,6 +169,8 @@ func TestE2E_Inspect_RedesignReflow(t *testing.T) {
 	  await edited;
 	  const after=drawn().getBoundingClientRect(), last=drawn().lastElementChild.getBoundingClientRect();
 	  if (w.getComputedStyle(drawn().querySelector('h2')).fontSize!=='48px') return 'Heading edit did not apply';
+	  const line=drawn().querySelector('h2').getBoundingClientRect().height;
+	  if (Math.abs(line-48*1.1)>1) return 'Heading line is '+line+'px, the page would make it '+48*1.1;
 	  if (after.height<=before.height) return 'Card stayed at '+before.height+'px';
 	  if (last.bottom>after.bottom) return 'List hangs out by '+(last.bottom-after.bottom)+'px';
 	  return '';

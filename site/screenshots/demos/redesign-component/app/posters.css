@@ -1,0 +1,13 @@
+/* The posters, as they hang in the front hall. */
+.venue { position: sticky; top: 0; align-self: start; }
+
+#posters { gap: 26px 24px; padding: 20px 28px 28px 20px; }
+
+.poster { margin: 0; }
+.poster svg { display: block; width: 100%; background: var(--stock); fill: var(--ink); }
+.poster figcaption { margin-top: 8px; }
+
+.poster text { font: 17px var(--font-text); }
+.poster .wood { font-family: var(--font-poster); font-weight: 700; }
+.poster .bare { fill: var(--stock); }
+.poster .line { fill: none; stroke: var(--ink); }

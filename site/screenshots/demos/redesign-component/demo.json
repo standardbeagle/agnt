@@ -1,0 +1,187 @@
+{
+  "name": "redesign-component",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
+  },
+  "env": {
+    "PROXY_ID": "demo-redesign-component",
+    "PROXY_PORT": 18597,
+    "UPSTREAM_PORT": 8297,
+    "PORT": "8297"
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8297/",
+    "proxy": {
+      "id": "demo-redesign-component",
+      "target": "http://127.0.0.1:8297",
+      "port": 18597
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "hook",
+      "type": "coldopen",
+      "from": "page",
+      "at": "mark:say:n13",
+      "dur": 4.6,
+      "text": "One card designed. Six changed.",
+      "push": 1.015,
+      "textAt": "middle"
+    },
+    {
+      "id": "page",
+      "type": "browser",
+      "script": "./segments/page.mjs",
+      "endAt": "mark:tagline+0.08"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "title": "Design one. Change them all.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      },
+      "sub": "Redesign one component on the running app; your coding assistant changes the source."
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n1",
+        "text": "See these six cards? You only designed one of them. <#0.2#> Let me show you how.",
+        "at": "hook"
+      },
+      {
+        "id": "n2",
+        "text": "This is Tympan. It's a little music venue in an old print works, and they still make their own posters: one dark ink, on really bright paper."
+      },
+      {
+        "id": "n2b",
+        "text": "Then your AI built them a listings page, and... <#0.2#> well, it's tidy. The bands, the dates and the prices all line up. It just doesn't make you want to go out on a Saturday night."
+      },
+      {
+        "id": "n3",
+        "text": "And here's the annoying part. You can already picture the card you want, but now you've got to explain it to your AI. We've all typed make it pop, <#0.2#> and we've all seen what comes back.",
+        "minimax": {
+          "emotion": "calm"
+        }
+      },
+      {
+        "id": "n4",
+        "text": "That's where agnt comes in. It wraps your AI coding tools, and gives them an augmented view of the browser. So instead of describing the card, you can just show it."
+      },
+      {
+        "id": "n4b",
+        "text": "Pick the Moth Parade card, and choose Redesign."
+      },
+      {
+        "id": "n5",
+        "text": "Now you've got a copy of that card to play with, and nothing touches your code until you send it.",
+        "beat": "board"
+      },
+      {
+        "id": "n6",
+        "text": "Let's start with the moths, because honestly, they're the best thing on here, and they're tucked away under three lines of small print."
+      },
+      {
+        "id": "n6b",
+        "text": "So let's pick them up, and drop them at the top, where they belong."
+      },
+      {
+        "id": "n6c",
+        "text": "And let's make them as wide as the card."
+      },
+      {
+        "id": "n7",
+        "text": "Next, the band. They're loud, they're late, and their name is the same size as the date. So let's use the typeface from the venue's posters, and make it three times bigger."
+      },
+      {
+        "id": "n8",
+        "text": "Now the background. We could just pick a nice yellow, but the page already keeps a paper colour for each gig, so let's use that instead. Hang on to that one, <#0.15#> because it matters in a minute."
+      },
+      {
+        "id": "n9",
+        "text": "And let's lose the rounded corners. I've never seen a poster with rounded corners."
+      },
+      {
+        "id": "n9b",
+        "text": "There. That's the card you had in your head."
+      },
+      {
+        "id": "n10",
+        "text": "Before you send it, agnt puts the old card next to the new one, and lists every change, so you can check it says what you meant.",
+        "beat": "review"
+      },
+      {
+        "id": "n10b",
+        "text": "Happy with that? Then send it to your AI."
+      },
+      {
+        "id": "n10c",
+        "text": "And that's the long, careful message you didn't have to write."
+      },
+      {
+        "id": "n11",
+        "text": "Claude doesn't have to guess. It can see the band's name went from fifteen pixels to forty-six, and that the background is the gig's own paper colour, not just some yellow.",
+        "beat": "received"
+      },
+      {
+        "id": "n11b",
+        "text": "So it opens the gig card component, the one all six cards are made from, and makes the changes there."
+      },
+      {
+        "id": "n12",
+        "text": "You designed one card, <#0.25#> and all six of them changed.",
+        "beat": "reloaded",
+        "minimax": {
+          "emotion": "happy"
+        }
+      },
+      {
+        "id": "n12b",
+        "text": "And remember that paper colour? That's why Low Tide Choir is blue, Ada Marl is salmon, and you're not looking at six yellow cards."
+      },
+      {
+        "id": "n13",
+        "text": "And because it's still the real page, all the features on the rest of the page still work, like the tickets remaining for each show. Slow Ferry has six left. Buy one, <#0.15#> and now it's five."
+      },
+      {
+        "id": "n14a",
+        "text": "So next time you can picture it, just show it. <#0.2#> agnt. <#0.15#> Design one. Change them..."
+      },
+      {
+        "id": "n14",
+        "text": "all.",
+        "at": "card-outro+0.05",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
+}

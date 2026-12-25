@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/standardbeagle/agnt/internal/brand"
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/debug"
 
@@ -124,6 +125,7 @@ Available tools:
 		&mcp.Implementation{
 			Name:    appName,
 			Version: appVersion,
+			Icons:   []mcp.Icon{{Source: brand.FaviconDataURI, MIMEType: "image/svg+xml", Sizes: []string{"any"}}},
 		},
 		tools.ChannelServerOptions(serverOpts, channel),
 	)
