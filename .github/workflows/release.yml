@@ -14,7 +14,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   test:
@@ -112,7 +112,14 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: write
     steps:
+      - name: Only on GitHub's machines
+        if: runner.environment != 'github-hosted'
+        run: |
+          echo "::error::A job that can publish runs on GitHub's machines only."
+          exit 1
       - name: Checkout
         uses: actions/checkout@v6
 
@@ -156,6 +163,11 @@ jobs:
       contents: read
       id-token: write  # npm trusted publishing: no token, provenance included
     steps:
+      - name: Only on GitHub's machines
+        if: runner.environment != 'github-hosted'
+        run: |
+          echo "::error::A job that can publish runs on GitHub's machines only."
+          exit 1
       - name: Checkout
         uses: actions/checkout@v6
         with:
@@ -184,6 +196,11 @@ jobs:
       name: pypi
       url: https://pypi.org/project/agnt/
     steps:
+      - name: Only on GitHub's machines
+        if: runner.environment != 'github-hosted'
+        run: |
+          echo "::error::A job that can publish runs on GitHub's machines only."
+          exit 1
       - name: Checkout
         uses: actions/checkout@v6
 
