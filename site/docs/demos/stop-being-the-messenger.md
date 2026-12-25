@@ -17,7 +17,7 @@ can't see the browser, that is your job. This film takes it away.
   poster="/img/stop-being-the-messenger-poster.webp"
   label="Demo: a click on a map pin throws. While the voice lists the copy-and-paste chores, the error has already reached Claude's session with its file and line. The line is fixed and the same click answers." />
 
-*Narrated, with captions. About 0:51.*
+*Narrated, with captions. About 1:06.*
 
 **At a glance**
 

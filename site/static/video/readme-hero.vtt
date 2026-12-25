@@ -1,65 +1,122 @@
 WEBVTT
 
-00:00:00.095 --> 00:00:01.063
-Claude says it's
+00:00:00.099 --> 00:00:01.642
+So Claude just told you your new
 
-00:00:01.313 --> 00:00:01.945
-done.
+00:00:01.642 --> 00:00:03.041
+power-grid dashboard is done.
 
-00:00:02.549 --> 00:00:04.330
-But the map pins ignore clicks.
+00:00:03.341 --> 00:00:05.052
+And it does look done, doesn't it?
 
-00:00:05.338 --> 00:00:07.224
-And Incidents opens in the middle
+00:00:05.599 --> 00:00:08.169
+But click on one of these map pins, and
 
-00:00:07.224 --> 00:00:08.825
-of the page. Not quite done.
+00:00:08.469 --> 00:00:09.739
+nothing happens.
 
-00:00:09.515 --> 00:00:11.186
-agnt wraps your AI coding tools,
+00:00:10.740 --> 00:00:12.031
+And when you click Incidents,
 
-00:00:11.186 --> 00:00:12.858
+00:00:12.031 --> 00:00:13.321
+the panel's supposed to slide
+
+00:00:13.321 --> 00:00:14.879
+in at the right edge of the screen.
+
+00:00:14.879 --> 00:00:15.636
+This one's opened
+
+00:00:15.636 --> 00:00:16.793
+in the middle of the page.
+
+00:00:17.476 --> 00:00:18.704
+That's where agnt comes
+
+00:00:18.704 --> 00:00:20.519
+in. It wraps your AI coding tools,
+
+00:00:20.519 --> 00:00:22.228
 and gives them an augmented view
 
-00:00:12.858 --> 00:00:14.790
+00:00:22.228 --> 00:00:24.203
 of the browser and your build output.
 
-00:00:15.346 --> 00:00:17.092
-Claude asks agnt to check the page:
+00:00:24.760 --> 00:00:26.059
+So now Claude can ask agnt
 
-00:00:17.342 --> 00:00:18.789
+00:00:26.059 --> 00:00:27.657
+to check the page you're looking
+
+00:00:27.657 --> 00:00:28.956
+at, and it comes back with
+
+00:00:29.206 --> 00:00:30.643
 fourteen layout problems,
 
-00:00:18.789 --> 00:00:19.947
-each with its cause.
+00:00:30.643 --> 00:00:32.252
+and what's causing each one.
 
-00:00:20.484 --> 00:00:21.854
-An invisible layer eats
+00:00:32.780 --> 00:00:34.793
+Those map pins? There's an invisible
 
-00:00:21.854 --> 00:00:23.164
-the clicks on the map.
+00:00:34.793 --> 00:00:36.470
+layer lying on top of the map,
 
-00:00:23.164 --> 00:00:25.070
-A CSS transform traps the panel.
+00:00:36.470 --> 00:00:38.427
+and it's been catching your clicks.
 
-00:00:25.070 --> 00:00:27.095
-And four z-index rules do nothing.
+00:00:38.965 --> 00:00:40.979
+The Incidents panel is stuck because
 
-00:00:27.642 --> 00:00:29.092
-Claude fixes the source.
+00:00:40.979 --> 00:00:42.769
+a CSS transform on the main part
 
-00:00:29.092 --> 00:00:31.025
-agnt checks the live page again:
+00:00:42.769 --> 00:00:44.391
+of the page is holding it in.
 
-00:00:31.275 --> 00:00:31.953
-zero.
+00:00:44.933 --> 00:00:46.372
+And four of the z-index rules
 
-00:00:33.764 --> 00:00:34.788
-Now the pin opens,
+00:00:46.372 --> 00:00:47.811
+aren't doing anything at all.
 
-00:00:34.788 --> 00:00:36.892
-and the panel sits at the right edge.
+00:00:47.811 --> 00:00:49.349
+We've all written one of those.
 
-00:00:39.933 --> 00:00:42.085
+00:00:49.901 --> 00:00:51.524
+So Claude knows what to fix.
+
+00:00:51.524 --> 00:00:53.205
+It edits the source, and then
+
+00:00:53.205 --> 00:00:55.060
+agnt checks the live page again.
+
+00:00:55.360 --> 00:00:56.595
+Zero problems.
+
+00:00:58.737 --> 00:01:00.054
+Now click that same pin,
+
+00:01:00.054 --> 00:01:01.865
+and there's the Ashby Cross site.
+
+00:01:02.404 --> 00:01:03.467
+And the Incidents panel
+
+00:01:03.467 --> 00:01:04.576
+opens at the right edge,
+
+00:01:04.576 --> 00:01:06.379
+where you wanted it in the first place.
+
+00:01:06.931 --> 00:01:08.727
+So next time Claude says it's done,
+
+00:01:08.727 --> 00:01:10.163
+it can check the page first.
+
+00:01:13.200 --> 00:01:15.352
 agnt. Give your AI eyes.
 

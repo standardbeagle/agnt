@@ -1,80 +1,113 @@
 WEBVTT
 
-00:00:00.001 --> 00:00:01.259
-Click a site, and this map
+00:00:00.001 --> 00:00:01.356
+This map's supposed to tell
 
-00:00:01.259 --> 00:00:02.711
-should tell you who's on call.
+00:00:01.356 --> 00:00:02.912
+you who's on call at each site.
 
-00:00:03.011 --> 00:00:04.908
-Nothing. The page just broke.
+00:00:02.912 --> 00:00:04.719
+So you click on Harrow North, and...
 
-00:00:05.466 --> 00:00:08.085
-And you know the drill. Open dev tools.
+00:00:05.119 --> 00:00:06.805
+nothing. The page just broke,
 
-00:00:08.085 --> 00:00:10.369
-Copy the red text. Switch windows.
+00:00:06.805 --> 00:00:08.432
+and it didn't even tell you.
 
-00:00:10.369 --> 00:00:12.518
-Paste. Explain what you clicked.
+00:00:08.965 --> 00:00:10.577
+And you know what comes next,
 
-00:00:12.818 --> 00:00:14.900
-Congratulations. You're the messenger.
+00:00:10.577 --> 00:00:12.745
+because you've done it a hundred times.
 
-00:00:15.429 --> 00:00:16.544
-Funny thing, though.
+00:00:12.745 --> 00:00:13.801
+You open dev tools.
 
-00:00:16.544 --> 00:00:17.883
-While I was complaining,
+00:00:13.801 --> 00:00:15.914
+You copy the red text, switch windows,
 
-00:00:18.183 --> 00:00:19.558
-Claude already had it.
+00:00:15.914 --> 00:00:17.526
+and paste it in. And then you
 
-00:00:20.100 --> 00:00:22.016
-agnt wraps your AI coding tools,
+00:00:17.526 --> 00:00:19.360
+have to explain what you clicked.
 
-00:00:22.016 --> 00:00:23.932
-and gives them an augmented view
+00:00:19.660 --> 00:00:21.778
+Congratulations, you're the messenger.
 
-00:00:23.932 --> 00:00:26.327
-of the browser. So when the page throws,
+00:00:22.313 --> 00:00:23.776
+Here's the funny thing, though.
 
-00:00:26.327 --> 00:00:28.363
-the error goes straight to Claude,
+00:00:23.776 --> 00:00:25.475
+While I was going on about all that,
 
-00:00:28.363 --> 00:00:29.980
-with the file and the line.
+00:00:25.775 --> 00:00:27.301
+Claude already had the error.
 
-00:00:29.980 --> 00:00:31.596
-It took less than a second,
+00:00:27.850 --> 00:00:29.400
+That's because agnt wraps your AI
 
-00:00:31.596 --> 00:00:32.794
-and you did nothing.
+00:00:29.400 --> 00:00:30.716
+coding tools, and gives them
 
-00:00:33.340 --> 00:00:35.880
-The bug? This site has no open incident,
+00:00:30.716 --> 00:00:32.266
+an augmented view of the browser.
 
-00:00:35.880 --> 00:00:37.658
-so there was nobody to name.
+00:00:32.810 --> 00:00:34.018
+So when the page broke,
 
-00:00:37.658 --> 00:00:39.881
-Claude fixes that line. Same click,
+00:00:34.018 --> 00:00:36.066
+agnt sent the error straight to Claude,
 
-00:00:40.181 --> 00:00:41.370
-and now it answers.
+00:00:36.066 --> 00:00:38.167
+along with the file and the line it came
 
-00:00:41.900 --> 00:00:43.633
+00:00:38.167 --> 00:00:39.899
+from. It took less than a second,
+
+00:00:39.899 --> 00:00:41.685
+and you didn't have to do a thing.
+
+00:00:42.235 --> 00:00:43.930
+And the bug itself? Harrow North
+
+00:00:43.930 --> 00:00:45.518
+doesn't have an open incident,
+
+00:00:45.518 --> 00:00:47.001
+so there was nobody to name,
+
+00:00:47.001 --> 00:00:48.219
+and the code fell over.
+
+00:00:48.747 --> 00:00:50.421
+Claude fixes that one line,
+
+00:00:50.421 --> 00:00:52.467
+you click Harrow North again, and
+
+00:00:52.767 --> 00:00:54.095
+now it tells you there's
+
+00:00:54.095 --> 00:00:55.035
+no open incident.
+
+00:00:55.579 --> 00:00:57.369
 You didn't get into this to carry
 
-00:00:43.633 --> 00:00:44.946
-red text between windows.
+00:00:57.369 --> 00:00:59.321
+red text from one window to another.
 
-00:00:45.841 --> 00:00:46.589
+00:00:59.321 --> 00:01:00.297
+So let agnt do it.
+
+00:01:00.827 --> 00:01:01.575
 agnt.
 
-00:00:46.839 --> 00:00:48.109
+00:01:01.825 --> 00:01:03.095
 Give your AI
 
-00:00:48.450 --> 00:00:49.081
+00:01:03.416 --> 00:01:04.047
 eyes.
 

@@ -31,7 +31,7 @@ the real page.
   label="Demo: an ops console looks finished; agnt's layout diagnostics find a trapped drawer, an overlay that eats clicks and tiles that spill under the event feed; chaos simulates an overloaded network and agnt catches the page hiding the failure; responsive mode finds a sideways spill at 390px; the design audit grades the look a C and, after the restyle, an A. Every fix is verified on the live page." />
 
 *[From admin template to command centre](/demos/hero-pulse-ops): one take, four
-defects, every fix verified live. 2:02, narrated.*
+defects, every fix verified live. 2:53, narrated.*
 
 <div style={{display: 'flex', gap: '0.75rem', flexWrap: 'wrap', margin: '1.5rem 0'}}>
   <Link className="button button--primary button--lg" to="/getting-started">Get started</Link>
