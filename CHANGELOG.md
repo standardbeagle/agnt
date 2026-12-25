@@ -46,6 +46,9 @@
   It reads longer names such as `overflowCount` or `totalIssues`. When the
   answer changed under a name it does not know, it says "could not compare". A
   later run of the same check now replaces an earlier failed result.
+- **Inspect and Send stay in view in a short window.** A long conversation pushed
+  the panel's buttons below its edge. The conversation now gives way first and
+  scrolls on its own.
 - **Redesign shows a canvas as it looks on the page.** A chart or sparkline was
   a pale block in the copy. The copy now has its pixels at capture, with
   transparency. If they cannot be read, a see-through box marked **Canvas**
