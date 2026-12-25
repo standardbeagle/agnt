@@ -177,6 +177,29 @@ it('drops page offsets on an absolute root and distinguishes used from real oppo
   expect(root.children[0].style.bottom).toBeUndefined();
 });
 
+it.each([
+  ['an image', '<img src="/a.png">'],
+  ['a placeholder', '<svg></svg>'],
+  ['a button', '<button>Buy</button>'],
+  ['a frame with an omitted child', '<div>Text<script></script></div>'],
+  ['a complete frame', '<div>Text</div>'],
+])('keeps %s pinned by the offsets the page gave it, not the used ones', async (_, html) => {
+  const {card,capture} = boot('<p>Body</p>' + html, `article{position:relative}
+    article > :last-child{position:absolute;left:200px;right:0px;top:90px;bottom:0px;width:40px;height:20px}`);
+  const pinned = card.lastChild;
+  sizes(card);
+  sizes(pinned,'40px','20px',{left:'auto',right:'0px',top:'auto',bottom:'0px'});
+  let {root,redesign} = await capture(), node = root.children.at(-1);
+  expect(node.style).toMatchObject({position:'absolute',right:'0px',bottom:'0px',width:'40px',height:'20px'});
+  expect(node.style.top).toBeUndefined();
+  expect(node.style.left).toBeUndefined();
+  expect(redesign.provenance[node.id].computed).toMatchObject({top:'90px',left:'200px'});
+  sizes(pinned,'40px','20px',{left:'20%',right:'auto',top:'50%',bottom:'auto'});
+  node = (await capture()).root.children.at(-1);
+  expect(node.style).toMatchObject({left:'20%',top:'50%'});
+  expect(node.style.bottom).toBeUndefined();
+});
+
 it('does not apply board minimums to captured frames or images', async () => {
   const {B,capture,card,w,d} = boot('<div>Text</div><img src="/small.png">');
   sizes(card);
@@ -1120,6 +1143,40 @@ async function editingBoard(html = '<h2>Original</h2><img src="/old.png" alt="Or
   };
   return {...env, root, key, start, original:B.current()};
 }
+
+it('drags the element that holds the words, not the words', async () => {
+  const {w,d,B,capture} = boot('Loose<p>One</p><h2>Two <b>bold</b></h2><div>Three</div>');
+  const doc = await capture(), [,p,h2] = doc.root.children;
+  // Bold added in the board wraps the text without being an element of the page.
+  p.children = [{id:'w1',kind:'frame',tag:'strong',style:{},children:[{id:'w2',kind:'text',inline:true,text:'One',style:{}}]}];
+  B.open({doc,full:true});
+  const frame = () => d.querySelector('[data-agnt-board]').shadowRoot.querySelector('.frame');
+  const drag = (from, to) => {
+    const start = new w.Event('dragstart',{bubbles:true,cancelable:true});
+    start.dataTransfer = {setData() {}, setDragImage(el) { image = el.dataset.b; }};
+    frame().querySelector('[data-b="' + from + '"]').dispatchEvent(start);
+    const drop = new w.Event('drop',{bubbles:true,cancelable:true});
+    Object.assign(drop,{clientX:900,clientY:900,dataTransfer:{files:[]}});
+    frame().querySelector('[data-b="' + to + '"]').dispatchEvent(drop);
+  };
+  let image;
+  const order = () => B.current().root.children.map(n => n.tag || n.text);
+  const root = doc.root.id;
+  // Clicking the words selects them. Dragging them afterwards moves the same element.
+  frame().querySelector('[data-b="w2"]').dispatchEvent(new w.MouseEvent('click',{bubbles:true,cancelable:true}));
+  drag('w2',root);
+  expect(order()).toEqual(['Loose','h2','div','p']);
+  expect(image).toBe(p.id);
+  expect(B.current().root.children[3].children[0].children[0].text).toBe('One');
+  drag(h2.children[0].id,root);
+  expect(order()).toEqual(['Loose','div','p','h2']);
+  // The page's own <b> is an element, so its words move it.
+  drag(h2.children[1].children[0].id,root);
+  expect(order()).toEqual(['Loose','div','p','h2','b']);
+  // Nothing that can move holds the root's own words.
+  drag(doc.root.children[0].id,root);
+  expect(order()).toEqual(['div','p','h2','b','Loose']);
+});
 
 it('edits one board block, suspends shortcuts, drag and clipboard, cancels and undoes by session', async () => {
   const {w, d, B, root, key, start, original, card} = await editingBoard();

@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/runtime"
 	cdp "github.com/chromedp/chromedp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -52,6 +53,12 @@ type menuEntry struct {
 	Inside bool    `json:"inside"`
 }
 
+const menuPageReady = `(function(){
+		  var f=document.querySelector('iframe'), w=f&&f.contentWindow, host=document.getElementById('__devtool-root');
+		  return !!(w && w.__devtool_board && w.document.getElementById('target') && host && host.shadowRoot &&
+		    window.__devtool_indicator && window.__devtool_indicator.state.panel);
+		})()`
+
 func startMenuPage(t *testing.T) context.Context {
 	t.Helper()
 	skipIfNoBrowser(t)
@@ -73,11 +80,7 @@ func startMenuPage(t *testing.T) context.Context {
 	var ignored any
 	require.NoError(t, cdp.Run(ctx,
 		cdp.Navigate("http://"+ps.ListenAddr+"/"),
-		cdp.Poll(`(function(){
-		  var f=document.querySelector('iframe'), w=f&&f.contentWindow, host=document.getElementById('__devtool-root');
-		  return !!(w && w.__devtool_board && w.document.getElementById('target') && host && host.shadowRoot &&
-		    window.__devtool_indicator && window.__devtool_indicator.state.panel);
-		})()`, nil, cdp.WithPollingTimeout(30*time.Second)),
+		cdp.Poll(menuPageReady, nil, cdp.WithPollingTimeout(30*time.Second)),
 		cdp.Evaluate(menuHitJS, &ignored)))
 	return ctx
 }
@@ -217,4 +220,52 @@ func TestE2E_PanelMenus_AuditMenuUnderZoom(t *testing.T) {
 	  return {open: r.width > 0 && r.height > 0, hit: !!(hit && item.contains(hit)),
 	    inside: r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight + 1 && r.right <= innerWidth + 1};`, &menu)
 	require.True(t, menu.Open && menu.Inside && menu.Hit, "the Audit menu: %+v", menu)
+}
+
+// A long conversation gives way to the message box and its bar. Inspect and
+// Send stay in the window however short it is, in every panel position.
+func TestE2E_Panel_InspectStaysReachableUnderLongHistory(t *testing.T) {
+	ctx := startMenuPage(t)
+	require.NoError(t, cdp.Run(ctx,
+		cdp.Evaluate(`sessionStorage.setItem('__devtool_thread', JSON.stringify(Array.from({length: 30}, function (_, i) {
+		  return {id: 'm' + i, role: i % 2 ? 'agent' : 'user', status: 'logged', text: 'Message ' + i + ' about the invoice totals', ts: Date.now()};
+		})))`, nil),
+		cdp.Reload(), cdp.Poll(menuPageReady, nil, cdp.WithPollingTimeout(30*time.Second)),
+		cdp.Evaluate(menuHitJS, nil)))
+	await := func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }
+	for _, h := range []int64{800, 480, 360, 300} {
+		require.NoError(t, cdp.Run(ctx, cdp.EmulateViewport(1280, h)))
+		for _, mode := range []string{"pop", "left", "float"} {
+			for _, draft := range []string{"", "A long draft. "} {
+				t.Run(fmt.Sprintf("%s at %d, draft %q", mode, h, draft), func(t *testing.T) {
+					var got struct {
+						Rows           int
+						Inspect, Send  menuEntry
+						Thread, Window float64
+					}
+					require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(async()=>{
+ const ind=window.__devtool_indicator, root=__m.root();
+ ind.togglePanel(true); ind.switchTab('compose');
+ ind.setPanelLayout('`+mode+`');
+ const box=root.querySelector('#__devtool-message');
+ box.value='`+draft+`'.repeat(60); box.dispatchEvent(new Event('input'));
+ await Promise.all(root.getAnimations().map(a=>a.finished.catch(()=>{})));
+ await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+ const at=s=>{ const b=root.querySelector(s), r=b.getBoundingClientRect(), x=r.left+r.width/2, y=r.top+r.height/2;
+  const hit=root.elementFromPoint(x,y);
+  return {label:b.textContent.trim(), x, y, hit:!!(hit && b.contains(hit)), inside:r.top>=0 && r.bottom<=innerHeight}; };
+ return {rows:root.querySelectorAll('.__devtool-thread-msg').length, inspect:at('.__devtool-inspect-btn'), send:at('.__devtool-send'),
+  thread:root.querySelector('.__devtool-thread').getBoundingClientRect().height, window:innerHeight};
+})()`, &got, await)))
+					assert.Equal(t, 30, got.Rows)
+					for _, b := range []menuEntry{got.Inspect, got.Send} {
+						assert.True(t, b.Inside && b.Hit, "%s takes a click: %+v", b.Label, b)
+					}
+					if h >= 480 && draft == "" {
+						assert.Greater(t, got.Thread, 100.0, "the conversation still shows")
+					}
+				})
+			}
+		}
+	}
 }

@@ -35,6 +35,20 @@
   `unconfirmed`: the project's startup log and `agnt session tasks` show it,
   also after a restart, and you decide whether to schedule it again.
   `agnt session cancel` removes it.
+- **Redesign: dragging an element by its words moves the element.** Only the
+  words moved before, and left the element empty. Words directly in the
+  component itself still move on their own.
+- **Redesign keeps what the page pins to an edge at that edge.** An image, icon,
+  button or a box with generated content set to `bottom: 0` or `right: 0` stayed
+  where it was when its container grew. Offsets in per cent now follow the
+  container too. Boards captured before this keep their old offsets.
+- **agnt's re-check no longer says "still failing" about a count it cannot read.**
+  It reads longer names such as `overflowCount` or `totalIssues`. When the
+  answer changed under a name it does not know, it says "could not compare". A
+  later run of the same check now replaces an earlier failed result.
+- **Inspect and Send stay in view in a short window.** A long conversation pushed
+  the panel's buttons below its edge. The conversation now gives way first and
+  scrolls on its own.
 - **Redesign shows a canvas as it looks on the page.** A chart or sparkline was
   a pale block in the copy. The copy now has its pixels at capture, with
   transparency. If they cannot be read, a see-through box marked **Canvas**
@@ -49,6 +63,14 @@
   the next edit.
 - **Ending a session no longer leaves a "context canceled" alert** for the next
   session of the project to find.
+- **Starting agnt after a crash no longer ends another program.** The cleanup
+  of processes left by the last daemon knew them by number only, and the system
+  may have given that number to something else since. It now compares the start
+  time too, on every system.
+- **A stop always answers.** Stopping a process the system cannot end, such as
+  one waiting for a network drive that is gone, hung. `proc stop` now gives up
+  after some seconds and says that the process still runs. agnt keeps listing it
+  and starts no second copy beside it, and `stop_all` names what still runs.
 - **Redesign: text you make larger gets a taller line.** A unitless
   `line-height` is kept as the number the page uses. The board held it at the
   captured pixels, so a larger heading ran over the text around it and did not

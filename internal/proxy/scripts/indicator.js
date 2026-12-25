@@ -1503,6 +1503,14 @@
       '.__devtool-tab:hover { color: ' + c.text + '; background: ' + hover + '; }',
       '.__devtool-tab[aria-selected="true"] { color: ' + c.text + '; background: ' + tint + '; }',
       '.__devtool-tab svg { flex: 0 0 auto; opacity: 0.7; }',
+      // In a short panel the conversation gives up its height first and
+      // scrolls on its own. A card that still does not fit scrolls under its
+      // bar, so Inspect and Send stay in view.
+      '#__devtool-tab-content[data-tab="compose"] { display: flex; flex-direction: column; }',
+      '.__devtool-compose { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }',
+      '.__devtool-compose > .__devtool-thread { flex: 0 1 auto; min-height: 0; }',
+      '.__devtool-compose > #__devtool-card { flex: 0 0 auto; }',
+      '.__devtool-compose-bar { position: sticky; bottom: 0; z-index: 1; background: ' + (KV.surfaceInset || c.surface) + '; }',
       // Composer: the message card is the hero; capture actions and Send
       // sit in its bottom bar, the rest behind Tools.
       // Wraps rather than clipping: Send must never be pushed out of view.
@@ -1992,6 +2000,7 @@
     if (window.__devtool_outbox) window.__devtool_outbox.unmountTab();
     if (window.__devtool_mocks) window.__devtool_mocks.unmountTab();
     content.style.padding = TOKENS.spacing.lg; // the compose tab tightens it
+    content.setAttribute('data-tab', tabId);
 
     // Refresh data for the tab before rendering
     switch (tabId) {
@@ -2236,7 +2245,7 @@
   function renderComposeTab(container) {
     // Compose area (exact copy of original)
     var compose = document.createElement('div');
-    compose.style.cssText = 'padding: 0;'; // Remove extra padding since tab content already has padding
+    compose.className = '__devtool-compose';
     container.style.padding = '12px';
 
     // Message card (groups message + attachments - Gestalt: Common Region)

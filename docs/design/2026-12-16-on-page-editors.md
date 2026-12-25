@@ -1267,7 +1267,9 @@ eligible element. Omit automatic sizes and retain their used values in
 heights under a definite emitted height. Keep intrinsic content keywords
 where the layout allows. Absolute children can stretch along an automatic
 axis only with both opposing insets. Images, placeholders, buttons and frames
-with omitted children or generated content keep their pixels. Without Typed
+with omitted children or generated content keep their pixels. For every
+absolute element, omit the offsets the page left automatic and keep
+percentage offsets, so a box pinned to an edge follows it. Without Typed
 OM keep the used sizes and say so once in Capture notes. Older boards retain
 their saved declarations.
 

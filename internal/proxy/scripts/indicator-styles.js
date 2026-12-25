@@ -330,7 +330,9 @@
       'border: 1px solid ' + ((window.__devtoolTokens && window.__devtoolTokens.vars.border) || TOKENS.colors.border),
       'border-radius: ' + TOKENS.radius.md,
       'background: ' + ((window.__devtoolTokens && window.__devtoolTokens.vars.surfaceInset) || TOKENS.colors.surface),
-      'overflow: hidden',
+      // clip, not hidden: the card must not become the scroller its sticky
+      // bar is measured against.
+      'overflow: clip',
       'transition: ' + IND_MOTION.transition('border-color 0.2s ease, box-shadow 0.2s ease')
     ].join(';'),
 

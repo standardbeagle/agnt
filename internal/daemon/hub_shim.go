@@ -209,6 +209,14 @@ func (d *Daemon) shimStartDevServer(ctx context.Context, req *protocol.ShimExecR
 	}
 }
 
+// removeOnceDone deregisters a process that outlived its kill once it ends.
+func (d *Daemon) removeOnceDone(proc *goprocess.ManagedProcess) {
+	go func() {
+		<-proc.Done()
+		d.hub.ProcessManager().RemoveByPath(proc.ID, proc.ProjectPath)
+	}()
+}
+
 // shimRunOneShot runs a bounded command (build/test) as a managed process,
 // waits for exit, and returns the exit code plus output tail. The process
 // is removed from the registry afterwards so repeated builds don't
@@ -275,8 +283,14 @@ func (d *Daemon) shimRunOneShot(ctx context.Context, req *protocol.ShimExecReque
 		// deregister so the managed copy can't outlive the request (see
 		// the doc comment for the double-run hazard).
 		stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
-		_ = d.hub.ProcessManager().Stop(stopCtx, id)
+		stopErr := d.stopManaged(stopCtx, proc)
 		stopCancel()
+		if stopErr != nil && !proc.IsDone() {
+			// It stays registered, so it can still be seen and stopped.
+			d.removeOnceDone(proc)
+			debug.Warn("shim", "%q was cancelled and could not be stopped: %v", cmdline, stopErr)
+			return shimErrorResponse(cmdline, errors.Join(ctx.Err(), stopErr))
+		}
 		d.hub.ProcessManager().RemoveByPath(id, req.ProjectPath)
 		return shimErrorResponse(cmdline, ctx.Err())
 	}

@@ -147,6 +147,28 @@
       }
     }
 
+    function omit(style, computed, key) {
+      if (style[key]) computed[key] = style[key];
+      delete style[key];
+    }
+
+    // CSSOM returns used pixels for every offset of an absolute box, also for
+    // the auto side and for percentages. Kept, a used top overrides the
+    // page's bottom: 0 and the box stays put when its container grows.
+    function offsets(map, css, style, parent, computed) {
+      if (css.position !== 'absolute') return;
+      ['left','right','top','bottom'].forEach(function(side) {
+        var value = String(map.get(side));
+        if (!parent || value === 'auto') omit(style, computed, side);
+        else if (/^-?\d+(?:\.\d+)?%$/.test(value)) style[side] = value;
+      });
+      // The root loses its containing block when taken off the page.
+      if (!parent) {
+        omit(style, computed, 'position');
+        style.position = 'relative';
+      }
+    }
+
     // getComputedStyle gives used pixels. Consult Typed OM once to decide
     // which of those sizes the captured layout can reproduce on its own.
     function frameSizes(element, map, css, style, parent, computed, componentWidth) {
@@ -155,24 +177,9 @@
       var stretched = !parent && (absolute || /(^|[- ])(flex|grid)$/.test(outer));
       var floated = css.cssFloat && css.cssFloat !== 'none';
       var fillsFrame = !stretched && !floated && /^(block|flow-root|flex|grid|list-item)$/.test(css.display);
-      function omit(key) {
-        if (style[key]) computed[key] = style[key];
-        delete style[key];
-      }
       // The board uses a column. A basis that sized the root across a
       // page row would now fix its height, even after dropping height.
-      if (!parent) ['flexBasis','flexGrow','flexShrink'].forEach(omit);
-      if (absolute) {
-        // CSSOM can return a used offset even for the auto side. The
-        // root also loses its containing block when taken off the page.
-        ['left','right','top','bottom'].forEach(function(side) {
-          if (!parent || String(map.get(side)) === 'auto') omit(side);
-        });
-        if (!parent) {
-          omit('position');
-          style.position = 'relative';
-        }
-      }
+      if (!parent) ['flexBasis','flexGrow','flexShrink'].forEach(function(key) { omit(style, computed, key); });
       // Inline boxes may report auto even in CSSOM. The board makes the
       // root a flex item, so give it the corresponding CSS width.
       if (!parent && !fillsFrame && !style.width) {
@@ -190,7 +197,7 @@
         if (value === 'auto') {
           if (parent && absolute && !(width ? style.left && style.right : style.top && style.bottom)) return;
           if (stretched && !width && style.height) style.minHeight = style.height;
-          omit(key);
+          omit(style, computed, key);
         } else if (/^(fit|min|max)-content$/.test(value) ||
             (parent && /^\d+(?:\.\d+)?%$/.test(value) && (width || /^\d+(?:\.\d+)?(?:px|%)$/.test(parent.style.height)))) {
           var patch = {};
@@ -520,6 +527,7 @@
               }
             }
           }
+          if (map) offsets(map, css, n.style, parent, prov.computed);
           var tokens = captureTokens(element, css, parent, prov, names,
             scan.unreadable || notes['unreadable selector'] || skip, note);
           if (skip) {
