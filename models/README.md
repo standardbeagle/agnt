@@ -185,6 +185,7 @@ from a race found in a review of the daemon, and each protection was added with 
 | `session-end-race` | two cleanups of a project's sessions, one SESSION REGISTER | the project gate (`Daemon.projectLifecycle`), held from the "last session?" scan to the session's removal, and taken by a registration | the project's work runs exactly when a session is registered; a joined session's work survives | each cleanup sees the other and neither retires the project; or the last one retires it under a session that just joined |
 | `idle-exit-race` | the idle watcher, a client | the command admission gate (`commandAdmission`): the decision is taken with no command in flight, and refuses every later one | work a client was told was started is never killed by an idle exit | decide, connect, RUN answered, shutdown kills it |
 | `reload-proxy-race` | a config reload restarting a script, the proxy event loop with a URL event of the old process | the event queue: the reload removes the script's proxies by an event behind the old process's, and waits for it, 5s at most (`dropStoppedScriptProxies`) | no proxy to the old process runs beside its replacement | the loop finds the old process registered; the reload stops it, removes the proxies and starts the replacement; the loop then creates a proxy to the old port |
+| `scenario-save-race` | a long replay, compare or refine with a result to save, a stop saving a new recording of the same name | the `versions` lock that every save of a scenario takes, and under it the check that the file still holds what was loaded (`finishWorkedOn`) | a recording that stop answered as saved stays the scenario | stop saves the new recording; the long action writes the version it had loaded over it. Without the lock (`-check-only`) the stop comes between the check and the write; without the check (`-lock-only`) the order is the same as with neither |
 | `daemon-replace-race` | `agnt daemon restart`, the old daemon, the new one, another client | the old daemon's process decides (`daemonclient.OldDaemonGone`), never its socket | the old daemon is never killed while it stops; its work is never orphaned; it is reported as still running only when it is | the socket closes, the new daemon starts and kills the old one mid-stop as a zombie. Or (`-silent-socket`) another client's new daemon answers and the restart gives up on an old one that has stopped |
 | `upgrade-lock-race` | three clients upgrading one older daemon, one of them killed | a kernel file lock (`internal/filelock`) the others wait for; the version is read once it is held | one upgrade at a time; none is refused because another runs; no new daemon while the old one is seen stopping (the limits are in its header) | the lock file exists: the second client's connection fails. Or a killed upgrade leaves it, two clients judge it stale, and the second removes the first one's new lock |
 | `scheduled-message-race` | the daemon delivering a scheduled message, a kill of it, the next daemon | the state file says "delivering" before the message goes out, and a delivery without an answer ends as `unconfirmed` (`Scheduler.unconfirmed`) | the message is never typed twice | the daemon is killed after the overlay typed the message, and the next one finds it pending and sends it again. Or the answer is lost and the retry sends it again |
@@ -224,12 +225,14 @@ driver protocol and runs every actor as a goroutine calling the daemon function 
 daemon's socket, `watchIdle`) on a daemon from `NewForTest`, with real `sleep` processes and a real HTTP
 app behind the proxy. Every point is armed; a step releases one actor and lets it run to the point that
 ends the step (or its return). Only one actor runs at a time, so each arrival is that actor's.
+`scenario-save-race` has a driver of its own in `internal/tools`, whose actors are `replaytest` calls;
+it runs the protected model only, and its unprotected variants are for check and TLC.
 
 ```bash
 models/races/drive.sh                                   # every driven model, against this tree
 models/races/drive.sh unprotected/proc-restart-race     # an unprotected variant (against a build without its fix)
 models/races/expect-violations.sh                       # each unprotected variant breaks under check and TLC
-go test -tags statewalk -run '^TestRace' ./internal/daemon   # each race's interleaving as a plain test
+go test -tags statewalk -run '^TestRace' ./internal/daemon ./internal/tools   # each race's interleaving as a plain test
 ```
 
 `internal/daemon/race_seams_test.go` forces each race's counterexample interleaving as a test. Each one

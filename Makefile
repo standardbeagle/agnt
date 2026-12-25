@@ -87,7 +87,7 @@ seams-absent:
 # The tests that force each modelled race through the real code (models/races/),
 # in the only build that has pause points.
 race-tests:
-	go test -tags statewalk -count=1 -run '^TestRace' ./internal/daemon
+	go test -tags statewalk -count=1 -run '^TestRace' ./internal/daemon ./internal/tools
 
 # Production release build with optimized flags
 # Strips debug info, adds version info, and removes file paths for security

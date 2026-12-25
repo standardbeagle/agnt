@@ -44,15 +44,19 @@ func (h *replaytestHandler) refineWith(ctx context.Context, in ReplaytestInput, 
 	}
 
 	store := replaytest.NewStore(in.Directory)
-	sc, err := store.LoadScenario(in.Name)
+	sc, loaded, err := store.LoadScenarioContent(in.Name)
 	if err != nil {
 		return fail[ReplaytestOutput]("failed to load scenario: " + err.Error())
 	}
 	if err := replaytest.Refine(ctx, sc, refiner); err != nil {
 		return fail[ReplaytestOutput]("refine failed: " + err.Error())
 	}
-	if err := store.SaveScenario(sc); err != nil {
-		return fail[ReplaytestOutput]("failed to save refined scenario: " + err.Error())
+	saved, err := h.finishWorkedOn(store, sc, loaded, true)
+	if err != nil {
+		return fail[ReplaytestOutput](err.Error())
+	}
+	if !saved {
+		return fail[ReplaytestOutput]("the DOM baselines of " + sc.Name + " changed while refine ran (a replay saved its own, or an edit or undo changed them), so the refined version was not saved over them; run refine again")
 	}
 	data, err := sc.MarshalJSON()
 	if err != nil {
@@ -214,7 +218,7 @@ func (h *replaytestHandler) handleUndo(in ReplaytestInput) (*mcp.CallToolResult,
 	if err != nil {
 		return fail[ReplaytestOutput]("failed to load scenario: " + err.Error())
 	}
-	if err := store.SaveScenario(prev); err != nil {
+	if err := h.restoreVersion(store, prev); err != nil {
 		return fail[ReplaytestOutput]("failed to restore the previous version: " + err.Error())
 	}
 	if err := store.SavePrevious(cur); err != nil {

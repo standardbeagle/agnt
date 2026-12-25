@@ -43,6 +43,13 @@ Scenarios and reports live under the project:
 - `.agnt/replaytests/<name>.compare.json` — the latest saved comparison.
 - `.agnt/replaytests/<name>.prev.json` — one version for `undo`, replaced on the next edit, stop or undo.
 
+If a scenario is recorded again, edited, refined, undone or removed while `replay`, `compare` or
+`refine` runs on it, that action saves nothing over it, fails and says so: run it again. A change to
+nothing but the DOM baselines does not fail a `replay` or `compare`: two replays of a new scenario at
+once both report their result, and the baseline of the first one to finish is kept. Two agnt MCP
+servers working in the same directory check for each other's changes too, but do not lock each other
+out while saving.
+
 ## Fuzz presets
 
 `replay` can apply a fuzz preset to mutate recorded responses before serving
