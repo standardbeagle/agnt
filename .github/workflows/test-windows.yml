@@ -236,6 +236,15 @@ jobs:
 
           Write-Host "Version compatibility verified"
 
+      # Some failures here were processes Windows could not start (0xC0000142),
+      # with the cause unknown. This records whether desktop heap ran out.
+      - name: Record desktop heap after a failure
+        if: failure()
+        continue-on-error: true
+        timeout-minutes: 2
+        shell: pwsh
+        run: .\scripts\record-desktop-heap.ps1
+
       - name: Upload test artifacts
         if: always()
         uses: actions/upload-artifact@v7
