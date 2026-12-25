@@ -88,3 +88,19 @@ jobs:
         env:
           AGNT_JS_RUNTIME_TESTS: "1"
         run: go test -count=1 -run 'TestFigma' -v ./internal/figmaexport
+
+      # Injected scripts and the replay worker, run by Node. Without the
+      # variable these tests are skipped; a skip here is a failure.
+      - name: Injected scripts and replay worker (Node)
+        env:
+          AGNT_JS_RUNTIME_TESTS: "1"
+        run: |
+          set -o pipefail
+          names=$(grep -l AGNT_JS_RUNTIME_TESTS internal/proxy/scripts/*_test.go internal/replaytest/*_test.go |
+            xargs awk '/^func Test/{split($2,a,"("); n=a[1]} /os.Getenv\("AGNT_JS_RUNTIME_TESTS"\)/{print n}' | sort -u | paste -sd'|')
+          [ -n "$names" ]
+          go test -count=1 -v -run "^($names)\$" ./internal/proxy/scripts ./internal/replaytest | tee "$RUNNER_TEMP/node-tests.log"
+          if grep -E '^ *--- SKIP: ' "$RUNNER_TEMP/node-tests.log"; then
+            echo "::error::Node tests were skipped"
+            exit 1
+          fi
