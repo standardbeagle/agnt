@@ -7,6 +7,7 @@ import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {BEATS} from '../../showcase/pulse-ops/beats.mjs';
 import {applyEdits, cards, clearCards, execJSON, hideButton, incidentsRead, lines, proxylog, reload, swallowDetect, waitFor} from '../hero-pulse-ops/segments/agnt.mjs';
+import {glidePath} from '../../engine/lib/stage.mjs';
 import {fitWords} from '../../engine/lib/util.mjs';
 
 export {applyEdits, cards, clearCards, execJSON, hideButton, incidentsRead, lines, proxylog, reload, swallowDetect, waitFor};
@@ -314,6 +315,28 @@ const nodeId = (doc, cls) => {
 };
 const findNode = (n, id) => (n.id === id ? n : (n.children || []).map((c) => findNode(c, id)).find(Boolean));
 
+// d.moveTo counts steps, so a page that is slow to draw stretches a move to
+// many times its length. The board redraws at each one: here the clock decides
+// where the cursor is, and `ms` holds on a busy machine too.
+async function glide(d, x, y, ms) {
+  await d.stage();
+  const path = glidePath(d.pointer, {x, y}, 60), t0 = d.now();
+  for (let i = 0; i < path.length;) {
+    i = Math.min(path.length, Math.max(i + 1, Math.ceil((d.now() - t0 + 16) / ms * path.length)));
+    const pt = path[i - 1];
+    await d.page.mouse.move(pt.x, pt.y);
+    await d.page.evaluate(([a, b]) => window.__agntStage.move(a, b), [pt.x, pt.y]);
+    d.pointer = pt;
+    await d.sleep(6);
+  }
+  d.pointer = {x, y};
+}
+async function press(d, target, {ms, ...o}) {
+  const b = await d.onCamera(target, o);
+  await glide(d, b.x + b.width / 2, b.y + b.height / 2, ms);
+  await d.click(target, {...o, ms: 1});
+}
+
 // Open agnt's panel by its button, pick the tile in Inspect, choose
 // Design > Redesign this element. Resolves once the copy is in the tile's place.
 // `pace` below 1 shortens the moves and the rests between them.
@@ -321,18 +344,18 @@ export async function openRedesign(d, work, version, {pace = 1} = {}) {
   const cf = d.cf();
   const start = {source: styles(work), tiles: await readTiles(d, version.reading), work, version};
   if (start.tiles.some((t) => t.size !== version.size + 'px')) throw new Error('unexpected tiles to start from: ' + JSON.stringify(start.tiles));
-  await d.click(d.page.locator('[aria-label="Toggle agnt developer panel"]'), {frame: 'chrome', ms: 450 * pace, after: 350 * pace});
+  await press(d, d.page.locator('[aria-label="Toggle agnt developer panel"]'), {frame: 'chrome', ms: 450 * pace, after: 350 * pace});
   const inspect = d.page.locator('.__devtool-compose-bar .__devtool-inspect-btn');
   await inspect.evaluate((e) => e.scrollIntoView({block: 'nearest'})); // a long thread leaves the panel's tools below its fold
-  await d.click(inspect, {frame: 'chrome', ms: 400 * pace, after: 150 * pace});
+  await press(d, inspect, {frame: 'chrome', ms: 400 * pace, after: 150 * pace});
   await panel(d, false);
   const b = await d.boxOf(TILE);
-  await d.click({x: b.x + b.width - 14, y: b.y + 8, width: 1, height: 1}, {ms: 600 * pace, after: 250 * pace});
+  await press(d, {x: b.x + b.width - 14, y: b.y + 8, width: 1, height: 1}, {ms: 600 * pace, after: 250 * pace});
   const sel = await cf.evaluate(() => window.__devtool_style_editor.getState().selector);
   if (sel !== TILE) throw new Error('Inspect should have the frequency tile; it has ' + sel);
-  await d.click(cf.locator('#__devtool-style-design-menu-btn'), {ms: 450 * pace, after: 300 * pace});
+  await press(d, cf.locator('#__devtool-style-design-menu-btn'), {ms: 450 * pace, after: 300 * pace});
   const live = start.tiles.some((t) => t.spark) && await ink(d, TILE + ' .spark');
-  await d.click(cf.locator('#__devtool-style-redesign-btn'), {ms: 350 * pace, after: 100 * pace});
+  await press(d, cf.locator('#__devtool-style-redesign-btn'), {ms: 350 * pace, after: 100 * pace});
   const {spot, doc} = board(d);
   await spot.locator('[data-b]').first().waitFor({timeout: 15000});
   const placed = await cf.evaluate(() => window.__devtool_board.where().state);
@@ -373,7 +396,7 @@ const group = async (d, name) => {
   await sum.waitFor({timeout: 5000});
   await sum.evaluate((e) => e.scrollIntoView({block: 'center'}));
   const g = props.locator('details', {has: cf.locator(`xpath=./summary[normalize-space()="${name}"]`)}).last();
-  if (!(await g.evaluate((e) => e.open))) await d.click(sum, {ms: 350, after: 200});
+  if (!(await g.evaluate((e) => e.open))) await press(d, sum, {ms: 350, after: 200});
 };
 // Drag one of the board's sliders with the visible cursor; the value it lands on.
 const slide = async (d, prop, to, ms) => {
@@ -384,9 +407,9 @@ const slide = async (d, prop, to, ms) => {
   const b = await d.boxOf(s), v = await s.evaluate((e) => ({now: +e.value, min: +e.min, max: +e.max}));
   if (to > v.max) throw new Error(`${prop}: the slider ends at ${v.max}`);
   const thumb = 16 * z, x = (q) => b.x + thumb / 2 + (b.width - thumb) * (q - v.min) / (v.max - v.min), y = b.y + b.height / 2;
-  await d.moveTo(x(v.now), y, {ms: 400});
+  await glide(d, x(v.now), y, 400);
   await d.page.mouse.down();
-  for (let i = 1; i <= 8; i++) await d.moveTo(x(v.now + (to - v.now) * i / 8), y, {ms: ms / 8});
+  await glide(d, x(to), y, ms);
   await d.page.mouse.up();
   await d.sleep(200);
   return Number(await props.locator(`input[aria-label="${prop}"]`).inputValue());
@@ -398,11 +421,11 @@ const slide = async (d, prop, to, ms) => {
 export async function enlargeReading(d, start, {pace = 1} = {}) {
   const {spot, props} = board(d), {ids, version} = start;
   const b = await d.boxOf(spot.locator(`[data-b="${ids.reading}"]`));
-  await d.click({x: b.x + b.width * 0.6, y: b.y + b.height / 2, width: 1, height: 1}, {ms: 450 * pace, after: 200 * pace});
+  await press(d, {x: b.x + b.width * 0.6, y: b.y + b.height / 2, width: 1, height: 1}, {ms: 450 * pace, after: 200 * pace});
   if (version.hugs) {
     const row = props.locator('.tree > div', {hasText: /^span · \d/});
     await row.evaluate((e) => e.scrollIntoView({block: 'center'}));
-    await d.click(row, {ms: 350 * pace, after: 200 * pace});
+    await press(d, row, {ms: 350 * pace, after: 200 * pace});
   }
   await selected(d, ids.reading);
   // The tile and its Properties, side by side, fill the picture.
