@@ -28,6 +28,6 @@ new look in mind, you can make it there too.
 
 <MadeWithAgnt demo="point-dont-describe">
 
-The element pick, the message from agnt's proxy log (shortened to fit on screen), the overlap measurement and the layout check were all real during the recording. The typed description at the start is acted and never sent, and both source edits are prepared stand-ins for Claude's. The Redesign edit takes its size from the message agnt sent, and the finished page was measured to match. agnt's Redesign refuses a component whose text changes while it is open, so the Frequency reading was held still from just before it was picked until just before the edited page reloaded; the other three tiles kept updating.
+The element pick, the message from agnt's proxy log (shortened to fit on screen), the overlap measurement and the layout check were all real during the recording. The typed description at the start is acted and never sent, and both source edits are prepared stand-ins for Claude's. The Redesign edit takes its size from the message agnt sent, and the finished page was measured to match. When this was recorded, Redesign refused a component whose text changed while it was open, so the Frequency reading was held still from just before it was picked until just before the edited page reloaded; the other three tiles kept updating. Redesign now accepts live text, and nothing needs holding still.
 
 </MadeWithAgnt>

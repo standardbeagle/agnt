@@ -22,7 +22,7 @@ New to agnt? Take the tour, or watch *Just run agnt* to see how you'd start it.
 
 | Demo | What it covers | Length |
 |------|----------------|--------|
-| [Meet agnt](./intro.md) | The tour: a crash that reports itself, a hidden outage, a broken phone layout, and a design that goes from C to A | 1:45 |
+| [Meet agnt](./intro.md) | A crash that reports itself, a hidden outage, a broken phone layout, a C that becomes an A, and Redesign: change one tile, get all four | 2:26 |
 | [More than dev tools](./vs-browser-access.md) | The Playwright test passes, yet the panel opens in the wrong place. Four usual checks don't explain it; agnt names the cause | 2:00 |
 | [Stop being the messenger](./stop-being-the-messenger.md) | A click crashes the page. Claude has the file and line in under a second, and you copied nothing | 0:51 |
 | [Point. Don't describe.](./point-dont-describe.md) | Explaining which tile is broken takes four tries; picking it takes one click. Then Redesign one tile, and all four change | 1:23 |
