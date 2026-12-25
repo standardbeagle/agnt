@@ -81,9 +81,16 @@ func (pm *ProcessManager) Start(ctx context.Context, proc *ManagedProcess) error
 	// then escalates to SIGKILL if the group does not exit in time.
 	proc.cmd.WaitDelay = pm.gracefulTimeout()
 	proc.cmd.Cancel = func() error {
+		if !proc.stopAsked.CompareAndSwap(false, true) {
+			return nil // a stop has asked already; a second signal would end the clean-up
+		}
 		pm.snapshotDescendants(proc)
 		if proc.cmd.Process != nil {
-			return pm.signalProcessGroup(proc.cmd.Process.Pid, syscall.SIGTERM)
+			err := pm.signalProcessGroup(proc.cmd.Process.Pid, syscall.SIGTERM)
+			if err != nil {
+				proc.stopAsked.Store(false) // it was not: a stop tries again
+			}
+			return err
 		}
 		return nil
 	}
@@ -384,12 +391,28 @@ func (pm *ProcessManager) snapshotDescendants(proc *ManagedProcess) {
 	if proc == nil || proc.cmd == nil || proc.cmd.Process == nil {
 		return
 	}
+	proc.snapshotMu.Lock()
+	defer proc.snapshotMu.Unlock()
 	pid := proc.cmd.Process.Pid
 	descendants := findAllDescendants(pid)
-	proc.SetDescendants(descendants)
 	// UPSTREAM: this walk occurred while the root was confirmed alive, making
 	// it the last safe point to bind numeric descendant PIDs to identities.
-	pm.cleanupIdentities.Store(proc, descendantIdentities(descendants))
+	identities := make(map[int]string)
+	for descendant, identity := range descendantIdentities(descendants) {
+		identities[descendant] = identity
+	}
+	// Keep what an earlier snapshot found: a time limit's signal may have ended
+	// its parent since, and this walk no longer sees it.
+	if stored, ok := pm.cleanupIdentities.Load(proc); ok {
+		for descendant, identity := range stored.(map[int]string) {
+			if _, listed := identities[descendant]; !listed && processIdentity(descendant) == identity {
+				identities[descendant] = identity
+				descendants = append(descendants, descendant)
+			}
+		}
+	}
+	proc.SetDescendants(descendants)
+	pm.cleanupIdentities.Store(proc, identities)
 
 	// Mirror the snapshot into the persistent tracker if available so that
 	// the SIGKILL escalation path (which runs after Wait() reaps the root)
@@ -432,7 +455,7 @@ func (pm *ProcessManager) StopProcess(ctx context.Context, proc *ManagedProcess)
 	// If the graceful signal cannot be delivered (Windows with no console attached,
 	// where CTRL_BREAK fails; or a group that is already gone), escalate now instead
 	// of idling the full GracefulTimeout waiting for a signal the process never got.
-	if proc.cmd != nil && proc.cmd.Process != nil {
+	if proc.cmd != nil && proc.cmd.Process != nil && proc.stopAsked.CompareAndSwap(false, true) {
 		if gerr := pm.signalProcessGroup(proc.cmd.Process.Pid, syscall.SIGTERM); gerr != nil {
 			return pm.forceKill(proc)
 		}
