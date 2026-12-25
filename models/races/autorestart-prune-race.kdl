@@ -1,0 +1,106 @@
+// Autostart's prune of scripts that are not in the config, while auto-restart relaunches one of them:
+// Daemon.pruneStaleScript (internal/daemon/daemon_autostart.go) against ProcessAutoRestarter.relaunch
+// (internal/daemon/process_autorestart.go). A session starts its project's autostart, at any moment of a
+// relaunch.
+//
+// The prune removes the script entry and the auto-restart registration of a script that has no running
+// process. Between the removal of the exited process and the spawn of the new one there is none, although
+// the relaunch no longer looks at the registration and starts the new process in any case.
+//
+// The protection: the prune takes the per-process gate, looks the process up under it, and removes the
+// registration before it releases it. When the gate is held it leaves the script alone and does not wait.
+// The monitor holds the same gate from its check of the registration to the end of the launch. So the
+// prune keeps a script that is being relaunched, or the monitor sees the registration withdrawn and starts
+// nothing. Without it (unprotected/) the new process runs with nothing watching it.
+//
+// Not driven (../README.md). Tests: TestRaceAutostartPrune* in internal/daemon/race_seams_test.go.
+model "autorestart-prune-race"
+fixture "dev-crashed-relaunch-due"
+
+actor "daemon" role="daemon"
+
+machine "Gate" {
+    state "Free" initial=#true terminal=#true observe="neither the monitor nor the prune holds the gate of dev"
+    state "Held" observe="one of them holds it"
+    instance "gate"
+}
+
+machine "Registration" {
+    state "Registered" initial=#true terminal=#true observe="dev is registered for auto-restart and has a script entry"
+    state "Withdrawn" terminal=#true observe="dev has neither"
+    instance "reg"
+}
+
+machine "Proc" {
+    state "Exited" initial=#true terminal=#true observe="GetByPath(dev) is the exited process"
+    state "None" observe="GetByPath(dev) finds nothing"
+    state "Running" terminal=#true observe="GetByPath(dev) is the relaunched process"
+    instance "dev"
+}
+
+machine "Monitor" {
+    state "Due" initial=#true observe="the restart delay is over, parked at proc.autorestart.begin"
+    state "Locked" observe="holds the gate, parked at proc.autorestart.locked"
+    state "Removed" observe="removed the exited process, parked at proc.autorestart.launching"
+    state "Launched" terminal=#true observe="started the new process and released the gate"
+    state "GaveUp" terminal=#true observe="returned without starting anything"
+    instance "m"
+
+    action "lock" environment=#true description="takes the per-process gate" {
+        move from="Due" to="Locked"
+        roles "daemon"
+        requires "gate is Free and reg is Registered" bound=#true
+        effect instance="gate" from="Free" to="Held"
+    }
+    action "giveUp" environment=#true description="the registration is withdrawn: start nothing" {
+        move from="Due" to="GaveUp"
+        roles "daemon"
+        requires "reg is Withdrawn" bound=#true
+    }
+    action "remove" environment=#true description="the registration holds: drop the exited process" {
+        move from="Locked" to="Removed"
+        roles "daemon"
+        requires "reg is Registered" bound=#true
+        effect instance="dev" from="Exited" to="None"
+    }
+    action "spawn" environment=#true description="starts the new process and releases the gate" {
+        move from="Removed" to="Launched"
+        roles "daemon"
+        effect instance="dev" from="None" to="Running"
+        effect instance="gate" from="Held" to="Free"
+    }
+}
+
+machine "Prune" {
+    state "Found" initial=#true observe="dev is not in the config"
+    state "Locked" observe="holds the gate"
+    state "Done" terminal=#true observe="went on to the next script"
+    instance "p"
+
+    action "lock" environment=#true description="takes the per-process gate" {
+        move from="Found" to="Locked"
+        roles "daemon"
+        requires "gate is Free" bound=#true
+        effect instance="gate" from="Free" to="Held"
+    }
+    action "skip" environment=#true description="the gate is held, so the process is in use: leave it" {
+        move from="Found" to="Done"
+        roles "daemon"
+        requires "gate is Held" bound=#true
+    }
+    action "keep" environment=#true description="a process runs: leave it, release the gate" {
+        move from="Locked" to="Done"
+        roles "daemon"
+        requires "dev is Running" bound=#true
+        effect instance="gate" from="Held" to="Free"
+    }
+    action "prune" environment=#true description="none runs: remove the entry and the registration, release the gate" {
+        move from="Locked" to="Done"
+        roles "daemon"
+        requires "dev is Exited" bound=#true
+        effect instance="reg" from="Registered" to="Withdrawn"
+        effect instance="gate" from="Held" to="Free"
+    }
+}
+
+invariant "running-is-watched" "dev is Running => reg is Registered"

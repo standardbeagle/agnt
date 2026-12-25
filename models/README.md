@@ -191,6 +191,7 @@ from a race found in a review of the daemon, and each protection was added with 
 | `scheduled-message-race` | the daemon delivering a scheduled message, a kill of it, the next daemon | the state file says "delivering" before the message goes out, and a delivery without an answer ends as `unconfirmed` (`Scheduler.unconfirmed`) | the message is never typed twice | the daemon is killed after the overlay typed the message, and the next one finds it pending and sends it again. Or the answer is lost and the retry sends it again |
 | `proxy-config-race` | the proxy event loop creating a proxy, an edit and reload of the config | the loop reads the config again once the proxy is registered (`dropOutdatedProxy`) | after the reload the proxy runs with the config on disk | the loop reads the config; the reload lists the project's proxies and finds none; the loop then creates the proxy from the old config |
 | `flow-stop-race` | a proxied call that ends, a stop of the flow recording | a request is counted when it begins and once it is recorded; the stop waits a moment until none is open and counts the rest (`FlowRecorder.waitIdle`) | a returned recording holds the call or counts it in `in_flight` | the client gets its answer; the stop returns the recording; the proxy then records the call nowhere (check finds a shorter one: a stop while the call still runs) |
+| `autorestart-prune-race` | the auto-restart monitor relaunching a crashed process, autostart pruning scripts that are not in the config | the prune takes the per-process gate and looks the process up under it, and leaves the script alone when the gate is held (`pruneStaleScript`) | a running process has its script entry and is watched by auto-restart | the monitor removes the exited process; the prune finds none and removes entry and registration; the monitor starts the new process, which nothing watches |
 
 ### Pause points
 
@@ -246,7 +247,7 @@ are processes and one is killed; internal/daemonclient's upgrade tests force its
 `scheduled-message-race`, whose kill is the operating system's; internal/daemon's `TestScheduler_Killed*` and
 `TestScheduler_LostAnswerIsNotRetried` do. Nor is `proxy-config-race`: its order is one pause, which two
 `TestRace*` tests force; nor `flow-stop-race`, whose one pause internal/proxy's `TestFlowStop_*` force with a
-held response writer.
+held response writer; nor `autorestart-prune-race`, whose two orders `TestRaceAutostartPrune*` force.
 
 In `testwalk.kdl`: each race model's `check` and `tlc` are in the `models` tier, the unprotected variants in
 `models-races-unprotected`, and the driven runs in the named-only `models-races` tier.

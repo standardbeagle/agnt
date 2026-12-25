@@ -13,8 +13,8 @@ set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$here/../.." && pwd)
 out=$repo/models/out/races; mkdir -p "$out" "$repo/models/out/bin"
 models=("$@")
-# daemon-replace-race, upgrade-lock-race, scheduled-message-race, proxy-config-race and flow-stop-race are checked and model-checked only (models/README.md says why).
-if [ ${#models[@]} -eq 0 ]; then for f in "$here"/*.kdl; do m=${f##*/}; m=${m%.kdl}; case $m in daemon-replace-race|upgrade-lock-race|scheduled-message-race|proxy-config-race|flow-stop-race) ;; *) models+=("$m") ;; esac; done; fi
+# daemon-replace-race, upgrade-lock-race, scheduled-message-race, proxy-config-race, flow-stop-race and autorestart-prune-race are checked and model-checked only (models/README.md says why).
+if [ ${#models[@]} -eq 0 ]; then for f in "$here"/*.kdl; do m=${f##*/}; m=${m%.kdl}; case $m in daemon-replace-race|upgrade-lock-race|scheduled-message-race|proxy-config-race|flow-stop-race|autorestart-prune-race) ;; *) models+=("$m") ;; esac; done; fi
 bin=$repo/models/out/bin
 (cd "$repo" && go test -c -tags statewalk -o "$bin/race-driver" ./internal/daemon && go test -c -tags statewalk -o "$bin/race-driver-tools" ./internal/tools) ||
   { echo "drive: the race drivers did not build" >&2; exit 2; }
