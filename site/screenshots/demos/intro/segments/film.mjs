@@ -5,7 +5,7 @@
 // fits a phone, the picked element arrives, the design grade climbs, and one tile
 // designed on the page becomes all four.
 import {liveLabel, panelLabel, textBox, HOUSE, LANE, ON_CALL_FIX, REBUILT, SPARK_FLOW, SPILL_FIX, addOnCall, appReady, applyEdits, applyRedesign, beat, call, cards, checkRedesign, clearCards, copyAmazing, designAudit, diagnose,
-  digestLines, drawerRect, elementLines, enlargeReading, groups, guarded, hideButton, laneLog, lineOf, mapHeading, moveLabel, nextDigest, onlyTheCopy, onlyYourEdits, openRedesign, pickElement, prepare, reload, sendMessage,
+  digestLines, drawerRect, elementLines, enlargeReading, groups, guarded, hideButton, laneLog, lineOf, mapHeading, moveLabel, nextDigest, onlyTheCopy, onlyYourEdits, openRedesign, pickElement, prepare, recorded, reload, sendMessage,
   sendRedesign, showGroups, speak, swallowDetect, tagline, waitFor, workDir} from '../kit.mjs';
 import {demoDir, reset} from '../upstream.mjs';
 
@@ -104,19 +104,34 @@ export default guarded(async (d) => {
     // ── Break the network on purpose ──
     const v7 = speak(d, 'i7');
     await d.frame(['#live', '.charts'], {pad: 30, ms: 700});
+    await fresh(call('chaos: break it on purpose'));
+    await v7.done;
+    // Why it can: the runtime is in the page, and this is what it recorded.
+    const v7a = speak(d, 'i7a');
+    const log = await recorded(d);
+    console.log('  recorded:', JSON.stringify(log));
+    if (!(await cf.evaluate(() => typeof window.__devtool === 'object'))) throw new Error('the voice says the runtime is in the page');
+    await v7a.at(1.2); // "a diagnostic runtime into every page"
+    await show({t: 'ok', s: 'agnt runtime in this page'});
+    await v7a.at(6.8); // "a record of every interaction"
+    await show({t: 'note', s: `click · ${log.click}`}, {t: 'note', s: `${log.acts} interactions recorded`});
+    await v7a.at(8.6); // "and every network request"
+    await show({t: 'note', s: log.feed}, {t: 'note', s: `${log.http} requests recorded`});
+    await v7a.done;
+    const v7b = speak(d, 'i7b');
     await chaos('ADD-RULE', {chaos_rule: {id: 'fail-telemetry', type: 'http_error', enabled: true, url_pattern: '/api/telemetry',
       error_codes: [500], error_message: 'chaos: injected failure', probability: 1.0}});
     await fresh(call('break the telemetry on purpose'));
-    await v7.at(2.5); // "Here, the telemetry feed goes down"
+    await v7b.at(1.0); // "take the telemetry feed down"
     await chaos('ENABLE');
     await show({t: 'err', s: '500 on every call'});
-    await v7.at(4.8); // "and the page still says live"
+    await v7b.at(2.6); // "And the page still says live"
     if (!/LIVE/.test(await cf.textContent('#live'))) throw new Error('the voice says the page still says live');
     await liveLabel(d, 'still says LIVE', {tone: 'bad'});
     const swal = await waitFor(async () => (await cards(d)).find((c) => /swallow/i.test(c.kind + ' ' + c.title)), 9000);
     if (!swal) throw new Error('agnt did not catch the hidden failure: ' + JSON.stringify(await cards(d)));
     await show({t: 'err', s: 'the page hid a failed request'});
-    await v7.done;
+    await v7b.done;
     const v8 = d.say('i8', {wait: false});
     applyEdits(WORK, beat('02-resilience'));
     await d.clearLabels();

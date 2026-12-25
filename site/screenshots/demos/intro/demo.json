@@ -102,7 +102,15 @@
       },
       {
         "id": "i7",
-        "text": "agnt will even break things on purpose. Here, the telemetry feed goes down, <#0.2#> and the page still says live. In a control room. You'd never find that by clicking around.",
+        "text": "There's also a chaos feature, so agnt can break things on purpose, before real life does it for you."
+      },
+      {
+        "id": "i7a",
+        "text": "How? It injects a diagnostic runtime into every page you open through it. That gives it full control of the page, and a record of every interaction, and every network request."
+      },
+      {
+        "id": "i7b",
+        "text": "So let's take the telemetry feed down. <#0.2#> And the page still says live. In a control room. You'd never find that by clicking around.",
         "minimax": {
           "emotion": "calm"
         }

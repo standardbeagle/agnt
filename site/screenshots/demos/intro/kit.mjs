@@ -125,6 +125,18 @@ export const nextDigest = async (d, from, since, ms = 12000) => {
   console.log(`  digest after ${at - since} ms:`, JSON.stringify(hit.message));
   return {text: hit.message, loc, ms: at - since};
 };
+// What agnt recorded on this page so far, read from its log: the last click by
+// the words on the thing clicked, the last answered telemetry call, and how
+// many interactions and requests there are in all.
+export async function recorded(d) {
+  const read = async (type) => (await proxylog(d, {types: [type], omit_bodies: true})).map((e) => e[type]).filter(Boolean);
+  const acts = await read('interaction'), http = await read('http');
+  const last = (list, ok) => list.filter(ok).sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)).pop();
+  const click = last(acts, (a) => a.event_type === 'click' && (a.target?.text || '').trim());
+  const feed = last(http, (h) => /\/api\/telemetry/.test(h.url) && h.status_code === 200);
+  if (!click || !feed) throw new Error(`the log should hold a click and an answered telemetry call: ${acts.length} interactions, ${http.length} requests`);
+  return {click: click.target.text.trim().split('\n')[0], feed: `${feed.method} /api/telemetry · ${feed.status_code}`, acts: acts.length, http: http.length};
+}
 export const digestLines = (text) => text.replace(/ · pull: \S+/, '').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 3).map((s) => ({t: 'err', s: fitWords(s, 118)}));
 
 // The person's side: open agnt's panel, pick `target` with the element picker,
