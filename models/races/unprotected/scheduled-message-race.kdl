@@ -30,7 +30,6 @@ machine "Message" {
         roles "daemon"
         requires "r is InFlight" bound=#true
         effect instance="r" from="InFlight" to="None"
-        effect instance="f" from="SaysSending" to="SaysPending"
     }
     action "answered" environment=#true description="the overlay's answer arrives" {
         move from="Sent" to="Delivered"
