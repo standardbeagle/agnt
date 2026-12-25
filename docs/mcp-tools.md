@@ -2085,6 +2085,8 @@ WebSocket, rejected with the server's reason on refusal, or after 10s):
 - `session.list()`, `session.get(code)`, `session.send(code, message)`,
   `session.schedule(code, duration, message)` (`duration` is a Go duration such
   as `"5m"` or `"1h30m"`), `session.tasks()`, `session.cancel(taskId)`.
+  A task with status `unconfirmed` was cut off during its delivery: it may have
+  arrived, and is not sent again by itself. `cancel` removes it.
 - `store.get/set/delete/list/getAll/clear(…, {scope, scopeKey})` plus the
   `store.global`, `store.folder` and `store.page` namespaces, which fill in
   `scope` and a URL-derived `scopeKey`.

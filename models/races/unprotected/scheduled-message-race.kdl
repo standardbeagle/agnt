@@ -1,0 +1,83 @@
+// UNPROTECTED VARIANT of ../scheduled-message-race.kdl: the state file kept saying "pending" while the message
+// was sent, and a delivery without an answer was tried again. `statewalk check` must report
+// `never-typed-twice` broken (models/races/expect-violations.sh): claim, send, type, killed, restorePending,
+// and the same again; or cutOff in place of the kill.
+model "unprotected-scheduled-message-race"
+fixture "scheduled-message"
+
+actor "daemon" role="daemon"
+
+machine "Message" {
+    state "Pending" initial=#true observe="waits for its time, or for another attempt"
+    state "Claimed" observe="a delivery has it; nothing has been sent"
+    state "Sent" observe="sent to the overlay, not answered yet"
+    state "Unconfirmed" terminal=#true observe="kept and reported: it may not have arrived"
+    state "Delivered" terminal=#true observe="the overlay answered"
+    state "Gone" observe="the daemon was killed; only the state file is left"
+    instance "m"
+
+    action "claim" environment=#true description="checkDueTasks claims it" {
+        move from="Pending" to="Claimed"
+        roles "daemon"
+    }
+    action "send" environment=#true description="writes the request to the overlay" {
+        move from="Claimed" to="Sent"
+        roles "daemon"
+        effect instance="r" from="None" to="InFlight"
+    }
+    action "refused" environment=#true description="the overlay refuses the message before typing any of it" {
+        move from="Sent" to="Pending"
+        roles "daemon"
+        requires "r is InFlight" bound=#true
+        effect instance="r" from="InFlight" to="None"
+        effect instance="f" from="SaysSending" to="SaysPending"
+    }
+    action "answered" environment=#true description="the overlay's answer arrives" {
+        move from="Sent" to="Delivered"
+        roles "daemon"
+        requires "r is None" bound=#true
+    }
+    action "cutOff" environment=#true description="the answer never arrives: a timeout, a lost connection, the daemon stopping" {
+        move from="Sent" to="Pending"
+        roles "daemon"
+    }
+    action "killed" environment=#true description="the daemon is killed" {
+        move from="Pending" to="Gone"
+        move from="Claimed" to="Gone"
+        move from="Sent" to="Gone"
+        roles "daemon"
+    }
+    action "restorePending" environment=#true description="the next daemon reads the file (RestoreProject)" {
+        move from="Gone" to="Pending"
+        roles "daemon"
+        requires "f is SaysPending" bound=#true
+    }
+}
+
+machine "File" {
+    state "SaysPending" initial=#true terminal=#true observe="the state file has the message as pending"
+    instance "f"
+}
+
+machine "Request" {
+    state "None" initial=#true terminal=#true observe="nothing is on its way to the overlay"
+    state "InFlight" terminal=#true observe="the overlay has the message, or will have it: a killed daemon does not take it back"
+    instance "r"
+}
+
+machine "Terminal" {
+    state "Untyped" initial=#true terminal=#true observe="the agent has not seen the message"
+    state "TypedOnce" terminal=#true observe="the message was typed once"
+    state "TypedTwice" terminal=#true observe="the message was typed twice"
+    instance "t"
+
+    action "type" environment=#true description="the overlay types what it received" {
+        move from="Untyped" to="TypedOnce"
+        move from="TypedOnce" to="TypedTwice"
+        roles "daemon"
+        requires "r is InFlight" bound=#true
+        effect instance="r" from="InFlight" to="None"
+    }
+}
+
+invariant "never-typed-twice" "count(Terminal, TypedTwice) == 0"

@@ -212,6 +212,23 @@ func (m *SchedulerStateManager) SaveTask(task *ScheduledTask) error {
 	return nil
 }
 
+// SaveTaskNow saves task and returns once the state file holds it. An error
+// means that the file may still hold an older version of the task: a project
+// whose file cannot be read or created holds none.
+func (m *SchedulerStateManager) SaveTaskNow(task *ScheduledTask) error {
+	if err := m.SaveTask(task); err != nil {
+		debug.Warn("scheduler", "task %q is not saved: %v", task.ID, err)
+		return nil
+	}
+	err := m.writePending(task.ProjectPath)
+	if err != nil {
+		if _, statErr := os.Stat(m.getStatePath(task.ProjectPath)); os.IsNotExist(statErr) {
+			return nil
+		}
+	}
+	return err
+}
+
 // RemoveTask removes a task from the project's state file.
 func (m *SchedulerStateManager) RemoveTask(taskID string, projectPath string) error {
 	if projectPath == "" {
@@ -447,7 +464,10 @@ func (m *SchedulerStateManager) drainWriteCh() {
 // without closing m.stopped, which in turn makes Close() block forever and
 // leaks the goroutine. We recover, convert the panic into an error return,
 // and let the writer drain the next tick.
-func (m *SchedulerStateManager) doWriteAll() (err error) {
+func (m *SchedulerStateManager) doWriteAll() error { return m.writePending("") }
+
+// writePending is doWriteAll for one project, or for all of them ("").
+func (m *SchedulerStateManager) writePending(only string) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("scheduler persister panic: %v", r)
@@ -463,7 +483,17 @@ func (m *SchedulerStateManager) doWriteAll() (err error) {
 	// Snapshot pending writes and their state under lock
 	m.mu.Lock()
 	pending := m.pendingWrites
-	m.pendingWrites = make(map[string]struct{})
+	if only == "" {
+		m.pendingWrites = make(map[string]struct{})
+	} else {
+		// Not marked: a write that finished before this one took ioMu had it.
+		_, marked := pending[only]
+		delete(m.pendingWrites, only)
+		pending = map[string]struct{}{}
+		if marked {
+			pending[only] = struct{}{}
+		}
+	}
 
 	type writeJob struct {
 		project string
