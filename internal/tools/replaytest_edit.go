@@ -44,14 +44,14 @@ func (h *replaytestHandler) refineWith(ctx context.Context, in ReplaytestInput, 
 	}
 
 	store := replaytest.NewStore(in.Directory)
-	sc, err := store.LoadScenario(in.Name)
+	sc, loaded, err := store.LoadScenarioContent(in.Name)
 	if err != nil {
 		return fail[ReplaytestOutput]("failed to load scenario: " + err.Error())
 	}
 	if err := replaytest.Refine(ctx, sc, refiner); err != nil {
 		return fail[ReplaytestOutput]("refine failed: " + err.Error())
 	}
-	if err := store.SaveScenario(sc); err != nil {
+	if err := h.saveWorkedOn(store, sc, loaded); err != nil {
 		return fail[ReplaytestOutput]("failed to save refined scenario: " + err.Error())
 	}
 	data, err := sc.MarshalJSON()

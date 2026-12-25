@@ -63,7 +63,7 @@ func (h *replaytestHandler) handleReplay(ctx context.Context, in ReplaytestInput
 		return fail[ReplaytestOutput]("provide a scenario name to replay")
 	}
 	store := replaytest.NewStore(in.Directory)
-	sc, err := store.LoadScenario(in.Name)
+	sc, loaded, err := store.LoadScenarioContent(in.Name)
 	if err != nil {
 		// No run happened: an older report must not read as this one's.
 		msg := "failed to load scenario: " + err.Error()
@@ -149,8 +149,8 @@ func (h *replaytestHandler) handleReplay(ctx context.Context, in ReplaytestInput
 	// The baseline run filled in DOM skeletons the scenario did not have yet;
 	// persist them so later replays compare against this run.
 	if agg.BaselineCaptured > 0 {
-		if err := store.SaveScenario(sc); err != nil {
-			return fail[ReplaytestOutput]("failed to save captured DOM baseline: " + err.Error())
+		if err := h.saveWorkedOn(store, sc, loaded); err != nil {
+			return failRun("failed to save captured DOM baseline: " + err.Error())
 		}
 	}
 
@@ -213,7 +213,7 @@ func (h *replaytestHandler) handleCompare(ctx context.Context, in ReplaytestInpu
 		}
 	}
 	store := replaytest.NewStore(in.Directory)
-	sc, err := store.LoadScenario(in.Name)
+	sc, loaded, err := store.LoadScenarioContent(in.Name)
 	if err != nil {
 		return fail[ReplaytestOutput]("failed to load scenario: " + err.Error())
 	}
@@ -228,7 +228,7 @@ func (h *replaytestHandler) handleCompare(ctx context.Context, in ReplaytestInpu
 		return fail[ReplaytestOutput]("compare failed: " + auth.Redact(err.Error()))
 	}
 	if cmp.BaselineCaptured > 0 {
-		if err := store.SaveScenario(sc); err != nil {
+		if err := h.saveWorkedOn(store, sc, loaded); err != nil {
 			return fail[ReplaytestOutput]("failed to save captured DOM baseline: " + err.Error())
 		}
 	}

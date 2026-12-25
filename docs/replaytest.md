@@ -43,6 +43,9 @@ Scenarios and reports live under the project:
 - `.agnt/replaytests/<name>.compare.json` — the latest saved comparison.
 - `.agnt/replaytests/<name>.prev.json` — one version for `undo`, replaced on the next edit, stop or undo.
 
+`replay`, `compare` and `refine` save into the scenario they loaded. If it was recorded again, edited,
+undone or removed while they ran, they save nothing over it, fail and say so: run them again.
+
 ## Fuzz presets
 
 `replay` can apply a fuzz preset to mutate recorded responses before serving

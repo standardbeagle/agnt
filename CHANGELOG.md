@@ -29,6 +29,10 @@
   session ends, and the next `stop` saves it. New flow names have at most 59
   characters and don't end in `.prev`. A crawl that ends without state results
   keeps the last ones.
+- **A long replay no longer overwrites a newer recording.** `replaytest replay`,
+  `compare` and `refine` saved the scenario as they had loaded it, minutes later,
+  over a recording, edit or undo made meanwhile. They now save nothing then and
+  say so.
 - **Redesign: text you make larger gets a taller line.** A unitless
   `line-height` is kept as the number the page uses. The board held it at the
   captured pixels, so a larger heading ran over the text around it and did not

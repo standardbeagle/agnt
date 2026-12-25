@@ -10,6 +10,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/standardbeagle/agnt/internal/proxy"
 	"github.com/standardbeagle/agnt/internal/replaytest"
+	"github.com/standardbeagle/agnt/internal/seams"
 	"github.com/standardbeagle/go-sdk/mcp"
 )
 
@@ -194,9 +195,43 @@ func saveKeepingPrevious(store *replaytest.Store, sc *replaytest.Scenario) error
 // saveStopped saves a stopped recording, never between the reads and writes of
 // an edit or undo.
 func (h *replaytestHandler) saveStopped(store *replaytest.Store, sc *replaytest.Scenario) error {
+	if seams.Enabled {
+		seams.At("replaytest.stop.begin")
+	}
 	h.versions.Lock()
 	defer h.versions.Unlock()
+	if seams.Enabled {
+		seams.At("replaytest.stop.locked")
+	}
 	return h.saveRecording(store, sc)
+}
+
+// saveWorkedOn saves a scenario that was loaded, then worked on for seconds to
+// minutes: a DOM baseline captured by replay or compare, masks set by refine.
+// A stop, edit or undo of the same name can finish in that time. Its version is
+// the one to keep, so the scenario is saved only over the content it was loaded
+// from, checked and replaced under the lock those actions take. The lock covers
+// this process; another agnt MCP server on the same directory can still save in
+// the instant between the check and the write.
+func (h *replaytestHandler) saveWorkedOn(store *replaytest.Store, sc *replaytest.Scenario, loaded replaytest.Content) error {
+	if seams.Enabled {
+		seams.At("replaytest.save.begin")
+	}
+	h.versions.Lock()
+	defer h.versions.Unlock()
+	if seams.Enabled {
+		seams.At("replaytest.save.locked")
+	}
+	if err := store.CheckUnchanged(sc.Name, loaded); err != nil {
+		if errors.Is(err, replaytest.ErrScenarioChanged) {
+			return fmt.Errorf("%s changed while this ran (recorded again, edited, undone or removed), so nothing was saved over it and this result is for the earlier version; run it again", sc.Name)
+		}
+		return err
+	}
+	if seams.Enabled {
+		seams.At("replaytest.save.unchanged")
+	}
+	return store.SaveScenario(sc)
 }
 
 // handleStop closes the recording window: it pulls the full-fidelity proxy log

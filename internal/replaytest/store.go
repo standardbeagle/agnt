@@ -1,6 +1,8 @@
 package replaytest
 
 import (
+	"crypto/sha256"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -80,25 +82,61 @@ func writeAtomic(path string, data []byte) error {
 }
 
 func (s *Store) LoadScenario(name string) (*Scenario, error) {
+	sc, _, err := s.LoadScenarioContent(name)
+	return sc, err
+}
+
+// Content identifies what a scenario file held when it was read.
+type Content [sha256.Size]byte
+
+// ErrScenarioChanged reports a scenario file that no longer holds what the
+// caller loaded.
+var ErrScenarioChanged = errors.New("scenario changed since it was loaded")
+
+// LoadScenarioContent is LoadScenario for a caller that works on the scenario
+// for a while and then saves it: before saving, CheckUnchanged tells whether
+// that would overwrite someone else's version.
+func (s *Store) LoadScenarioContent(name string) (*Scenario, Content, error) {
 	path, err := s.file(name, ".json")
 	if err != nil {
-		return nil, err
+		return nil, Content{}, err
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, err
+		return nil, Content{}, err
 	}
 	sc, err := UnmarshalScenario(data)
 	if err != nil {
-		return nil, err
+		return nil, Content{}, err
 	}
 	if sc.Version < 0 || sc.Version > ScenarioVersion {
-		return nil, fmt.Errorf("unsupported scenario version %d", sc.Version)
+		return nil, Content{}, fmt.Errorf("unsupported scenario version %d", sc.Version)
 	}
 	if err := validateBodies(sc); err != nil {
-		return nil, err
+		return nil, Content{}, err
 	}
-	return sc, nil
+	return sc, sha256.Sum256(data), nil
+}
+
+// CheckUnchanged returns ErrScenarioChanged when the named scenario's file is
+// gone or holds anything but loaded. The caller keeps other writers out until
+// it has saved.
+func (s *Store) CheckUnchanged(name string, loaded Content) error {
+	path, err := s.file(name, ".json")
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return ErrScenarioChanged
+	}
+	if err != nil {
+		return err
+	}
+	if sha256.Sum256(data) != loaded {
+		return ErrScenarioChanged
+	}
+	return nil
 }
 
 func (s *Store) SaveReport(name string, data []byte) error {
