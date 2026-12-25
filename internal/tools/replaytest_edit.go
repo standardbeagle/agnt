@@ -51,8 +51,12 @@ func (h *replaytestHandler) refineWith(ctx context.Context, in ReplaytestInput, 
 	if err := replaytest.Refine(ctx, sc, refiner); err != nil {
 		return fail[ReplaytestOutput]("refine failed: " + err.Error())
 	}
-	if err := h.saveWorkedOn(store, sc, loaded); err != nil {
-		return fail[ReplaytestOutput]("failed to save refined scenario: " + err.Error())
+	saved, err := h.finishWorkedOn(store, sc, loaded, true)
+	if err != nil {
+		return fail[ReplaytestOutput](err.Error())
+	}
+	if !saved {
+		return fail[ReplaytestOutput]("the DOM baselines of " + sc.Name + " changed while refine ran (a replay saved its own), so the refined version was not saved over them; run refine again")
 	}
 	data, err := sc.MarshalJSON()
 	if err != nil {

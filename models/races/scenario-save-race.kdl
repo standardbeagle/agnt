@@ -1,9 +1,9 @@
-// A long replay, compare or refine against a stop of the same scenario name, against agnt's saveWorkedOn
+// A long replay, compare or refine against a stop of the same scenario name, against agnt's finishWorkedOn
 // and saveStopped (internal/tools/replaytest_record.go). The long action loads the scenario, works on it
 // for seconds to minutes (a browser, a model call) and saves it whole with what it learned. A stop saves a
 // new recording under the name and keeps the one it replaces as .prev.json.
 //
-// The protection is both halves of saveWorkedOn: the handler's versions lock, which stop, edit and undo
+// The protection is both halves of finishWorkedOn: the handler's versions lock, which stop, edit and undo
 // also hold while they save, and under it the check that the file still holds what was loaded.
 //
 // Steps are the real atomic ones, each a pause point in the `statewalk` build. Long action: its work is

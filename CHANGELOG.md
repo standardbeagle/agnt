@@ -31,8 +31,8 @@
   keeps the last ones.
 - **A long replay no longer overwrites a newer recording.** `replaytest replay`,
   `compare` and `refine` saved the scenario as they had loaded it, minutes later,
-  over a recording, edit or undo made meanwhile. They now save nothing then and
-  say so.
+  over a recording, edit or undo made meanwhile. They now save nothing then, fail
+  and say so, also when they had nothing to save.
 - **Redesign: text you make larger gets a taller line.** A unitless
   `line-height` is kept as the number the page uses. The board held it at the
   captured pixels, so a larger heading ran over the text around it and did not

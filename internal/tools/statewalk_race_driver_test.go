@@ -76,6 +76,7 @@ func (a *saveActor) advance(window time.Duration) error {
 // saveWorld is one scenario, a replay of it whose browser run is over, and a
 // stop holding a new recording of the same name.
 type saveWorld struct {
+	h        *replaytestHandler
 	store    *replaytest.Store
 	replay   *saveActor
 	stop     *saveActor
@@ -86,7 +87,7 @@ const saveSettle = 8 * time.Second
 
 func newSaveWorld(dir string, h *replaytestHandler) (*saveWorld, error) {
 	seams.Reset()
-	w := &saveWorld{store: replaytest.NewStore(dir), recorded: "http://new.test"}
+	w := &saveWorld{h: h, store: replaytest.NewStore(dir), recorded: "http://new.test"}
 	if err := w.store.SaveScenario(cartVersion("http://old.test")); err != nil {
 		return nil, err
 	}
@@ -170,12 +171,10 @@ func (w *saveWorld) observe(machine string) proto.Reply {
 		}
 		return proto.Observed(s, nil)
 	case "Lock":
-		for _, a := range []*saveActor{w.replay, w.stop} {
-			switch a.at {
-			case "replaytest.save.locked", "replaytest.save.unchanged", "replaytest.stop.locked":
-				return proto.Observed("Held", nil)
-			}
+		if !w.h.versions.TryLock() {
+			return proto.Observed("Held", nil)
 		}
+		w.h.versions.Unlock()
 		return proto.Observed("Free", nil)
 	case "LongAction":
 		switch {

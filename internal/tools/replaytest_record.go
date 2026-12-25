@@ -206,14 +206,18 @@ func (h *replaytestHandler) saveStopped(store *replaytest.Store, sc *replaytest.
 	return h.saveRecording(store, sc)
 }
 
-// saveWorkedOn saves a scenario that was loaded, then worked on for seconds to
-// minutes: a DOM baseline captured by replay or compare, masks set by refine.
-// A stop, edit or undo of the same name can finish in that time. Its version is
-// the one to keep, so the scenario is saved only over the content it was loaded
-// from, checked and replaced under the lock those actions take. The lock covers
-// this process; another agnt MCP server on the same directory can still save in
-// the instant between the check and the write.
-func (h *replaytestHandler) saveWorkedOn(store *replaytest.Store, sc *replaytest.Scenario, loaded replaytest.Content) error {
+// finishWorkedOn ends an action that loaded a scenario and worked on it for
+// seconds to minutes: replay, compare and refine. A stop, edit or undo of the
+// same name can finish in that time. Its version is the one to keep, and the
+// action's result is for a version that is gone, so that is an error and
+// nothing is saved. Otherwise, with save set, sc (a captured DOM baseline,
+// refined masks) replaces the file, checked and written under the lock those
+// actions take. When only the DOM baselines changed, as when two replays of a
+// new scenario run at once, the file's are kept and saved is false.
+//
+// The lock covers this process; another agnt MCP server on the same directory
+// can still save in the instant between the check and the write.
+func (h *replaytestHandler) finishWorkedOn(store *replaytest.Store, sc *replaytest.Scenario, loaded replaytest.Content, save bool) (saved bool, err error) {
 	if seams.Enabled {
 		seams.At("replaytest.save.begin")
 	}
@@ -222,17 +226,26 @@ func (h *replaytestHandler) saveWorkedOn(store *replaytest.Store, sc *replaytest
 	if seams.Enabled {
 		seams.At("replaytest.save.locked")
 	}
-	if err := store.CheckUnchanged(sc.Name, loaded); err != nil {
-		if errors.Is(err, replaytest.ErrScenarioChanged) {
-			return fmt.Errorf("%s changed while this ran (recorded again, edited, undone or removed), so nothing was saved over it and this result is for the earlier version; run it again", sc.Name)
-		}
-		return err
+	change, err := store.ChangeSince(sc.Name, loaded)
+	switch {
+	case err != nil:
+		return false, fmt.Errorf("%s cannot be read again, so nothing was saved over it: %w", sc.Name, err)
+	case change == replaytest.Replaced:
+		return false, fmt.Errorf("%s changed while this ran (recorded again, edited, undone or removed). It worked on the earlier version, so nothing was saved over the new one; run it again", sc.Name)
+	case change == replaytest.BaselinesChanged || !save:
+		return false, nil
 	}
 	if seams.Enabled {
 		seams.At("replaytest.save.unchanged")
 	}
-	return store.SaveScenario(sc)
+	if err := store.SaveScenario(sc); err != nil {
+		return false, fmt.Errorf("failed to save %s: %w", sc.Name, err)
+	}
+	return true, nil
 }
+
+// otherBaselinesNote is for a run whose captured DOM baselines were not saved.
+const otherBaselinesNote = " — the scenario's DOM baselines changed while this ran (another replay saved its own); those were kept, and this run was not compared against them"
 
 // handleStop closes the recording window: it pulls the full-fidelity proxy log
 // captured since record, assembles a scenario (interactions → steps, HTTP →
