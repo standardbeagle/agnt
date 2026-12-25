@@ -56,6 +56,15 @@ jobs:
       - name: Build website
         run: npm run build
 
+      # The edge cache serves pages for hours after a deploy; they still ask for the script files of their own deploy.
+      - name: Keep the script and style files of the last 14 days (20 MB at most)
+        if: github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch'
+        uses: standardbeagle/standardbeagle.github.io/.github/actions/keep-old-assets@297b241f016d6a4b35c924ff02ba4e4dd4606d6f
+        with:
+          site-dir: site/build
+          site-url: https://dev.standardbeagle.com/agnt/
+          assets-dir: assets
+
       - name: Upload artifact
         if: github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-pages-artifact@v5
