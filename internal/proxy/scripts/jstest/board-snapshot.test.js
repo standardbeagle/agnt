@@ -812,6 +812,75 @@ it('locks sized placeholders and skips hidden icons without reading their childr
   expect(card.ownerDocument.querySelector('[data-agnt-board]').shadowRoot.querySelector('.insp').textContent).toContain('Locked placeholder');
 });
 
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==';
+// jsdom draws nothing. Supply what the browser would read back.
+function pixels(w, read, data = [0,0,0,0, 9,200,80,128]) {
+  w.HTMLCanvasElement.prototype.toDataURL = vi.fn(read);
+  w.HTMLCanvasElement.prototype.getContext = vi.fn(() => ({drawImage() {},
+    getImageData: () => ({data:new Uint8ClampedArray(data)})}));
+}
+
+it('copies the pixels of a canvas as a locked picture and tells the AI to keep the canvas', async () => {
+  const {B,w,d,card,capture} = boot('<p>Load</p><canvas aria-label="CPU" width="2" height="1"></canvas>', 'canvas{width:80px;height:24px}');
+  pixels(w, () => PNG);
+  const doc = await capture(), n = doc.root.children[1], meta = doc.redesign;
+  expect(n).toMatchObject({kind:'image',text:'CPU',snapshotSrc:PNG,style:{width:'80px',height:'24px'}});
+  expect(meta.baseline.children[1].snapshotSrc).toBe(PNG);
+  // Asking the page's canvas for a context would create one.
+  expect(w.HTMLCanvasElement.prototype.getContext.mock.contexts).not.toContain(card.querySelector('canvas'));
+  expect(meta.unresolved).toEqual([{id:n.id,reason:'canvas, shown as its pixels at capture, kept in the original'}]);
+  expect(meta.summary).toContain('1 live canvas shown as a still picture of its pixels at capture.');
+  expect(meta.summary).not.toContain('placeholder');
+  const img = B.render(doc).ids[n.id];
+  expect(img.localName).toBe('img');
+  expect(img.src).toBe(PNG);
+  expect(B.redesignDiff(doc).changes).toEqual([]);
+  const request = B.buildRequest(doc,['a.html','a.json']);
+  expect(request).toContain('a live canvas');
+  expect(request).toContain(JSON.stringify(n.id));
+  expect(request).toContain('Do not replace a canvas with an image.');
+  expect(request).not.toContain('base64');
+  B.open({doc,full:true});
+  B.select(n.id);
+  const panel = d.querySelector('[data-agnt-board]').shadowRoot.querySelector('.insp');
+  expect(panel.textContent).toContain('Live canvas, shown as it was at capture');
+  expect(panel.textContent).not.toContain('Replace image');
+});
+
+it.each([
+  ['came from another site', w => { throw new w.DOMException('tainted','SecurityError'); }],
+  ['could not read the pixels', () => { throw Error('lost'); }],
+  ['could not read the pixels', () => 'https://other.test/file'],
+  ['could not read the pixels', () => 'data:image/png;base64,"><script>'],
+  ['canvas is blank', () => PNG, [0,0,0,0, 0,0,0,0]],
+  ['canvas is blank', () => PNG, [0,0,0,255, 0,0,0,255]],
+  ['drawing size is zero', () => 'data:,', undefined, 'width="0"'],
+  ['over 16 megapixels', () => PNG, undefined, 'width="5000" height="5000"'],
+  ['over 384 KiB', () => 'data:image/png;base64,' + 'A'.repeat(200 * 1024)]
+])('shows a sized, transparent placeholder when %s', async (why, read, data, size = '') => {
+  const {B,w,capture} = boot('<canvas ' + size + '></canvas>', 'canvas{width:80px;height:24px}');
+  pixels(w, () => read(w), data);
+  const doc = await capture(), n = doc.root.children[0];
+  expect(n.snapshotSrc).toBeUndefined();
+  expect(n.style).toMatchObject({width:'80px',height:'24px'});
+  expect(doc.redesign.summary).toContain('1 canvas shown as a placeholder because');
+  expect(doc.redesign.summary).toContain(why);
+  expect(doc.redesign.unresolved[0].reason).toContain(why);
+  const box = B.render(doc).ids[n.id];
+  expect(box.className).toContain('snapshot-canvas');
+  expect(box.textContent).toBe('Canvas');
+  expect(B.buildRequest(doc,['a.html','a.json'])).toContain('Do not replace a canvas with an image.');
+});
+
+it('copies the canvases that fit and says how many did not', async () => {
+  const {w,capture} = boot('<canvas></canvas><canvas></canvas><canvas></canvas>');
+  pixels(w, () => 'data:image/png;base64,' + 'A'.repeat(80 * 1024));
+  const doc = await capture();
+  expect(doc.root.children.map(n => !!n.snapshotSrc)).toEqual([true,true,false]);
+  expect(doc.redesign.summary).toContain('2 live canvases shown as still pictures of their pixels at capture.');
+  expect(doc.redesign.summary).toContain('1 canvas shown as a placeholder because the pictures would take the snapshot over 384 KiB.');
+});
+
 it('keeps a grid child as the subject only for CSS changes elsewhere in a state', async () => {
   const {B,card,api} = boot('<p>Item</p>');
   const doc = JSON.parse(JSON.stringify(await api['board-snapshot'].capture(card,null,null,null,{scope:'@media (min-width: 750px) · :hover',element:card.firstChild})));

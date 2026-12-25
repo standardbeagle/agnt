@@ -29,6 +29,11 @@
   session ends, and the next `stop` saves it. New flow names have at most 59
   characters and don't end in `.prev`. A crawl that ends without state results
   keeps the last ones.
+- **Redesign shows a canvas as it looks on the page.** A chart or sparkline was
+  a pale block in the copy. The copy now has its pixels at capture, with
+  transparency. If they cannot be read, a see-through box marked **Canvas**
+  keeps the space and Capture notes says why. Your AI is told to keep the live
+  canvas and not to replace it with an image.
 - **Redesign works on a component whose text keeps changing.** A reading that
   updated every second made Redesign refuse to open, or put the original back
   while you worked. The board now keeps the text it copied. Only your own text
