@@ -622,7 +622,12 @@
     '.agb, .agb * { box-sizing: border-box; }',
     '.agb { margin: 0; }',
     '.agb [data-k="frame"]:not([data-static]) { min-height: 24px; }',
-    '.agb.agb [data-static].snapshot-placeholder { min-height:0; background:#edf1f5; border-radius:2px; }',
+    '.agb.agb [data-static].snapshot-placeholder { min-height:0; }',
+    '.agb.agb [data-static].snapshot-placeholder:not(.snapshot-canvas) { background:#edf1f5; border-radius:2px; }',
+    // See-through, so it never paints over the page's own colours. Containment
+    // keeps the label from giving the box a size or a text baseline.
+    '.agb.agb [data-static].snapshot-canvas { contain:layout paint; outline:1px dashed currentColor; outline-offset:-1px; }',
+    '.agb .snapshot-canvas > span { display:block; padding:2px 4px; font:11px/1.3 system-ui, sans-serif; white-space:nowrap; }',
     '.agb.agb [data-static], .agb.agb[data-static] { all: unset; display: block; }',
     '.agb .s-instance { display: block; }',
     '.agb [data-k="image"], .agb .s-image, .agb .s-video, .agb .s-map, .agb .s-chart, .agb .s-avatar { position: relative; overflow: hidden; }',
@@ -1210,6 +1215,13 @@
     });
   }
 
+  function canvasEntries(meta) {
+    return (meta && meta.unresolved || []).filter(function(item) { return isPlaceholderEntry(item) && /^canvas\b/.test(item.reason); });
+  }
+  function isCanvasNode(doc, id) {
+    return canvasEntries(doc && doc.redesign).some(function(item) { return item.id === id; });
+  }
+
   function renderNode(n, ids, ctx) {
     var el;
     if (ctx && ctx.overrides && typeof ctx.overrides[n.id] === 'string') n = Object.assign({}, n, { text: ctx.overrides[n.id] });
@@ -1257,6 +1269,10 @@
     } else if (n.kind === 'image') {
       if (lockedPlaceholder(renderDoc, n.id)) {
         el = h('div', 'snapshot-placeholder');
+        if (isCanvasNode(renderDoc, n.id)) {
+          el.className += ' snapshot-canvas';
+          el.appendChild(h('span', '', 'Canvas'));
+        }
         el.title = n.text;
         el.setAttribute('aria-label', n.text);
       } else el = placeholderBox(h('div', ''), n.text || 'Image');
@@ -3584,7 +3600,9 @@
     if (!isBase) p.appendChild(el('span', { class: 'bp', text: 'Editing ' + bp.label + ' (≥ ' + (bp.minWidth || bp.width) + 'px) overrides' }));
     var s = effectiveStyle(n);
     if (lockedPlaceholder(ed.doc, n.id)) {
-      p.appendChild(el('div', { class: 'note', text: n.text + ' · Locked placeholder. Keep the original element here.' }));
+      p.appendChild(el('div', { class: 'note', text: n.text + (n.snapshotSrc && isCanvasNode(ed.doc, n.id) ?
+        ' · Live canvas, shown as it was at capture. Locked. Keep the original element here.' :
+        ' · Locked placeholder. Keep the original element here.') }));
       appendTree(p, notes);
       return;
     }
@@ -4466,7 +4484,7 @@
       ': ' + diff.changes.length + (diff.changes.length === 1 ? ' changed node' : ' changed nodes') +
       (kinds.length ? ' (' + kinds.map(function(k) { return counts[k] + ' ' + k; }).join(', ') +
         (kinds.reduce(function(sum, k) { return sum + counts[k]; }, 0) > diff.changes.length ? '; a node can count twice' : '') + ')' : '') + '.';
-    var scope = meta.inspectScope, guidance = [];
+    var scope = meta.inspectScope, guidance = [], canvases = canvasEntries(meta);
     var scoped = scopedRedesign(doc);
     if (scoped) {
       guidance.push('Intended Inspect scope: ' + quote(scope) + '.');
@@ -4499,6 +4517,10 @@
       guidance.join(' '),
       (meta.unresolved || []).some(isPlaceholderEntry) ?
         'For each locked placeholder in redesign.unresolved, keep the original element there.' : '',
+      canvases.length ? 'The source has ' + (canvases.length === 1 ? 'a live canvas' : canvases.length + ' live canvases') +
+        ' drawn by script (' + canvases.map(function(item) { return quote(item.id); }).join(', ') +
+        ' in redesign.provenance). Keep each <canvas> element and its drawing code. ' +
+        'The HTML only shows a still picture or a placeholder there. Do not replace a canvas with an image.' : '',
       'The original snapshot covers a single viewport of ' + meta.viewportWidth + 'px. Preserve responsive behaviour outside explicit overrides.'
     ];
     // Count only the rules cited below.
