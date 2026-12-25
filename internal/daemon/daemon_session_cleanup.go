@@ -27,9 +27,9 @@ const sessionPGIDGracePeriod = 2 * time.Second
 
 // sessionLifecycleGates is a set of mutexes keyed by a string: lock(key)
 // waits for and takes key's mutex, and the returned func releases it. lockCtx
-// gives the wait up when its context ends. A key's entry exists only while
-// someone holds or waits for it. The daemon keeps one set per kind of key
-// (session code, project path, resource).
+// gives the wait up when its context ends, and tryLock does not wait. A key's
+// entry exists only while someone holds or waits for it. The daemon keeps one
+// set per kind of key (session code, project path, resource).
 type sessionLifecycleGate struct {
 	held chan struct{} // capacity 1: full while someone holds the gate
 	refs int
@@ -45,45 +45,68 @@ func (g *sessionLifecycleGates) lock(code string) func() {
 	return unlock
 }
 
+// tryLock is lock for a caller that does not wait: when someone holds the gate
+// or waits for it, it reports false and the gate is not taken.
+func (g *sessionLifecycleGates) tryLock(code string) (unlock func(), free bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.gates[code] != nil {
+		return nil, false
+	}
+	gate := g.addLocked(code)
+	gate.refs++
+	gate.held <- struct{}{} // nobody else has the gate yet
+	return func() { g.release(code, gate) }, true
+}
+
+// addLocked makes key's gate. The caller holds g.mu.
+func (g *sessionLifecycleGates) addLocked(code string) *sessionLifecycleGate {
+	if g.gates == nil {
+		g.gates = make(map[string]*sessionLifecycleGate)
+	}
+	gate := &sessionLifecycleGate{held: make(chan struct{}, 1)}
+	g.gates[code] = gate
+	return gate
+}
+
+func (g *sessionLifecycleGates) release(code string, gate *sessionLifecycleGate) {
+	<-gate.held
+	g.unref(code, gate)
+}
+
+// unref ends one hold of or wait for gate, and drops its entry with the last.
+func (g *sessionLifecycleGates) unref(code string, gate *sessionLifecycleGate) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	gate.refs--
+	if gate.refs == 0 && g.gates[code] == gate {
+		delete(g.gates, code)
+	}
+}
+
 // lockCtx is lock for a caller whose wait can be called off. When ctx has
 // ended it returns its error and the gate is not held.
 func (g *sessionLifecycleGates) lockCtx(ctx context.Context, code string) (func(), error) {
 	g.mu.Lock()
-	if g.gates == nil {
-		g.gates = make(map[string]*sessionLifecycleGate)
-	}
 	gate := g.gates[code]
 	if gate == nil {
-		gate = &sessionLifecycleGate{held: make(chan struct{}, 1)}
-		g.gates[code] = gate
+		gate = g.addLocked(code)
 	}
 	gate.refs++
 	g.mu.Unlock()
 
-	unref := func() {
-		g.mu.Lock()
-		gate.refs--
-		if gate.refs == 0 && g.gates[code] == gate {
-			delete(g.gates, code)
-		}
-		g.mu.Unlock()
-	}
-
 	// An ended context wins over a free gate: select picks either at random.
 	if err := ctx.Err(); err != nil {
-		unref()
+		g.unref(code, gate)
 		return nil, err
 	}
 	select {
 	case gate.held <- struct{}{}:
 	case <-ctx.Done():
-		unref()
+		g.unref(code, gate)
 		return nil, ctx.Err()
 	}
-	return func() {
-		<-gate.held
-		unref()
-	}, nil
+	return func() { g.release(code, gate) }, nil
 }
 
 // killSessionPGID reaps every process that inherited the session pgid

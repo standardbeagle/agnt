@@ -490,26 +490,17 @@ func TestRaceProjectStopsDuringAutoRestartLaunch(t *testing.T) {
 	}
 }
 
-// autorestart-prune-race: autostart, which every new session starts, prunes the scripts the config does
-// not have, while dev is between two lifetimes. It used to take dev for stale: the relaunch still started
-// the new process, with no registration and no script entry, so a session's end did not find it.
+// autorestart-prune-race: autostart prunes the scripts the config does not have, while dev is between two
+// lifetimes. It used to take dev for stale: the relaunch still started the new process, with no
+// registration and no script entry, and a session that ended before that did not find it.
 func TestRaceAutostartPruneDuringAutoRestartLaunch(t *testing.T) {
 	w := raceWorldFor(t)
 	defer w.close()
 	d := newDriverDaemon(w, DaemonConfig{StartupMonitorTimeout: 150 * time.Millisecond})
 	id, path, parked := parkRelaunch(t, w)
-	a := newActor("prune", func() any {
-		d.registerAndStartScripts(context.Background(), &config.AgntConfig{}, path, &AutostartResult{}, nil)
-		return nil
-	})
-	w.actors["prune"] = a
-	if err := tryAdvance(a, "end"); err == nil {
-		t.Error("the prune finished while the relaunch was mid-way")
-	}
+	// Without waiting for the relaunch: the other scripts would wait too.
+	d.registerAndStartScripts(context.Background(), &config.AgntConfig{}, path, &AutostartResult{}, nil)
 	parked.Release()
-	if a.at != "end" {
-		mustAdvance(t, a, "end")
-	}
 
 	wait.Until(t, "the new process to run", func() bool {
 		cur, err := d.hub.ProcessManager().GetByPath(id, path)
@@ -526,7 +517,7 @@ func TestRaceAutostartPruneDuringAutoRestartLaunch(t *testing.T) {
 }
 
 // The other order: the prune comes first, while the crashed process waits for its relaunch.
-// This held before the fix too: the prune has to withdraw the registration as well as wait for the gate.
+// This held before the fix too: the prune has to withdraw the registration as well as take the gate.
 func TestRaceAutostartPruneBeforeAutoRestartLaunch(t *testing.T) {
 	w := raceWorldFor(t)
 	defer w.close()
