@@ -139,6 +139,8 @@ jobs:
 
           Run-GoTest "Daemon" "./internal/daemon/..."
           Run-GoTest "Proxy" "./internal/proxy/..."
+          Run-GoTest "License" "./internal/license/..."
+          Run-GoTest "License command" @("-run", "License|ActivationKey", "./cmd/agnt")
 
           Write-Host "All unit tests passed"
 
