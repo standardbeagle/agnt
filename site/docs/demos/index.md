@@ -22,10 +22,10 @@ New to agnt? Take the tour, or watch *Just run agnt* to see how you'd start it.
 
 | Demo | What it covers | Length |
 |------|----------------|--------|
-| [Meet agnt](./intro.md) | The tour: a crash that reports itself, a hidden outage, a broken phone layout, and a design that goes from C to A | 1:45 |
-| [More than dev tools](./vs-browser-access.md) | The Playwright test passes, yet the panel opens in the wrong place. Four usual checks don't explain it; agnt names the cause | 1:36 |
+| [Meet agnt](./intro.md) | A crash that reports itself, a hidden outage, a broken phone layout, a C that becomes an A, and Redesign: change one tile, get all four | 2:19 |
+| [More than dev tools](./vs-browser-access.md) | The Playwright test passes, yet the panel opens in the wrong place. Four usual checks don't explain it; agnt names the cause | 2:00 |
 | [Stop being the messenger](./stop-being-the-messenger.md) | A click crashes the page. Claude has the file and line in under a second, and you copied nothing | 0:51 |
-| [Point. Don't describe.](./point-dont-describe.md) | Explaining which tile is broken takes four tries. Pick it on the page, and one edit makes it fit | 0:50 |
+| [Point. Don't describe.](./point-dont-describe.md) | Explaining which tile is broken takes four tries; picking it takes one click. Then Redesign one tile, and all four change | 1:23 |
 | [Done, says Claude. 14 layout problems, says agnt.](./readme-hero.md) | Nine map pins ignore every click. One check finds the invisible layer on top, plus 13 more problems; after the fix, none are left | 0:44 |
 | [Just run agnt](./zero-config.md) | In an npm project with a dev script, type `agnt`. Your AI tool and dev server start, and errors reach your AI with their cause | 1:22 |
 | [Set up a project with agnt init](./agnt-init.md) | An API, a worker and a web page must start in order. Your AI writes the setup; nothing runs until you approve it | 1:28 |

@@ -15,16 +15,16 @@ page to each of them, and shows what the AI gets back.
 <DemoVideo
   src="/video/vs-browser-access.webm"
   poster="/img/vs-browser-access-poster.webp"
-  label="Demo: the Incidents panel opens mid-page. A Playwright script passes, the page snapshot has no position, dev tools show no errors, and a screenshot shows no cause. agnt names the CSS transform that traps the panel, and after the edit returns zero problems." />
+  label="Demo: the Incidents panel opens mid-page. A Playwright script passes, the page snapshot has no position, dev tools show no errors, and a screenshot shows no cause. agnt names the CSS transform that traps the panel, and after the edit returns zero problems. Then one tile is redesigned on the page, sent, and all four tiles match it." />
 
-*Narrated, with captions. About 1:36.*
+*Narrated, with captions. About 2:00.*
 
 **At a glance**
 
 - **Problem:** A panel opens in the wrong place, and nothing fails.
 - **The usual tools:** the script passes, the snapshot has no position, the console is empty, the screenshot has no cause.
-- **agnt features:** [layout diagnostics](/api/frontend/layout-diagnostics) (`containing-block-trap`).
-- **Result:** One call names the cause, and after the edit the same call returns zero problems.
+- **agnt features:** [layout diagnostics](/api/frontend/layout-diagnostics) (`containing-block-trap`), [Redesign](/features/on-page-design#redesign-a-component).
+- **Result:** One call names the cause, and after the edit the same call returns zero problems. One tile redesigned on the page changes all four.
 
 ## What the other tools can do
 
@@ -36,6 +36,6 @@ against this same page; their answers and versions are in the
 
 <MadeWithAgnt demo="vs-browser-access">
 
-The other tools' results (the visibility check, Playwright's AI-mode snapshot, the console and response statuses) were measured on this page in plain Playwright without agnt just before recording, and agnt's layout diagnostics ran live during the recording. Computer use and Chrome extensions were not run, so the film claims only what a screenshot shows, and the fix edit is scripted.
+The other tools' results (the visibility check, Playwright's AI-mode snapshot, the console and response statuses) were measured on this page in plain Playwright without agnt just before recording, and agnt's layout diagnostics ran live during the recording. Computer use and Chrome extensions were not run, so the film claims only what a screenshot shows, and the fix edit is scripted. The film says what Redesign does in agnt, not what the other tools can or can't edit. Its source edit is a prepared stand-in for Claude's, with the size read from the message agnt sent. agnt's Redesign refuses a component whose text changes while it is open, so the Frequency reading was held still from just before it was picked until just before the edited page reloaded; the other three tiles kept updating.
 
 </MadeWithAgnt>

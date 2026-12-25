@@ -25,7 +25,7 @@ building: what is wrong, what causes it, and whether the fix worked.
 <DemoVideo
   src="/video/vs-browser-access.webm"
   poster="/img/vs-browser-access-poster.webp"
-  label="Demo: the same broken dashboard seen by a Playwright script, a page snapshot, dev tools and a screenshot, then by agnt, which names the CSS transform that traps the panel; the source is fixed and the check returns zero problems." />
+  label="Demo: the same broken dashboard seen by a Playwright script, a page snapshot, dev tools and a screenshot, then by agnt, which names the CSS transform that traps the panel; the source is fixed and the check returns zero problems. Then one tile is redesigned on the page, and all four match it." />
 
 ## One broken page, five ways to look at it {#same-page}
 
