@@ -38,6 +38,10 @@
 - **Redesign: dragging an element by its words moves the element.** Only the
   words moved before, and left the element empty. Words directly in the
   component itself still move on their own.
+- **Redesign keeps what the page pins to an edge at that edge.** An image, icon,
+  button or a box with generated content set to `bottom: 0` or `right: 0` stayed
+  where it was when its container grew. Offsets in per cent now follow the
+  container too. Boards captured before this keep their old offsets.
 - **Redesign shows a canvas as it looks on the page.** A chart or sparkline was
   a pale block in the copy. The copy now has its pixels at capture, with
   transparency. If they cannot be read, a see-through box marked **Canvas**

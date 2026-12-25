@@ -177,6 +177,29 @@ it('drops page offsets on an absolute root and distinguishes used from real oppo
   expect(root.children[0].style.bottom).toBeUndefined();
 });
 
+it.each([
+  ['an image', '<img src="/a.png">'],
+  ['a placeholder', '<svg></svg>'],
+  ['a button', '<button>Buy</button>'],
+  ['a frame with an omitted child', '<div>Text<script></script></div>'],
+  ['a complete frame', '<div>Text</div>'],
+])('keeps %s pinned by the offsets the page gave it, not the used ones', async (_, html) => {
+  const {card,capture} = boot('<p>Body</p>' + html, `article{position:relative}
+    article > :last-child{position:absolute;left:200px;right:0px;top:90px;bottom:0px;width:40px;height:20px}`);
+  const pinned = card.lastChild;
+  sizes(card);
+  sizes(pinned,'40px','20px',{left:'auto',right:'0px',top:'auto',bottom:'0px'});
+  let {root,redesign} = await capture(), node = root.children.at(-1);
+  expect(node.style).toMatchObject({position:'absolute',right:'0px',bottom:'0px',width:'40px',height:'20px'});
+  expect(node.style.top).toBeUndefined();
+  expect(node.style.left).toBeUndefined();
+  expect(redesign.provenance[node.id].computed).toMatchObject({top:'90px',left:'200px'});
+  sizes(pinned,'40px','20px',{left:'20%',right:'auto',top:'50%',bottom:'auto'});
+  node = (await capture()).root.children.at(-1);
+  expect(node.style).toMatchObject({left:'20%',top:'50%'});
+  expect(node.style.bottom).toBeUndefined();
+});
+
 it('does not apply board minimums to captured frames or images', async () => {
   const {B,capture,card,w,d} = boot('<div>Text</div><img src="/small.png">');
   sizes(card);
