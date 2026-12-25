@@ -46,6 +46,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/runtime"
 	cdp "github.com/chromedp/chromedp"
 	"github.com/stretchr/testify/require"
 
@@ -134,7 +135,7 @@ func startSigninApp(t *testing.T, id string, failOpen bool, delayMs int) (*Proxy
 // module's run records its finding in window.__signin.
 func openShellAndPanel(t *testing.T, ctx context.Context, ps *ProxyServer) {
 	t.Helper()
-	require.NoError(t, cdp.Run(ctx,
+	err := cdp.Run(ctx,
 		cdp.EmulateViewport(1200, 900),
 		cdp.Navigate("http://"+ps.ListenAddr+"/"),
 		cdp.Poll(`(function(){
@@ -145,7 +146,10 @@ func openShellAndPanel(t *testing.T, ctx context.Context, ps *ProxyServer) {
 				window.__devtool_indicator && window.__devtool_indicator.state && window.__devtool_indicator.state.container &&
 				core && core.isConnected());
 		})()`, nil, cdp.WithPollingTimeout(30*time.Second)),
-	))
+	)
+	if err != nil {
+		t.Fatalf("the shell and the app were not ready: %v\npage: %s\nproxy log: %s", err, shellState(ctx), requestLog(ps))
+	}
 	var ok bool
 	require.NoError(t, cdp.Run(ctx,
 		cdp.Evaluate(`(function(){
@@ -163,6 +167,40 @@ func openShellAndPanel(t *testing.T, ctx context.Context, ps *ProxyServer) {
 			return true;
 		})()`, &ok),
 	))
+}
+
+// shellState says which part of openShellAndPanel's wait was missing. The poll
+// runs in requestAnimationFrame, so it also says whether frames still come.
+func shellState(ctx context.Context) string {
+	var state string
+	err := cdp.Run(ctx, cdp.Evaluate(`(function(){
+		var f=document.getElementById('__devtool_content_frame'), v=null, app='no content frame';
+		try { if (f) { app=f.contentWindow.location.href+' '+f.contentDocument.readyState; v=f.contentDocument.getElementById('view'); } } catch (e) { app=String(e); }
+		var I=window.__devtool_indicator_internal, ind=window.__devtool_indicator, core=window.__devtool_core;
+		var s={top:location.href+' '+document.readyState, app:app, view:v&&v.textContent, panel:!!(I&&I.openSecurityPanel),
+			indicator:!!(ind&&ind.state&&ind.state.container), connected:!!(core&&core.isConnected()), visibility:document.visibilityState, frames:false};
+		return new Promise(function(done){
+			requestAnimationFrame(function(){ s.frames=true; done(JSON.stringify(s)); });
+			setTimeout(function(){ done(JSON.stringify(s)); }, 1000);
+		});
+	})()`, &state, func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }))
+	if err != nil {
+		return "unreadable: " + err.Error()
+	}
+	return state
+}
+
+func requestLog(ps *ProxyServer) string {
+	var b strings.Builder
+	for _, e := range ps.logger.Query(LogFilter{Limit: 1000}) {
+		if e.HTTP != nil {
+			fmt.Fprintf(&b, "\n  %s %s %d", e.HTTP.Method, e.HTTP.URL, e.HTTP.StatusCode)
+		}
+		if e.Error != nil {
+			fmt.Fprintf(&b, "\n  page error: %s", e.Error.Message)
+		}
+	}
+	return b.String()
 }
 
 // waitFaultActive waits until the run has added its page fault.
