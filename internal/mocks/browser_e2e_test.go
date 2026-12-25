@@ -71,7 +71,7 @@ paypal.Buttons({createOrder: () => fetch('/order').then(r => r.text()), onApprov
 	}))
 	defer app.Close()
 	var err error
-	if set, err = Open(Options{ProjectDir: t.TempDir(), App: app.URL, Services: []ServiceConfig{{Name: "stripe"}, {Name: "paypal"}}}); err != nil {
+	if set, err = Open(Options{ProjectDir: t.TempDir(), App: app.URL, Advanced: func() bool { return true }, Services: []ServiceConfig{{Name: "stripe"}, {Name: "paypal"}}}); err != nil {
 		t.Fatal(err)
 	}
 	defer set.Close()
@@ -96,7 +96,7 @@ paypal.Buttons({createOrder: () => fetch('/order').then(r => r.text()), onApprov
 		t.Helper()
 		if err := cdp.Run(bctx, cdp.Poll(`(() => { const f = [...document.querySelectorAll('iframe')].find(f => { try { return f.contentDocument.getElementById('pay') } catch (e) { return false } }); if (!f) return false; const w = f.contentWindow, d = f.contentDocument; `+js+` })()`, nil, cdp.WithPollingTimeout(15*time.Second))); err != nil {
 			var page string
-			cdp.Run(bctx, cdp.Evaluate(`[...document.querySelectorAll('iframe')].map(f => { try { return f.contentDocument.documentElement.outerHTML } catch (e) { return String(e) } }).join('\n').slice(0, 3000)`, &page))
+			cdp.Run(bctx, cdp.Evaluate(`[...document.querySelectorAll('iframe')].map(f => { try { const d = f.contentDocument; return d.URL + ' ' + d.readyState + ' out:' + d.getElementById('out')?.textContent + ' ' + d.body.innerHTML.replace(/<script[^]*?<\/script>/g, '') } catch (e) { return String(e) } }).join('\n').slice(0, 3000)`, &page))
 			t.Fatalf("%s: %v\n%s", what, err, page)
 		}
 	}
