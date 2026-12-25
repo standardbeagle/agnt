@@ -35,7 +35,7 @@ type CrawlPlan struct {
 type CrawlProgress struct {
 	RunID         string
 	Running       bool
-	Kind          string // app, component, recheck, plan
+	Kind          string // app, component, recheck, plan; empty: a run the caller may only stop
 	Family, Name  string
 	Phase         string
 	PagesRead     int
@@ -248,7 +248,7 @@ var crawlTmpl = template.Must(template.New("crawl").Funcs(template.FuncMap{"plur
 <div class="cr-actions">{{template "stop" .}}<a class="cr-quiet" href="{{if .MatrixURL}}{{.MatrixURL}}{{else}}{{.LibraryURL}}{{end}}">{{if .MatrixURL}}Back to the map{{else}}Back to the library{{end}}</a></div>
 {{else if eq .Phase "running"}}
 {{with .Progress}}
-<div class="cr-run-head" role="status"><span class="cr-pill" data-status="running">{{if .Phase}}{{.Phase}}{{else}}starting{{end}}</span><span class="cr-elapsed cr-num">{{$.Elapsed}}</span></div>
+<div class="cr-run-head" role="status"><span class="cr-pill" data-status="running">{{if .Phase}}{{.Phase}}{{else}}starting{{end}}</span>{{if .Elapsed}}<span class="cr-elapsed cr-num">{{$.Elapsed}}</span>{{end}}</div>
 <div class="cr-progress-block">
 <div class="cr-progress-meta"><label for="states-done">States</label><span class="cr-progress-count cr-num">{{.StatesDone}} of {{.StatesPlanned}} states</span></div>
 <progress id="states-done" value="{{.StatesDone}}" max="{{if .StatesPlanned}}{{.StatesPlanned}}{{else}}1{{end}}">{{.StatesDone}} of {{.StatesPlanned}}</progress>

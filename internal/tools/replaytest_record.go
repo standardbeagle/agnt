@@ -3,6 +3,7 @@ package tools
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -180,6 +181,24 @@ func captureLeftOnNote(err error, started time.Time) string {
 		"(up to 32 KB each) to the proxy's local traffic log; nothing leaves this machine, and no scenario uses them unless you record again"
 }
 
+// saveKeepingPrevious saves a recording. One already saved under its name is
+// kept as the previous version first, as edit does, so a stop that recorded
+// little, such as after a daemon restart, loses nothing.
+func saveKeepingPrevious(store *replaytest.Store, sc *replaytest.Scenario) error {
+	if _, err := store.LoadScenario(sc.Name); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("the recording it would replace cannot be read and was left as it is; move %s.json away: %w", sc.Name, err)
+	}
+	return store.SaveKeepingPrevious(sc)
+}
+
+// saveStopped saves a stopped recording, never between the reads and writes of
+// an edit or undo.
+func (h *replaytestHandler) saveStopped(store *replaytest.Store, sc *replaytest.Scenario) error {
+	h.versions.Lock()
+	defer h.versions.Unlock()
+	return h.saveRecording(store, sc)
+}
+
 // handleStop closes the recording window: it pulls the full-fidelity proxy log
 // captured since record, assembles a scenario (interactions → steps, HTTP →
 // recordings with response bodies preserved), and persists it.
@@ -210,7 +229,7 @@ func (h *replaytestHandler) handleStop(in ReplaytestInput) (*mcp.CallToolResult,
 
 	store := replaytest.NewStore(sess.Directory)
 	if sess.pending != nil {
-		if err := h.saveRecording(store, sess.pending); err != nil {
+		if err := h.saveStopped(store, sess.pending); err != nil {
 			return fail[ReplaytestOutput]("failed to save scenario: " + err.Error())
 		}
 		sess.stopping = false
@@ -261,8 +280,11 @@ func (h *replaytestHandler) handleStop(in ReplaytestInput) (*mcp.CallToolResult,
 	if err := setReplayCapture(client, sess.ProxyID, time.Time{}); err != nil {
 		msg += ". " + captureLeftOnNote(err, sess.Start)
 	}
+	if _, err := store.LoadScenario(in.Name); err == nil {
+		msg += ". The recording it replaced is kept as " + in.Name + ".prev.json: `undo` restores it"
+	}
 	out := ReplaytestOutput{Message: msg, Success: true, Recorded: &st, Redacted: redacted}
-	if err := h.saveRecording(store, sc); err != nil {
+	if err := h.saveStopped(store, sc); err != nil {
 		sess.pending, sess.result = sc, out
 		return fail[ReplaytestOutput]("failed to save scenario; retry stop: " + err.Error())
 	}

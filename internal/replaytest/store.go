@@ -172,7 +172,29 @@ func (s *Store) SavePrevious(sc *Scenario) error {
 	return writeAtomic(path, data)
 }
 
-// LoadPrevious reads <name>.prev.json, the version the last edit replaced.
+// SaveKeepingPrevious saves sc and keeps the scenario it replaces, if any, as
+// <name>.prev.json. A failed write changes neither file.
+func (s *Store) SaveKeepingPrevious(sc *Scenario) error {
+	path, err := s.file(sc.Name, ".json")
+	if err != nil {
+		return err
+	}
+	prev, err := s.file(sc.Name, ".prev.json")
+	if err != nil {
+		return err
+	}
+	if err := s.mkdir(); err != nil {
+		return err
+	}
+	data, err := sc.MarshalJSON()
+	if err != nil {
+		return err
+	}
+	_, err = pathutil.ReplaceFileKeeping(path, prev, ".tmp-*", data, 0o600, pathutil.NoSync)
+	return err
+}
+
+// LoadPrevious reads <name>.prev.json, the version the last edit or stop replaced.
 func (s *Store) LoadPrevious(name string) (*Scenario, error) {
 	path, err := s.file(name, ".prev.json")
 	if err != nil {

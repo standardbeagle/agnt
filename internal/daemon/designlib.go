@@ -173,12 +173,17 @@ func (s *designCrawlState) end(errText string, result map[string]any) {
 }
 
 // view is the run as the crawl page follows it, nil when there is none for
-// a caller on this store.
+// a caller on this store. A run still going on the other store is shown only
+// as running, so the page that follows it keeps its Stop button when the
+// license ends.
 func (s *designCrawlState) view(free bool) *designlib.CrawlProgress {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.startedAt.IsZero() || s.free != free {
+	if s.startedAt.IsZero() || s.free != free && !s.running {
 		return nil
+	}
+	if s.free != free {
+		return &designlib.CrawlProgress{RunID: s.runID, Running: true, Phase: "running"}
 	}
 	return &designlib.CrawlProgress{RunID: s.runID, Running: s.running, Kind: s.kind, Family: s.family, Name: s.name, Phase: s.phase,
 		PagesRead: s.visited, PagesTotal: s.pagesTotal, StatesDone: s.statesDone, StatesPlanned: s.statesPlanned,
@@ -272,7 +277,7 @@ func (d *Daemon) mountDesignLibrary(server *proxy.ProxyServer) {
 			return run.id, nil
 		},
 		Stop: func() error {
-			d.stopDesignCrawl(path, !d.designLibAllowed())
+			d.stopDesignCrawl(path)
 			return nil
 		},
 		Status: func() *designlib.CrawlProgress { return d.designCrawl(path).view(!d.designLibAllowed()) },
@@ -342,10 +347,14 @@ func (d *Daemon) hubHandleDesignLib(ctx context.Context, conn *hubpkg.Connection
 	return newCommandRouter("DESIGNLIB").dispatch(ctx, conn, cmd, d.designLibActions())
 }
 
+// savedLibraryActions read the library and change nothing in it.
+var savedLibraryActions = map[string]bool{"SUMMARY": true, "EXPORT": true}
+
 func (d *Daemon) designLibActions() map[string]handlerFn {
 	type call = func(conn *hubpkg.Connection, project string, q designQuery) (any, error)
 	// free marks the actions a caller without the library may make; they
-	// work on the one-component store.
+	// work on the one-component store. Without a license the library itself can
+	// still be read when there is one (savedLibraryActions).
 	on := func(free bool, f call) handlerFn {
 		return noCtx(func(conn *hubpkg.Connection, cmd *hubproto.Command) error { return d.designLibCall(conn, cmd, free, f) })
 	}
@@ -374,7 +383,7 @@ func (d *Daemon) designLibActions() map[string]handlerFn {
 			return d.startDesignCrawl(conn, project, q)
 		}),
 		"STOP": on(true, func(_ *hubpkg.Connection, project string, q designQuery) (any, error) {
-			return d.stopDesignCrawl(project, !q.licensed), nil
+			return d.stopDesignCrawl(project), nil
 		}),
 		"STATES": on(true, func(_ *hubpkg.Connection, project string, query designQuery) (any, error) {
 			return designStates(query.store, query)
@@ -449,6 +458,18 @@ func exportPath(project, p string) (string, error) {
 	if r, err := filepath.Rel(root, dir); err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
 		return "", fmt.Errorf("path %q leaves the project through a link", p)
 	}
+	// Nor into a library's own directory, this project's or one inside it: an
+	// export never touches one. Compared as files, because names differ in case
+	// on some systems.
+	for at := dir; at != filepath.Dir(at); at = filepath.Dir(at) {
+		lib, err := os.Stat(designlib.Dir(filepath.Dir(filepath.Dir(at))))
+		if err != nil {
+			continue
+		}
+		if fi, err := os.Stat(at); err == nil && os.SameFile(fi, lib) {
+			return "", fmt.Errorf("path %q is inside the library's own directory", p)
+		}
+	}
 	if fi, err := os.Lstat(target); err == nil && fi.Mode()&os.ModeSymlink != 0 {
 		return "", fmt.Errorf("%s is a link; agnt does not write through links", p)
 	}
@@ -472,7 +493,17 @@ func (d *Daemon) designLibCall(conn *hubpkg.Connection, cmd *hubproto.Command, f
 	if err != nil {
 		return d.writeScopeErr(conn, err, "session_code")
 	}
-	q.store, q.licensed, err = d.designView(project)
+	if savedLibraryActions[strings.ToUpper(cmd.SubVerb)] {
+		// These read the library or nothing, never the one-component store. A
+		// library exists only because someone with a license crawled it: it
+		// stays readable, only filling it is Pro.
+		q.licensed = d.designLibAllowed()
+		if q.store, err = d.designStore(project); err == nil {
+			free = len(q.store.Pages()) > 0
+		}
+	} else {
+		q.store, q.licensed, err = d.designView(project)
+	}
 	if err != nil {
 		return conn.WriteErr(hubproto.ErrInternal, err.Error())
 	}
@@ -849,12 +880,14 @@ func (d *Daemon) beginDesignCrawl(project string, q designQuery) (*designRun, er
 	return run, nil
 }
 
-// stopDesignCrawl stops the project's running crawl when it writes the
-// caller's store.
-func (d *Daemon) stopDesignCrawl(project string, free bool) map[string]any {
+// stopDesignCrawl stops the project's running crawl, whichever store it
+// writes. A project runs one crawl at a time, so a crawl of the library that
+// was running when the license ended would otherwise block every free crawl and
+// answer "no crawl is running" to the stop those crawls ask for.
+func (d *Daemon) stopDesignCrawl(project string) map[string]any {
 	c := d.designCrawl(project)
 	c.mu.Lock()
-	running, cancel := c.running && c.free == free, c.cancel
+	running, cancel := c.running, c.cancel
 	c.mu.Unlock()
 	if !running {
 		return map[string]any{"stopped": false, "reason": "no crawl is running"}
@@ -891,7 +924,7 @@ func newCrawlBrowser(profile string, pins map[string]string) *chromedp.Automatio
 
 func stateGraphReason(graph *designlib.StateGraph) string {
 	if graph == nil {
-		return "no eligible states"
+		return designlib.NoEligibleStates
 	}
 	for _, e := range graph.Evidence {
 		if e.Measured() {

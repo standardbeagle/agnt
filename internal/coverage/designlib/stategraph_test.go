@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -837,4 +838,98 @@ func TestStates_PreviewScale2x(t *testing.T) {
 		_, err = PixelsDiffer(over, bytes.Clone(over), 0)
 		require.Error(t, err)
 	})
+}
+
+// publishedStore is a store on disk with a published graph and its screenshot.
+func publishedStore(t *testing.T, change func(*StateGraph)) (dir string, s *Store, g *StateGraph, shot string) {
+	t.Helper()
+	dir = t.TempDir()
+	s, err := Open(dir)
+	require.NoError(t, err)
+	key, err := s.PutStateShot(renderPNG(t, 7))
+	require.NoError(t, err)
+	g = NewStateGraph()
+	e := graphEvidence()
+	e.Shot = key
+	g.Add(e)
+	g.Report(e.Example.Family, g.Evidence, Finding{Kind: "no_match", Rule: ".btn:hover", Message: "hover", Contract: "test", Evidence: []int{0}})
+	if change != nil {
+		change(g)
+	}
+	require.NoError(t, s.SetStateGraph(g))
+	require.NoError(t, s.Save())
+	return dir, s, g, s.ShotPath(key)
+}
+
+func TestStates_EndCrawlKeepsAnEarlierGraph(t *testing.T) {
+	family := graphEvidence().Example.Family
+	done := Crawl{Stopped: "done", Start: []string{"/"}, StatesSkipped: NoEligibleStates}
+	for _, tc := range []struct {
+		name    string
+		start   string
+		noShots bool
+		end     Crawl
+		kept    bool
+	}{
+		{name: "stopped", start: "/", end: Crawl{Stopped: "canceled", StatesSkipped: "crawl interrupted"}, kept: true},
+		{name: "states off", start: "/", end: Crawl{Stopped: "done", StatesSkipped: "disabled"}, kept: true},
+		{name: "stopped, no screenshots", start: "/", noShots: true, end: Crawl{Stopped: "canceled", StatesSkipped: "crawl interrupted"}, kept: true},
+		{name: "nothing left to render", start: "/", end: done},
+		{name: "nothing on one page", start: "/a", end: Crawl{Stopped: "done", StatesSkipped: NoEligibleStates}, kept: true},
+		{name: "a page failed", start: "/", end: Crawl{Stopped: "done", Failed: 1, StatesSkipped: NoEligibleStates}, kept: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, s, g, shot := publishedStore(t, nil)
+			s.BeginCrawl([]string{tc.start}, tc.noShots)
+			s.EndCrawl(tc.end)
+			require.NoError(t, s.Save())
+			back, err := Open(dir)
+			require.NoError(t, err)
+			require.Equal(t, tc.kept, back.data.Crawl.StatesKept)
+			if !tc.kept {
+				require.Nil(t, back.StateGraph(), "findings of components that are gone")
+				require.NoFileExists(t, shot)
+				return
+			}
+			require.NotNil(t, back.StateGraph())
+			require.Equal(t, g.ID, back.StateGraph().ID)
+			require.Len(t, back.StateGraph().Findings[family], 1)
+			if tc.noShots {
+				require.Empty(t, back.StateGraph().Evidence[0].Shot)
+				require.NoFileExists(t, shot)
+				require.NotEmpty(t, g.Evidence[0].Shot, "a published graph is read-only")
+			} else {
+				require.FileExists(t, shot)
+			}
+			doc := string(DesignMD(back.Summary(), "Demo"))
+			require.Contains(t, doc, "States rendered "+g.RenderedAt.UTC().Format(time.RFC3339))
+			require.Contains(t, doc, statesFromOtherCrawls)
+		})
+	}
+}
+
+// An earlier graph that no longer fits does not fail the save, and is not said
+// to be there.
+func TestStates_AKeptGraphThatNoLongerFits(t *testing.T) {
+	for name, recheck := range map[string]bool{"crawled": false, "rechecked": true} {
+		t.Run(name, func(t *testing.T) {
+			dir, s, _, shot := publishedStore(t, nil)
+			if recheck {
+				// As a recheck leaves it, in memory only: the save under test is next.
+				c := *s.published
+				c.Recheck = &Recheck{}
+				s.published = &c
+			}
+			s.BeginCrawl([]string{"/"}, false)
+			s.EndCrawl(Crawl{Stopped: "canceled", StatesSkipped: "crawl interrupted", Notes: []string{strings.Repeat("x", MaxFileBytes-500)}})
+			require.NoError(t, s.Save())
+			back, err := Open(dir)
+			require.NoError(t, err)
+			require.Nil(t, back.StateGraph())
+			require.False(t, back.data.Crawl.StatesKept)
+			require.Contains(t, back.data.Crawl.StateMessage(), "state graph file budget")
+			require.NotContains(t, back.data.Crawl.StateMessage(), "earlier crawl")
+			require.NoFileExists(t, shot)
+		})
+	}
 }

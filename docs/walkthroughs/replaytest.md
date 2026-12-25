@@ -19,7 +19,7 @@ component handles an empty product array.
 ## Step by step
 
 > **Prerequisites**: Run from the project with `agnt run` or pass `directory`.
-> Actions other than `list` and `show` require Pro (`advanced_testing`).
+> Actions other than `stop`, `cancel`, `undo`, `list` and `show` require Pro (`advanced_testing`).
 
 ### 1. List available scenarios (free, no license)
 

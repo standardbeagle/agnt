@@ -88,6 +88,7 @@ func TestDesignLibrary_ProGateIsLive(t *testing.T) {
 	assert.Equal(t, http.StatusPaymentRequired, w.Code)
 	assert.Contains(t, w.Body.String(), "component_extract")
 	assert.Contains(t, w.Body.String(), designlib.FreeOption)
+	assert.Contains(t, w.Body.String(), `design_library {action: "summary"}`)
 	assert.Equal(t, http.StatusNotFound, serveLib(ps, designlib.ShotsPath+"0123abcd.png", "127.0.0.1:50000", host).Code,
 		"without the licence the library's screenshots are not served")
 }
@@ -225,6 +226,14 @@ func TestDesignLibrary_CrawlPageFollowsItsRun(t *testing.T) {
 	h.status = &designlib.CrawlProgress{RunID: "run1", Running: true, Kind: "component", Family: "abcdef12", Phase: "rendering states", StatesDone: 3, StatesPlanned: 64}
 	require.Contains(t, get("crawl=abcdef12&run=run1").Body.String(), "3 of 64")
 	require.Contains(t, get("crawl=abcdef12").Body.String(), "3 of 64", "a run started elsewhere shows too")
+
+	// The license ended while the crawl ran: only running and Stop are left.
+	own := h.status
+	h.status = &designlib.CrawlProgress{RunID: "run1", Running: true, Phase: "running"}
+	for _, q := range []string{"crawl=abcdef12", "crawl=abcdef12&run=run1"} {
+		require.Contains(t, get(q).Body.String(), `value="stop"`, q)
+	}
+	h.status = own
 
 	h.status.Running = false
 	w := get("crawl=abcdef12&run=run1")

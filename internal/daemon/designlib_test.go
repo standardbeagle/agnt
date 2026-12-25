@@ -1,7 +1,13 @@
 package daemon
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"image"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +19,8 @@ import (
 	"github.com/standardbeagle/agnt/internal/coverage/designlib"
 	"github.com/standardbeagle/agnt/internal/daemonclient"
 	"github.com/standardbeagle/agnt/internal/protocol"
+	"github.com/standardbeagle/agnt/internal/proxy"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -55,12 +63,14 @@ func TestDesignLib_GateAtTheDaemon(t *testing.T) {
 	var lib, site atomic.Bool
 	d, c := designDaemon(t, &lib, &site)
 	dir := normalizePath(t.TempDir())
-	seedLibrary(t, d, dir)
 	scope := protocol.DirectoryFilter{Directory: dir}
 
-	_, err := c.DesignLibrary("SUMMARY", scope, nil)
-	assert.ErrorContains(t, err, "component_extract")
+	for _, action := range []string{"SUMMARY", "EXPORT", "CLEAR"} {
+		_, err := c.DesignLibrary(action, scope, nil)
+		assert.ErrorContains(t, err, "component_extract", action)
+	}
 
+	seedLibrary(t, d, dir)
 	lib.Store(true)
 	r, err := c.DesignLibrary("SUMMARY", scope, map[string]interface{}{"section": "outliers"})
 	require.NoError(t, err)
@@ -80,8 +90,115 @@ func TestDesignLib_GateAtTheDaemon(t *testing.T) {
 	assert.ErrorContains(t, err, "no proxy is running", "with both licences the crawl gets as far as finding a proxy")
 
 	lib.Store(false)
+	for _, action := range []string{"CRAWL", "CLEAR"} {
+		_, err = c.DesignLibrary(action, scope, nil)
+		assert.ErrorContains(t, err, "component_extract", "%s after the licence is gone", action)
+	}
+}
+
+// When the licence is gone the library can be read and exported, and nothing a
+// caller without one does changes a byte of it on disk.
+func TestDesignLib_SavedLibraryOutlivesTheLicense(t *testing.T) {
+	var lib, site atomic.Bool
+	lib.Store(true)
+	site.Store(true)
+	d, c := designDaemon(t, &lib, &site)
+	dir := normalizePath(t.TempDir())
+	seedLibrary(t, d, dir)
+	paid, err := d.designStore(dir)
+	require.NoError(t, err)
+	require.NoError(t, paid.Save())
+	onDisk := func() map[string]string {
+		out := map[string]string{}
+		require.NoError(t, filepath.WalkDir(designlib.Dir(dir), func(path string, e os.DirEntry, err error) error {
+			if err != nil || e.IsDir() {
+				return err
+			}
+			b, err := os.ReadFile(path)
+			out[path] = string(b)
+			return err
+		}))
+		return out
+	}
+	before := onDisk()
+	require.NotEmpty(t, before)
+
+	lib.Store(false)
+	site.Store(false)
+	scope := protocol.DirectoryFilter{Directory: dir}
+	r, err := c.DesignLibrary("SUMMARY", scope, nil)
+	require.NoError(t, err)
+	assert.EqualValues(t, 3, r["pages"])
+	_, err = c.DesignLibrary("EXPORT", scope, nil)
+	require.NoError(t, err)
+	md, err := os.ReadFile(filepath.Join(dir, "DESIGN.md"))
+	require.NoError(t, err)
+	assert.Contains(t, string(md), "#2463eb")
+
+	_, err = c.DesignLibrary("EXPORT", scope, map[string]interface{}{"path": ".agnt/design-library/x.md", "overwrite": true})
+	assert.ErrorContains(t, err, "inside the library's own directory")
+	require.NoError(t, os.MkdirAll(designlib.Dir(filepath.Join(dir, "app")), 0o700))
+	_, err = c.DesignLibrary("EXPORT", scope, map[string]interface{}{"path": "app/.agnt/design-library/x.md"})
+	assert.ErrorContains(t, err, "inside the library's own directory", "a library of a project inside this one")
+	// A one-component store that cannot be opened is no reason to refuse it.
+	require.NoError(t, os.MkdirAll(filepath.Join(designlib.FreeDir(dir), "library.json"), 0o700))
 	_, err = c.DesignLibrary("SUMMARY", scope, nil)
-	assert.ErrorContains(t, err, "component_extract", "removing the licence closes the library at once")
+	require.NoError(t, err)
+	require.NoError(t, os.RemoveAll(designlib.FreeDir(dir)))
+
+	// Every request that would change the library is refused.
+	for _, action := range []string{"CRAWL", "CLEAR"} {
+		_, err = c.DesignLibrary(action, scope, nil)
+		assert.ErrorContains(t, err, "component_extract", action)
+	}
+	// A free crawl "replaces the component kept before": in its own store. Do
+	// to the store it is given everything a crawl does, and clear it too.
+	free, licensed, err := d.designView(dir)
+	require.NoError(t, err)
+	require.False(t, licensed)
+	require.NotSame(t, paid, free)
+	free.BeginCrawl([]string{"/"}, true)
+	obs := designlib.PageObs{V: 1, URL: "/", Title: "Free"}
+	require.NoError(t, obs.Validate())
+	free.Add(obs, time.Now())
+	free.EndCrawl(designlib.Crawl{Stopped: "done", Start: []string{"/"}})
+	require.NoError(t, free.Save())
+	require.NoError(t, free.Clear())
+
+	assert.Equal(t, before, onDisk())
+	assert.Len(t, paid.Pages(), 3)
+	reopened, err := designlib.Open(dir)
+	require.NoError(t, err)
+	assert.Len(t, reopened.Pages(), 3, "and it is whole for the next license")
+}
+
+// A crawl running when the license ends can still be stopped. It holds the
+// project's one crawl, so refusing would block the free crawls too.
+func TestDesignLib_StopReachesACrawlStartedWithALicense(t *testing.T) {
+	var lib, site atomic.Bool
+	d, c := designDaemon(t, &lib, &site)
+	dir := normalizePath(t.TempDir())
+	scope := protocol.DirectoryFilter{Directory: dir}
+	for _, free := range []bool{false, true} {
+		stopped := make(chan struct{})
+		run := d.designCrawl(dir)
+		run.mu.Lock()
+		run.running, run.free, run.startedAt = true, free, time.Now()
+		run.cancel = func() { close(stopped) }
+		run.mu.Unlock()
+		r, err := c.DesignLibrary("STOP", scope, nil)
+		require.NoError(t, err)
+		assert.Equal(t, true, r["stopped"])
+		select {
+		case <-stopped:
+		default:
+			t.Fatalf("free=%v: the crawl was not cancelled", free)
+		}
+		run.end("stopped", nil)
+	}
+	r, err := c.DesignLibrary("STOP", scope, nil)
+	require.NoError(t, err)
+	assert.Equal(t, false, r["stopped"])
 }
 
 func TestDesignLib_ExportWritesDesignMDAndKeepsAHandWrittenOne(t *testing.T) {
@@ -394,4 +511,95 @@ func TestStates_RecheckVerification(t *testing.T) {
 	v = verification(r, g)
 	require.Equal(t, 1, v["still_open"])
 	require.Equal(t, 1, v["inconclusive"])
+}
+
+// paidLibrary saves a real library with pages, a state graph with a finding and
+// its screenshot, as a crawl with a license leaves it.
+func paidLibrary(t *testing.T, d *Daemon, dir string) (*designlib.Store, *designlib.StateGraph, string) {
+	t.Helper()
+	seedLibrary(t, d, dir)
+	st, err := d.designStore(dir)
+	require.NoError(t, err)
+	var shot bytes.Buffer
+	require.NoError(t, png.Encode(&shot, image.NewNRGBA(image.Rect(0, 0, 3, 3))))
+	key, err := st.PutStateShot(shot.Bytes())
+	require.NoError(t, err)
+	g := designlib.NewStateGraph()
+	for _, a := range []designlib.Assignment{designlib.NewAssignment(), designlib.NewAssignment("self.keyboard-focus=on")} {
+		e := designlib.Evidence{Assignment: a, Key: a.LogicalKey(), Example: designlib.ExampleIdentity{Family: "abcdef12", BaseFP: "abcdef12", Route: "/", Selector: "#save"},
+			Env: designlib.Environment{ViewportW: 1280, Chrome: "Chrome/123"}, Render: "pure", Reachable: "unknown", Origin: "rendered",
+			Longhands: map[string]string{"color": "blue"}, PadRect: designlib.Rect{W: 40, H: 20}, Shot: key}
+		if len(a) > 0 {
+			e.Intent = "probe"
+		}
+		g.Add(e)
+	}
+	g.Report("abcdef12", g.Evidence, designlib.Finding{Kind: "no_visible_focus", Rule: ".btn:focus", Message: "focus", Contract: "focus", Source: "http://localhost/site.css", Line: 6, Evidence: []int{0, 1}})
+	require.NoError(t, st.SetStateGraph(g))
+	require.NoError(t, st.Save())
+	return st, g, st.ShotPath(key)
+}
+
+// Findings are paid work. However a crawl ends without new state results, the
+// ones before it stay, in memory and on disk, with their screenshots.
+func TestDesignLib_ACrawlWithoutResultsKeepsTheLastOnes(t *testing.T) {
+	// A page that never answers, so no crawl here can finish by itself.
+	hang := make(chan struct{})
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-hang:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(site.Close)
+	t.Cleanup(func() { close(hang) })
+
+	for name, end := range map[string]func(t *testing.T, d *Daemon, stop func() error){
+		"stopped": func(t *testing.T, d *Daemon, stop func() error) { require.NoError(t, stop()) },
+		"daemon shut down": func(t *testing.T, d *Daemon, _ func() error) {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			require.NoError(t, d.Stop(ctx))
+		},
+		"the browser could not start": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var lib, site2 atomic.Bool
+			lib.Store(true)
+			site2.Store(true)
+			d, c := designDaemon(t, &lib, &site2)
+			dir := normalizePath(t.TempDir())
+			st, graph, shot := paidLibrary(t, d, dir)
+			px, err := d.proxym.Create(t.Context(), proxy.ProxyConfig{ID: "px", Path: dir, TargetURL: site.URL})
+			require.NoError(t, err)
+			require.NotEmpty(t, px.URL())
+			if end == nil {
+				// No place for the browser's profile: the crawl fails before Chrome.
+				t.Setenv("TMPDIR", filepath.Join(dir, "missing"))
+				t.Setenv("TMP", filepath.Join(dir, "missing"))
+			}
+			scope := protocol.DirectoryFilter{Directory: dir}
+			_, err = c.DesignLibrary("CRAWL", scope, map[string]any{"states": true})
+			require.NoError(t, err)
+			lib.Store(false) // the license ends while it runs
+			if end != nil {
+				end(t, d, func() error { _, err := c.DesignLibrary("STOP", scope, nil); return err })
+			}
+			run := d.designCrawl(dir)
+			wait.Until(t, "the crawl to end", func() bool { run.mu.Lock(); defer run.mu.Unlock(); return !run.running }, wait.Within(time.Minute))
+
+			require.NotNil(t, st.StateGraph(), "the findings are gone")
+			require.Equal(t, graph.ID, st.StateGraph().ID)
+			require.True(t, st.Summary().Crawl.StatesKept)
+			require.Contains(t, st.Summary().Crawl.StateMessage(), "come from other crawls")
+			require.FileExists(t, shot)
+			reopened, err := designlib.Open(dir)
+			require.NoError(t, err)
+			require.NotNil(t, reopened.StateGraph(), "the findings are gone from disk")
+			require.Equal(t, graph.ID, reopened.StateGraph().ID)
+			require.Len(t, reopened.StateGraph().Findings["abcdef12"], 1)
+			require.FileExists(t, reopened.ShotPath(graph.Evidence[0].Shot))
+			require.Len(t, reopened.Pages(), 3)
+		})
+	}
 }

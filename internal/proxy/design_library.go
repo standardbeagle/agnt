@@ -153,7 +153,7 @@ func openDesignStore(w http.ResponseWriter, src *DesignLibraryHooks, free bool) 
 }
 
 func designLibProRefusal(w http.ResponseWriter) {
-	http.Error(w, "agnt design library: part of agnt Pro (component_extract). `agnt license status` shows what is installed. "+designlib.FreeOption, http.StatusPaymentRequired)
+	http.Error(w, "agnt design library: part of agnt Pro (component_extract). `agnt license status` shows what is installed. A library crawled before stays readable: design_library {action: \"summary\"} and {action: \"export\"}. "+designlib.FreeOption, http.StatusPaymentRequired)
 }
 
 func holdsFamily(st *designlib.Store, family string) bool {
@@ -218,7 +218,9 @@ func (ps *ProxyServer) serveDesignCrawlPage(w http.ResponseWriter, r *http.Reque
 		if status.Kind == "plan" && status.Succeeded() {
 			view.Progress, view.Plan = nil, status.Plan
 		}
-	case status != nil && status.Running && family != "" && status.Family == family:
+	case status != nil && status.Running && (family != "" && status.Family == family || status.Kind == ""):
+		// Without a kind it is a run of the other tier: it holds the
+		// project's one crawl, so every crawl page offers to stop it.
 		view.Progress = status
 	}
 	if view.Family != "" {

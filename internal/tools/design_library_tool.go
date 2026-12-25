@@ -65,6 +65,7 @@ Actions:
   recheck: After a CSS fix, pass one finding ID, a list or a family to repeat their checks and baselines. Read recheck.results for this run and open_findings_remaining for the selected families. Use states to page through the backlog.
   export:  Write DESIGN.md (google-labs-code format: YAML tokens + sections) from the library; refuses to replace a hand-written one unless overwrite is true.
   stop:    Stop a running crawl (what it read so far is kept)
+           A library already crawled stays readable without a license: summary and export.
   clear:   Forget the library
 
 Examples:
@@ -172,10 +173,15 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 		// Free: one component and its states, on a store of their own. The
 		// daemon makes the same choice on every call.
 		component := in.Action == "crawl" && (in.Family != "" || in.Selector != "")
+		var gated error // the refusal, if the daemon has no saved library to read
 		warning, err := lic.Check(license.CapComponentExtract)
 		if err != nil {
 			switch {
 			case in.Action == "status" || in.Action == "stop" || in.Action == "states" || in.Action == "recheck":
+			case in.Action == "summary" || in.Action == "export":
+				// A library made with a license stays readable. The daemon knows
+				// whether there is one, and refuses when there is not.
+				gated = err
 			case component && len(in.Start) == 1:
 			case component:
 				return errorResult(validationError("design_library", errors.New("without the design library a crawl reads one page: name it with exactly one start path"))), out, nil
@@ -216,6 +222,9 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 		}
 		client := dt.currentClient()
 		out.Result, err = client.DesignLibrary(strings.ToUpper(in.Action), dt.scopeFilter(nil), params)
+		if err != nil && gated != nil && strings.Contains(err.Error(), "the design library is part of agnt Pro") {
+			return errorResult(designLibraryGateMessage(license.CapComponentExtract, "The design library", gated) + " " + designlib.FreeOption), out, nil
+		}
 		if err != nil {
 			return formatDaemonError(err, "design_library "+in.Action), out, nil
 		}
