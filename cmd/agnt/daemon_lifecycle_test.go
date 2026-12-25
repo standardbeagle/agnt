@@ -55,7 +55,7 @@ func (f *fakeDaemon) lifecycle() daemonLifecycle {
 	f.clock = time.Unix(1_000_000, 0)
 	return daemonLifecycle{
 		shutdown: func(string) (bool, error) {
-			if !f.connectable {
+			if !f.running() {
 				return false, errors.New("socket not found")
 			}
 			f.shutdownSent = true
@@ -173,6 +173,50 @@ func TestDaemonStop_WaitsForTheOldProcess(t *testing.T) {
 	var out, errb bytes.Buffer
 	if code := f.lifecycle().stop("sock", &out, &errb); code == 0 {
 		t.Errorf("stop exit = 0 while the daemon's process still runs (stdout %q)", out.String())
+	}
+}
+
+// The old daemon's process has exited, and by the time stop or restart looks,
+// another client has started a new daemon on the socket. Both used to wait the
+// whole bound for the socket to go silent and then report the old daemon, which
+// was gone, as still running (models/races/daemon-replace-race.kdl).
+func TestDaemonStop_AnotherClientStartedANewDaemon(t *testing.T) {
+	f := &fakeDaemon{connectable: true, aliveFor: -1, processFor: time.Second}
+	var out, errb bytes.Buffer
+	if code := f.lifecycle().stop("sock", &out, &errb); code != 0 {
+		t.Fatalf("stop exit = %d, want 0: the old process exited (stderr %q)", code, errb.String())
+	}
+	if !strings.Contains(out.String(), "Daemon stopped") || !strings.Contains(out.String(), "new daemon") {
+		t.Errorf("stdout = %q, want it to say the daemon stopped and that a new one answers", out.String())
+	}
+}
+
+func TestDaemonRestart_AnotherClientStartedANewDaemon(t *testing.T) {
+	f := &fakeDaemon{connectable: true, aliveFor: -1, processFor: time.Second}
+	var out, errb bytes.Buffer
+	if code := f.lifecycle().restart("sock", &out, &errb); code != 0 {
+		t.Fatalf("restart exit = %d, want 0: the old process exited (stderr %q)", code, errb.String())
+	}
+	if f.startCalls != 1 || f.processAtStart {
+		t.Errorf("startCalls = %d, old process alive at start = %v; want one start after the old process exited",
+			f.startCalls, f.processAtStart)
+	}
+}
+
+// Someone else's stop is under way: the socket is already silent and the process
+// is still stopping its work. A restart found nothing to stop and started at
+// once, and the start killed the old daemon mid-stop.
+func TestDaemonRestart_WaitsForADaemonSomeoneElseIsStopping(t *testing.T) {
+	f := &fakeDaemon{connectable: true, processFor: 3 * time.Second}
+	l := f.lifecycle()
+	f.shutdownSent, f.shutdownAt = true, f.clock
+	var out, errb bytes.Buffer
+	if code := l.restart("sock", &out, &errb); code != 0 {
+		t.Fatalf("restart exit = %d, want 0 (stderr %q)", code, errb.String())
+	}
+	if f.startCalls != 1 || f.processAtStart {
+		t.Errorf("startCalls = %d, old process alive at start = %v; want one start after the old process exited",
+			f.startCalls, f.processAtStart)
 	}
 }
 

@@ -1,0 +1,193 @@
+#!/usr/bin/env node
+// The redesign-component demo's scripted AI session, installed as `claude` on
+// the take's PATH and started by the real `agnt run claude` (a canned stand-in,
+// not a model). agnt types each browser message into its terminal; it logs
+// every message verbatim to $DE_AI_LOG for the take to check and show. For the
+// one message this demo sends, a redesign request, it makes the edits a coding
+// assistant would make, all of them read from the message:
+//
+//   - s4 | "#moth-parade > h3" classes ["gig-band"] | moved s1[1] → s1[2],
+//     base font-size (computed at capture: "15px") → "46px" (captured from ...)
+//
+//   styles    each "base <property> ... → <new>" goes into the rule for that
+//             element's class in styles.css;
+//   order     the "moved" indexes reorder the blocks of the one card template
+//             in gig-card.js.
+//
+// Then it reloads the page and replies with a toast, through the proxy: PROXY
+// EXEC and PROXY TOAST on the agnt daemon socket, what the MCP proxy tool
+// sends. $DE_RELOAD_GATE is a file the take writes to when each may happen, so
+// the edits are on screen before the page changes.
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+
+// `agnt run claude` asks `claude mcp get <name>`; answer yes, so agnt adds
+// nothing to this stand-in's argv.
+if (process.argv[2] === 'mcp') process.exit(0);
+
+const CSS = path.join(process.cwd(), 'styles.css');
+const c = {dim: '\x1b[2m', b: '\x1b[1m', cy: '\x1b[36m', y: '\x1b[33m', g: '\x1b[32m', o: '\x1b[0m'};
+const out = (s) => process.stdout.write(s.replace(/\n/g, '\r\n'));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const log = (o) => fs.appendFileSync(process.env.DE_AI_LOG, JSON.stringify({at: Date.now(), ...o}) + '\n');
+
+// The screen: a transcript, a status line, and an input box between two rules,
+// the frame agnt reads to see whether a typed message was submitted.
+const cols = () => process.stdout.columns || 100;
+let status = '', input = '', drawn = false;
+const footer = () => {
+  const rule = c.dim + '─'.repeat(cols()) + c.o;
+  return `${status}\n${rule}\n${c.dim}>${c.o} ${input.replace(/\s+/g, ' ').slice(-(cols() - 4))}\n${rule}`;
+};
+const paint = (text) => {
+  out((drawn ? '\r\x1b[3A\x1b[J' : '') + (text === undefined ? '' : text + '\n') + footer());
+  drawn = true;
+};
+const spin = async (what, ms) => {
+  const until = Date.now() + ms, g = '✻✽✶✢';
+  for (let i = 0; Date.now() < until; i++) { status = `${c.cy}${g[i % 4]}${c.o} ${what}…`; paint(); await sleep(120); }
+  status = '';
+  paint();
+};
+
+// Set props inside `key { … }` in styles.css; returns [{prop, from, to}].
+function editRule(key, props) {
+  const src = fs.readFileSync(CSS, 'utf8');
+  const esc = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`(^|\\n)(${esc})\\s*\\{([^}]*)\\}`);
+  const m = re.exec(src);
+  if (!m) throw new Error(`no rule for ${key} in styles.css`);
+  let body = m[3];
+  const changes = [];
+  for (const [prop, val] of Object.entries(props)) {
+    const pr = new RegExp(`(\\n\\s*)${prop}\\s*:\\s*([^;]+);`);
+    const pm = pr.exec(body);
+    if (pm) {
+      changes.push({prop, from: pm[2].trim(), to: val});
+      body = body.replace(pr, `$1${prop}: ${val};`);
+    } else {
+      changes.push({prop, from: null, to: val});
+      body = body.replace(/\s*$/, `\n  ${prop}: ${val};\n`);
+    }
+  }
+  fs.writeFileSync(CSS, src.slice(0, m.index) + `${m[1]}${m[2]} {${body}}` + src.slice(m.index + m[0].length));
+  return changes;
+}
+
+// What to change, from the message agnt typed in: one entry per "- sN | ..." line.
+const Q = '"((?:[^"\\\\]|\\\\.)*)"';
+function plan(msg) {
+  if (!/^from agnt browser: Redesign /.test(msg)) return null;
+  const items = [];
+  for (const line of msg.split('\n').filter((l) => /^- s\d+ \| /.test(l))) {
+    const cls = /classes \["([\w-]+)"/.exec(line);
+    if (!cls) throw new Error('no class on: ' + line);
+    const moved = /moved s1\[(\d+)\] → s1\[(\d+)\]/.exec(line);
+    const props = {};
+    const edit = new RegExp(`base ([a-z-]+) (?:\\(computed at capture: ${Q}\\)|${Q})(?: \\(page declares [^→]*\\))? → ${Q}`, 'g');
+    for (const m of line.matchAll(edit)) props[m[1]] = m[4];
+    items.push({cls: cls[1], from: moved && Number(moved[1]), to: moved && Number(moved[2]), props});
+  }
+  return items.length ? items : null;
+}
+
+// Put the blocks of the card template in their new order: the direct children
+// of <article> in gig-card.js, four spaces in, each known by its class.
+function reorder(items) {
+  const file = path.join(process.cwd(), 'gig-card.js'), src = fs.readFileSync(file, 'utf8');
+  const m = /(<article[^\n]*\n)([\s\S]*?)(\n  <\/article>)/.exec(src);
+  const blocks = m[2].split(/\n(?= {4}<(?!\/))/);
+  const cls = (b) => /class="([\w-]+)"/.exec(b)[1];
+  const next = [];
+  blocks.forEach((b, i) => {
+    const it = items.find((x) => x.cls === cls(b) && x.to !== null);
+    if (it && it.from !== i) throw new Error(`${it.cls} is block ${i} in gig-card.js, the message says ${it.from}`);
+    next[it ? it.to : i] = b;
+  });
+  if (next.length !== blocks.length || next.includes(undefined)) throw new Error('the moves do not fit gig-card.js');
+  fs.writeFileSync(file, src.replace(m[0], () => m[1] + next.join('\n') + m[3]));
+  return {before: blocks.map(cls), after: next.map(cls)};
+}
+
+// PROXY <verb> <id> with JS as the data payload, over the daemon socket.
+const proxySend = (verb, id, body) => new Promise((resolve, reject) => {
+  const sock = process.env.AGNT_SOCKET || `/tmp/devtool-mcp-${process.getuid()}/devtool-mcp.sock`;
+  const conn = net.createConnection(sock);
+  const b64 = Buffer.from(body).toString('base64');
+  let buf = '';
+  const timer = setTimeout(() => { conn.destroy(); reject(new Error(`PROXY ${verb} timed out`)); }, 10000);
+  conn.on('connect', () => conn.write(`PROXY ${verb} ${id} -- ${b64.length}\n${b64};;\n`));
+  conn.on('data', (d) => {
+    buf += d;
+    if (!buf.includes(';;')) return;
+    clearTimeout(timer); conn.end();
+    const r = buf.split(';;')[0].trim();
+    if (r.startsWith('ERR')) reject(new Error(r)); else resolve(r);
+  });
+  conn.on('error', (e) => { clearTimeout(timer); reject(e); });
+});
+
+// Wait until the take lets this step happen, so it can be filmed.
+async function gate(step) {
+  const t0 = Date.now(), file = process.env.DE_RELOAD_GATE;
+  while (!fs.existsSync(file) || !fs.readFileSync(file, 'utf8').includes(step)) {
+    if (Date.now() - t0 > 60000) throw new Error(`the take never asked for: ${step}`);
+    await spin('Checking the page', 200);
+  }
+}
+
+let chain = Promise.resolve();
+async function handle(msg, rx) {
+  log({msg, rx});
+  const first = msg.split('\n').find((l) => l.trim()) || '';
+  paint(`${c.y}> ${first.slice(0, cols() - 4)}${c.o}`);
+  await spin('Reading', 700);
+  try {
+    const items = plan(msg);
+    if (!items) { log({skipped: first.slice(0, 120)}); return; }
+    if (items.some((x) => x.to !== null)) {
+      await spin('Editing gig-card.js', 700);
+      const order = reorder(items);
+      log({edited: 'gig-card.js', ...order});
+      paint(`${c.g}●${c.o} Edit gig-card.js\n${c.dim}  ${order.after.join(', ')}${c.o}`);
+    }
+    for (const x of items.filter((i) => Object.keys(i.props).length)) {
+      await spin('Editing styles.css', 400);
+      const changes = editRule('.' + x.cls, x.props);
+      log({edited: 'styles.css', rule: '.' + x.cls, changes});
+      paint(`${c.g}●${c.o} Edit styles.css ${c.dim}.${x.cls}${c.o}\n` + changes.map((ch) => `${c.dim}  ${ch.prop}: ${ch.from} → ${ch.to}${c.o}`).join('\n'));
+    }
+    log({done: true});
+    const proxy = /^proxy:\s*(\S+)/m.exec(msg);
+    if (!proxy) throw new Error('the message names no proxy');
+    await gate('reload');
+    await proxySend('EXEC', proxy[1], 'setTimeout(function(){location.reload()},30); "reloading"');
+    log({reloaded: proxy[1]});
+    paint(`${c.g}●${c.o} proxy exec ${c.dim}location.reload()${c.o}`);
+    await gate('reply');
+    const reply = 'Every gig card now uses your design.';
+    await proxySend('TOAST', proxy[1], JSON.stringify({type: 'success', title: 'Done', message: reply, duration: 3000}));
+    log({replied: reply});
+    paint(`${c.g}●${c.o} proxy toast ${c.dim}${reply}${c.o}`);
+  } catch (e) {
+    log({error: String(e.message || e)});
+  }
+}
+
+paint(`${c.cy}●${c.o} ${c.b}Claude${c.o}  ready in ${path.basename(process.cwd())}`);
+log({started: true});
+process.stdin.setRawMode?.(true);
+process.stdin.setEncoding('utf8');
+let buf = '';
+process.stdin.on('data', (d) => {
+  for (const ch of d) {
+    if (ch === '\x03') { out('\n'); process.stdin.setRawMode?.(false); process.exit(0); }
+    if (ch === '\r') {
+      const m = buf.trim(), rx = Date.now();
+      buf = ''; input = ''; paint();
+      if (m) chain = chain.then(() => handle(m, rx)).catch((e) => log({error: String(e)}));
+    } else buf += ch;
+  }
+  input = buf; paint();
+});

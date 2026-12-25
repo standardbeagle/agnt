@@ -507,6 +507,8 @@ why. Your AI gets the same explanation with the edit.
 
 ## Watch it
 
+- [Design one card. Change them all.](../demos/redesign-component.md):
+  Redesign, from one card to all six
 - [Direct edit](../demos/direct-edit.md): the style editor and resize handles,
   with the change written into the source.
 - [Drag to resize](../demos/drag-resize.md) and

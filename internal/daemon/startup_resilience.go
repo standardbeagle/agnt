@@ -421,15 +421,16 @@ func (d *Daemon) preflightPortCleanup(ctx context.Context, projectPath, processI
 	if len(killedPIDs) > 0 {
 		debug.Info("daemon", "Pre-flight cleanup: killed %d process(es) on port %d: %v", len(killedPIDs), port, killedPIDs)
 		// Poll until the port is actually free (up to 5 seconds)
-		d.waitForPortFree(port, 5*time.Second)
+		d.waitForPortFree(ctx, port, 5*time.Second)
 	}
 
 	return killedPIDs, nil
 }
 
-// waitForPortFree polls until the given port is free or timeout expires.
+// waitForPortFree polls until the given port is free, timeout expires or ctx
+// ends.
 // Checks both IPv4 and IPv6 loopback since the process may bind on either.
-func (d *Daemon) waitForPortFree(port int, timeout time.Duration) {
+func (d *Daemon) waitForPortFree(ctx context.Context, port int, timeout time.Duration) {
 	deadline := time.Now().Add(timeout)
 	addrs := []string{
 		fmt.Sprintf("127.0.0.1:%d", port),
@@ -449,7 +450,11 @@ func (d *Daemon) waitForPortFree(port int, timeout time.Duration) {
 			debug.Log("daemon", "Port %d is free", port)
 			return
 		}
-		time.Sleep(200 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(200 * time.Millisecond):
+		}
 	}
 	debug.Warn("daemon", "Port %d still in use after %v", port, timeout)
 	d.daemonStartupLogPort("warning", "port_cleanup_timeout",
@@ -648,11 +653,22 @@ func (d *Daemon) startScriptWithRetry(
 			// No process found — port may be in TIME_WAIT or held by the kernel.
 			// Wait for it to free naturally before retrying.
 			debug.Log("daemon", "Port %d in use but no process found — waiting for release", portToClean)
-			d.waitForPortFree(portToClean, 10*time.Second)
+			d.waitForPortFree(ctx, portToClean, 10*time.Second)
 		}
 		debug.Info("daemon", "Killed %d process(es) on port %d, retrying startup", len(killedPIDs), portToClean)
 		d.recordStartupEntry(processID, "", "info", "eaddrinuse_killed",
 			fmt.Sprintf("killed %d process(es) on port %d for EADDRINUSE recovery", len(killedPIDs), portToClean), portToClean)
+	}
+
+	// The cleanup above can take seconds. A launch cancelled meanwhile must not
+	// start a process: whoever cancelled it may have stopped waiting for one.
+	if err := ctx.Err(); err != nil {
+		return nil, &StartupError{
+			ProcessID: processID,
+			Port:      portToClean,
+			ErrorType: "retry_failed",
+			Message:   fmt.Sprintf("retry after EADDRINUSE cancelled: %v", err),
+		}
 	}
 
 	// Retry: Start the process again, with the same output callback as the

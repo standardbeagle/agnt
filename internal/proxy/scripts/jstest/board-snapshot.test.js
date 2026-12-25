@@ -38,6 +38,19 @@ function sizes(element, width = 'auto', height = 'auto', insets = {}) {
   element.computedStyleMap = vi.fn(() => ({get:key => values[key]}));
 }
 
+it('keeps a unitless line-height, so larger text gets a taller line', async () => {
+  const {capture, card} = boot('<h2>Title</h2><p>Body</p><p>Fixed</p>',
+    'article {font-size:15px;line-height:21px} h2 {line-height:16.5px}');
+  const line = (el, value, unit) => sizes(el, 'auto', 'auto', {'line-height':{value, unit}});
+  line(card, 1.4, 'number');
+  line(card.children[0], 1.1, 'number');
+  line(card.children[1], 1.4, 'number');
+  line(card.children[2], 21, 'px');
+  const {root} = await capture();
+  expect(root.style.lineHeight).toBe('1.4');
+  expect(root.children.map(n => n.style.lineHeight)).toEqual(['1.1', undefined, '21px']);
+});
+
 it('lets text and padding grow without inventing size edits', async () => {
   const {B, capture, card} = boot('<h2>Title</h2><p>Body</p>',
     'article {width:280px;height:110px;padding:15px} h2,p {width:280px;height:24px} p {box-sizing:border-box}');

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -59,6 +60,59 @@ func ResolveRealBinary(cmd string, env []string) string {
 		}
 	}
 	return ""
+}
+
+// DropFromProcessPATH removes every shim bin dir from this process's PATH. The
+// daemon needs it: started from a managed shell it inherits that shell's PATH,
+// and each command it then launched would find its own shim, which asks the
+// daemon to launch the command again.
+func DropFromProcessPATH() error {
+	path, changed := withoutShimDirs(os.Getenv("PATH"))
+	if !changed {
+		return nil
+	}
+	if path == "" { // an empty PATH means the current directory to many programs
+		return os.Unsetenv("PATH")
+	}
+	return os.Setenv("PATH", path)
+}
+
+// DropFromEnv is DropFromProcessPATH for the environment of a command the
+// daemon launches. A client sends its own environment along, and in a managed
+// shell that PATH has the shims first: the command would be found on the
+// daemon's PATH, but what it starts itself would hit them. A PATH that held
+// nothing else is left out, so that an earlier one in env applies.
+func DropFromEnv(env []string) []string {
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		if pathEnvIndex([]string{kv}) == 0 {
+			name, value, _ := strings.Cut(kv, "=")
+			if path, changed := withoutShimDirs(value); changed {
+				if path == "" {
+					continue
+				}
+				kv = name + "=" + path
+			}
+		}
+		out = append(out, kv)
+	}
+	return out
+}
+
+// withoutShimDirs returns path without its shim bin dirs, and whether it had any.
+func withoutShimDirs(path string) (string, bool) {
+	dirs := filepath.SplitList(path)
+	kept := slices.DeleteFunc(slices.Clone(dirs), isShimDir)
+	if len(kept) == len(dirs) {
+		return path, false
+	}
+	sep := string(os.PathListSeparator)
+	for i, dir := range kept {
+		if strings.Contains(dir, sep) { // SplitList took its quotes (Windows)
+			kept[i] = `"` + dir + `"`
+		}
+	}
+	return strings.Join(kept, sep), true
 }
 
 // isShimDir reports whether dir is an agnt shim bin dir (…/.agnt/bin).

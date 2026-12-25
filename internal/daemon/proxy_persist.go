@@ -12,6 +12,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/debug"
 	"github.com/standardbeagle/agnt/internal/incident"
 	"github.com/standardbeagle/agnt/internal/protocol"
+	"github.com/standardbeagle/agnt/internal/seams"
 )
 
 // A proxy outlives the daemon that runs it. models/tla/DaemonProtocol.tla
@@ -132,22 +133,44 @@ func (d *Daemon) reapUnclaimed(restored map[string]string) {
 	ctx, cancel := context.WithTimeout(d.ctx, 10*time.Second)
 	defer cancel()
 	for id, projectPath := range restored {
-		p, err := d.proxym.Get(id)
-		if err != nil || p == nil {
-			continue
-		}
-		if len(d.projectSessions(projectPath)) > 0 {
-			continue
-		}
-		if err := d.proxym.Stop(ctx, id); err != nil {
-			debug.Log("daemon", "reap of unclaimed proxy %s: %v", id, err)
-		}
-		d.retireIncidentProxyOwner(id)
-		d.retireExplicitProxyEntry(projectPath, id)
-		d.unpersistProxy(id)
-		d.startupLog(projectPath).Warn(stripProcessPrefix(id), "proxy_reaped",
-			fmt.Sprintf("proxy %s was restored after a daemon restart, but no session of its project came back within %s, so it was stopped", id, d.restoreClaimGrace()))
+		d.reapIfUnclaimed(ctx, id, projectPath)
 	}
+}
+
+// reapIfUnclaimed holds the project's gate from its look at the sessions to
+// the end of the stop. SESSION REGISTER takes the gate to add a session, so a
+// session either is seen here and keeps the proxy, or registers after the
+// proxy is gone and its autostart starts what the config declares. Without the gate a session
+// that came back between the two lost the proxy it had just claimed. See
+// models/races/proxy-reap-race.kdl.
+func (d *Daemon) reapIfUnclaimed(ctx context.Context, id, projectPath string) {
+	if seams.Enabled {
+		seams.At("proxy.reap.begin")
+	}
+	unlockProject := d.projectLifecycle.lock(normalizePath(projectPath))
+	defer unlockProject()
+	if seams.Enabled {
+		seams.At("proxy.reap.locked")
+	}
+	// Exact: Get also matches a part of an id, so for a proxy already gone it
+	// could find, and stop, another project's.
+	if _, ok := d.exactProxy(id); !ok {
+		return
+	}
+	if len(d.projectSessions(projectPath)) > 0 {
+		return
+	}
+	if seams.Enabled {
+		seams.At("proxy.reap.decided")
+	}
+	if err := d.proxym.Stop(ctx, id); err != nil {
+		debug.Log("daemon", "reap of unclaimed proxy %s: %v", id, err)
+	}
+	d.retireIncidentProxyOwner(id)
+	d.retireExplicitProxyEntry(projectPath, id)
+	d.unpersistProxy(id)
+	d.startupLog(projectPath).Warn(stripProcessPrefix(id), "proxy_reaped",
+		fmt.Sprintf("proxy %s was restored after a daemon restart, but no session of its project came back within %s, so it was stopped", id, d.restoreClaimGrace()))
 }
 
 // tellProxyStopped tells the project's other sessions that a proxy they may
