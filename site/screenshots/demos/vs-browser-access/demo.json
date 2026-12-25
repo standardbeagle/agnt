@@ -1,0 +1,147 @@
+{
+  "name": "vs-browser-access",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
+  },
+  "env": {
+    "PROXY_ID": "demo-vs-browser-access",
+    "PROXY_PORT": 18702,
+    "UPSTREAM_PORT": 8702
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8702/",
+    "proxy": {
+      "id": "demo-vs-browser-access",
+      "target": "http://127.0.0.1:8702",
+      "port": 18702
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "film",
+      "type": "browser",
+      "script": "./segments/film.mjs",
+      "agentSession": true,
+      "endAt": "mark:tagline+0.08"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · open source",
+      "title": "More than dev tools.",
+      "sub": "The others hand your AI a browser. agnt tells it what's wrong.",
+      "chip": "Same page · measured",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "c0",
+        "text": "Your AI says this dashboard's done. Then you click Incidents, <#0.2#> and the panel opens in the middle of the page."
+      },
+      {
+        "id": "c1",
+        "text": "Could your AI have caught that? Depends how it gets to the browser. Same broken page, four usual suspects."
+      },
+      {
+        "id": "c2",
+        "text": "First, a Playwright script. Click Incidents. Is the panel visible? <#0.2#> Passed. And, well, it is visible. Just not where anyone wants it."
+      },
+      {
+        "id": "c3",
+        "text": "Next, a page snapshot. It's how Playwright's own MCP server reads the page. The panel's in there. Where it opened <#0.2#> isn't."
+      },
+      {
+        "id": "c4",
+        "text": "Dev tools, then. No errors. Every request, fine. Officially, there's nothing wrong with this page.",
+        "minimax": {
+          "emotion": "calm"
+        }
+      },
+      {
+        "id": "c5",
+        "text": "Computer use and Chrome extensions can take a screenshot, and that does show it. But a picture can't tell you why."
+      },
+      {
+        "id": "c6",
+        "text": "To be fair, a clever AI can dig the answer out of any of these. <#0.2#> If it knows what to ask.",
+        "minimax": {
+          "emotion": "calm"
+        }
+      },
+      {
+        "id": "c7",
+        "text": "agnt already knows what to ask. It wraps your AI coding tools, and gives them an augmented view of the browser. One call, and every layout problem comes back with its cause. For the panel, it's a CSS transform on the main area.",
+        "minimax": {
+          "emotion": "happy"
+        }
+      },
+      {
+        "id": "c8",
+        "text": "Claude fixes the source, and agnt checks again. Zero problems. And the panel opens where it belongs.",
+        "minimax": {
+          "emotion": "happy"
+        }
+      },
+      {
+        "id": "c9",
+        "text": "And that's just one check. agnt also reads your build output, sends errors to your AI as they happen, and can break your network on request, so you see what your page does when things go wrong."
+      },
+      {
+        "id": "c9b",
+        "text": "And it isn't only for finding problems. When you want something to look different, you can pick one of these tiles, choose Redesign, and change it right there on the page."
+      },
+      {
+        "id": "c9c",
+        "text": "Send it over, Claude updates the source, <#0.2#> and all four tiles match the one you designed.",
+        "minimax": {
+          "emotion": "happy"
+        }
+      },
+      {
+        "id": "c10",
+        "text": "So keep Playwright for your test suite, and keep computer use for your native apps. They're great at that. But for the app you're building right now, <#0.2#> you want more than dev tools."
+      },
+      {
+        "id": "c11a",
+        "text": "agnt. <#0.15#> Give your AI"
+      },
+      {
+        "id": "c11",
+        "at": "card-outro+0.05",
+        "text": "eyes.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
+}

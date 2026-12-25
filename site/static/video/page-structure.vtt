@@ -1,110 +1,131 @@
 WEBVTT
 
-00:00:00.001 --> 00:00:01.862
+00:00:00.001 --> 00:00:01.686
 Your AI coding assistant built
 
-00:00:01.862 --> 00:00:03.785
+00:00:01.686 --> 00:00:03.427
 this port operations dashboard.
 
-00:00:03.785 --> 00:00:05.211
+00:00:03.427 --> 00:00:04.719
 Open the Region filter,
 
-00:00:05.211 --> 00:00:07.134
+00:00:04.969 --> 00:00:07.238
 and its last option disappears.
 
-00:00:07.663 --> 00:00:10.027
-The menu should sit on top of everything.
+00:00:07.768 --> 00:00:08.972
+The menu should sit
 
-00:00:10.027 --> 00:00:11.756
+00:00:08.972 --> 00:00:10.304
+on top of everything.
+
+00:00:10.304 --> 00:00:12.206
 Instead, the card below covers
 
-00:00:11.756 --> 00:00:13.716
+00:00:12.206 --> 00:00:14.361
 it, so East yard can't be clicked.
 
-00:00:14.249 --> 00:00:16.308
-agnt wraps your AI coding tools and gives
+00:00:14.361 --> 00:00:16.643
+And no, a bigger z-index won't help.
 
-00:00:16.308 --> 00:00:17.965
-them a live view of your browser.
+00:00:17.199 --> 00:00:18.738
+agnt wraps your AI coding tools
 
-00:00:17.965 --> 00:00:19.472
-Its Page structure view breaks
+00:00:18.738 --> 00:00:20.326
+and gives them an augmented view
 
-00:00:19.472 --> 00:00:21.180
-the page into the boxes it's built
+00:00:20.326 --> 00:00:22.262
+of the browser. Its Page structure view
 
-00:00:21.180 --> 00:00:22.636
-from, and lists the problems.
+00:00:22.262 --> 00:00:24.000
+breaks the page into the boxes it's
 
-00:00:23.752 --> 00:00:26.359
-Show on page draws those boxes on the live page,
+00:00:24.000 --> 00:00:25.737
+built from, and lists the problems.
 
-00:00:26.359 --> 00:00:28.911
-colour-coded, each with what it starts and why.
+00:00:26.834 --> 00:00:28.518
+Show on page draws those boxes
 
-00:00:30.206 --> 00:00:31.972
+00:00:28.518 --> 00:00:30.257
+on the live page, colour-coded,
+
+00:00:30.257 --> 00:00:32.109
+each with what it starts and why.
+
+00:00:33.387 --> 00:00:35.056
 A stacking context is a layer
 
-00:00:31.972 --> 00:00:33.920
+00:00:35.056 --> 00:00:36.898
 the browser paints as one piece.
 
-00:00:33.920 --> 00:00:35.930
+00:00:36.898 --> 00:00:38.798
 This card is dimmed with opacity,
 
-00:00:35.930 --> 00:00:38.121
+00:00:38.798 --> 00:00:40.870
 and that makes it one. So the menu's
 
-00:00:38.121 --> 00:00:40.740
-z-index of 100 only counts inside the card,
+00:00:40.870 --> 00:00:41.964
+z-index of 100 only
 
-00:00:40.740 --> 00:00:42.749
+00:00:41.964 --> 00:00:43.287
+counts inside the card,
+
+00:00:43.287 --> 00:00:45.187
 and the next card paints over it.
 
-00:00:43.826 --> 00:00:46.159
-It found a second problem. A containing block
+00:00:46.251 --> 00:00:47.622
+It found a second problem.
 
-00:00:46.159 --> 00:00:48.441
-is the box an element is positioned against.
+00:00:47.622 --> 00:00:49.152
+A containing block is the box
 
-00:00:48.441 --> 00:00:50.463
-The Saved toast is meant for the corner
+00:00:49.152 --> 00:00:50.892
+an element is positioned against.
 
-00:00:50.463 --> 00:00:52.641
-of the screen, but the sidebar's transform
+00:00:50.892 --> 00:00:52.158
+The Saved toast is meant
 
-00:00:52.641 --> 00:00:54.663
-makes the sidebar its containing block.
+00:00:52.158 --> 00:00:53.688
+for the corner of the screen,
 
-00:00:55.203 --> 00:00:57.520
+00:00:53.688 --> 00:00:55.428
+but the sidebar's transform makes
+
+00:00:55.428 --> 00:00:57.169
+the sidebar its containing block.
+
+00:00:57.738 --> 00:01:00.273
 Send to AI attaches the whole outline,
 
-00:00:57.520 --> 00:00:58.800
+00:01:00.273 --> 00:01:01.674
 every cause included.
 
-00:00:58.800 --> 00:01:00.629
+00:01:01.674 --> 00:01:03.675
 Say what you saw, and send it.
 
-00:01:01.170 --> 00:01:02.480
+00:01:04.209 --> 00:01:05.594
 Claude reads it, dims just
 
-00:01:02.480 --> 00:01:04.295
+00:01:05.594 --> 00:01:07.512
 the chart instead of the whole card,
 
-00:01:04.295 --> 00:01:06.260
+00:01:07.512 --> 00:01:09.589
 and moves the toast out of the sidebar.
 
-00:01:09.577 --> 00:01:12.438
-Now the menu opens on top, with no problems left,
+00:01:12.930 --> 00:01:14.336
+Now the menu opens on top,
 
-00:01:12.438 --> 00:01:14.365
+00:01:14.336 --> 00:01:15.526
+with no problems left,
+
+00:01:15.526 --> 00:01:17.311
 and the toast sits in the corner.
 
-00:01:14.896 --> 00:01:15.609
+00:01:17.852 --> 00:01:18.565
 agnt.
 
-00:01:15.859 --> 00:01:17.686
+00:01:18.815 --> 00:01:20.746
 Your AI sees what's really on
 
-00:01:18.016 --> 00:01:18.543
+00:01:21.083 --> 00:01:21.610
 top.
 

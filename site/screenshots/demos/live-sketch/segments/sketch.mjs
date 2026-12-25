@@ -211,7 +211,7 @@ export default async function run(d) {
   await d.page.keyboard.press('Enter');
   await cf.evaluate(() => window.__devtool_sketch.setTool('select'));
   // Name the product on screen as the voice does, for viewers with no context.
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
   await d.hideCursor();
   await d.push('#goals', {scale: 1.06, ms: 3200, pad: 40}); // keeps moving under the intro
   await vo2;
@@ -253,11 +253,11 @@ export default async function run(d) {
   const log = [];
   const show = async (...lines) => { log.push(...lines); await d.hud(log, {pos: 'lane', maxLines: 14}); };
   await d.lane(700, {reflow: false, side: 'right'});
-  await show({t: 'call', s: 'proxylog  panel_message'}, {t: 'user', s: pm.message.split('\n')[0]});
+  await show({t: 'call', s: 'read your message'}, {t: 'user', s: pm.message.split('\n')[0]});
   await d.sleep(500);
   await show({t: 'ok', s: 'sketch: ' + rowClause[0]}, {t: 'ok', s: noteClause.replace(/ over .*$/, '')});
   await d.sleep(500);
-  await show({t: 'call', s: 'proxy exec  elementsFromPoint(each circle)'},
+  await show({t: 'call', s: 'find what each circle marks'},
     {t: 'ok', s: `under all 3: ${under[0].sel} "${under[0].text}"`});
   await vo4;
 

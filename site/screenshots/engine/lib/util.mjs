@@ -4,6 +4,10 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import {runGroup} from './procs.mjs';
+import {LOOK} from './look.mjs';
+
+// Everything around the picture: the caption band and the letterbox.
+export const BAND_COLOR = LOOK.deep;
 
 // --- content-keyed assembly cache: pure key functions -----------------------
 // Fields are NUL-joined before hashing so "a|b","c" and "a","b|c" cannot collide
@@ -22,6 +26,8 @@ export const mezzKey = (takeFastKey, seg, view) => sha256([
   JSON.stringify(seg.keep ?? null),
   String(seg.trimSeconds ?? ''),
   String(view.width), String(view.height), String(view.fps), String(view.band ?? ''),
+  ...(view.hq ? ['hq'] : []),
+  BAND_COLOR,
 ]);
 
 // Cheap content identity for a take file: size + mtime. Re-recording a take
@@ -54,6 +60,25 @@ export const ENGINE_CHROMIUM_LAUNCH_OPTIONS = Object.freeze({
   handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false,
 });
 
+// An engine launch: the shared options, a launch timeout, and for a hi-DPI
+// screencast (scale != 1) the two flags without which Chromium sends 1x
+// screencast frames (an emulated deviceScaleFactor alone does not do it;
+// measured on build3, headless, these launch options). At scale 1 it is
+// exactly {...ENGINE_CHROMIUM_LAUNCH_OPTIONS, timeout}.
+export const engineLaunch = (scale, timeout) => {
+  const extra = scale && scale !== 1 ? [`--force-device-scale-factor=${scale}`, '--high-dpi-support=1'] : [];
+  return extra.length
+    ? {...ENGINE_CHROMIUM_LAUNCH_OPTIONS, args: [...ENGINE_CHROMIUM_LAUNCH_OPTIONS.args, ...extra], timeout}
+    : {...ENGINE_CHROMIUM_LAUNCH_OPTIONS, timeout};
+};
+
+// The one scale for constants written for a 1920-wide frame (band logo and
+// brand widths, insets, wordmark and cold-open type): output.width / 1920 when
+// the demo sets an output size, else 1 (and then scalePx returns n untouched,
+// so a demo without `output` is byte-for-byte what it was).
+export const frameScale = (spec) => (spec?.output ? spec.output.width / 1920 : 1);
+export const scalePx = (n, k = 1) => (k === 1 ? n : Math.round(n * k));
+
 // Inside a booked fleet run (fleet-run / `fleet-run hold`) ffmpeg must stay
 // within the cores the run booked: FLEET_RUN_CORES caps the encoder threads.
 // It goes just before the output path, the last argument.
@@ -82,13 +107,17 @@ export const probeDur = (f) =>
 // uniform mezzanine every segment is concatenated from: vp9, fixed size/fps.
 // With a caption band the take was recorded `band` px short and is pinned to
 // the top, leaving a dark strip at the bottom that only captions use.
-export const normalize = (src, dst, {width, height, fps, band = 0}, trimSeconds) =>
-  ffAsync(['-i', src, ...(trimSeconds ? ['-t', String(trimSeconds)] : []), '-an',
+// A hi-res demo (view.hq: capture or output set) keeps the mezzanine visually
+// lossless (crf 16) and downscales the 2x take with lanczos.
+export const normalize = (src, dst, {width, height, fps, band = 0, hq = false}, trimSeconds) => {
+  const sc = hq ? ':flags=lanczos' : '';
+  return ffAsync(['-i', src, ...(trimSeconds ? ['-t', String(trimSeconds)] : []), '-an',
     '-vf', band
-      ? `scale=${width}:${height - band}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:0:color=#0b0d12`
-      : `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#0f1117`,
-    '-c:v', 'libvpx-vp9', '-crf', '34', '-b:v', '0', '-deadline', 'realtime', '-cpu-used', '5',
+      ? `scale=${width}:${height - band}:force_original_aspect_ratio=decrease${sc},pad=${width}:${height}:(ow-iw)/2:0:color=${BAND_COLOR}`
+      : `scale=${width}:${height}:force_original_aspect_ratio=decrease${sc},pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=${BAND_COLOR}`,
+    '-c:v', 'libvpx-vp9', '-crf', hq ? '16' : '34', '-b:v', '0', '-deadline', 'realtime', '-cpu-used', '5',
     '-row-mt', '1', '-pix_fmt', 'yuv420p', '-r', String(fps), dst]);
+};
 
 // Readiness waits: how long the engine waits for something to come up before
 // it gives up. Each is a setup.* key in demo.json (an upstream that does a cold
@@ -130,3 +159,13 @@ export const spawnLogged = (cmd, args, tag, env) => {
 
 export const readJSON = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
 export const writeJSON = (f, v) => fs.writeFileSync(f, JSON.stringify(v, null, 2));
+
+// fitWords shortens a line of tool output for the screen: it ends on a whole
+// word with an ellipsis, so a film never shows half a word as if it were real.
+export const fitWords = (text, max) => {
+  const s = String(text);
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max);
+  const whole = /\s/.test(s[max]) ? cut : cut.replace(/\s+\S*$/, '');
+  return whole.replace(/[\s·,:;—–-]+$/, '') + '…';
+};

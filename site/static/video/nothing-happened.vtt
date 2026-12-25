@@ -1,107 +1,128 @@
 WEBVTT
 
-00:00:00.000 --> 00:00:01.394
+00:00:00.005 --> 00:00:01.399
 Your AI coding assistant
 
-00:00:01.394 --> 00:00:02.905
+00:00:01.399 --> 00:00:02.910
 built this dispatch board.
 
-00:00:02.905 --> 00:00:04.706
+00:00:02.910 --> 00:00:04.711
 A dispatcher has an order open,
 
-00:00:04.706 --> 00:00:05.868
+00:00:04.711 --> 00:00:05.873
 and clicks a button.
 
-00:00:08.222 --> 00:00:10.819
+00:00:08.270 --> 00:00:11.131
 Nothing happens. So she types two words:
 
-00:00:10.819 --> 00:00:12.767
+00:00:11.381 --> 00:00:13.272
 nothing happened. No selector,
 
-00:00:12.767 --> 00:00:15.169
+00:00:13.272 --> 00:00:15.605
 no screenshot, not even which button.
 
-00:00:16.135 --> 00:00:18.209
-agnt wraps your AI coding tools and gives
+00:00:15.605 --> 00:00:17.875
+The most honest bug report there is.
 
-00:00:18.209 --> 00:00:19.879
-them a live view of your browser.
+00:00:18.415 --> 00:00:20.078
+agnt wraps your AI coding tools
 
-00:00:19.879 --> 00:00:21.043
+00:00:20.078 --> 00:00:21.526
+and gives them an augmented
+
+00:00:21.526 --> 00:00:22.599
+view of the browser.
+
+00:00:22.599 --> 00:00:23.833
 It records every click,
 
-00:00:21.043 --> 00:00:22.409
+00:00:23.833 --> 00:00:25.281
 so Claude reads the record.
 
-00:00:22.966 --> 00:00:24.992
+00:00:25.823 --> 00:00:27.843
 Her last click landed on an empty,
 
-00:00:24.992 --> 00:00:27.077
+00:00:27.843 --> 00:00:29.922
 invisible box. No request went out,
 
-00:00:27.077 --> 00:00:28.984
+00:00:29.922 --> 00:00:31.822
 and nothing on the page changed.
 
-00:00:29.511 --> 00:00:31.848
+00:00:31.822 --> 00:00:32.654
+She was right.
+
+00:00:33.195 --> 00:00:35.381
 agnt's layout check asks the live page
 
-00:00:31.848 --> 00:00:34.063
+00:00:35.381 --> 00:00:37.452
 what that box covers: Assign driver.
 
-00:00:34.063 --> 00:00:35.785
+00:00:37.452 --> 00:00:39.063
 That's the button she meant.
 
-00:00:36.342 --> 00:00:38.818
-The toast area is meant to float over the board.
+00:00:39.594 --> 00:00:40.838
+The toast area is meant
 
-00:00:38.818 --> 00:00:40.623
+00:00:40.838 --> 00:00:42.137
+to float over the board.
+
+00:00:42.137 --> 00:00:44.030
 But the drawer's slide-in transform
 
-00:00:40.623 --> 00:00:42.531
+00:00:44.030 --> 00:00:46.032
 traps it, right on top of the button,
 
-00:00:42.531 --> 00:00:43.614
+00:00:46.032 --> 00:00:47.168
 so it eats the click.
 
-00:00:44.145 --> 00:00:46.200
-Claude moves the toasts out of the drawer,
+00:00:47.722 --> 00:00:49.175
+Claude moves the toasts out
 
-00:00:46.200 --> 00:00:47.423
-to the foot of the board,
+00:00:49.175 --> 00:00:51.329
+of the drawer, to the foot of the board,
 
-00:00:47.423 --> 00:00:49.575
-and lets clicks pass through the empty area.
+00:00:51.329 --> 00:00:53.374
+and lets clicks pass through the empty
 
-00:00:49.575 --> 00:00:51.092
-Same check: nothing in the way.
+00:00:53.374 --> 00:00:55.366
+area. Same check: nothing in the way.
 
-00:00:51.624 --> 00:00:53.591
+00:00:55.922 --> 00:00:58.053
 It presses the button through agnt.
 
-00:00:53.591 --> 00:00:56.121
-Now the click lands, and the handler crashes:
+00:00:58.053 --> 00:00:59.270
+Now the click lands,
 
-00:00:56.121 --> 00:00:57.526
+00:00:59.570 --> 00:01:01.288
+and the handler crashes:
+
+00:01:01.288 --> 00:01:03.077
 the driver list is empty.
 
-00:00:58.059 --> 00:01:00.870
-The code matches zones with different capitals,
+00:01:03.077 --> 00:01:04.509
+There were two bugs.
 
-00:01:00.870 --> 00:01:03.741
-North and north, so no driver matches. One line.
+00:01:05.058 --> 00:01:07.308
+The code matches zones with different
 
-00:01:06.563 --> 00:01:08.804
+00:01:07.308 --> 00:01:08.890
+capitals, North and north,
+
+00:01:08.890 --> 00:01:10.775
+so no driver matches. One line.
+
+00:01:13.765 --> 00:01:15.973
 She clicks again. A real request,
 
-00:01:08.804 --> 00:01:11.316
+00:01:15.973 --> 00:01:18.448
 the row updates, and agnt shows both.
 
-00:01:11.846 --> 00:01:12.524
+00:01:18.976 --> 00:01:19.538
 agnt.
 
-00:01:12.774 --> 00:01:14.926
-Your AI sees what you
+00:01:19.788 --> 00:01:21.534
+Your AI sees what you...
 
-00:01:15.283 --> 00:01:15.914
+00:01:21.850 --> 00:01:22.447
 clicked.
 

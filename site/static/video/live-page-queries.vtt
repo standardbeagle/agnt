@@ -1,107 +1,137 @@
 WEBVTT
 
-00:00:00.000 --> 00:00:01.813
-Someone is trying out the checkout page
+00:00:00.001 --> 00:00:01.654
+Someone is trying out the checkout
 
-00:00:01.813 --> 00:00:03.487
-your AI coding assistant just built.
+00:00:01.654 --> 00:00:03.065
+page your AI coding assistant
 
-00:00:04.023 --> 00:00:05.722
+00:00:03.065 --> 00:00:04.232
+just built. Let's watch.
+
+00:00:04.781 --> 00:00:06.706
 agnt wraps your AI coding tools,
 
-00:00:05.722 --> 00:00:08.004
-and gives them a live view of your browser.
+00:00:06.706 --> 00:00:08.331
+and gives them an augmented
 
-00:00:08.004 --> 00:00:09.438
+00:00:08.331 --> 00:00:09.534
+view of the browser.
+
+00:00:09.534 --> 00:00:11.158
 So while they use the page,
 
-00:00:09.438 --> 00:00:10.924
+00:00:11.158 --> 00:00:12.843
 Claude can ask it questions.
 
-00:00:11.469 --> 00:00:13.331
+00:00:13.379 --> 00:00:15.241
 First: what's open right now?
 
-00:00:14.375 --> 00:00:16.922
-They pick express delivery from the menu,
+00:00:16.286 --> 00:00:17.313
+They pick express
 
-00:00:16.922 --> 00:00:19.158
-enter a promo code, and press Apply.
+00:00:17.313 --> 00:00:18.703
+delivery from the menu,
 
-00:00:19.158 --> 00:00:20.649
+00:00:18.703 --> 00:00:19.851
+enter a promo code,
+
+00:00:19.851 --> 00:00:20.818
+and press Apply.
+
+00:00:21.118 --> 00:00:22.539
 Nothing seems to happen.
 
-00:00:21.207 --> 00:00:23.283
+00:00:23.082 --> 00:00:25.158
 Only agnt's card in the corner noticed
 
-00:00:23.283 --> 00:00:25.031
+00:00:25.158 --> 00:00:26.906
 an error, and sent it to Claude.
 
-00:00:25.591 --> 00:00:26.608
+00:00:27.465 --> 00:00:28.482
 So they ask Claude
 
-00:00:26.608 --> 00:00:28.417
+00:00:28.482 --> 00:00:30.291
 about it, right in agnt's panel.
 
-00:00:29.266 --> 00:00:30.512
+00:00:31.142 --> 00:00:32.465
 Claude reads the message,
 
-00:00:30.512 --> 00:00:32.904
-and every click and keystroke that led up to it.
+00:00:32.465 --> 00:00:34.477
+and every click and keystroke that led
 
-00:00:34.333 --> 00:00:36.414
+00:00:34.477 --> 00:00:36.383
+up to it. No "can you reproduce it?"
+
+00:00:37.830 --> 00:00:39.925
 What did the network and console say?
 
-00:00:36.414 --> 00:00:39.002
-The server turned the code down: it's expired.
+00:00:39.925 --> 00:00:41.737
+The server turned the code down:
 
-00:00:39.002 --> 00:00:40.409
-The page logged an error,
+00:00:41.737 --> 00:00:42.473
+it's expired.
 
-00:00:40.409 --> 00:00:42.940
-and agnt put both in Claude's incident inbox.
+00:00:42.473 --> 00:00:44.398
+The page logged an error, and agnt
 
-00:00:44.067 --> 00:00:46.534
-agnt also tracks every change to the page.
+00:00:44.398 --> 00:00:46.437
+put both in Claude's incident inbox.
 
-00:00:46.534 --> 00:00:49.059
-The page did write the message, right here.
+00:00:47.566 --> 00:00:49.333
+agnt also tracks every change
 
-00:00:49.059 --> 00:00:50.527
-So why can't they see it?
+00:00:49.333 --> 00:00:51.588
+to the page. And here's the odd part:
 
-00:00:51.081 --> 00:00:53.614
-A screenshot shows what they see: no message.
+00:00:51.588 --> 00:00:53.477
+the page did write the message,
 
-00:00:53.614 --> 00:00:56.260
-Inspected, the message is styled to be visible.
+00:00:53.477 --> 00:00:55.732
+right here. So why can't they see it?
 
-00:00:56.260 --> 00:00:58.568
-agnt's layout check says why: the rounded
+00:00:56.275 --> 00:00:58.151
+A screenshot shows what they see:
 
-00:00:58.568 --> 00:01:00.763
-promo box hides anything that overflows
+00:00:58.151 --> 00:00:59.401
+no message. Inspected,
 
-00:01:00.763 --> 00:01:02.846
+00:00:59.401 --> 00:01:01.447
+the message is styled to be visible.
+
+00:01:01.447 --> 00:01:03.095
+agnt's layout check says why:
+
+00:01:03.095 --> 00:01:04.630
+the rounded promo box hides
+
+00:01:04.630 --> 00:01:05.937
+anything that overflows
+
+00:01:05.937 --> 00:01:08.040
 it, and the message was drawn inside.
 
-00:01:03.889 --> 00:01:06.434
-Claude moves the message below the box, reloads,
+00:01:09.084 --> 00:01:11.175
+Claude moves the message below the box,
 
-00:01:06.434 --> 00:01:08.607
-and replays their steps on the live page.
+00:01:11.175 --> 00:01:12.569
+reloads, and replays their
 
-00:01:09.136 --> 00:01:10.328
+00:01:12.569 --> 00:01:13.802
+steps on the live page.
+
+00:01:14.331 --> 00:01:15.733
 Now they can see why.
 
-00:01:10.328 --> 00:01:12.484
+00:01:15.733 --> 00:01:18.271
 And the layout check comes back clean.
 
-00:01:13.016 --> 00:01:13.729
+00:01:18.824 --> 00:01:19.537
 agnt.
 
-00:01:13.979 --> 00:01:15.504
+00:01:19.787 --> 00:01:21.312
 Your AI sees what your users
 
-00:01:15.816 --> 00:01:16.343
+00:01:21.650 --> 00:01:22.177
 see.
 

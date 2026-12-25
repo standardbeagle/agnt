@@ -1,80 +1,101 @@
 WEBVTT
 
-00:00:00.400 --> 00:00:01.969
-Your AI coding assistant built
+00:00:00.400 --> 00:00:02.376
+Your AI coding assistant built two
 
-00:00:01.969 --> 00:00:03.276
-two panels from a sketch.
+00:00:02.376 --> 00:00:04.410
+panels from a sketch. They came out
 
-00:00:03.276 --> 00:00:05.002
-They came out in the wrong place.
+00:00:04.660 --> 00:00:05.930
+in the wrong place.
 
-00:00:06.149 --> 00:00:07.851
-agnt wraps your AI coding tools,
+00:00:06.183 --> 00:00:08.064
+Let's back up. agnt wraps your AI
 
-00:00:07.851 --> 00:00:10.139
-and gives them a live view of your browser.
+00:00:08.064 --> 00:00:09.660
+coding tools, and gives them
 
-00:00:10.139 --> 00:00:12.000
+00:00:09.660 --> 00:00:11.540
+an augmented view of the browser.
+
+00:00:11.540 --> 00:00:13.535
 You draw what you want on the page:
 
-00:00:12.000 --> 00:00:13.384
+00:00:13.535 --> 00:00:15.017
 a wide panel for watering,
 
-00:00:13.384 --> 00:00:14.873
+00:00:15.017 --> 00:00:16.613
 and a narrow one for alerts.
 
-00:00:15.432 --> 00:00:18.146
-Attach it. Forgot a label? Edit it from the panel,
+00:00:17.155 --> 00:00:18.615
+Attach it. Forgot a label?
 
-00:00:18.146 --> 00:00:20.371
-and the new version replaces the old one.
+00:00:18.615 --> 00:00:20.581
+Edit it from the panel, and the new
 
-00:00:20.896 --> 00:00:23.164
+00:00:20.581 --> 00:00:22.210
+version replaces the old one.
+
+00:00:22.762 --> 00:00:25.147
 Send, and Claude builds both panels.
 
-00:00:25.706 --> 00:00:27.542
+00:00:27.728 --> 00:00:29.839
 On reload, agnt lays your sketch
 
-00:00:27.542 --> 00:00:29.091
+00:00:29.839 --> 00:00:31.620
 over the page and measures.
 
-00:00:29.091 --> 00:00:30.869
+00:00:31.620 --> 00:00:33.665
 Watering came out far too wide.
 
-00:00:30.869 --> 00:00:33.164
-And in the Alerts box: nothing here yet.
+00:00:33.665 --> 00:00:35.116
+And in the Alerts box:
 
-00:00:33.688 --> 00:00:34.889
+00:00:35.416 --> 00:00:36.501
+nothing here yet.
+
+00:00:37.044 --> 00:00:38.365
 You don't start over.
 
-00:00:34.889 --> 00:00:37.005
+00:00:38.365 --> 00:00:40.693
 Edit sketch brings your drawing back.
 
-00:00:37.005 --> 00:00:39.521
-Add a note, side by side, and send it again.
+00:00:40.693 --> 00:00:42.266
+Add a note, side by side,
 
-00:00:41.197 --> 00:00:43.196
-Claude finds the cause. The two columns
+00:00:42.266 --> 00:00:43.399
+and send it again.
 
-00:00:43.196 --> 00:00:45.246
-only started at fourteen hundred pixels,
+00:00:44.974 --> 00:00:46.251
+Claude finds the cause.
 
-00:00:45.246 --> 00:00:47.808
-and your window is narrower. One number to change.
+00:00:46.251 --> 00:00:47.806
+The two columns only started
 
-00:00:50.362 --> 00:00:51.478
+00:00:47.806 --> 00:00:49.305
+at fourteen hundred pixels,
+
+00:00:49.305 --> 00:00:50.860
+and your window is narrower.
+
+00:00:50.860 --> 00:00:52.026
+One number to change.
+
+00:00:54.568 --> 00:00:55.627
 The same check again.
 
-00:00:51.478 --> 00:00:53.710
-Both panels are right where you drew them.
+00:00:55.627 --> 00:00:56.687
+Both panels are right
 
-00:00:54.245 --> 00:00:54.958
+00:00:56.687 --> 00:00:57.696
+where you drew them.
+
+00:00:58.240 --> 00:00:58.871
 agnt.
 
-00:00:55.208 --> 00:00:56.849
+00:00:59.121 --> 00:01:01.018
 Your sketch has the last
 
-00:00:57.215 --> 00:00:57.893
+00:01:01.349 --> 00:01:01.876
 word.
 

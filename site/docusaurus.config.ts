@@ -42,6 +42,8 @@ const config: Config = {
   ],
 
   headTags: [
+    {tagName: 'link', attributes: {rel: 'icon', type: 'image/svg+xml', href: '/agnt/img/favicon.svg'}},
+    {tagName: 'link', attributes: {rel: 'apple-touch-icon', href: '/agnt/img/apple-touch-icon.png'}},
     {
       tagName: 'script',
       attributes: {type: 'application/ld+json'},
@@ -126,6 +128,7 @@ const config: Config = {
     },
     navbar: {
       title: 'agnt',
+      logo: {alt: '', src: 'img/logo.svg', width: 26, height: 26},
       items: [
         {
           type: 'docSidebar',

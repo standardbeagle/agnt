@@ -8,3 +8,6 @@ demos/*/out/
 
 # flow-history: working copy reset from app-src/ on every take
 demos/flow-history/app/
+
+# component-states: Kiln's source files, reset on every take
+demos/component-states/src/

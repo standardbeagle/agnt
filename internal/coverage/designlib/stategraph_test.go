@@ -903,7 +903,7 @@ func TestStates_EndCrawlKeepsAnEarlierGraph(t *testing.T) {
 			}
 			doc := string(DesignMD(back.Summary(), "Demo"))
 			require.Contains(t, doc, "States rendered "+g.RenderedAt.UTC().Format(time.RFC3339))
-			require.Contains(t, doc, "The state results shown are from an earlier crawl.")
+			require.Contains(t, doc, statesFromOtherCrawls)
 		})
 	}
 }

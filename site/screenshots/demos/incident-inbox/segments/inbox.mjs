@@ -85,7 +85,7 @@ export async function setup(d) {
   await d.cf().waitForFunction(() => window.__devtool && window.__devtool_core && window.__devtool_core.isConnected(), undefined, {timeout: 15000});
 
   // The draft the user typed before the take: company name in, Website blank.
-  await d.cf().fill('#f-company', 'Northwind Traders');
+  await d.cf().fill('#f-company', 'Marlowe House');
   await d.cf().dispatchEvent('#f-company', 'input');
   await d.sleep(1500);
   // Start from an empty inbox (page-load noise, if any, is not this story).
@@ -140,7 +140,7 @@ export default async function run(d) {
     const vo2 = d.say('n2', {wait: false});
     await d.unfocus({ms: 500, wait: false});
     // Name the product on screen as the voice does, for viewers with no context.
-    await d.badge('agnt', 'wraps your AI coding tools · live browser + build output', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
+    await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
     await d.sleep(3200);
     await d.lane(LANE, {ms: 600});
     await show(d, {t: 'note', s: 'idle · nothing reported'});
@@ -175,7 +175,7 @@ export default async function run(d) {
     let body = {};
     try { body = JSON.parse(bodyJSON); } catch { /* raw */ }
     if (body.at !== 'api.mjs:4' || !/TypeError/.test(body.error || '')) throw new Error('narration says TypeError on line 4; incident says ' + bodyJSON);
-    await show(d, {t: 'call', s: 'get_incidents {mark_read: true}'},
+    await show(d, {t: 'call', s: 'read agnt’s alerts'},
       {t: 'err', s: head.replace(/^.*?(POST)/, '$1')},
       {t: 'out', s: body.error.replace('Cannot read properties of undefined', 'undefined')},
       {t: 'out', s: 'at ' + body.at});
@@ -212,13 +212,13 @@ export default async function run(d) {
     await d.clearLabels();
 
     // Reload over the proxy; the draft comes back; same click.
-    await show(d, {t: 'call', s: 'proxy exec location.reload()'});
+    await show(d, {t: 'call', s: 'reload the page'});
     d.beat('retry');
     const vo6 = d.say('n6', {wait: false});
     await d.agentExec('location.reload()');
     await d.sleep(500);
     await d.cf().waitForSelector('#f-submit', {timeout: 15000});
-    await d.cf().waitForFunction(() => window.__devtool_core && window.__devtool_core.isConnected() && document.getElementById('f-company').value === 'Northwind Traders', undefined, {timeout: 15000});
+    await d.cf().waitForFunction(() => window.__devtool_core && window.__devtool_core.isConnected() && document.getElementById('f-company').value === 'Marlowe House', undefined, {timeout: 15000});
     if ((await d.cf().inputValue('#f-website')) !== '') throw new Error('Website must still be blank on the retry');
     await d.frame(['#banner', '.actions'], {scale: 1.4, ms: 600});
     await d.sleep(300);
@@ -239,7 +239,7 @@ export default async function run(d) {
     d.beat('verified');
     const left = (await getIncidents(st, {mark_read: true, profile: 'changed'})).length;
     if (left) throw new Error('expected no new incidents after the fix; got ' + left);
-    await show(d, {t: 'call', s: "get_incidents {profile: 'changed'}"}, {t: 'ok', s: 'no new incidents'});
+    await show(d, {t: 'call', s: 'read the alerts again'}, {t: 'ok', s: 'no new incidents'});
     await d.sleep(500);
     await d.unterm();
     await d.unhud();

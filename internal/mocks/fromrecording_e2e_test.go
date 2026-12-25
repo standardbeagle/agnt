@@ -97,7 +97,7 @@ func TestFromRecordingThroughTheProxy(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	if _, err := flowhistory.Save(dir, &flowhistory.Saved{Recording: rec}); err != nil {
+	if _, _, err := flowhistory.Save(dir, &flowhistory.Saved{Recording: rec}); err != nil {
 		t.Fatal(err)
 	}
 	res, err := FromRecording(FromRecordingInput{Dir: dir, Flow: "orders", Name: "shop"})

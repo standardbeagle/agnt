@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 ### Added
+- **A new agnt logo.** Four corners closing on a dot, the mark from the demo
+  films. It is on agnt's button and panel in the page, the waiting and error
+  pages, the MCP server entry, the README and the docs site.
 - **Inspect's pickers work in Redesign.** Redesign Properties shares Inspect's
   colour mixer, contrast readout, font picker and box and text shadow editors.
   Token choices stay as `var(--name)` in the saved design and AI request. The
@@ -16,6 +19,44 @@
   In full screen, Fit centres small captures and enlarges them up to 2×.
 
 ### Fixed
+- **Ending Pro work never needs a license, and what it made stays readable.**
+  `flow stop`, `replaytest stop` and `cancel`, and `design_library stop` work
+  after a license ends; so do `replaytest undo`, `flow report` and `compare`, and
+  `summary` and `export` of a saved design library. Starting stays Pro.
+- **A stop no longer costs an earlier recording.** `replaytest stop` keeps the
+  scenario it replaces for `undo`, and `flow stop` keeps the recording it replaces
+  as `<name>.prev`. A flow recording that could not be saved is kept until the
+  session ends, and the next `stop` saves it. New flow names have at most 59
+  characters and don't end in `.prev`. A crawl that ends without state results
+  keeps the last ones.
+- **Redesign: text you make larger gets a taller line.** A unitless
+  `line-height` is kept as the number the page uses. The board held it at the
+  captured pixels, so a larger heading ran over the text around it and did not
+  match the page your AI then built.
+- **Typing a number in Inspect keeps every digit.** The first digit moved the
+  row into CHANGED and dropped the cursor, so typing 400 set 4. A row now stays
+  put while you type or drag, and moves once you leave the field.
+- **agnt's button and status capsule keep off the sketch compare bar** instead of
+  covering its left end, also after the page reloads. They return to their place
+  when you dismiss the bar.
+- **agnt's button and status capsule keep off the failure injection bar.** The
+  button could slide behind it, leaving only its badge in view.
+- **agnt's button finds clear space when the page is shifted or scaled.** Beside a
+  side panel it checked the wrong part of the page and could settle on text.
+  It also no longer rests with its edge over a heading or a control.
+- **agnt's status capsule stays with its button** when the window is resized or
+  the page moves the button. It used to stay where it was first drawn.
+- **A failure your page already reported no longer returns as a new card.** When
+  a page starts reporting an injected failure, the card resolves in place. The
+  next alert could show the same report again as a second card.
+- **Hi-fi boards look finished.** The dotted and dashed outlines around
+  component copies and links now show in the wireframe only. They used to stay
+  on top of a Hi-fi design, and around copies in Play too. An image
+  placeholder's caption sits in its middle again.
+- **A second daemon no longer stops the first.** A daemon started with
+  `AGNT_SOCKET` shared the main daemon's saved proxies and process list. On
+  start it could stop the main daemon and everything it ran. Each such daemon
+  now keeps its own files.
 - **On-page Redesign follows the component height.** Small headings keep
   their size and edits move the content below. Properties shares Inspect’s
   numeric controls, shows transparency and hides single-row Layers. Grid

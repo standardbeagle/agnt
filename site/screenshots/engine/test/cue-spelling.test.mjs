@@ -4,7 +4,7 @@
 import './tmp.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {restoreCueSpelling} from '../lib/assemble.mjs';
+import {joinTagline, restoreCueSpelling} from '../lib/assemble.mjs';
 import {spokenText} from '../lib/narration.mjs';
 
 const script = 'agnt wraps your AI tools, and gives them a live view of your browser. This launch page has <#0.3#> a button.';
@@ -83,4 +83,14 @@ test('a full stop run into a lowercase word still restores the spelling', () => 
 test('a domain stays one word when the counts already agree', () => {
   const out = restoreCueSpelling([{start: 0, end: 1, text: 'agent runs at github.com now'}], 'agnt runs at github.com now');
   assert.equal(out[0].text, 'agnt runs at github.com now');
+});
+
+test('a one-word tagline ending is burned before the cut, not under the card', () => {
+  const cue = (start, end, text) => ({start, end, text});
+  const cues = [cue(0, 2, 'It works.'), cue(8, 9.6, 'agnt. Give your AI'), cue(10.05, 10.6, 'eyes.')];
+  assert.deepEqual(joinTagline(cues, [[10, 13]]).map((c) => c.text), ['It works.', 'agnt. Give your AI eyes.']);
+  assert.equal(cues[1].text, 'agnt. Give your AI', 'the sidecar cues are untouched');
+  // A line said on the card, or a word with no cut before it, stays its own caption.
+  assert.equal(joinTagline([cues[1], cue(10.05, 12, 'eyes on the page.')], [[10, 13]]).length, 2);
+  assert.equal(joinTagline(cues, []).length, 3);
 });

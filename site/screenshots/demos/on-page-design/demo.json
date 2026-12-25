@@ -55,7 +55,6 @@
       "dur": 3,
       "kicker": "agnt \u00b7 design on the live page",
       "title": "Design on the real page. Your AI writes the code.",
-      "footer": "Real agnt run session, real source edits, measured on reload.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt"
@@ -80,7 +79,7 @@
       },
       {
         "id": "n2",
-        "text": "agnt wraps your AI coding tools and gives them a live view of your browser. It also turns the page itself into a design tool. In agnt's panel, pick Inspect, and click the headline."
+        "text": "agnt wraps your AI coding tools and gives them an augmented view of the browser. It also turns the page itself into a design tool. In agnt's panel, pick Inspect, and click the headline."
       },
       {
         "id": "n3",

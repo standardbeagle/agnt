@@ -93,6 +93,7 @@ export default async function run(d) {
   if ((await pageState(d)).menu.includes('Dashboard')) throw new Error('the app already has a dashboard');
 
   // 1. The running app, then one new file beside its other pages.
+  await d.sleep(1300); // the opening line runs on over this shot
   const vo2 = sayOver(d, 'n2');
   await d.push('.body', {scale: 1.04, ms: 2200, pad: 20});
   await d.sleep(2600);
@@ -125,7 +126,7 @@ export default async function run(d) {
 
   // 3. Tools → Design on this page → This page.
   const vo4 = sayOver(d, 'n4');
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'middle', holdMs: 2600, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'middle', holdMs: 2600, sfx: false});
   await d.sleep(2900);
   await designHere(d, 'This page');
   const at = await where(d);
@@ -179,7 +180,7 @@ export default async function run(d) {
   // 5. Send to AI: the request says which page the plan belongs on.
   const vo7 = sayOver(d, 'n7');
   await bclick(d, dock(d, 'Send to AI'));
-  await boardToast(d, /build request is in the agnt panel/);
+  await boardToast(d, /Review the request in the agnt panel/);
   await d.sleep(1100);
   await send(d);
   await vo7;
@@ -191,7 +192,7 @@ export default async function run(d) {
   const {file, doc} = await savedBoard(d, pm);
   const show = laneLog(d, {title: 'Claude · via agnt'});
   await d.lane(700, {reflow: false});
-  await show({t: 'call', s: 'proxylog  panel_message'}, {t: 'user', s: cut(pm.message.split('\n')[0], 46)}, {t: 'ok', s: `goes on ${doc.target.path}, in ${doc.target.name}`});
+  await show({t: 'call', s: 'read your message'}, {t: 'user', s: cut(pm.message.split('\n')[0], 46)}, {t: 'ok', s: `goes on ${doc.target.path}, in ${doc.target.name}`});
   await d.sleep(500);
   await show({t: 'call', s: `Read ${file}`}, {t: 'ok', s: plan.map((b) => b.name || b.kind).join(' · ')});
   await d.sleep(500);

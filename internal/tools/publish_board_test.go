@@ -58,6 +58,20 @@ func TestBoardArtifactFromTheSavedExport(t *testing.T) {
 	}
 }
 
+func TestBoardArtifactTakesANullWalkthroughAsNone(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, ".agnt", "designs")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "checkout.html"), []byte(boardExport), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := boardArtifact(root, "checkout", []byte("null")); err != nil {
+		t.Fatalf("boardArtifact: %v", err)
+	}
+}
+
 func TestBoardArtifactRefusesBadSlugsAndMissingBoards(t *testing.T) {
 	root := t.TempDir()
 	for _, slug := range []string{"../etc/passwd", "Checkout", "", "a/b"} {

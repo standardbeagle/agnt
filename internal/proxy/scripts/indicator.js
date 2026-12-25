@@ -252,6 +252,29 @@
     receiptPillTimer = setTimeout(hideReceiptPill, ms);
   }
 
+  var receiptShown = null; // the step the capsule shows
+
+  // Every spot covers the page: fold, and keep the step on the bug.
+  function foldReceiptPill() {
+    var pill = state.receiptPill, bug = state.bug, info = receiptShown;
+    pill.setAttribute('data-spot', 'folded');
+    hideReceiptPill();
+    bug.setAttribute('title', (pill.textContent || info.step.text) + ' · click to open');
+    bug.setAttribute('data-activity', info.step.state);
+    receiptPillTimer = setTimeout(function() {
+      bug.removeAttribute('data-activity');
+      bug.removeAttribute('title');
+    }, info.stage === 'verified' ? 9000 : 15000);
+  }
+
+  // The bug moved, or the window or page under it changed, while the capsule
+  // was showing: it goes with the bug and keeps off what is there now.
+  function refreshReceiptPill() {
+    var pill = state.receiptPill;
+    if (!pill || !state.bug || !receiptShown || pill.style.opacity !== '1') return;
+    if (!placeReceiptPill()) foldReceiptPill();
+  }
+
   function showReceiptPill(info) {
     var pill = state.receiptPill;
     if (!pill || !state.bug || !info || !info.step) return;
@@ -272,17 +295,9 @@
     pill.setAttribute('data-state', info.step.state);
     pill.setAttribute('data-stage', info.stage);
     pill.style.transform = 'none';
+    receiptShown = info;
     if (!placeReceiptPill()) {
-      // Every spot covers the page: stay folded, keep the step on the bug.
-      pill.setAttribute('data-spot', 'folded');
-      hideReceiptPill();
-      state.bug.setAttribute('title', (pill.textContent || info.step.text) + ' · click to open');
-      state.bug.setAttribute('data-activity', info.step.state);
-      var bug = state.bug;
-      receiptPillTimer = setTimeout(function() {
-        bug.removeAttribute('data-activity');
-        bug.removeAttribute('title');
-      }, info.stage === 'verified' ? 9000 : 15000);
+      foldReceiptPill();
       return;
     }
     if (state.bug.hasAttribute('data-activity')) {
@@ -346,6 +361,28 @@
     return { left: left, top: top, right: left + w, bottom: top + h };
   }
 
+  // shellToPage returns a function turning a rect in the shell's CSS pixels into
+  // the page window's own. The content frame can sit beside something and be
+  // scaled (a host's side panel), so its box on screen gives offset and scale.
+  // Without a measurable frame the page fills the viewport, bottoms aligned.
+  function shellToPage(pageWin, v) {
+    var box = null;
+    try { box = pageWin !== window && pageWin.frameElement ? pageWin.frameElement.getBoundingClientRect() : null; } catch (e) { box = null; }
+    if (box && box.width > 0 && box.height > 0 && pageWin.innerWidth > 0 && pageWin.innerHeight > 0) {
+      var z = v.zoom || 1;
+      var kx = pageWin.innerWidth / box.width;
+      var ky = pageWin.innerHeight / box.height;
+      return function(r) {
+        return {
+          left: (r.left * z - box.left) * kx, right: (r.right * z - box.left) * kx,
+          top: (r.top * z - box.top) * ky, bottom: (r.bottom * z - box.top) * ky
+        };
+      };
+    }
+    var dy = (pageWin.innerHeight || v.h) - v.h;
+    return function(r) { return { left: r.left, right: r.right, top: r.top + dy, bottom: r.bottom + dy }; };
+  }
+
   // True when page content is under rect r, sampled along its rows.
   function rectCoversContent(doc, r) {
     var inset = 6, seen = [];
@@ -365,8 +402,38 @@
     return false;
   }
 
+  // True when rect r meets agnt's own "Compare with sketch" bar, which sits in
+  // the bug's row at the bottom of the window. The page scan above skips
+  // everything of agnt's, so the bar is asked for by name.
+  function rectMeetsCompareBar(r) {
+    var bar = sketchCompareBar();
+    if (!bar || typeof bar.getBoundingClientRect !== 'function') return false;
+    var b = bar.getBoundingClientRect();
+    return b.width > 0 && b.height > 0 && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top;
+  }
+
+  // True when rect r, in the shell's CSS pixels, meets agnt's failure injection
+  // bar. That bar shares the shell with the bug and the capsule.
+  function rectMeetsChaosBar(r, v) {
+    var root = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document;
+    var bar = root && root.querySelector ? root.querySelector('#__devtool-chaos-hud') : null;
+    if (!bar) return false;
+    var b = bar.getBoundingClientRect(), z = v.zoom || 1;
+    return b.width > 0 && b.height > 0 && r.left * z < b.right && r.right * z > b.left && r.top * z < b.bottom && r.bottom * z > b.top;
+  }
+
+  function sketchCompareBar() {
+    // The sketch tool runs in the page's own frame, so its bar is there.
+    var w = targetWindow();
+    try {
+      var root = w.__devtoolGetMountRoot ? w.__devtoolGetMountRoot() : w.document;
+      return root && root.querySelector ? root.querySelector('#__devtool-sketch-compare') : null;
+    } catch (e) { return null; } // the frame is navigating
+  }
+
   // placeReceiptPill places the capsule on the first clear spot and returns
-  // true, or returns false when every spot covers page content.
+  // true, or returns false when every spot covers page content or one of agnt's
+  // own bars.
   function placeReceiptPill() {
     var pill = state.receiptPill;
     if (!pill) return false;
@@ -375,7 +442,7 @@
     var pageWin = targetWindow();
     var doc = pageWin && pageWin.document;
     if (!doc || typeof doc.elementFromPoint !== 'function') { applyReceiptSpot(pill, spots[0]); return true; }
-    var pageH = pageWin.innerHeight || v.h;
+    var toPage = shellToPage(pageWin, v);
     var prevPE = state.container.style.pointerEvents;
     state.container.style.pointerEvents = 'none';
     try {
@@ -383,8 +450,8 @@
         applyReceiptSpot(pill, spots[i]);
         var r = receiptSpotRect(pill, spots[i], v);
         if (r.left < 0 || r.right > v.w || r.top < 0) continue; // runs off screen
-        var dy = pageH - v.h;
-        if (!rectCoversContent(doc, { left: r.left, right: r.right, top: r.top + dy, bottom: r.bottom + dy })) {
+        var inPage = toPage(r);
+        if (!rectMeetsChaosBar(r, v) && !rectMeetsCompareBar(inPage) && !rectCoversContent(doc, inPage)) {
           pill.setAttribute('data-spot', spots[i].kind + (i === 0 ? '' : '-' + i));
           return true;
         }
@@ -5216,8 +5283,9 @@
   // The bug floats over the app, so it must not sit on the app's content.
   // From its home position (where the developer last put it) it slides along
   // its edge — then along the bottom/top edge — to the nearest spot where it
-  // covers no text, control or media in the page. It re-checks after load, a
-  // drag, a resize, a scroll settling, and a content-frame navigation, and
+  // covers no text, control or media in the page, nor the sketch compare bar.
+  // It re-checks after load, a drag, a resize, a scroll settling, the compare
+  // bar opening or closing, and a content-frame navigation, and
   // goes back home when home is clear again. Auto moves are never saved; the
   // home position is.
   // ---------------------------------------------------------------------
@@ -5230,19 +5298,19 @@
   // A home set by the host page (setHome), used over bugHome and never saved.
   var hostHome = null;
   var placeTimer = 0;
-  var placeBound = null; // { win, onScroll } for the page window being watched
+  var placeBound = null; // { win, doc, frame, onScroll } for the page being watched
   var placeFrame = 0; // interval watching for a new page window
 
-  // True when page content is under the square (x, top, size) in page
-  // viewport coordinates.
-  function bugCoversContent(doc, x, top, size) {
-    var r = { left: x, top: top, right: x + size, bottom: top + size };
-    var inset = 8;
-    var pts = [
-      [x + size / 2, top + size / 2],
-      [x + inset, top + inset], [x + size - inset, top + inset],
-      [x + inset, top + size - inset], [x + size - inset, top + size - inset]
-    ];
+  // True when page content is under the bug's rect r, in page viewport
+  // coordinates.
+  function bugCoversContent(doc, r) {
+    // Sampled out to the bug's edges, so text that only its rim touches counts.
+    var w = r.right - r.left, h = r.bottom - r.top;
+    var at = [0.5, 0.2, 0.8, 0.02, 0.98]; // the middle first: the likeliest hit
+    var pts = [];
+    for (var ay = 0; ay < at.length; ay++) {
+      for (var ax = 0; ax < at.length; ax++) pts.push([r.left + w * at[ax], r.top + h * at[ay]]);
+    }
     var seen = [];
     for (var i = 0; i < pts.length; i++) {
       var el = null;
@@ -5284,11 +5352,18 @@
     var doc = pageWin && pageWin.document;
     if (!doc || typeof doc.elementFromPoint !== 'function') return;
     var v = panelLayout.viewport();
-    var pageH = pageWin.innerHeight || v.h;
+    var toPage = shellToPage(pageWin, v);
     var home = hostHome || bugHome || state.position;
     var maxX = Math.max(0, v.w - BUG_PX);
     var maxY = Math.max(0, v.h - BUG_PX);
-    var clear = function(x, y) { return !bugCoversContent(doc, x, pageH - y - BUG_PX, BUG_PX); };
+    // What the host covers left of its minX is not page, so it samples as clear.
+    var minX = Math.max(PLACE_MARGIN, (hostHome && hostHome.minX) || 0);
+    var clear = function(x, y) {
+      var spot = { left: x, top: v.h - y - BUG_PX, right: x + BUG_PX, bottom: v.h - y };
+      if (rectMeetsChaosBar(spot, v)) return false;
+      var r = toPage(spot);
+      return !rectMeetsCompareBar(r) && !bugCoversContent(doc, r);
+    };
     var best = null;
     var prevPE = state.container.style.pointerEvents;
     state.container.style.pointerEvents = 'none';
@@ -5306,15 +5381,15 @@
         for (var dx = PLACE_STEP; dx <= v.w && !best; dx += PLACE_STEP) {
           var right = home.x + dx, left = home.x - dx;
           if (right <= maxX - PLACE_MARGIN && clear(right, home.y)) best = { x: right, y: home.y };
-          else if (left >= PLACE_MARGIN && clear(left, home.y)) best = { x: left, y: home.y };
+          else if (left >= minX && clear(left, home.y)) best = { x: left, y: home.y };
         }
       }
     } finally {
       state.container.style.pointerEvents = prevPE;
     }
     if (!best) best = { x: home.x, y: home.y }; // nothing is clear: stay home
-    if (best.x === state.position.x && best.y === state.position.y) return;
-    moveBugTo(best.x, best.y);
+    if (best.x !== state.position.x || best.y !== state.position.y) moveBugTo(best.x, best.y);
+    refreshReceiptPill();
   }
 
   function moveBugTo(x, y) {
@@ -5339,21 +5414,49 @@
     placeTimer = setTimeout(placeBug, typeof ms === 'number' ? ms : 250);
   }
 
-  // Watches the page window's scroll (rebound when the content frame
-  // navigates) and the viewport size.
+  // Watches the page window's scroll and its sketch compare bar (rebound when
+  // the content frame navigates) and the viewport size.
   function bindPagePlacement() {
     var win = targetWindow();
-    if (placeBound && placeBound.win === win) return;
+    var doc;
+    try { doc = win.document; } catch (e) { return; } // the frame is navigating
+    // A frame's window object stays the same through a navigation while its
+    // listeners go with the old page, so the document says which page this is.
+    if (placeBound && placeBound.doc === doc) return;
     unbindPagePlacement();
     var onScroll = function() { scheduleBugPlacement(350); };
-    try { win.addEventListener('scroll', onScroll, { passive: true, capture: true }); } catch (e) { return; }
-    placeBound = { win: win, onScroll: onScroll };
+    try {
+      win.addEventListener('scroll', onScroll, { passive: true, capture: true });
+      win.addEventListener('devtool:sketch-compare', onOwnBar, true);
+    } catch (e) { return; }
+    var frame = null;
+    try { frame = win !== window ? win.frameElement : null; } catch (e) { /* cross-origin parent */ }
+    if (frame) frame.addEventListener('load', onPageFrameLoad);
+    placeBound = { win: win, doc: doc, frame: frame, onScroll: onScroll };
+  }
+
+  // The content frame loaded a page: watch that one, and look again at what the
+  // capsule and the bug sit on, as the bar may have opened before the load.
+  function onPageFrameLoad() {
+    bindPagePlacement();
+    onOwnBar();
   }
 
   function unbindPagePlacement() {
     if (!placeBound) return;
-    try { placeBound.win.removeEventListener('scroll', placeBound.onScroll, { capture: true }); } catch (e) { /* window gone */ }
+    if (placeBound.frame) placeBound.frame.removeEventListener('load', onPageFrameLoad);
+    try {
+      placeBound.win.removeEventListener('scroll', placeBound.onScroll, { capture: true });
+      placeBound.win.removeEventListener('devtool:sketch-compare', onOwnBar, true);
+    } catch (e) { /* window gone */ }
     placeBound = null;
+  }
+
+  // The sketch compare bar opened or closed: the capsule makes way now, and the
+  // bug moves off it (or back home) once the bar has settled.
+  function onOwnBar() {
+    refreshReceiptPill();
+    scheduleBugPlacement(250);
   }
 
   function onPlacementResize() { scheduleBugPlacement(300); }
@@ -5361,12 +5464,13 @@
   function startBugPlacement() {
     bugHome = { x: state.position.x, y: state.position.y };
     window.addEventListener('resize', onPlacementResize);
-    // The content frame's window is replaced on every navigation; a cheap
-    // identity check rebinds the scroll watch and re-places the bug then.
+    document.addEventListener('devtool:chaos-hud', onOwnBar);
+    // The frame's load event covers a navigation; this catches a different
+    // frame becoming the active one.
     placeFrame = setInterval(function() {
-      var before = placeBound && placeBound.win;
+      var before = placeBound && placeBound.doc;
       bindPagePlacement();
-      if (placeBound && placeBound.win !== before) scheduleBugPlacement(600);
+      if (placeBound && placeBound.doc !== before) scheduleBugPlacement(600);
     }, 2000);
     bindPagePlacement();
     scheduleBugPlacement(900);
@@ -5376,6 +5480,7 @@
     if (placeTimer) clearTimeout(placeTimer);
     placeTimer = 0;
     window.removeEventListener('resize', onPlacementResize);
+    document.removeEventListener('devtool:chaos-hud', onOwnBar);
     if (placeFrame) clearInterval(placeFrame);
     placeFrame = null;
     unbindPagePlacement();
@@ -5937,14 +6042,17 @@
     logHistoryEvent: logHistoryEvent,
     // Move the bug's home (the spot placement returns to) and the bug with it,
     // for a host that covers part of the viewport (the demo engine's lane).
+    // minX (optional) is the right edge of what the host covers: placement never
+    // slides the bug left of it.
     // Not saved to prefs: the user's own drag still decides the stored home.
-    setHome: function(x, y) {
+    setHome: function(x, y, minX) {
       if (!state.bug || !Number.isFinite(x) || !Number.isFinite(y)) return false;
       // Clamp like a drag does: a home off-screen would pin the bug there.
       x = Math.min(Math.max(0, x), Math.max(0, window.innerWidth - BUG_PX));
       y = Math.min(Math.max(0, y), Math.max(0, window.innerHeight - BUG_PX));
-      hostHome = { x: x, y: y };
+      hostHome = { x: x, y: y, minX: Number.isFinite(minX) ? minX : 0 };
       moveBugTo(x, y);
+      refreshReceiptPill();
       if (state.isExpanded) panelLayout.apply();
       return true;
     },

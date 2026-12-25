@@ -1,77 +1,110 @@
 WEBVTT
 
-00:00:00.400 --> 00:00:02.362
-Design a page right in your browser,
+00:00:00.400 --> 00:00:02.181
+Three grey boxes and an idea.
 
-00:00:02.362 --> 00:00:04.596
-and ask your AI coding assistant to help.
+00:00:02.481 --> 00:00:03.391
+Let's make it a page
 
-00:00:06.149 --> 00:00:07.931
+00:00:03.391 --> 00:00:04.529
+you'd actually book from.
+
+00:00:06.183 --> 00:00:07.893
 agnt wraps your AI coding tools,
 
-00:00:07.931 --> 00:00:10.326
-and gives them a live view of your browser.
+00:00:07.893 --> 00:00:09.337
+and gives them an augmented
 
-00:00:10.326 --> 00:00:11.718
-This is its design board.
+00:00:09.337 --> 00:00:10.406
+view of the browser.
 
-00:00:11.718 --> 00:00:13.500
-You open it from the tools menu,
+00:00:10.406 --> 00:00:12.437
+This is its design board, with a ferry
 
-00:00:13.500 --> 00:00:16.173
-with a ferry timetable you saved as a wireframe.
+00:00:12.437 --> 00:00:14.094
+timetable you sketched earlier.
 
-00:00:16.728 --> 00:00:18.919
-You turn one crossing into a component.
+00:00:14.635 --> 00:00:16.480
+Enough wireframe. Switch it to hi-fi,
 
-00:00:18.919 --> 00:00:20.267
-Then you drop in copies,
+00:00:16.480 --> 00:00:18.475
+and you're working on the finished look,
 
-00:00:20.267 --> 00:00:21.783
+00:00:18.475 --> 00:00:19.423
+right on the board.
+
+00:00:19.955 --> 00:00:21.172
+Add your own picture,
+
+00:00:21.172 --> 00:00:22.620
+and it lands in the page.
+
+00:00:22.620 --> 00:00:23.489
+Already better.
+
+00:00:24.015 --> 00:00:26.049
+Turn one crossing into a component.
+
+00:00:26.049 --> 00:00:26.978
+Then add copies,
+
+00:00:26.978 --> 00:00:28.547
 and give each its own time.
 
-00:00:22.336 --> 00:00:24.952
-Link a card to the seats page, and press Play.
+00:00:30.079 --> 00:00:31.816
+Link a card to the seats page,
 
-00:00:24.952 --> 00:00:27.170
+00:00:31.816 --> 00:00:32.684
+and press Play.
+
+00:00:32.934 --> 00:00:35.319
 It clicks through, like the real thing.
 
-00:00:28.730 --> 00:00:31.628
-Then switch from wireframe to the finished look.
+00:00:37.071 --> 00:00:39.006
+It works, but it isn't yours yet.
 
-00:00:31.628 --> 00:00:33.077
-Same board, same layout.
+00:00:39.006 --> 00:00:41.177
+So save, and ask Claude for the rest:
 
-00:00:33.618 --> 00:00:35.740
-Save, and ask Claude to change the board:
+00:00:41.177 --> 00:00:42.291
+your brand colours,
 
-00:00:35.740 --> 00:00:37.137
-your navy, rounder corners,
+00:00:42.291 --> 00:00:43.757
+the title on the picture,
 
-00:00:37.137 --> 00:00:38.638
+00:00:43.757 --> 00:00:45.458
 and a button that stands out.
 
-00:00:41.907 --> 00:00:43.423
+00:00:47.188 --> 00:00:48.785
 Claude edits the board's file,
 
-00:00:43.423 --> 00:00:45.696
-and agnt's board tool checks it for mistakes.
+00:00:48.785 --> 00:00:49.903
+and agnt's board tool
 
-00:00:47.173 --> 00:00:49.533
-Your open board picks up the change by itself.
+00:00:49.903 --> 00:00:51.128
+checks it for mistakes.
 
-00:00:49.533 --> 00:00:51.636
-One edit, and all three crossings follow.
+00:00:52.608 --> 00:00:54.145
+And your open board picks up
 
-00:00:52.575 --> 00:00:53.845
+00:00:54.145 --> 00:00:55.846
+the change by itself. One edit,
+
+00:00:55.846 --> 00:00:57.547
+and all three crossings follow.
+
+00:00:58.482 --> 00:00:59.572
+Now that's a page.
+
+00:00:59.572 --> 00:01:01.087
 And the links still work.
 
-00:00:54.877 --> 00:00:55.659
+00:01:01.642 --> 00:01:02.204
 agnt.
 
-00:00:55.909 --> 00:00:58.480
-Design it with your AI, in the
+00:01:02.454 --> 00:01:04.502
+Design it with your AI, in the...
 
-00:00:58.815 --> 00:00:59.679
+00:01:04.849 --> 00:01:05.562
 browser.
 

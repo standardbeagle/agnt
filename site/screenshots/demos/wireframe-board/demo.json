@@ -60,7 +60,7 @@
       "endAt": "mark:tagline+0.08",
       "keep": [
         [
-          "mark:say:n2-0.05",
+          "mark:say:n2-0.9",
           "end"
         ]
       ]
@@ -75,7 +75,6 @@
       },
       "kicker": "agnt · design board",
       "title": "Draw the plan. Get the page.",
-      "footer": "Saved in your project as .agnt/designs, next to the code.",
       "sub": "For a page that doesn't exist yet: you lay it out, and your coding assistant builds it."
     }
   ],
@@ -92,15 +91,15 @@
       {
         "id": "n1",
         "at": "hook",
-        "text": "You planned this landing page as a wireframe, in your browser. Then your AI coding assistant built it."
+        "text": "You planned this landing page as a wireframe, in your browser. <#0.15#> Then your AI coding assistant built it."
       },
       {
         "id": "n2",
-        "text": "This bike shop has no website yet, so there is no page to draw on."
+        "text": "Rewind. This bike shop has no website yet, so there is no page to draw on."
       },
       {
         "id": "n3",
-        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser. It also has a design board: a full screen to plan a page that doesn't exist yet."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. It also has a design board: a full screen to plan a page that doesn't exist yet."
       },
       {
         "id": "n4",
@@ -108,7 +107,7 @@
       },
       {
         "id": "n5",
-        "text": "Every block is real page layout. Add a map, then drag it up under the picture."
+        "text": "Every block is real page layout, not just a picture of one. Add a map, then drag it up under the picture."
       },
       {
         "id": "n6",
@@ -120,12 +119,15 @@
       },
       {
         "id": "n8",
-        "text": "Claude reads the board as a file: every block, its order, and the width where the layout changes."
+        "text": "Claude reads the board as a file: every block, its order, and the width where the layout changes. Nothing to guess."
       },
       {
         "id": "n9",
         "beat": "built",
-        "text": "And it builds the page, with your headline and the shop's own details."
+        "text": "And it builds the page, with your headline and the shop's own details.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n10",

@@ -15,7 +15,8 @@ Static assets load live, as do documents when the scenario has none. Set
 `base_url` to fetch those files from another server for the app's origin.
 Files from other origins still load from their original URLs.
 
-`list` and `show` are free. Other actions require Pro (`advanced_testing`).
+`stop`, `cancel`, `undo`, `list` and `show` are free: what a license started
+can always be ended and saved. Other actions require Pro (`advanced_testing`).
 
 ## Actions
 
@@ -24,10 +25,10 @@ Files from other origins still load from their original URLs.
 | `list` | free | works | List scenarios in `.agnt/replaytests/`. |
 | `show` | free | works | Return the scenario JSON in `report` and its recording keys in `keys`. |
 | `record` | advanced_testing | works | Start recording `name` on a running `proxy_id`. |
-| `stop` | advanced_testing | works | Finalize the recording into `.agnt/replaytests/<name>.json`. |
-| `cancel` | advanced_testing | works | Discard an open recording without saving. |
+| `stop` | free | works | Finalize the recording into `.agnt/replaytests/<name>.json`. A scenario it replaces is kept for `undo`. |
+| `cancel` | free | works | Discard an open recording without saving. |
 | `edit` | advanced_testing | works | Apply operations to a scenario or save a named variant. |
-| `undo` | advanced_testing | works | Swap the current and previous versions. Repeat to redo. |
+| `undo` | free | works | Swap the current and previous versions. Repeat to redo. |
 | `refine` | advanced_testing | works (needs key) | LLM-assisted scenario cleanup. Requires `ANTHROPIC_API_KEY` or `CLAUDE_KEY` at runtime. |
 | `replay` | advanced_testing | works | Run the steps in headless Chrome and check the DOM. Optionally run a fuzz preset too. |
 | `compare` | advanced_testing | works | Compare timings and failures across repeated live and replay runs. |
@@ -40,7 +41,7 @@ Scenarios and reports live under the project:
 - `.agnt/replaytests/<name>.json` — the scenario (recorded requests/responses + assertions).
 - `.agnt/replaytests/<name>.report.json` — the most recent run report.
 - `.agnt/replaytests/<name>.compare.json` — the latest saved comparison.
-- `.agnt/replaytests/<name>.prev.json` — one version for `undo`, replaced on the next edit or undo.
+- `.agnt/replaytests/<name>.prev.json` — one version for `undo`, replaced on the next edit, stop or undo.
 
 ## Fuzz presets
 

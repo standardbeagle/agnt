@@ -15,11 +15,14 @@ import {chromium} from 'playwright';
 import {toast as daemonToast, proxyStart, proxyStop, ping, reconcileProject, chaosAddRule, chaosClear, chaosEnable, exec as daemonExec,
   walkthrough as daemonWalkthrough} from './daemon.mjs';
 import {startAgentSession} from './agent-session.mjs';
-import {ENGINE_CHROMIUM_LAUNCH_OPTIONS, raiseHint, readyWaits, waitForURL, writeJSON} from './util.mjs';
+import {engineLaunch, raiseHint, readyWaits, waitForURL, writeJSON} from './util.mjs';
 import {DEFAULT_STOP_GRACE_MS, childGroups, closeBrowser, installTeardown, launchTracked, onSignalCleanup, spawnGroup, stopTracked,
   trackNewGroups} from './procs.mjs';
-import {trimTakeHead} from './browser-marks.mjs';
-import {applyZoom, quietIndicator, cameraFor, compareLayout, glidePath, imageDiff, installStage, installZoom, productChrome,
+import {shiftMarks, trimTakeHead} from './browser-marks.mjs';
+import {buildScreencastTake, filmClock, filmTimePage, slowAnimations, slowClock, startScreencast} from './screencast.mjs';
+import {snapshotPixels, diffPixels, rawPicture} from './pngpix.mjs';
+import {LOOK} from './look.mjs';
+import {applyZoom, quietIndicator, cameraFor, compareLayout, glidePath, installStage, installZoom, productChrome,
   rectInside, uncamera, unionRect, wipeDividerX, wipeSplitFor} from './stage.mjs';
 import {SAY_BREATH_MS} from './narration.mjs';
 
@@ -88,8 +91,15 @@ export function waitInFrame(frame, fn, arg, opts = {}) {
 }
 
 export class BrowserDriver {
-  constructor(pg, cf, mark, env, {sayDurs = {}, uiZoom = 1, quiet = false, frameName = '__devtool_content_frame', waits = readyWaits()} = {}) {
+  constructor(pg, cf, mark, env, {sayDurs = {}, uiZoom = 1, quiet = false, frameName = '__devtool_content_frame', waits = readyWaits(),
+    slow = 1, clock = null} = {}) {
     this.waits = waits;          // readiness waits (setup.*Ms; see READY_WAIT_DEFAULTS)
+    // capture.slow: the take runs `slow` times slower than film time. The
+    // page's waits are already stretched (filmTimePage), so d.sleep(ms) and
+    // every choreography duration stay FILM ms; d.now() is film ms since the
+    // take's t0, for a script's own elapsed-time arithmetic.
+    this.slow = slow;
+    this._clock = clock || filmClock(Date.now(), slow);
     this.frameName = frameName;  // the app's iframe name, or 'top' (see contentFrame)
     this.topContent = frameName === 'top';
     this.quiet = quiet;     // hide indicator noise (exec micro-toast, output preview)
@@ -135,6 +145,18 @@ export class BrowserDriver {
   async _applyCam(cam, ms, easing) {
     await this.page.evaluate(([s, tx, ty, t, e]) => window.__agntStage.camera(s, tx, ty, t, e), [cam.s, cam.tx, cam.ty, ms, easing || null]);
     this.cam = cam;
+    this._camEnd = Date.now() + ms;
+  }
+  // A move started with {wait: false} is still running while the script goes
+  // on. Measuring an element mid-move against where the camera will end gives
+  // a wrong place. So a quick move is waited out, and in a slow drift (a push)
+  // the element is measured against where the camera is right now.
+  async _measured(target, opts) {
+    const left = (this._camEnd || 0) - Date.now();
+    if (left > 0 && left <= 1000) await this.page.waitForTimeout(left + 34); // and two frames
+    const b = await this.box(target, opts);
+    const cam = left > 1000 ? await this.page.evaluate(() => window.__agntStage.liveCam()) : this.cam;
+    return {b, cam};
   }
 
   // --- narration ------------------------------------------------------------
@@ -146,12 +168,16 @@ export class BrowserDriver {
     if (!(id in this.sayDurs)) throw new Error(`d.say('${id}'): no such narration line in demo.json`);
     this.mark('say:' + id);
     const hold = this.page.waitForTimeout(Math.round(this.sayDurs[id] * 1000 + breathMs));
+    // A take that throws closes the page under a line still playing. That must
+    // not crash the process and hide the take's own error; whoever awaits the
+    // line still gets the rejection.
+    hold.catch(() => {});
     return wait ? hold : Promise.resolve(hold);
   }
 
   // --- stage: cursor + camera ------------------------------------------------
   async stage() {
-    await this.page.evaluate(installStage, this.uiZoom);
+    await this.page.evaluate(installStage, {z: this.uiZoom, look: LOOK});
     if (this.frameName !== '__devtool_content_frame') await this.page.evaluate((n) => { window.__agntStage.frameName = n; }, this.frameName);
     if (this.uiZoom !== 1) await this.page.evaluate(applyZoom, this.uiZoom);
     if (this.quiet) await this.page.evaluate(quietIndicator);
@@ -178,7 +204,10 @@ export class BrowserDriver {
     if (typeof x !== 'number') {
       if (y && typeof y === 'object') opts = y;
       const b = await this.boxOf(x, opts);
-      ({x, y} = {x: b.x + b.width / 2, y: b.y + b.height / 2});
+      // at: where in the target to point, as fractions of its box ([.5, .5] is the
+      // middle); a corner keeps the pointer off a button's label.
+      const [fx, fy] = opts?.at || [0.5, 0.5];
+      ({x, y} = {x: b.x + b.width * fx, y: b.y + b.height * fy});
     }
     const {ms = 650} = opts || {};
     await this.stage();
@@ -209,7 +238,9 @@ export class BrowserDriver {
     const sel = typeof target === 'string';
     const fr = sel ? (frame === 'chrome' ? this.page.mainFrame() : this.cf()) : null;
     const loc = sel ? fr.locator(target).first() : target;
-    const b = await loc.boundingBox();
+    // A page that redraws a list replaces its elements, and one replaced between
+    // being found and being measured has no box: look once more.
+    const b = await loc.boundingBox() || await loc.boundingBox();
     if (!b) throw new Error(`d.boxOf: ${sel ? target : 'locator'} is not visible`);
     let z = 1;
     if (this.uiZoom !== 1) {
@@ -290,10 +321,9 @@ export class BrowserDriver {
   // soft. The target is measured un-zoomed, so focus→focus pans directly.
   async focus(target, {scale, pad = 56, ms = 900, frame, wait = true} = {}) {
     await this.stage();
-    const raw = await this.box(target, {frame});
-    const rect = frame === 'chrome' ? raw : uncamera(raw, this.cam);
-    const cam = this._camFor(rect, {scale, pad});
-    await this._applyCam(cam, ms);
+    const {b: raw, cam} = await this._measured(target, {frame});
+    const rect = frame === 'chrome' ? raw : uncamera(raw, cam);
+    await this._applyCam(this._camFor(rect, {scale, pad}), ms);
     if (wait) await this.page.waitForTimeout(ms);
   }
 
@@ -307,12 +337,12 @@ export class BrowserDriver {
     const rects = [];
     for (const t of [].concat(targets)) {
       const spec = t && typeof t === 'object' && 'target' in t ? t : {target: t};
-      const b = await this.box(spec.target, {frame: spec.frame});
+      const {b, cam} = await this._measured(spec.target, {frame: spec.frame});
       if (spec.frame === 'chrome') {
         if (!rectInside(b, this.pane(), 0)) console.warn(`  d.frame: chrome target ${spec.target} sits outside the app pane`);
         continue;
       }
-      rects.push(uncamera(b, this.cam));
+      rects.push(uncamera(b, cam));
     }
     const u = unionRect(rects);
     if (!u) return;
@@ -338,10 +368,22 @@ export class BrowserDriver {
   // Outline a target with a coloured box and a tag ('bad'|'warn'|'good'|'info').
   // Pinned inside the camera, so it rides along with focus/unfocus.
   // {only:true} clears the previous labels first (one callout at a time).
-  async label(target, text, {tone = 'bad', frame, only = false} = {}) {
+  // {spot:true} dims the page around the target instead of outlining it.
+  // {outline:false} shows the tag alone: a box round a button reads as a focus
+  // ring, which is wrong when the film is about focus rings.
+  async label(target, text, {tone = 'bad', frame, only = false, side = 'top', spot = false, outline = true} = {}) {
     await this.stage();
-    const r = uncamera(await this.box(target, {frame}), this.cam);
-    await this.page.evaluate(([rr, t, tn, o]) => window.__agntStage.label(rr, t, tn, o), [r, text, tone, only]);
+    const {b, cam} = await this._measured(target, {frame}), pane = this.pane();
+    // Big elements may run past the pane; one narrower than half of it that is
+    // cut at a side shows half a word, so the take's log says which.
+    if (b.width < pane.width / 2 && (b.x < pane.x - 2 || b.x + b.width > pane.x + pane.width + 2)) {
+      console.log(`  warn: "${text}" labels ${typeof target === 'string' ? target : 'a box'}, which is cut at the side of the picture`);
+    }
+    const r = uncamera(b, cam);
+    const shown = await this.page.evaluate(([rr, t, tn, o, sd, sp, ol]) => window.__agntStage.label(rr, t, tn, o, sd, sp, ol), [r, text, tone, only, side, spot, outline]);
+    // A tag cut by the frame edge means its element is out of view: the film
+    // would point at something nobody can see.
+    if (shown < 0.9) throw new Error(`label "${text}" on ${typeof target === 'string' ? target : 'a box'} is ${Math.round(shown * 100)}% in view: scroll or move the camera to its element first`);
   }
   async clearLabels() { await this.stage(); await this.page.evaluate(() => window.__agntStage.clearLabels()); }
 
@@ -367,14 +409,21 @@ export class BrowserDriver {
   async hud(lines, opts = {}) {
     await this.stage();
     this._hudOpts = {...(this._hudOpts || {}), ...opts};
-    const {title = 'Claude · via agnt', pos = 'bottom-left', maxLines = 5} = this._hudOpts;
+    const {title = 'Claude · via agnt', pos = 'bottom-left', maxLines = 5, dim = true, size = 1} = this._hudOpts;
     if (/\bagents?\b/i.test(title) && !this._titleWarned) {
       this._titleWarned = true;
       console.warn(`  hud title "${title}": the AI is "your coding assistant" / "AI assistant", not "agent" (the voice says agnt as "agent")`);
     }
     this._hud = lines;
-    const shown = lines.slice(-maxLines);
-    await this.page.evaluate(([tt, l, p]) => window.__agntStage.hud(tt, l, p), [title, shown, pos]);
+    // The lane folds earlier steps itself, so it needs their calls: only the
+    // newest step is held to maxLines, and it keeps its call.
+    let shown = lines.slice(-maxLines);
+    if (pos === 'lane' && dim) {
+      const at = Math.max(0, lines.findLastIndex((l) => l.t === 'call' || l.t === 'user'));
+      const step = lines.slice(at);
+      shown = [...lines.slice(0, at), ...(step.length > maxLines ? [step[0], ...step.slice(1 - maxLines)] : step)];
+    }
+    await this.page.evaluate(([tt, l, p, dm, sz]) => window.__agntStage.hud(tt, l, p, dm, sz), [title, shown, pos, dim, size]);
   }
   // A terminal docked at the foot of the lane, in the lane's type scale: real
   // process output (e.g. `agnt monitor`) shown line by line. height is
@@ -411,27 +460,42 @@ export class BrowserDriver {
   }
   async unpill() { await this.stage(); await this.page.evaluate(() => window.__agntStage.unpill()); }
 
-  // Grab the current viewport as a JPEG data URL with the stage overlays and
-  // transient product chrome (toasts, the exec micro-toast) hidden — for a
-  // before/after later in the take. {indicator:true} hides agnt's indicator
-  // too.
+  // Grab the current viewport as a PNG data URL (a CDP screenshot) with the
+  // stage overlays and transient product chrome (toasts, the exec
+  // micro-toast) hidden — for a before/after later in the take.
+  // {indicator:true} hides agnt's indicator too. Diffs are computed in Node
+  // (lib/pngpix.mjs), so they work under any page CSP.
   async snapshot({indicator = false} = {}) {
     await this.stage();
-    const ids = ['__agnt_stage_cursor', '__agnt_stage_hud', '__agnt_stage_term', '__agnt_stage_pill', '__agnt_stage_labels', '__agnt_stage_badge'];
+    const ids = ['__agnt_stage_cursor', '__agnt_stage_lane', '__agnt_stage_hud', '__agnt_stage_term', '__agnt_stage_pill', '__agnt_stage_labels', '__agnt_stage_badge'];
     const frames = [this.page.mainFrame()];
     try { const c = this.cf(); if (c !== frames[0]) frames.push(c); } catch { /* raw page */ }
     await this.page.evaluate((xs) => xs.forEach((id) => { const e = document.getElementById(id); if (e) e.style.visibility = 'hidden'; }), ids);
     for (const f of frames) await f.evaluate(productChrome, [true, indicator]).catch(() => {});
-    const buf = await this.page.screenshot({type: 'jpeg', quality: 85});
+    const buf = await this.page.screenshot({type: 'png'});
     for (const f of frames) await f.evaluate(productChrome, [false, indicator]).catch(() => {});
     await this.page.evaluate((xs) => xs.forEach((id) => { const e = document.getElementById(id); if (e) e.style.visibility = ''; }), ids);
-    return 'data:image/jpeg;base64,' + buf.toString('base64');
+    return 'data:image/png;base64,' + buf.toString('base64');
   }
 
   // Where two snapshots differ: {fraction} inside `rect` (viewport px) and
-  // the {bbox} of every changed pixel. Computed in the page (canvas).
-  diff(a, b, rect = null) {
-    return this.page.evaluate(imageDiff, [a, b, rect, this.viewport.width, this.viewport.height]);
+  // the {bbox} of every changed pixel. Computed in Node from the PNGs, never
+  // in the page (a page CSP such as img-src 'self' cannot break it).
+  async diff(a, b, rect = null) {
+    return diffPixels(snapshotPixels(a), snapshotPixels(b), rect, this.viewport.width, this.viewport.height);
+  }
+
+  // A snapshot as the stage should draw it: the data URL when this page may
+  // load data: images, else raw pixels the stage paints onto a canvas (a
+  // page CSP like the design library's img-src 'self' blocks the URL).
+  async _picture(url) {
+    if (!url) return url;
+    const ok = await this.page.evaluate(() => new Promise((res) => {
+      const i = new Image();
+      i.onload = () => res(true); i.onerror = () => res(false);
+      i.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+    }));
+    return ok ? url : rawPicture(url);
   }
 
   // Resolve a wipe/compare subject: a target (selector / Locator / rect) →
@@ -449,14 +513,17 @@ export class BrowserDriver {
   // Full-frame two-up before/after: two tiles filling the frame, each showing
   // the subject as large as it fits (default: the region that changed, with
   // room around it). `after` defaults to a fresh snapshot.
-  async compare(before, after, {labels = ['BEFORE', 'AFTER'], subject = 'auto', pad = 80, frame} = {}) {
+  async compare(before, after, {labels = ['BEFORE', 'AFTER'], subject = 'auto', pad = 80, frame, crop = false, columns = []} = {}) {
     const a = after || await this.snapshot();
     const {rect} = await this._subject(subject, before, a, {frame});
     const r = rect ? {x: rect.x - pad, y: rect.y - pad, width: rect.width + 2 * pad, height: rect.height + 2 * pad} : null;
-    const L = compareLayout(this.viewport, r);
-    await this.page.evaluate(([b, aa, lb, la, LL]) => window.__agntStage.compare(b, aa, lb, la, LL), [before, a, labels[0], labels[1], L]);
+    const L = compareLayout(this.viewport, r, {crop: crop && !!r});
+    const [pb, pa] = [await this._picture(before), await this._picture(a)];
+    await this.page.evaluate(([b, aa, lb, la, LL, cs]) => window.__agntStage.compare(b, aa, lb, la, LL, cs), [pb, pa, labels[0], labels[1], L, columns]);
     this.sfx('whoosh');
   }
+  // Light one of compare's `columns` in both tiles; null lights them all.
+  async compareLight(n) { await this.page.evaluate((i) => window.__agntStage.compareLight(i), n); }
 
   // Full-frame before/after wipe in reading order: BEFORE (the snapshot) left
   // of the divider, AFTER (the live page) right of it. The divider travels
@@ -499,9 +566,12 @@ export class BrowserDriver {
     }
     this._wipeP = to < 1 ? to : undefined;
     this.sfx('whoosh');
-    await this.page.evaluate(([b, l1, l2, t, f, tt, at]) => window.__agntStage.wipe(b, l1, l2, t, f, tt, at),
-      [before, labels[0], labels[1], ms, from, to, labelsAt]);
-    await this.sleep(ms + hold + (to >= 1 ? 280 : 0));
+    const pic = await this._picture(before);
+    // A fresh wipe holds on Before long enough to be read as the start.
+    const lead = before && from === 0 ? 300 : 0;
+    await this.page.evaluate(([b, l1, l2, t, f, tt, at, ld]) => window.__agntStage.wipe(b, l1, l2, t, f, tt, at, ld),
+      [pic, labels[0], labels[1], ms, from, to, labelsAt, lead]);
+    await this.sleep(lead + ms + hold + (to >= 1 ? 280 : 0));
   }
 
   async uncompare() { await this.stage(); await this.page.evaluate(() => window.__agntStage.uncompare()); }
@@ -534,7 +604,7 @@ export class BrowserDriver {
       reflow = false;
     }
     if (!reflow) {
-      await this.page.evaluate(([ww, sd]) => { window.__agntStage.laneW = ww; window.__agntStage.laneSide = sd; }, [w, side]);
+      await this.page.evaluate(([ww, sd, t]) => { const s = window.__agntStage; s.laneW = ww; s.laneSide = sd; s.clearButton(ww, sd, t); }, [w, side, ms]);
       this.laneState = {w, side, mode: w ? 'cover' : null};
       return;
     }
@@ -563,8 +633,7 @@ export class BrowserDriver {
   // Pull the camera back to the full page.
   async unfocus({ms = 800, wait = true} = {}) {
     await this.stage();
-    await this.page.evaluate((t) => window.__agntStage.camera(1, 0, 0, t), ms);
-    this.cam = {s: 1, tx: 0, ty: 0};
+    await this._applyCam({s: 1, tx: 0, ty: 0}, ms);
     if (wait) await this.page.waitForTimeout(ms);
   }
 
@@ -639,6 +708,9 @@ export class BrowserDriver {
   walkthroughStop() { return daemonWalkthrough(this.env.PROXY_ID, 'stop', {}, this.env.AGNT_SOCKET); }
 
   sleep(ms) { return this.page.waitForTimeout(ms); }
+  // Film ms since the take started (use instead of Date.now() arithmetic,
+  // which runs on the wall clock and so `slow` times fast in a slowed take).
+  now() { return this._clock(); }
 }
 
 // Bring up the live stack per demo setup config. Returns {stop()}.
@@ -733,34 +805,49 @@ export const gotoReady = (pg, url, waits) => pg.goto(url, {waitUntil: 'load', ti
   .catch((e) => { throw new Error(`page load ${url} failed ${raiseHint('pageLoadMs', waits.pageLoadMs)}: ${e.message}`); });
 
 // Record one browser segment; returns {video, marks}.
-export const recordBrowser = async (seg, {demoDir, workDir, viewport, env, sayDurs = {}, uiZoom = 1, quiet = false, waits = readyWaits()}) => {
+// capture ({scale, slow}, from demo.json): record through the CDP screencast at
+// `scale` device px per CSS px instead of Playwright's recordVideo, performing
+// the take `slow` times slower than film time (see lib/screencast.mjs).
+export const recordBrowser = async (seg, {demoDir, workDir, viewport, env, sayDurs = {}, uiZoom = 1, quiet = false, waits = readyWaits(), capture = null}) => {
   const scriptPath = path.resolve(demoDir, seg.script);
   const mod = await import(scriptPath);
   if (typeof mod.default !== 'function') throw new Error(`${seg.script}: must export default async function`);
   if (seg.contentFrame && !seg.raw) throw new Error(`segment ${seg.id}: contentFrame needs "raw": true (agnt's proxy chrome fixes the content frame)`);
   const frameName = seg.contentFrame || CONTENT_FRAME;
+  const scale = capture?.scale ?? 1, slow = capture?.slow ?? 1;
 
-  const browser = await launchTracked(() => chromium.launch({...ENGINE_CHROMIUM_LAUNCH_OPTIONS, timeout: waits.browserLaunchMs}))
+  const browser = await launchTracked(() => chromium.launch(engineLaunch(scale, waits.browserLaunchMs)))
     .catch((e) => { throw new Error(`browser launch failed ${raiseHint('browserLaunchMs', waits.browserLaunchMs)}: ${e.message}`); });
   const t0 = Date.now();
+  const clock = filmClock(t0, slow);
   const events = [];
   // mark(name, offsetMs, extra): offsetMs dates the mark later than now (a
   // sound that lands when an animation ends); extra fields ride along (a
-  // hold's durMs).
+  // hold's durMs). Times are film ms (wall ms / slow).
   const mark = (name, offsetMs = 0, extra = {}) => {
-    const tMs = Date.now() - t0 + offsetMs;
+    const tMs = (slow === 1 ? Date.now() - t0 : Math.round(clock())) + offsetMs;
     events.push({name, tMs, ...extra});
     if (!name.startsWith('sfx:')) console.log('  mark', name, tMs);
   };
-  let ctx = null, pg = null, session = null, started = false, encoders = null;
+  const framesDir = path.join(workDir, seg.id + '-frames');
+  const shot = {width: Math.round(viewport.width * scale), height: Math.round(viewport.height * scale)};
+  let ctx = null, pg = null, session = null, started = false, ran = false, encoders = null, rec = null;
   try {
-  ctx = await browser.newContext({viewport, recordVideo: {dir: workDir, size: viewport}});
+  ctx = await browser.newContext(capture ? {viewport, deviceScaleFactor: scale} : {viewport, recordVideo: {dir: workDir, size: viewport}});
 
+  if (slow !== 1) await ctx.addInitScript(slowClock, slow);
   if (uiZoom !== 1) await ctx.addInitScript(installZoom, uiZoom);
   const groupsBefore = childGroups();
   pg = await ctx.newPage();
-  // Playwright's video encoder (ffmpeg) runs as a group of its own.
-  encoders = trackNewGroups(groupsBefore, 'video encoder');
+  if (capture) {
+    fs.rmSync(framesDir, {recursive: true, force: true});
+    const cdp = await ctx.newCDPSession(pg);
+    await slowAnimations(ctx, pg, cdp, slow);
+    rec = await startScreencast(cdp, {dir: framesDir, maxWidth: shot.width, maxHeight: shot.height});
+  } else {
+    // Playwright's video encoder (ffmpeg) runs as a group of its own.
+    encoders = trackNewGroups(groupsBefore, 'video encoder');
+  }
   pg.on('pageerror', (e) => console.log('  pageerror:', e.message));
   const cf = contentFrameFinder(pg, frameName);
   const waitForFrame = async (timeoutMs = waits.frameReadyMs) => {
@@ -799,7 +886,9 @@ export const recordBrowser = async (seg, {demoDir, workDir, viewport, env, sayDu
     await pg.evaluate(applyZoom, uiZoom);
     await pg.waitForTimeout(300);
   }
-  const d = new BrowserDriver(pg, cf, mark, env, {sayDurs, uiZoom, quiet, frameName, waits});
+  // From here on the page's waits and key spacing are film ms (capture.slow).
+  filmTimePage(pg, slow);
+  const d = new BrowserDriver(pg, cf, mark, env, {sayDurs, uiZoom, quiet, frameName, waits, slow, clock});
   d.session = session;
   if (quiet || frameName !== CONTENT_FRAME) await d.stage();
   // Optional off-camera prep (warm a lazy-loaded detector, take a "before"
@@ -810,21 +899,38 @@ export const recordBrowser = async (seg, {demoDir, workDir, viewport, env, sayDu
   mark('ready');
   started = true;
   await mod.default(d, seg.args || {});
+  ran = true;
   } finally {
     if (started) mark('end');
-    await session?.stop();
-    const video = started ? pg.video() : null;
+    try {
+    // The session owns the proxy: ending it cuts the app off, which must not
+    // reach the take's tail (a card closes on its last frame).
+    if (session && started && !capture) await pg.waitForTimeout(600).catch(() => {});
+    let frames = null, recErr = null;
+    if (rec) frames = await rec.stop().catch((e) => { recErr = e; return null; });
+    const video = started && !capture ? pg.video() : null;
     // The context and the browser close even when the other fails, so a
     // thrown take never leaves Chromium running.
     await closeBrowser(browser, ctx);
     for (const p of encoders || []) await stopTracked(p);
-    if (started) {
-      const out = path.join(workDir, seg.id + '.webm');
+    const out = path.join(workDir, seg.id + '.webm');
+    if (started && capture && frames) {
+      // One encode: frames from `ready` (or the take's start with keepHead)
+      // to `end`, the last frame held to the end mark.
+      const at = (n) => events.findLast((e) => e.name === n).tMs;
+      await buildScreencastTake({frames, dir: framesDir, t0, slow, startMs: seg.keepHead ? 0 : at('ready'), endMs: at('end'),
+        out, width: shot.width, height: shot.height});
+      writeJSON(path.join(workDir, seg.id + '.json'), {events: seg.keepHead ? events : shiftMarks(events, 'ready').events});
+      console.log('  recorded', seg.id + '.webm', `(screencast ${shot.width}x${shot.height}${slow !== 1 ? `, slow ${slow}` : ''})`);
+    } else if (started && !capture) {
       if (video) fs.renameSync(await video.path(), out);
       const kept = seg.keepHead ? events : await trimTakeHead(out, events, 'ready');
       writeJSON(path.join(workDir, seg.id + '.json'), {events: kept});
       console.log('  recorded', seg.id + '.webm');
     }
+    if (capture) fs.rmSync(framesDir, {recursive: true, force: true});
+    if (recErr && ran) throw recErr;
+    } finally { await session?.stop(); }
   }
   return {video: path.join(workDir, seg.id + '.webm'), marks: events};
 };

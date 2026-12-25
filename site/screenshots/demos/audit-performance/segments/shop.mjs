@@ -1,4 +1,4 @@
-// agnt's performance audit on "Kestrel Bikes", a synthetic shop page behind a
+// agnt's performance audit on "Hollin Bikes", a synthetic shop page behind a
 // slow line. One take against the real agnt stack: the scripted AI calls
 // window.__devtool.auditPerformance() through PROXY EXEC (what MCP proxy exec
 // sends), edits the working copy's index.html, reloads, and audits again. The
@@ -93,10 +93,10 @@ async function film(d) {
   await d.lane(LANE, {fit: 'scale'});
   d.beat('audit');
   const vo2 = d.say('n2', {wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · sees your live browser and build output', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
   await show({t: 'user', s: 'customers say the shop is slow'});
   await d.sleep(3600);
-  await show(call('proxy exec  auditPerformance()'));
+  await show(call('audit the speed'));
   await d.sleep(700);
   await show({t: 'err', s: `grade ${a0.grade} · ${a0.score}/100`});
   await vo2;
@@ -143,10 +143,10 @@ async function film(d) {
   const vo6 = d.say('n6', {wait: false});
   edit(FIX);
   log.length = 0;
-  await show(call('Edit kestrel/index.html'), {t: 'ok', s: '+ <script defer src=…>  ×3'}, {t: 'err', s: '- hero.png'}, {t: 'ok', s: '+ hero-960.webp'},
+  await show(call('Edit hollin/index.html'), {t: 'ok', s: '+ <script defer src=…>  ×3'}, {t: 'err', s: '- hero.png'}, {t: 'ok', s: '+ hero-960.webp'},
     {t: 'err', s: '- trail.png · city.png · cargo.png'}, {t: 'ok', s: '+ 400 px .webp, loading="lazy"  ×3'});
   await vo6;
-  await show(gap, call('reload · auditPerformance()'));
+  await show(gap, call('audit the speed again'));
   await reload(d);
   const a1 = await audit(d);
   console.log('  after:', JSON.stringify(a1));

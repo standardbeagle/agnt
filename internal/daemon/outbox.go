@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"maps"
@@ -12,6 +13,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/outbox"
 	"github.com/standardbeagle/agnt/internal/scope"
+	"github.com/standardbeagle/agnt/internal/shims"
 )
 
 // projectOutbox is one project's caught messages and the two loopback
@@ -42,12 +44,22 @@ func (o *projectOutbox) close() {
 //
 // Messages already caught survive a port change.
 func (d *Daemon) applyOutbox(projectPath string, cfg *config.AgntConfig) (changed bool) {
+	return d.applyOutboxCtx(context.Background(), projectPath, cfg)
+}
+
+// applyOutboxCtx is applyOutbox for work that can be called off: an autostart
+// whose session has left. The check is made under the lock that retireOutbox
+// takes, so an outbox started for a session that is gone cannot outlive it.
+func (d *Daemon) applyOutboxCtx(ctx context.Context, projectPath string, cfg *config.AgntConfig) (changed bool) {
 	projectPath = normalizePath(projectPath)
 	if projectPath == "" || cfg == nil {
 		return false
 	}
 	d.outboxMu.Lock()
 	defer d.outboxMu.Unlock()
+	if ctx.Err() != nil {
+		return false
+	}
 	prev := d.outboxes[projectPath]
 	if !cfg.Outbox.IsEnabled() || d.isShuttingDown() {
 		if prev != nil {
@@ -230,7 +242,7 @@ func (d *Daemon) launchEnviron(projectPath, processID string, env []string) []st
 	own := append(append([]string(nil), env...), secrets...)
 	caught := append(d.outboxEnv(projectPath, processID, own), d.mocksEnv(projectPath, processID, own)...)
 	base := append(os.Environ(), caught...)
-	return append(append(base, own...), launchMarkerEnv+"="+d.launchMarker(processID))
+	return shims.DropFromEnv(append(append(base, own...), launchMarkerEnv+"="+d.launchMarker(processID)))
 }
 
 // outboxRestartNote names the running scripts that still have the addresses

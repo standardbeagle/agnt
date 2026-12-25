@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -540,4 +541,23 @@ func TestReplaytestStopKeepsTheRecordingItReplaces(t *testing.T) {
 	require.NoError(t, os.Rename(path, path+".damaged"))
 	call("stop")
 	require.Empty(t, keys())
+}
+
+// A stop whose save fails leaves the saved recording and the version before it.
+func TestReplaytestFailedStopKeepsBothVersions(t *testing.T) {
+	store := replaytest.NewStore(t.TempDir())
+	version := func(base string) *replaytest.Scenario { return &replaytest.Scenario{Name: "cart", BaseURL: base} }
+	require.NoError(t, store.SaveScenario(version("http://a.test")))
+	require.NoError(t, saveKeepingPrevious(store, version("http://b.test")))
+
+	unsavable := version("http://c.test")
+	unsavable.DOMSimilarity = math.NaN()
+	require.Error(t, saveKeepingPrevious(store, unsavable))
+
+	cur, err := store.LoadScenario("cart")
+	require.NoError(t, err)
+	assert.Equal(t, "http://b.test", cur.BaseURL)
+	prev, err := store.LoadPrevious("cart")
+	require.NoError(t, err)
+	assert.Equal(t, "http://a.test", prev.BaseURL)
 }

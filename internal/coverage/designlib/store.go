@@ -536,6 +536,7 @@ func (s *Store) save(checkpoint bool) (err error) {
 			if c := s.data.Crawl; c != nil {
 				c.StatesRendered = false
 				c.StatesSkipped = "state graph save failed"
+				c.StatesKept = s.data.StateGraph != nil
 			}
 			s.rev++
 		}

@@ -82,7 +82,7 @@ async function take(d) {
   await vo0;
   // Name agnt and responsive mode, then the one click.
   const vo1 = d.say('n1', {wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
   await wcam(d, null, {ms: 800});
   await d.sleep(Math.max(1200, d.sayDurs.n1 * 1000 - 3000));
   await d.click(await sweepButton(d), {frame: 'chrome', ms: 800});
@@ -147,7 +147,7 @@ async function take(d) {
   await d.sleep(500);
   await d.hideCursor();
   await d.lane(620, {ms: 700, reflow: false, side: 'right'});
-  await show({t: 'user', s: 'the lobby breaks on phones'}, call('proxylog responsive_request'));
+  await show({t: 'user', s: 'the lobby breaks on phones'}, call('read your request'));
   const [e] = await proxylog(d, {types: ['responsive_request'], limit: 1});
   const rq = e && e.responsive_request;
   if (!rq || rq.width !== 375 || !(rq.causes || []).length) throw new Error('responsive_request missing: ' + JSON.stringify(rq && {w: rq.width}));

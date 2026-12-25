@@ -5,6 +5,7 @@ description: A customer leaves an optional field blank and the form says "Someth
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # The bug that reports itself
 
@@ -18,7 +19,7 @@ anyone pastes a log.
   poster="/img/incident-inbox-poster.webp"
   label="Demo: a Create customer click fails with Something went wrong; agnt monitor shows the real 500, agnt's incident card names POST /api/customers and api.mjs:4, the AI is pushed the incident and pulls it, fixes one line, reloads, and the same click turns the same card from 500 to 201, Verified fixed." />
 
-*Narrated, 0:51.*
+*Narrated, 0:55.*
 
 **At a glance**
 
@@ -35,7 +36,7 @@ customer leaves the optional Website blank and clicks *Create customer*. The
 page shows a vague red banner; a label says what should have happened
 (*Customer created*).
 
-**What agnt saw.** agnt is introduced in plain words, then `agnt monitor` (a real child process) streams the
+**What agnt saw.** `agnt monitor` streams the
 `[http:500] POST /api/customers` row, with the TypeError and the line the dev
 server's error handler reported. agnt's own incident card names the request
 and the file and line. Its stepper reads *Sent*.
@@ -60,11 +61,8 @@ click returns 201. The new customer joins the onboarding queue.
 Otherwise it says "Succeeded on retry · no change observed". A fresh inbox
 read is empty.
 
-## How it's made
+<MadeWithAgnt demo="incident-inbox">
 
-Recorded by the scripted demo engine
-([`site/screenshots/engine/`](https://github.com/standardbeagle/agnt/blob/main/site/screenshots/README.md))
-against a real daemon, proxy and dev server that reloads its handler on every
-request. The digest, the inbox reads and every card state are real, and the
-take throws if one doesn't happen. `make demo NAME=incident-inbox` re-records
-it.
+The 500 response is a real one from a small sample app, whose server reloads its code on every request. The error digest, inbox reads and every incident card state came from agnt during the recording. The one-line fix is scripted so the film runs the same way every time.
+
+</MadeWithAgnt>

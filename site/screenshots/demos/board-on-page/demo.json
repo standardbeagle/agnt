@@ -64,7 +64,6 @@
       },
       "kicker": "agnt · design on this page",
       "title": "Design it where it lives.",
-      "footer": "Saved in your project as .agnt/designs, next to the code.",
       "sub": "Your app's own page is the canvas, and your coding assistant builds the plan into it."
     }
   ],
@@ -81,25 +80,25 @@
       {
         "id": "n1",
         "at": "hook",
-        "text": "This page was designed right where it lives, inside a running app. Then your AI coding assistant built it."
+        "text": "This page was designed right where it lives, inside a running app. Then your AI coding assistant built it. <#0.2#> Here's how."
       },
       {
         "id": "n2",
-        "text": "Here's the app: the staff site of a bike shop. It needs a dashboard, so you add one new file, with nothing in it."
+        "text": "The staff site of a bike shop needs a dashboard. So you add one new file, with nothing in it."
       },
       {
         "id": "n3",
         "beat": "route",
-        "text": "The app picks it up: a new page in the menu, inside the app's own layout, and empty."
+        "text": "The app picks it up: a new page in the menu, inside the app's own layout, and completely empty."
       },
       {
         "id": "n4",
-        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser. It also puts design tools on the page itself."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. It also puts design tools on the page itself."
       },
       {
         "id": "n5",
         "beat": "placed",
-        "text": "There's no separate editor to go to. Your app stays around you, and you design in the empty space, at its real width."
+        "text": "So there's no separate editor to go to. Your app stays around you, and you design in the empty space, at its real width."
       },
       {
         "id": "n6",
@@ -111,7 +110,7 @@
       },
       {
         "id": "n6c",
-        "text": "Put the map first, then add a table."
+        "text": "Actually, <#0.2#> put the map first. Then add a table."
       },
       {
         "id": "n7",
@@ -119,12 +118,15 @@
       },
       {
         "id": "n8",
-        "text": "It fills in the file you added, with parts your app already has: the tile, the map, the chart, the table."
+        "text": "It fills in the file you added, with parts your app already has: the tile, the map, the chart, the table. No strange new styles."
       },
       {
         "id": "n9",
         "beat": "built",
-        "text": "Same page, same places. Now it's real."
+        "text": "Same page, same places. Now it's real.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n12a",

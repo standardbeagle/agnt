@@ -48,9 +48,8 @@
       "id": "card-outro",
       "type": "card",
       "dur": 3,
-      "kicker": "agnt \u00b7 dev sign-in",
+      "kicker": "agnt · dev sign-in",
       "title": "Play every part. Stay in your flow.",
-      "footer": "Test users in your agnt file. Other people's steps, one press away.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt"
@@ -70,16 +69,16 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your AI coding assistant just built an approval flow.",
+        "text": "Your AI coding assistant just built an approval flow. Now you get to test it. Lucky you.",
         "at": "hook"
       },
       {
         "id": "n0b",
-        "text": "An employee asks for a laptop, a manager approves it, and IT ships it. Testing it means playing all three people, and signing out and back in at every step."
+        "text": "An employee asks for a laptop, a manager approves it, and IT ships it. So you play all three people, <#0.15#> and sign out and back in at every step."
       },
       {
         "id": "n1",
-        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
       },
       {
         "id": "n2",
@@ -108,7 +107,10 @@
       {
         "id": "n6b",
         "beat": "approved",
-        "text": "You're still Riley, on the same page, and your note is still there."
+        "text": "And you? Still Riley, on the same page, and your note is still there.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n7",
@@ -117,7 +119,10 @@
       {
         "id": "n8",
         "beat": "shipped",
-        "text": "Every run is in agnt's proxy log, marked as a test persona, so nothing happens behind your back."
+        "text": "Every run is in agnt's proxy log, marked as a test persona, so nothing happens behind your back.",
+        "minimax": {
+          "emotion": "calm"
+        }
       },
       {
         "id": "n9a",

@@ -79,7 +79,7 @@ test('every engine chromium.launch takes its timeout from setup.browserLaunchMs'
     const src = fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
     const launches = src.match(/chromium\.launch\([^)]*\)/g) || [];
     assert.ok(launches.length > 0, rel);
-    for (const call of launches) assert.equal(call, 'chromium.launch({...ENGINE_CHROMIUM_LAUNCH_OPTIONS, timeout: waits.browserLaunchMs})', `${rel}: ${call}`);
+    for (const call of launches) assert.match(call, /^chromium\.launch\(engineLaunch\(\w+, waits\.browserLaunchMs\)$/, `${rel}: ${call}`);
     assert.match(src, /raiseHint\('browserLaunchMs'/, `${rel}: a failed launch names the setting`);
   }
 });

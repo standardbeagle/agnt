@@ -1,11 +1,18 @@
-/* Harborlight Yoga · class schedule (synthetic demo app). */
+/* Harborlight Yoga: this week's classes, as mats on the studio floor (synthetic demo app). */
+@font-face { font-family: Overlock; src: url(overlock-400.woff2) format("woff2"); font-weight: 400; font-display: block; }
+@font-face { font-family: Overlock; src: url(overlock-700.woff2) format("woff2"); font-weight: 600 700; font-display: block; }
+@font-face { font-family: Overlock; src: url(overlock-900.woff2) format("woff2"); font-weight: 900; font-display: block; }
 * { box-sizing: border-box; }
 html { font-size: 16px; }
 body {
   margin: 0;
-  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
-  color: #1d2a2f;
-  background: #f6f3ee;
+  font: 18px/1.4 Overlock, sans-serif;
+  color: #3a1433;
+  /* maple boards */
+  background-color: #ecd5ad;
+  background-image: linear-gradient(90deg, #e0c597 1.5px, #0000 1.5px), linear-gradient(90deg, #e0c597 1.5px, #0000 1.5px), linear-gradient(#e1c799 1.5px, #0000 1.5px);
+  background-size: 460px 68px, 460px 68px, 100% 34px;
+  background-position: 120px 0, 350px 34px, 0 0;
 }
 /* Skip link: off screen until it has keyboard focus. */
 .skip-link {
@@ -15,9 +22,8 @@ body {
   min-height: 44px;
   min-width: 44px;
   padding: 10px 14px;
-  background: #1f4d4a;
+  background: #5a2150;
   color: #ffffff;
-  border-radius: 8px;
   z-index: 10;
 }
 .skip-link:focus { top: 8px; }
@@ -25,37 +31,40 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 20px;
-  background: #ffffff;
-  border-bottom: 1px solid #e2ddd3;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 14px 20px 0;
 }
 .brand, .signin {
   display: inline-flex;
   align-items: center;
+  gap: 10px;
   min-height: 44px;
   min-width: 44px;
-  color: #1f4d4a;
+  color: #5a2150;
   font-weight: 700;
   text-decoration: none;
 }
-.signin { font-weight: 600; }
+.brand { font-size: 25px; font-weight: 900; }
+.brand svg { width: 40px; height: 40px; }
 main {
-  max-width: 880px;
+  max-width: 1200px;
   margin: 0 auto;
-  padding: 24px 20px 260px;
+  padding: 10px 20px 240px;
 }
-h1 { font-size: 30px; margin: 8px 0 4px; }
-.lead { margin: 0 0 18px; color: #3c4a4f; }
+h1 { font-size: clamp(42px, 5.4vw, 70px); line-height: 1; font-weight: 900; letter-spacing: -.02em; margin: 6px 0 8px; color: #5a2150; }
+.lead { margin: 0 0 16px; font-size: 20px; }
 
-/* The new-feature banner. */
+/* The new-feature banner: one more mat, its far end still rolled up. */
 .promo {
   min-width: 560px;
-  margin: 0 0 20px;
-  padding: 12px 16px;
-  border-radius: 10px;
-  background: #1f4d4a;
+  margin: 0 0 18px;
+  padding: 13px 84px 13px 18px;
+  border-radius: 3px 29px 29px 3px;
+  background: #7a2f68 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 60'%3E%3Ccircle cx='30' cy='30' r='28' fill='%238d3f78'/%3E%3Cpath fill='none' stroke='%235a2150' stroke-width='3.500' d='M32 30L32.2 30.7L32.1 31.5L31.7 32.3L31 33L30 33.4L28.9 33.5L27.6 33.2L26.5 32.5L25.7 31.4L25.1 30L25.1 28.4L25.6 26.8L26.6 25.4L28.1 24.3L30 23.7L32 23.8L34 24.5L35.8 25.8L37.1 27.7L37.7 30L37.6 32.5L36.7 34.9L35 36.9L32.7 38.4L30 39.1L27.1 39L24.3 37.9L21.9 35.9L20.2 33.2L19.4 30L19.7 26.6L21 23.5L23.3 20.8L26.4 18.9L30 18L33.8 18.3L37.4 19.8L40.4 22.4L42.5 25.9L43.4 30L43 34.2L41.3 38.2L38.4 41.6L34.5 43.9L30 44.9L25.3 44.4L20.9 42.5L17.3 39.2L14.8 34.9L13.7 30L14.2 24.9L16.4 20.1L19.9 16.1L24.6 13.4L30 12.3L35.6 12.9L40.7 15.2L45 19.1L47.9 24.2L49.1 30L48.5 36L45.9 41.6L41.8 46.2L36.3 49.3L30 50.6L23.6 49.8L17.6 47.1L12.7 42.6L9.3 36.7L8 30L8.8 23.1L11.7 16.7L16.6 11.5L22.8 8L30 6.6L37.3 7.4L44.1 10.6L49.6 15.7L53.4 22.4L54.9 30L53.9 37.8L50.6 44.9L45.1 50.8L38 54.7'/%3E%3C/svg%3E") right -2px center / 58px no-repeat;
   color: #ffffff;
-  font-weight: 600;
+  font-size: 20px;
+  font-weight: 700;
 }
 
 .classes {
@@ -63,28 +72,29 @@ h1 { font-size: 30px; margin: 8px 0 4px; }
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 30px 34px;
 }
-.card {
-  padding: 16px;
-  border-radius: 12px;
-  background: #ffffff;
-  border: 1px solid #e2ddd3;
-}
-.card h2 { font-size: 19px; margin: 0 0 4px; }
-.when, .spots { margin: 0 0 4px; color: #3c4a4f; font-size: 15px; }
+.card { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; }
+.room { grid-column: 1 / 3; width: 100%; height: auto; overflow: visible; margin-bottom: 4px; }
+.card h2 { grid-column: 1; font-size: 27px; line-height: 1.15; font-weight: 900; margin: 0; color: #5a2150; }
+.when, .spots { grid-column: 1; margin: 0; }
+.spots { font-size: 23px; line-height: 1.25; font-weight: 900; color: #5a2150; }
 .book {
-  width: 100%;
-  min-height: 44px;
-  margin-top: 8px;
+  grid-column: 2;
+  grid-row: 2 / 5;
+  align-self: center;
+  min-width: 92px;
+  min-height: 48px;
   border: 0;
-  border-radius: 8px;
-  background: #a8432f;
+  border-radius: 24px;
+  background: #5a2150;
   color: #ffffff;
-  font: 600 16px system-ui, sans-serif;
+  font: 700 19px Overlock, sans-serif;
   cursor: pointer;
 }
+.book:hover, .consent-ok:hover { background: #3a1433; }
+:focus-visible { outline: 3px solid #1b4f8a; outline-offset: 3px; }
 
 /* The cookie notice: a panel pinned to the bottom of the screen. */
 .consent {
@@ -95,17 +105,16 @@ h1 { font-size: 30px; margin: 8px 0 4px; }
   min-height: 200px;
   padding: 20px;
   background: #ffffff;
-  border-top: 2px solid #1f4d4a;
-  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.12);
+  border-top: 6px solid #5a2150;
 }
-.consent-msg { display: block; margin-bottom: 14px; font-size: 16px; }
+.consent-msg { display: block; margin-bottom: 14px; font-size: 21px; }
 .consent-ok {
   min-width: 96px;
   min-height: 44px;
   border: 0;
-  border-radius: 8px;
-  background: #1f4d4a;
+  border-radius: 22px;
+  background: #5a2150;
   color: #ffffff;
-  font: 600 16px system-ui, sans-serif;
+  font: 700 18px Overlock, sans-serif;
   cursor: pointer;
 }

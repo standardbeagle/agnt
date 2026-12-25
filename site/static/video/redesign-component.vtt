@@ -1,0 +1,266 @@
+WEBVTT
+
+00:00:00.400 --> 00:00:01.530
+See these six cards?
+
+00:00:01.530 --> 00:00:03.226
+You only designed one of them.
+
+00:00:03.526 --> 00:00:04.459
+Let me show you how.
+
+00:00:05.102 --> 00:00:06.786
+This is Tympan. It's a little
+
+00:00:06.786 --> 00:00:08.761
+music venue in an old print works,
+
+00:00:08.761 --> 00:00:10.968
+and they still make their own posters:
+
+00:00:10.968 --> 00:00:13.117
+one dark ink, on really bright paper.
+
+00:00:13.531 --> 00:00:14.886
+Then your AI built them
+
+00:00:14.886 --> 00:00:16.241
+a listings page, and...
+
+00:00:16.541 --> 00:00:17.926
+well, it's tidy. The bands,
+
+00:00:17.926 --> 00:00:19.823
+the dates and the prices all line up.
+
+00:00:19.823 --> 00:00:21.310
+It just doesn't make you want
+
+00:00:21.310 --> 00:00:22.849
+to go out on a Saturday night.
+
+00:00:23.261 --> 00:00:24.869
+And here's the annoying part.
+
+00:00:24.869 --> 00:00:26.644
+You can already picture the card
+
+00:00:26.644 --> 00:00:28.197
+you want, but now you've got
+
+00:00:28.197 --> 00:00:29.584
+to explain it to your AI.
+
+00:00:29.584 --> 00:00:31.137
+We've all typed make it pop,
+
+00:00:31.437 --> 00:00:33.044
+and we've all seen what comes back.
+
+00:00:33.964 --> 00:00:35.885
+That's where agnt comes in. It wraps
+
+00:00:35.885 --> 00:00:37.806
+your AI coding tools, and gives them
+
+00:00:37.806 --> 00:00:39.567
+an augmented view of the browser.
+
+00:00:39.567 --> 00:00:41.381
+So instead of describing the card,
+
+00:00:41.381 --> 00:00:42.502
+you can just show it.
+
+00:00:42.899 --> 00:00:44.411
+Pick the Moth Parade card,
+
+00:00:44.411 --> 00:00:45.574
+and choose Redesign.
+
+00:00:46.000 --> 00:00:47.768
+Now you've got a copy of that card
+
+00:00:47.768 --> 00:00:49.483
+to play with, and nothing touches
+
+00:00:49.483 --> 00:00:50.939
+your code until you send it.
+
+00:00:51.337 --> 00:00:52.592
+Let's start with the moths,
+
+00:00:52.592 --> 00:00:53.382
+because honestly,
+
+00:00:53.382 --> 00:00:54.822
+they're the best thing on here,
+
+00:00:54.822 --> 00:00:56.170
+and they're tucked away under
+
+00:00:56.170 --> 00:00:57.425
+three lines of small print.
+
+00:00:57.822 --> 00:00:59.042
+So let's pick them up,
+
+00:00:59.042 --> 00:01:00.428
+and drop them at the top,
+
+00:01:00.428 --> 00:01:01.426
+where they belong.
+
+00:01:01.823 --> 00:01:03.871
+And let's make them as wide as the card.
+
+00:01:05.625 --> 00:01:07.289
+Next, the band. They're loud,
+
+00:01:07.289 --> 00:01:08.896
+they're late, and their name
+
+00:01:08.896 --> 00:01:10.560
+is the same size as the date.
+
+00:01:10.560 --> 00:01:11.995
+So let's use the typeface
+
+00:01:11.995 --> 00:01:13.429
+from the venue's posters,
+
+00:01:13.429 --> 00:01:15.208
+and make it three times bigger.
+
+00:01:16.317 --> 00:01:17.234
+Now the background.
+
+00:01:17.234 --> 00:01:18.828
+We could just pick a nice yellow,
+
+00:01:18.828 --> 00:01:20.470
+but the page already keeps a paper
+
+00:01:20.470 --> 00:01:22.063
+colour for each gig, so let's use
+
+00:01:22.063 --> 00:01:23.705
+that instead. Hang on to that one,
+
+00:01:23.955 --> 00:01:25.330
+because it matters in a minute.
+
+00:01:25.759 --> 00:01:27.874
+And let's lose the rounded corners.
+
+00:01:27.874 --> 00:01:29.324
+I've never seen a poster
+
+00:01:29.324 --> 00:01:30.593
+with rounded corners.
+
+00:01:31.026 --> 00:01:32.282
+There. That's the card
+
+00:01:32.282 --> 00:01:33.480
+you had in your head.
+
+00:01:35.815 --> 00:01:37.297
+Before you send it, agnt puts
+
+00:01:37.297 --> 00:01:38.729
+the old card next to the new
+
+00:01:38.729 --> 00:01:40.160
+one, and lists every change,
+
+00:01:40.160 --> 00:01:42.205
+so you can check it says what you meant.
+
+00:01:42.749 --> 00:01:44.153
+Happy with that? Then
+
+00:01:44.153 --> 00:01:45.424
+send it to your AI.
+
+00:01:46.117 --> 00:01:47.414
+And that's the long, careful
+
+00:01:47.414 --> 00:01:48.943
+message you didn't have to write.
+
+00:01:49.362 --> 00:01:50.862
+Claude doesn't have to guess.
+
+00:01:50.862 --> 00:01:52.465
+It can see the band's name went
+
+00:01:52.465 --> 00:01:54.172
+from fifteen pixels to forty-six,
+
+00:01:54.172 --> 00:01:56.034
+and that the background is the gig's
+
+00:01:56.034 --> 00:01:58.051
+own paper colour, not just some yellow.
+
+00:01:58.475 --> 00:02:00.340
+So it opens the gig card component,
+
+00:02:00.340 --> 00:02:01.938
+the one all six cards are made
+
+00:02:01.938 --> 00:02:03.750
+from, and makes the changes there.
+
+00:02:04.502 --> 00:02:05.876
+You designed one card,
+
+00:02:06.226 --> 00:02:07.682
+and all six of them changed.
+
+00:02:08.107 --> 00:02:09.692
+And remember that paper colour?
+
+00:02:09.692 --> 00:02:11.431
+That's why Low Tide Choir is blue,
+
+00:02:11.431 --> 00:02:12.965
+Ada Marl is salmon, and you're
+
+00:02:12.965 --> 00:02:14.601
+not looking at six yellow cards.
+
+00:02:15.239 --> 00:02:17.385
+And because it's still the real page,
+
+00:02:17.385 --> 00:02:19.009
+all the features on the rest
+
+00:02:19.009 --> 00:02:20.634
+of the page still work, like
+
+00:02:20.634 --> 00:02:22.722
+the tickets remaining for each show.
+
+00:02:22.722 --> 00:02:24.636
+Slow Ferry has six left. Buy one,
+
+00:02:24.886 --> 00:02:26.260
+and now it's five.
+
+00:02:28.291 --> 00:02:29.433
+So next time you can
+
+00:02:29.433 --> 00:02:30.861
+picture it, just show it.
+
+00:02:31.161 --> 00:02:31.944
+agnt.
+
+00:02:32.194 --> 00:02:34.125
+Design one. Change them...
+
+00:02:34.450 --> 00:02:35.012
+all.
+

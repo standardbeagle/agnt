@@ -10,6 +10,10 @@ const sidebars: SidebarsConfig = {
       label: 'Demos',
       link: {type: 'doc', id: 'demos/index'},
       items: [
+        'demos/intro',
+        'demos/vs-browser-access',
+        'demos/stop-being-the-messenger',
+        'demos/point-dont-describe',
         'demos/readme-hero',
         'demos/zero-config',
         'demos/agnt-init',
@@ -67,6 +71,8 @@ const sidebars: SidebarsConfig = {
             'demos/design-audit',
             'demos/design-steer',
             'demos/design-defaults',
+            'demos/redesign-component',
+            'demos/component-states',
             'demos/direct-edit',
           ],
         },
@@ -146,6 +152,7 @@ const sidebars: SidebarsConfig = {
       label: 'Compare',
       link: {type: 'doc', id: 'compare/index'},
       items: [
+        'compare/browser-access',
         'compare/wiremock-mockoon',
         'compare/stripe-cli-sandboxes',
         'compare/email-testing',

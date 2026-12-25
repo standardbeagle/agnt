@@ -1,4 +1,4 @@
-# agnt
+<h1><img src="https://raw.githubusercontent.com/standardbeagle/agnt/main/assets/logo.svg" width="34" height="34" alt=""> agnt</h1>
 
 **Give your AI coding agent browser superpowers.**
 

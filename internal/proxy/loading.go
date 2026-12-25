@@ -5,19 +5,22 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/brand"
 )
 
 // loadingPageHTML is a self-contained HTML page shown when the upstream server
 // is not yet reachable. It displays a "waiting for server" message with a live
 // timer and auto-refreshes every 3 seconds so the browser seamlessly picks up
 // the real content once the server starts.
-const loadingPageHTML = `<!DOCTYPE html>
+var loadingPageHTML = `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="refresh" content="3">
 <title>Waiting for server...</title>
+` + brand.FaviconLink + `
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
 :root{--bg:#f8f9fa;--fg:#1a1a2e;--muted:#6c757d;--card:#fff;--border:#dee2e6;--accent:#4361ee}
@@ -185,12 +188,13 @@ func (ps *ProxyServer) serveLoadingPage(w http.ResponseWriter, _ *http.Request, 
 
 // errorPageHTML is shown when the upstream server has been unreachable for
 // longer than maxLoadingWait.
-const errorPageHTML = `<!DOCTYPE html>
+var errorPageHTML = `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Server not responding</title>
+` + brand.FaviconLink + `
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
 :root{--bg:#f8f9fa;--fg:#1a1a2e;--muted:#6c757d;--card:#fff;--border:#dee2e6;--err:#e63946}

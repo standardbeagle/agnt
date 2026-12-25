@@ -125,7 +125,7 @@ async function film(d) {
   await d.lane(LANE, {fit: 'scale'});
   d.beat('api');
   const vo2 = d.say('n2', {wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
   await d.sleep(2600);
   await show({t: 'user', s: 'the shift board feels slow to load'}, call('api_audit  proxy_id: demo-ld'));
   await d.sleep(500);
@@ -166,7 +166,7 @@ async function film(d) {
   d.beat('fix');
   const vo5 = d.say('n5', {wait: false});
   applyFix();
-  await show({t: 'note', s: ''}, call('Edit tidewater/app.js'),
+  await show({t: 'note', s: ''}, call('Edit colvin/app.js'),
     {t: 'err', s: "- await step('shift', …)"},
     {t: 'err', s: '- … then routes, drivers, alerts'},
     {t: 'ok', s: '+ await Promise.all([…4 requests])'},

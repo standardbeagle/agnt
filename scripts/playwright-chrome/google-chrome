@@ -1,0 +1,4 @@
+#!/bin/sh
+# On PATH only under scripts/with-chrome.sh. A script, not a link: Chrome loads
+# its resources from beside the real binary.
+exec "${AGNT_PLAYWRIGHT_CHROME:?set by scripts/with-chrome.sh}" "$@"

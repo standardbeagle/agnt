@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {CHROMIUM_LAUNCH_OPTIONS, ENGINE_CHROMIUM_LAUNCH_OPTIONS} from '../lib/util.mjs';
+import {CHROMIUM_LAUNCH_OPTIONS, ENGINE_CHROMIUM_LAUNCH_OPTIONS, engineLaunch} from '../lib/util.mjs';
 
 const screenshotsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const launchSites = ['engine/lib/browser.mjs', 'engine/lib/assemble.mjs',
@@ -31,6 +31,13 @@ test('engine launch options extend the shared ones and leave the signals to the 
   assert.equal(ENGINE_CHROMIUM_LAUNCH_OPTIONS.handleSIGTERM, false);
   assert.equal(ENGINE_CHROMIUM_LAUNCH_OPTIONS.handleSIGHUP, false);
   assert.ok(Object.isFrozen(ENGINE_CHROMIUM_LAUNCH_OPTIONS));
+  for (const scale of [1, 2]) {
+    const {args, timeout, ...rest} = engineLaunch(scale, 7);
+    const {args: shared, ...sharedRest} = ENGINE_CHROMIUM_LAUNCH_OPTIONS;
+    assert.deepEqual(rest, sharedRest, `scale ${scale}`);
+    assert.deepEqual(args.slice(0, shared.length), [...shared], `scale ${scale}: every shared flag is kept`);
+    assert.equal(timeout, 7);
+  }
 });
 
 test('every chromium.launch in the screenshots tree passes the shared options', () => {
@@ -40,9 +47,10 @@ test('every chromium.launch in the screenshots tree passes the shared options', 
     assert.ok(launches.length > 0, `${rel}: expected a chromium.launch call`);
     const engine = rel.startsWith('engine/');
     for (const call of launches) {
-      // An engine launch may add only a timeout (setup.browserLaunchMs) to the shared options.
+      // An engine launch goes through engineLaunch, which builds on the shared
+      // options (checked above). The match stops at the helper's own bracket.
       const ok = engine
-        ? call === 'chromium.launch(ENGINE_CHROMIUM_LAUNCH_OPTIONS)' || /^chromium\.launch\(\{\.\.\.ENGINE_CHROMIUM_LAUNCH_OPTIONS, timeout: [\w.]+\}\)$/.test(call)
+        ? /^chromium\.launch\(engineLaunch\([\w.]+, [\w.]+\)$/.test(call)
         : call === 'chromium.launch(CHROMIUM_LAUNCH_OPTIONS)';
       assert.ok(ok, `${rel}: ${call}`);
     }

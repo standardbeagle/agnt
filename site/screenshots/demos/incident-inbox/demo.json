@@ -41,7 +41,7 @@
       "dur": 3,
       "kicker": "agnt · open source",
       "title": "Real errors, straight to Claude.",
-      "chip": "500 → 201",
+      "chip": "Save customer · 500 → 201",
       "sub": "Failures caught at the proxy, delivered to your AI's inbox, verified on the page.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
@@ -65,17 +65,17 @@
       },
       {
         "id": "n1",
-        "text": "Then a real customer leaves the optional website blank."
+        "text": "Then a real customer <#0.15#> leaves the optional website blank."
       },
       {
         "id": "n1b",
         "beat": "banner",
-        "text": "\"Something went wrong.\" That's all they get. Usually, it's all you get, too."
+        "text": "\"Something went wrong.\" Thanks, that helps. It's all they get. And usually, it's all you get, too."
       },
       {
         "id": "n2",
         "beat": "card",
-        "text": "agnt wraps your AI coding tools, and gives them your live browser and build output. It saw the real response: a five hundred, with the file and line."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. It saw the real response: a five hundred, with the file and line."
       },
       {
         "id": "n3",
@@ -90,7 +90,7 @@
       {
         "id": "n5",
         "beat": "diff",
-        "text": "One line."
+        "text": "One <#0.15#> line."
       },
       {
         "id": "n6",
@@ -100,7 +100,10 @@
       {
         "id": "n7",
         "beat": "verified",
-        "text": "Two oh one, on the same card. Verified fixed."
+        "text": "Two oh one, on the same card. Verified fixed.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n8a",

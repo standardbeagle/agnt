@@ -47,11 +47,10 @@
       "kicker": "agnt · open source",
       "title": "Give your AI eyes.",
       "sub": "agnt finds the bug in your live browser. Claude fixes the source. agnt checks again.",
-      "chip": "verified live",
+      "chip": "Every fix · verified live",
       "cta": {
         "cmd": "npx -y @standardbeagle/agnt",
-        "url": "github.com/standardbeagle/agnt",
-        "typed": false
+        "url": "github.com/standardbeagle/agnt"
       }
     }
   ],
@@ -67,7 +66,7 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Claude says it's done."
+        "text": "Claude says it's <#0.15#> done."
       },
       {
         "id": "n1a",
@@ -75,16 +74,16 @@
       },
       {
         "id": "n1b",
-        "text": "And Incidents opens in the middle of the page."
+        "text": "And Incidents opens in the middle of the page. Not quite done."
       },
       {
         "id": "n2",
-        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output."
       },
       {
         "id": "n2b",
         "beat": "found",
-        "text": "Claude asks agnt to check the page: fourteen layout problems, each with its cause."
+        "text": "Claude asks agnt to check the page: <#0.15#> fourteen layout problems, each with its cause."
       },
       {
         "id": "n3",
@@ -92,11 +91,14 @@
       },
       {
         "id": "n4",
-        "text": "Claude fixes the source. agnt checks the live page again: zero."
+        "text": "Claude fixes the source. agnt checks the live page again: <#0.15#> zero."
       },
       {
         "id": "n5",
-        "text": "Now the pin opens, and the panel sits at the right edge."
+        "text": "Now the pin opens, and the panel sits at the right edge.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n6",

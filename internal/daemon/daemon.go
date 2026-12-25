@@ -65,6 +65,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/proxy"
 	"github.com/standardbeagle/agnt/internal/publish"
 	"github.com/standardbeagle/agnt/internal/sessionhost"
+	"github.com/standardbeagle/agnt/internal/shims"
 	"github.com/standardbeagle/agnt/internal/store"
 	"github.com/standardbeagle/agnt/internal/tunnel"
 	"github.com/standardbeagle/agnt/internal/updater"
@@ -118,6 +119,10 @@ type ProxyEvent struct {
 	KeepReadiness  bool
 	fallbackScript *script.Entry // original registry entry; reconcile can retire it before the timer fires
 	fallbackStarts int64         // a restart reuses the entry
+	handled        chan struct{} // closed once the event was handled, when set
+	// process is the one that printed a URLDetected event's URL, when known.
+	// Its replacement runs under the same ScriptID and listens elsewhere.
+	process *process.ManagedProcess
 }
 
 // DaemonConfig holds configuration for the daemon.
@@ -300,6 +305,7 @@ type Daemon struct {
 	incidentBus          *incident.MPSCBus                      // Incident pipeline event bus (L8+)
 	incidentProxyOwner   sync.Map                               // proxy ID -> *health.ResourceOwner for one lifetime
 	devIssuers           sync.Map                               // normalized project path -> *devoidc.Issuer (dev-oidc block)
+	runtimeConfigMu      sync.Mutex                             // orders applying a project's runtime config against its retirement
 	outboxMu             sync.Mutex                             // guards outboxes and every projectOutbox in it
 	mocksMu              sync.Mutex                             // guards mocks
 	mocks                map[string]*projectMocks               // normalized project path -> its mock services (mocks block)
@@ -355,11 +361,11 @@ type Daemon struct {
 	// untrustedReported dedupes the config_untrusted startup-log entry: shims
 	// and hooks hit the check per command, and the log is a shared ring.
 	untrustedReported sync.Map // project path -> message
-	// restartPending marks processes that restartProcess (PROC RESTART /
-	// RESTART-ALL) is stopping in order to relaunch. The exit watcher reads it
-	// so the old lifetime's exit does not tear down the script's proxies.
-	// Written and deleted by restartProcess only; not user-visible.
-	restartPending sync.Map // processID -> struct{}
+	// restartPending counts the restarts under way per process id, so that a
+	// stop which is half of one does not tear down the script's proxies.
+	// Written by expectRestart only; not user-visible.
+	restartPendingMu sync.Mutex
+	restartPending   map[string]int
 	// plannedStops marks the exact process a live config edit is stopping. The
 	// exit watcher consumes it and records the exit as "stopped": agnt killing
 	// it is no crash to report to the AI. Keyed by instance, not ID, so a crash
@@ -605,10 +611,10 @@ type Daemon struct {
 func PIDTrackerPath(socketPath string) string { return pidTrackerPathFor(socketPath) }
 
 func pidTrackerPathFor(socketPath string) string {
-	if socketPath == "" || socketPath == protocol.DefaultSocketPath() {
+	if !protocol.IsIsolatedSocket(socketPath) {
 		return "" // library default: XDG state dir, AppName-derived
 	}
-	return socketPath + ".pids.json"
+	return isolatedSocketFile(socketPath, "pids")
 }
 
 // isShuttingDown reports whether Stop has begun. Used by ApplyAlertsConfig to
@@ -832,15 +838,14 @@ func New(config DaemonConfig) *Daemon {
 	urlTracker.onMatcherError = func(processID, message string) {
 		d.daemonStartupLog("warning", "url_matcher_invalid", message)
 	}
-	urlTracker.onURLDetected = func(processID, url string) {
+	urlTracker.onURLDetected = func(proc *process.ManagedProcess, url string) {
+		processID := proc.ID
+		if !d.isRegisteredProcess(proc) {
+			debug.Log("daemon", "Ignoring URL %s of an ended run of %s", url, processID)
+			return
+		}
 		// Signal readiness for dependency ordering
 		d.readySignaler.SignalReady(processID)
-
-		// Get project path from process
-		var projectPath string
-		if proc, err := h.ProcessManager().Get(processID); err == nil {
-			projectPath = proc.ProjectPath
-		}
 
 		// Send event to proxy event handler (non-blocking send)
 		select {
@@ -848,7 +853,8 @@ func New(config DaemonConfig) *Daemon {
 			Type:     URLDetected,
 			ScriptID: processID,
 			URL:      url,
-			Path:     projectPath,
+			Path:     proc.ProjectPath,
+			process:  proc,
 		}:
 		default:
 			debug.Warn("daemon", "Proxy event channel full, dropping URL detection event for %s: %s", processID, url)
@@ -936,6 +942,11 @@ func (d *Daemon) registerCommands() error {
 // called from both paths to keep them in sync. See the "Test startup
 // contract" section of .claude/rules/daemon-architecture.md.
 func (d *Daemon) bootstrap() error {
+	// Before anything is launched, here or by a client.
+	if err := shims.DropFromProcessPATH(); err != nil {
+		return fmt.Errorf("remove shim directories from PATH: %w", err)
+	}
+
 	d.daemonStartupLog("info", "daemon_starting", "daemon bootstrap starting")
 
 	// Open the durable publish-share store. A corrupt/unreadable persisted store
@@ -974,6 +985,7 @@ func (d *Daemon) bootstrap() error {
 	// Register session cleanup callback with Hub
 	// Uses deferred cleanup so daemonclient.ResilientClient reconnects don't kill processes.
 	d.hub.SetSessionCleanup(d.onSessionConnectionClosed)
+	d.hub.SetOnSocketRestored(d.onSocketRestored)
 	d.daemonStartupLog("info", "daemon_session_cleanup_registered", "daemon session cleanup callback registered")
 
 	// Start the Hub (handles socket creation, accept loop, client management)

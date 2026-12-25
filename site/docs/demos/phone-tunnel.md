@@ -5,6 +5,7 @@ description: agnt's tunnel puts your dev server on a public link a phone can ope
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # It broke on your phone.
 
@@ -19,7 +20,7 @@ before it changes any code.
   poster="/img/phone-tunnel-poster.webp"
   label="Demo: a ferry booking page works on a laptop. Claude starts a Cloudflare quick tunnel with agnt, and a phone-sized browser opens the public link; tapping Book does nothing. agnt passes the phone's TypeError to Claude labelled untrusted. Claude reproduces the error on its own page with agnt's responsive mode at phone width, fixes the Book button, and the phone books through the same link. Claude closes the tunnel and the link stops answering." />
 
-*Narrated, 1:16. The target app is a small booking page built for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/phone-tunnel/upstream.mjs)).*
+*Narrated, 1:17. The app is a small ferry booking page made for the film.*
 
 **At a glance**
 
@@ -35,7 +36,7 @@ and it books.
 **The tunnel.** Claude starts agnt's tunnel with the Cloudflare provider and
 the dev proxy's id. agnt returns a real `trycloudflare.com` link, and the
 proxy now answers at that address. The link is public: anyone who has it can
-open the page. The wait for the tunnel to come up is cut from the video.
+open the page.
 
 **The phone.** A phone-sized browser (Chromium's mobile emulation, in its own
 browser session) opens the public link over the internet. The phone on screen
@@ -65,24 +66,8 @@ Book, and the booking is confirmed. No new untrusted incident is filed.
 **Closed.** Claude stops the tunnel, and the public link stops serving the
 app.
 
-## How it's made
+<MadeWithAgnt demo="phone-tunnel">
 
-Recorded by the scripted demo engine against the real stack, with a live
-daemon and a real Cloudflare quick tunnel. The tunnel is started with the
-`TUNNEL START` daemon verb that the MCP `tunnel` tool sends, linked to the
-proxy by `proxy_id`. The phone is a second Chromium browser session with
-Playwright's mobile emulation, and its screen is mirrored onto the stage with
-the DevTools screencast. The take runs under a real AI session (`agnt
-incidents watch --register`). It reads the untrusted incident with `agnt
-incidents list`, the CLI form of `get_incidents`. It throws in each of these
-cases:
+The Cloudflare quick tunnel, the untrusted and trusted incidents, the responsive check and the booking after the fix were all live during the recording. The phone on screen is a second Chromium browser using mobile emulation over the real public link, the wait for the tunnel to come up was cut, and the code fix is scripted.
 
-- the phone's error, or the digest pushed to the session, is not labelled untrusted;
-- the tap on Claude's own page files no trusted `browser_js` incident at the same `app.js` line;
-- the incident's line does not match the line the fix changes;
-- the phone does not book after the fix;
-- the public link still serves the app after `tunnel stop`.
-
-The render script also checks that no `cloudflared` process for the demo
-proxy is left running. `make demo NAME=phone-tunnel` re-records it on a
-machine with `cloudflared` on its `PATH`.
+</MadeWithAgnt>

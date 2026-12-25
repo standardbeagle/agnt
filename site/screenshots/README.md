@@ -170,7 +170,8 @@ make demo NAME=vhs-spiral DEMOFLAGS=--inspect      # contact sheets for picking 
   after its last line, drop `d.mark('tagline')` once the line's promise
   resolves and set `"endAt": "mark:tagline+0.08"` on the segment: the take is
   cut there (a tail trim, so earlier marks still line up) instead of running on
-  through teardown. On a segment that also declares `keep`, `endAt` is carried
+  through teardown. An `agentSession` ends only after the recording has closed,
+  so the app never loses its proxy on camera. On a segment that also declares `keep`, `endAt` is carried
   through the keep ranges to where its footage lands in the spliced take (an
   `endAt` inside spliced-out footage fails loud).
 - **raw segments and the content frame**: a browser segment with `"raw":
@@ -194,10 +195,23 @@ make demo NAME=vhs-spiral DEMOFLAGS=--inspect      # contact sheets for picking 
   for frame px (see the driver table). `"captionBand": 100` records every take
   100px short and pins it to the top, leaving a dark strip that only captions
   use; long caption cues are split to one line at clause boundaries
-  (`captionMaxChars`, default 50 in the band, 64 otherwise).
+  (`captionMaxChars`, default 40 in the band, 64 otherwise).
   `"terminal": {...}` sets VHS defaults for every cli segment (e.g.
   `FontSize`, `Margin`, `MarginFill`, `WindowBar`, `BorderRadius`,
   `TypingSpeed`); Width/Height follow the stage.
+- **Hi-DPI capture** (`"capture": {"scale": 2, "slow": 1.6}, "output":
+  {"width": 2560, "height": 1440}`): browser takes and cards are recorded
+  through the CDP screencast at `scale` device px per CSS px instead of
+  Playwright's 1 Mbit/s video, intermediates stay near-lossless, and the film
+  is built at `output` (same aspect as the viewport; logo, wordmark, caption
+  band and captions scale with it). A full-frame move at 3840 px captures about
+  20 frames a second, so `slow` performs the take that many times slower than
+  it plays: 1.6 gives about 32. Scripts do not change: `d.sleep`, `d.sayDurs`,
+  marks, CSS and Web Animations, page timers and `performance.now()` are all
+  film time. Waits for real events (`waitForSelector`, a tool call) are not
+  stretched, so on film they pass `slow` times faster. Use `d.now()` (film ms)
+  for a script's own arithmetic; raw `Date.now()` counts wall time.
+  Without these keys nothing about a demo's recording changes.
 - **stagecraft** (browser driver, `lib/stage.mjs`): `d.focus(target, {scale,
   ms})` / `d.unfocus()` push a camera in on a Locator, a content-frame CSS
   selector, or a `{x,y,width,height}` viewport rect (`{frame:'chrome'}` for
@@ -207,7 +221,7 @@ make demo NAME=vhs-spiral DEMOFLAGS=--inspect      # contact sheets for picking 
   camera); `d.badge(big, sub, {tone})` / `d.unbadge()` show a centred verdict
   card; `d.hud(lines, {title, pos})` / `d.hudAppend(line)` / `d.unhud()` show
   the agent's tool calls as a terminal panel (`{t:'call'|'out'|'ok'|'err'|
-  'warn'|'note', s}`); `d.goto(url)` navigates and restores the stage. Every
+  'warn'|'note'|'hot', s}`; `hot` is a red line with no diff sign); `d.goto(url)` navigates and restores the stage. Every
   browser take is cut to start at page-ready, so no blank white frames lead it
   (`"keepHead": true` on a segment opts out). `demos/design-audit` is the
   reference narrated demo.
@@ -285,10 +299,10 @@ there is one, otherwise placed in that corner on cards only). The product
 wordmark (`agnt`, or `cardBrand.name`) sits dim in the band's left slot and
 turns full strength while a caption containing the name is on screen, so the
 name is always visible when it is spoken (the voice says agnt as "agent").
-A narration that never says the name keeps it dim throughout. `"wordmark": false` turns it off.
+It clears for a card, which carries the wordmark itself. A narration that never says the name keeps it dim throughout. `"wordmark": false` turns it off.
 
-**Captions.** Band captions are bold Noto Sans at about 41 px, centred between
-the wordmark and logo slots, one line at a time (`captionMaxChars`, default 50
+**Captions.** When the tagline breaks over the cut to a card ("agnt. Give your AI" / "eyes."), the caption before the cut carries the whole sentence and nothing is burned in under the card; the `.vtt` keeps the spoken timing. Band captions are set in the engine's caption face (Instrument Sans at weight 650, `agnt Caption`), about 34 px tall on a 1920 frame, centred between
+the wordmark and logo slots, one line at a time (`captionMaxChars`, default 40
 in the band). Long cues break at clause boundaries (after `, ; : . ? !`) and
 never end a line on an article or preposition (`breakLine` in
 `lib/assemble.mjs`).
@@ -342,16 +356,30 @@ Findings are warnings; `"lint": {"strict": true}` (or `AGNT_DEMO_STRICT=1`)
 fails the render instead. Thresholds: `lint.maxGap`, `cueLead`, `maxOutro`,
 `hookWindow`, `minFreeze`.
 
-**Cards** are animated by default (recorded, not screenshotted): the wordmark
-draws on, kicker / title / sub rise in, a `cta.cmd` types itself out with a
-caret and a "copied" flash, and the previous segment's last frame
-cross-dissolves into the card. Optional `chip` (a hero number beside the
-wordmark, e.g. `"F → A"`) and `footer` (one small line). Nothing is drawn in
-the caption band. `"animate": false` renders the old static card;
-`"dissolve": false` skips the cross-dissolve. `"cta": {"typed": false}` shows the
-whole command from the first frame, with no caret or "copied" flash (for an
-autoplaying README loop, where the command must read at once). Closing cards
-default to 3 s (`lint.maxOutro`).
+**The look** lives in `lib/look.mjs`: one palette, three typefaces, the
+selection-frame mark, and a fill / ink / on-dark colour for each tone (`bad`,
+`warn`, `good`, `info`). Cards, labels, badges, the lane, the wipe and the
+caption band all read it, so change it there. The faces are bundled in
+`engine/fonts` (SIL Open Font License) and handed to Chromium and ffmpeg through
+a private fontconfig file, so a film looks the same whichever machine renders
+it; set `FONTCONFIG_FILE` yourself to override that. The orange corner frame is
+the signature: it closes on whatever the film is pointing at (a labelled
+element, a badge, the last picture on a card).
+
+**Cards** (`lib/cards.mjs`) are recorded, not screenshotted. The film's last
+picture fills the frame, then recedes in 0.6 s into the corner frame on the
+right, uncovering the wordmark, the headline and the install command. Plates
+open from one edge while empty and their words cut in whole, so no frame shows
+half a letter: nothing types, nothing pretends to be copied. `sub` shows only on a card of 4 s or longer
+(`SUB_MIN_SEC`); a 3 s closing card carries its headline and its command.
+Optional `chip` is the result, docked under the frame at the picture's width:
+`"Design grade · F → A"` puts the cause on the left and the result, larger, on the
+right. Name the cause in two or three words; a bare value means nothing alone.
+A long result is set smaller until it fits its plate.
+`"drift": true` leans further into the picture while the card holds; `"large":
+true` sets a bigger `sub`; `"dissolve": false` starts with the picture already
+in its frame; `"animate": false` renders a still. Nothing is drawn in the
+caption band. Closing cards default to 3 s (`lint.maxOutro`).
 
 **Cold open** segment — a flash-forward that starts on motion:
 
@@ -361,7 +389,8 @@ default to 3 s (`lint.maxOutro`).
 
 `dur` seconds (0.8-5) of segment `from`'s picture starting at `at` (a take
 mark endpoint, through any keep ranges, or seconds), with a slow push-in and
-one line of kinetic type rising in. A whoosh marks the cut back.
+one line of type on a plate that opens from its left edge (`textAt`: `bottom`, the
+default, `top` or `middle`: keep it off the picture's subject). A whoosh marks the cut back.
 
 ### Driver API added in engine v11
 
@@ -373,21 +402,21 @@ All existing calls keep working; new options are additive.
 | `await d.onCamera(target, {frame})` → box | Pans the camera (same zoom) or pulls back so a content target sits inside the app pane; throws when a target (or a chrome-frame target under the lane) cannot be shown. |
 | `await d.frame(targets, {pad, scale, ms, max, wait})` | Frames several things at once (array of selectors / Locators / rects / `{target, frame}`), e.g. the edited element and the design panel beside it. Chrome-frame targets are checked to be in the pane, not framed. |
 | `await d.push(target, {from, scale, pad, ms = 2600, frame, wait = false})` | Hook helper: camera at `from` (default the whole pane) at once, then a long gentle ease in on `target` while the script carries on. Returns a promise for the end of the move. |
-| `d.focus(target, {..., wait})`, `d.unfocus({ms, wait})` | Now frame inside the app pane beside an open lane. `wait:false` returns immediately. |
-| `d.label(target, text, {tone, frame, only})` | 26 px-on-frame tag on the side with free room (above, below, right, left), clear of the lane and other tags. `only:true` clears earlier labels. |
+| `d.focus(target, {..., wait})`, `d.unfocus({ms, wait})` | Now frame inside the app pane beside an open lane. `wait:false` returns immediately; a `d.label`, `d.focus` or `d.frame` that follows waits for a move with a second or less to go, so it measures its element where it ends up; in a slow drift it measures at once and rides along. |
+| `d.label(target, text, {tone, frame, only, side, spot, outline})` | 52 px-on-frame tag (38 px for its detail) at any camera zoom, 28 px or more from the pane's edges, on the side with free room (above, below, right, left), clear of the lane, the pill and other tags. Text after ` · ` goes on a second, smaller line. `only:true` clears earlier labels; `spot:true` dims the page around the target instead of outlining it; `outline:false` shows the tag alone (a box round a button reads as a focus ring); `side` (`top`, `bottom`, `right`, `left`) is tried first. The plate lands whole, words and all: it never shows empty. Throws when the element is out of view, so the tag would be cut by the frame edge. |
 | `d.badge(big, sub, {tone, mode = 'modal', at = 'top', holdMs, sfx})` | `mode:'stamp'`: compact card over the undimmed page at `at` (`top`/`middle`/`bottom` of the app pane), leaves after `holdMs` (default 2200) without blocking. |
 | `d.score(text, value, {tone, ms = 600, sfx})` | Counts to the value; the colour changes only when the count lands. |
-| `d.hud(lines, {title, pos, maxLines})` | Lane type is >= 26 px on the frame, wraps only at word/punctuation boundaries with a hanging indent, older steps dimmed. When the lane log is full, the oldest whole rows drop off (it never scrolls, so no row is sliced under the title bar). `{t:'note', s:''}` is a spacer. Default title `Claude · via agnt`; a title saying "agent" logs a warning. |
-| `d.lane(w, {ms, side = 'left', fit, reflow})` | `side:'right'`. `fit:'reflow'` narrows the app; if it then overflows sideways the lane switches to `fit:'scale'` (full layout, scaled into the pane) by itself. A left lane moves agnt's indicator clear instead of hiding it. `reflow:false` still covers its side (for responsive mode). |
-| `d.term(title, {height})`, `d.termLine(text, {tone, id, keep})`, `d.termMark(id, text, {tone})`, `d.unterm()` | A terminal docked under the lane log in the lane's type scale (real process output, e.g. `agnt monitor`). Tones `prompt`/`bad`/`good`/`mut`. |
+| `d.hud(lines, {title, pos, maxLines, dim, size})` | The lane shows one step: the newest call and what came back, at 50 px on the frame (smaller, never under 36, when a step is long). Plain words are set in the interface face and calls, selectors and file edits in the monospaced one. The two steps before it stay as one dimmed line each, their call under the sign of how they ended; `dim:false` keeps the whole log. Type wraps only at word/punctuation boundaries with a hanging indent; `size` multiplies the lane's type. When the lane log is full, the oldest whole rows drop off (it never scrolls, so no row is sliced under the title bar). `{t:'note', s:''}` is a spacer. Default title `Claude · via agnt`; a title saying "agent" logs a warning. To shorten tool output for the lane, use `fitWords(text, max)` from `engine/lib/util.mjs`: it ends on a whole word with an ellipsis. |
+| `d.lane(w, {ms, side = 'left', fit, reflow})` | `side:'right'`. `fit:'reflow'` narrows the app; if it then overflows sideways the lane switches to `fit:'scale'` (full layout, scaled into the pane) by itself. A left lane, `reflow:false` included, moves agnt's indicator clear instead of hiding it. agnt's failure bar gets its own row centred on the app, with its error cards above it. `reflow:false` still covers its side (for responsive mode). The lane's panel slides in with it, so a lane may open before its first `d.hud` line. |
+| `d.term(title, {height})`, `d.termLine(text, {tone, id, keep})`, `d.termMark(id, text, {tone})`, `d.unterm()` | A terminal docked under the lane log in the lane's type scale (real process output, e.g. `agnt monitor`). A long title here or on the lane steps its type down (to 70 %) before it is cut. Tones `prompt`/`bad`/`good`/`mut`. |
 | `await d.snapshot({indicator})` | Also hides toasts and the exec micro-toast (both frames); `indicator:true` hides agnt's indicator. |
 | `await d.diff(a, b, rect)` → `{fraction, bbox}` | Pixel difference of two snapshots inside `rect`, and the box of everything that changed. |
-| `d.wipe(before, {labels, labelsAt = 'bottom', ms, hold, from, to, subject, frame, assert = true})` | Covers the app pane only (an open lane stays live). Reading order: BEFORE left of the divider, AFTER right; the divider travels right to left. `labelsAt:'top'` keeps the tags off bottom-docked receipts. A hold (`to < 1`) is placed on `subject` (selector / rect) or on the changed pixels, and the take throws if nothing changed or the divider would miss the change. Labels sit at the foot of the picture and clear as the wipe completes. `wipe(null, {})` finishes from the last hold. |
-| `d.compare(before, after, {labels, subject = 'auto', pad})` | Two tiles filling the frame, staggered in, each showing the subject (default: what changed, padded) as large as it fits; neutral frame for BEFORE, green for AFTER. |
+| `d.wipe(before, {labels, labelsAt = 'bottom', ms, hold, from, to, subject, frame, assert = true})` | Covers the app pane only (an open lane stays live). Reading order: BEFORE left of the divider, AFTER right; the divider travels right to left, after a 300 ms hold on BEFORE. `labelsAt:'top'` keeps the tags off bottom-docked receipts. A hold (`to < 1`) is placed on `subject` (selector / rect) or on the changed pixels, and the take throws if nothing changed or the divider would miss the change. Labels sit at the foot of the picture and ride beside the divider; each shows, detail line included, only while its side has room for all of it. `wipe(null, {})` finishes from the last hold. |
+| `d.compare(before, after, {labels, subject = 'auto', pad, crop})` | Two tiles filling the frame, staggered in, each showing the subject (default: what changed, padded) as large as it fits and no larger than its picture; AFTER gets the tick and the corners. `crop:true` trims each tile to the padded subject, so nothing beside it shows half cut. |
 | `d.sfx(name, {offsetMs})`, `d.beat(name)`, `await d.hold(reason, ms)` | Marks for the sound track and the pacing lint (see above). |
 | `d.pane()`, `d.bounds()` | The app's part of the frame / of page space, in viewport px. |
 | `await d.boxOf(target, {frame})` → `{x, y, width, height}` | Where a target is on the recorded frame, in frame (viewport) px: the space of `d.moveTo`, `d.drag` and `page.mouse`. Takes a Locator from any frame (top page, content frame, a split's side frame, a `frameLocator` chain), a selector (content frame; `{frame:'chrome'}` for the top page) or a rect. Corrects for `uiZoom`, which Playwright's child-frame boxes miss. `d.box` is the same call. Every driver call that takes a target or coordinates goes through it. |
-| `d.moveTo(x, y, {ms})` / `d.moveTo(target, {ms})`, `d.drag(points, {ms, frame})` | Coordinates are frame px; a target (or a drag point given as a target) is resolved through `d.boxOf` to its centre. |
+| `d.moveTo(x, y, {ms})` / `d.moveTo(target, {ms, at})`, `d.drag(points, {ms, frame})` | Coordinates are frame px; a target (or a drag point given as a target) is resolved through `d.boxOf` to its centre; `at: [x, y]` (fractions of the box) points elsewhere, e.g. a corner clear of a button's label. |
 | `await d.waitFor(fn, arg, {frame = 'content', timeout, polling})` | `waitForFunction` in a frame (a Playwright Frame, `'content'` or `'chrome'`) that also fires in an off-screen frame: Chromium stops animation frames in a cross-origin frame off screen (a preloaded split), where Playwright's default rAF polling never fires. Child frames poll every 100 ms; the top page keeps rAF. The engine's own waits do the same (`waitInFrame`). |
 | `d.lane(0)` | Closing the lane also removes the lane log (`d.hud(..., {pos:'lane'})`) and the lane terminal (`d.term`); a HUD at another position stays. |
 

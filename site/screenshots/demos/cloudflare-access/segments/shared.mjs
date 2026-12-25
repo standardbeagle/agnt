@@ -93,7 +93,7 @@ export const waitTunnelUp = async (timeoutMs = 90000) => {
     try {
       const r = await fetch(PUBLIC, {headers: accessHeaders(), redirect: 'manual', signal: AbortSignal.timeout(8000)});
       const body = await r.text();
-      if (r.status === 200 && body.includes('Acme')) return;
+      if (r.status === 200 && body.includes('Mudlark')) return;
       last = `HTTP ${r.status}`;
     } catch (e) { last = e.message; }
     await new Promise((res) => setTimeout(res, 2000));

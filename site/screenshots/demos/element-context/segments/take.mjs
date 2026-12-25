@@ -158,7 +158,7 @@ async function take(d) {
   const vo3 = d.say('n3', {wait: false});
   // Pick at camera 1, with the whole form in view.
   await d.unfocus({ms: 500});
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'top', holdMs: 2400, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'top', holdMs: 2400, sfx: false});
   await d.page.evaluate(() => { window.__devtool.indicator.togglePanel(true); window.__devtool.indicator.switchTab && window.__devtool.indicator.switchTab('compose'); });
   await d.sleep(350);
   await chromeClick(d.page.locator('.__devtool-compose-bar .__devtool-tool-btn', {hasText: 'Element'}), {after: 250});
@@ -184,6 +184,8 @@ async function take(d) {
   await vo3;
 
   // --- the breadcrumb on the chip ---------------------------------------------------
+  d.beat('crumb');
+  const vo4 = d.say('n4', {wait: false});
   await d.moveTo(chip, {ms: 500});
   await d.page.waitForFunction(() => {
     const c = document.getElementById('__devtool-root').shadowRoot.querySelector('.__devtool-preview-crumbs');
@@ -195,8 +197,6 @@ async function take(d) {
     return c ? c.textContent : '';
   });
   if (crumb !== att.breadcrumb) throw new Error('the chip should show the breadcrumb: ' + JSON.stringify(crumb));
-  d.beat('crumb');
-  const vo4 = d.say('n4', {wait: false});
   // The popup's text is small on video: its marked parent again, read from it.
   await d.sleep(1500);
   const marked = crumb.split(' › ').find((s) => /containing block/.test(s));
@@ -221,7 +221,7 @@ async function take(d) {
   if (!msg) throw new Error('the message never reached the proxy log');
   console.log('  panel_message:\n' + msg);
   const lines = msg.split('\n');
-  const at = lines.findIndex((l) => /^- Element `/.test(l));
+  const at = lines.findIndex((l) => /^- Element: `/.test(l));
   const ctxLines = lines.slice(at, lines.findIndex((l, i) => i > at && !/^ {2}/.test(l)));
   const cbLine = ctxLines.find((l) => /^ {2}containing block: /.test(l)) || '';
   if (!/section\.panel `[^`]+` \(transform: matrix\(1, 0, 0, 1, 0, 0\)\) — a trap: not the viewport/.test(cbLine)) throw new Error('the message should name the panel transform as a trap: ' + cbLine);
@@ -229,7 +229,7 @@ async function take(d) {
   if (!/^ {4}section\.panel .*CONTAINING BLOCK of this element/.test(anc[2] || '')) throw new Error('the voice says the panel is three levels up: ' + JSON.stringify(anc));
   const isLine = ctxLines.find((l) => /^ {2}is: /.test(l)) || '';
   if (!/position: fixed/.test(isLine)) throw new Error('the message should say the tooltip is fixed: ' + isLine);
-  await show({t: 'call', s: 'proxylog  panel_message'}, {t: 'user', s: `"${REPORT}"`});
+  await show({t: 'call', s: 'read your message'}, {t: 'user', s: `"${REPORT}"`});
   await d.term('the message Claude receives · paths trimmed', {height: 700});
   let vo5 = null;
   for (const l of ctxLines.slice(0, 10)) {
@@ -256,7 +256,7 @@ async function take(d) {
   const ctx = await exec("JSON.stringify((function(){var c=__devtool.elementContext('#retention-tip');return {cb:c.containingBlock.selector,cause:c.containingBlock.cause,trap:c.containingBlock.trap}})())");
   console.log('  containing block after:', JSON.stringify(ctx));
   if (ctx.cb !== 'viewport' || ctx.trap) throw new Error('the voice says the containing block is the screen now: ' + JSON.stringify(ctx));
-  await show({t: 'call', s: "reload · elementContext('#retention-tip')"}, {t: 'ok', s: `containing block: ${ctx.cause}`});
+  await show({t: 'call', s: 'reload, check the tooltip'}, {t: 'ok', s: `containing block: ${ctx.cause}`});
   d.sfx('chime');
   await d.sleep(1200);
 
@@ -319,7 +319,7 @@ async function take(d) {
   if (!msg2) throw new Error('the second message never reached the proxy log');
   console.log('  panel_message 2:\n' + msg2);
   const l2 = msg2.split('\n');
-  const el2 = l2.find((l) => /^- Element `/.test(l)) || '';
+  const el2 = l2.find((l) => /^- Element: `/.test(l)) || '';
   const is2 = l2.find((l) => /^ {2}is: /.test(l)) || '';
   const k = l2.findIndex((l) => /^ {2}children: 3:$/.test(l));
   if (k < 0 || !/`#invite`/.test(el2)) throw new Error('the message should list the row\'s 3 children');
@@ -327,7 +327,7 @@ async function take(d) {
   const flagged = kids.filter((l) => /⚠/.test(l));
   if (!kids.every((l) => /^ {4}\S+ \d+×\d+ /.test(l))) throw new Error('the voice says each child has its size: ' + JSON.stringify(kids));
   if (flagged.length !== 1 || !/^ {4}code\.link .*⚠ overflows right$/.test(flagged[0])) throw new Error('the voice says one child, the link, is flagged as overflowing right: ' + JSON.stringify(kids));
-  await show({t: 'call', s: 'proxylog  panel_message'}, {t: 'user', s: `"${REPORT2}"`});
+  await show({t: 'call', s: 'read your message'}, {t: 'user', s: `"${REPORT2}"`});
   await d.term('from the message · the row and its children', {height: 560});
   const say2 = (l) => l.replace(/^ {2}/, '').replace(/`ctx_[^`]*`: /g, '').replace(/`/g, '');
   for (const l of [el2, is2, l2[k], ...kids.filter((x) => x !== flagged[0])]) { await d.termLine(say2(l), {tone: /^- Element/.test(l) ? 'prompt' : 'mut', keep: 14}); await d.sleep(140); }

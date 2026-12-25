@@ -4,7 +4,7 @@
 
 Kestrel Grid is an invented regional microgrid operator, and Pulse is its operations console. The upstream (`upstream.mjs`, port 8061) streams deterministic telemetry: each sample is a pure function of the tick the page asks for. At ticks 2 to 30 the feed carries a scripted Tor Hollow feeder trip, with a frequency dip and a latency spike. `POST /api/_fault?on=1` starts a real ingest outage, where the dev server itself answers 503.
 
-- **Meh** (`app/`): a light admin template. It has a blue top bar, a 240 / 1fr / 340 grid, plain line charts and a topology diagram covered by a vignette overlay.
+- **Meh** (`app/`): a plain, unlit night console. It has a navy top bar, a 240 / 1fr / 340 grid, plain line charts and a topology diagram covered by a vignette overlay.
 - **Amazing** (`app/amazing/`): a dark command centre. Its parts:
   - Canvas charts with a glowing leading edge that glide between samples on rAF.
   - An SVG topology view with animated power flow and pulsing alarm halos.
@@ -68,7 +68,7 @@ Kestrel Grid is an invented regional microgrid operator, and Pulse is its operat
 ### Beat 4: from admin template to command centre (design pass)
 
 - **Viewer sees:** the same data, re-skinned as a cinematic dark console.
-- **agnt reveals it:** `__devtool.auditDesign()` on the meh page scores **79/100 (C)** with 29 warnings: low-contrast (white on `#e04848`, `#888` labels), overused font (`arial`), and more. `auditAccessibility` scores **76 (C)**. (Before the 2026-12-05 agnt fixes both read 0, and one of the 30 warnings was agnt's own palette.)
+- **agnt reveals it:** `__devtool.auditDesign()` on the meh page scores **79/100 (C)** with 27 warnings: low-contrast (white on `#e04848`, `#6d8799` labels), a thick accent border on the map card, and more. `auditAccessibility` scores **76 (C)**. (Before the 2026-12-05 agnt fixes both read 0, and one of the 30 warnings was agnt's own palette.)
 - **Agent edits:** swaps in `app/amazing/` (`beats.mjs` 04-amazing):
   - a new token-based stylesheet
   - a canvas renderer with a glowing area chart that scrolls between samples (`--chart-glow`, `--chart-a/b`)
@@ -115,7 +115,7 @@ Design and a11y re-measured 2026-12-05 after the agnt fixes (weighted design sco
    - **Close:** three one-line diffs, a counter going **14 → 0**, and the drawer sliding in over the dark command centre.
 3. **"1484 pixels on a 390 pixel phone."** (responsive mode, then the design pass)
    - **Hook, 0–3 s:** the responsive handle snaps to 390 and the page smears sideways, with a big red **+1094px** badge.
-   - **Then:** five numbered root causes, one media-query diff, "fits at 390". Then the theme swap: the light admin template melts into the glowing console while the counters read **design 79 → 100** and **a11y 76 → 92**.
+   - **Then:** five numbered root causes, one media-query diff, "fits at 390". Then the theme swap: the unlit console melts into the glowing one while the counters read **design 79 → 100** and **a11y 76 → 92**.
 
 ## Product gaps found (worked around, not fixed)
 

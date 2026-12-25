@@ -1,4 +1,4 @@
-# agnt
+<h1><img src="assets/logo.svg" width="34" height="34" alt=""> agnt</h1>
 
 [![npm](https://img.shields.io/npm/v/@standardbeagle/agnt)](https://www.npmjs.com/package/@standardbeagle/agnt) [![PyPI](https://img.shields.io/pypi/v/agnt)](https://pypi.org/project/agnt/) [![Linux tests](https://github.com/standardbeagle/agnt/actions/workflows/test-linux.yml/badge.svg)](https://github.com/standardbeagle/agnt/actions/workflows/test-linux.yml) [![macOS tests](https://github.com/standardbeagle/agnt/actions/workflows/test-macos.yml/badge.svg)](https://github.com/standardbeagle/agnt/actions/workflows/test-macos.yml) [![Windows tests](https://github.com/standardbeagle/agnt/actions/workflows/test-windows.yml/badge.svg)](https://github.com/standardbeagle/agnt/actions/workflows/test-windows.yml) [![MCP](https://img.shields.io/badge/MCP-compatible-green.svg)](https://modelcontextprotocol.io) [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
@@ -179,11 +179,14 @@ reruns when your AI asks.
 
 | | Browser MCP (Playwright MCP, Chrome DevTools MCP) | agnt |
 |---|---|---|
-| Which browser | One your AI launches and drives | The tab you are using, with your data and sign-in |
+| Which browser | One your AI launches, or your own Chrome once you connect it | Any browser you open your app in, through agnt's proxy |
+| What your AI gets | Page snapshots, screenshots, console, network; your AI works out what is wrong | What is wrong, what causes it and a fix; then the same check again |
 | Build and server output | Not seen | Read from the dev server, with file and line |
 | Errors | Seen when your AI looks | Typed into your AI's session when it is idle (wrapped tools) |
 | Driving the page | Yes | Yes, through the same proxy |
-| Best for | Scripted runs on a page your AI controls | Debugging the app you are working on |
+| Best for | Scripted runs (Playwright), performance traces (DevTools) | Building and debugging the app you are working on |
+
+They work together. [The same broken page through each of them](https://dev.standardbeagle.com/agnt/compare/browser-access) shows what every tool returned.
 
 ## Features
 

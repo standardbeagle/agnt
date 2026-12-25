@@ -15,6 +15,13 @@ import {APP} from '../seed.mjs';
 import {state, req, tracker, tunnelLive, watchFeedback, waitArrival, stopAll} from './flow.mjs';
 
 const LANE = 660;
+
+// Slide the ticket clear of a left lane w frame pixels wide (0 puts it back).
+// Lengths on the page are multiplied by the film's uiZoom, so divide by it.
+const ticketRoom = (d, w) => d.page.evaluate(([px, frame]) => {
+  document.body.style.transition = 'padding-left .55s cubic-bezier(.2,.7,.2,1)';
+  document.body.style.paddingLeft = Math.round(px * innerWidth / frame / document.body.currentCSSZoom) + 'px';
+}, [w, 1920]);
 // A line said over the action: its promise is caught here so a failure in the
 // take surfaces as itself, not as the voice's closed-page rejection.
 const say = (d, id, o = {}) => { const p = d.say(id, {wait: false, ...o}); p.catch(() => {}); return p; };
@@ -125,9 +132,11 @@ export default async function run(d) {
   if (cards !== 3) throw new Error('edit: expected 3 review cards, found ' + cards);
   src = src.replaceAll('<figure class="review"><blockquote>', '<figure class="review"><p class="stars" aria-label="Rated 5 out of 5">★★★★★</p><blockquote>');
   fs.writeFileSync(indexFile, src);
-  fs.appendFileSync(path.join(APP, 'reviews.css'), '.review .stars { margin: 0 0 12px; color: var(--brass); font-size: var(--t-20); letter-spacing: .12em; }\n');
+  fs.appendFileSync(path.join(APP, 'reviews.css'), '.review .stars { margin: 0 0 12px; color: var(--brass); font-size: var(--t-20); letter-spacing: .12em; }\n' +
+    // The menu sits in the site's nav, whose link colour would win over the button's.
+    '.mega-compare.btn-primary { color: var(--brass-ink); }\n');
   await show({t: 'call', s: 'Edit index.html  reviews.css'}, {t: 'err', s: '- <a class="btn btn-outline mega-compare">'},
-    {t: 'ok', s: '+ <a class="btn btn-primary mega-compare">'}, {t: 'ok', s: '+ <p class="stars">★★★★★</p> on each review'});
+    {t: 'ok', s: '+ <a class="btn btn-primary mega-compare">'}, {t: 'ok', s: '+ .mega-compare.btn-primary { color: var(--brass-ink) }'}, {t: 'ok', s: '+ <p class="stars">★★★★★</p> on each review'});
   await vo15;
 
   // 5. The same link, reloaded: the share refetches the dev server.
@@ -142,6 +151,13 @@ export default async function run(d) {
     const a = document.querySelector('.mega-compare');
     return !!a && a.classList.contains('btn-primary') && getComputedStyle(a).backgroundColor !== 'rgba(0, 0, 0, 0)';
   });
+  const contrast = await d.page.evaluate(() => {
+    const lum = (c) => { const [r, g, b] = c.match(/[\d.]+/g).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const cs = getComputedStyle(document.querySelector('.mega-compare'));
+    const [hi, lo] = [lum(cs.color), lum(cs.backgroundColor)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  });
+  if (!(contrast >= 4.5)) throw new Error(`the Compare lamps text has a contrast of ${contrast.toFixed(2)}, want 4.5 or more`);
   if (!primary) throw new Error('the reloaded share does not show Compare lamps as a primary button');
   await d.label('.mega-compare', 'primary now', {tone: 'good'});
   d.mark('updated');
@@ -179,6 +195,8 @@ export default async function run(d) {
   d.beat('release');
   const vo18 = say(d, 'n18');
   await d.hideCursor();
+  // The ticket is a plain page the lane cannot narrow, so it makes room itself.
+  await ticketRoom(d, LANE);
   await d.lane(LANE, {ms: 600, reflow: false});
   const rel = [];
   const out = async (...l) => { rel.push(...l); await d.hud(rel, {title: 'Claude · via agnt', pos: 'lane', maxLines: 14}); };
@@ -186,7 +204,7 @@ export default async function run(d) {
   await d.sleep(500);
   await out({t: 'call', s: 'git tag v1.4.0 && git push --follow-tags'}, {t: 'ok', s: 'released v1.4.0'});
   await d.sleep(500);
-  await out({t: 'call', s: 'get_incidents'}, open ? {t: 'err', s: `${open} open incidents`} : {t: 'ok', s: 'no open incidents in this session'});
+  await out({t: 'call', s: 'read agnt’s alerts'}, open ? {t: 'err', s: `${open} open incidents`} : {t: 'ok', s: 'no open incidents in this session'});
   if (open) throw new Error(`the session has ${open} open incidents: ` + JSON.stringify(inc.incidents).slice(0, 300));
   await d.sleep(500);
   await tracker(d.env, '/api/ticket/comments', {who: 'Claude', kind: 'ai', at: new Date().toTimeString().slice(0, 5),
@@ -195,9 +213,10 @@ export default async function run(d) {
   await out({t: 'call', s: 'POST /api/tickets/LUM-42/status'}, {t: 'ok', s: 'Released · v1.4.0'});
   await vo18;
   await d.unhud();
+  await ticketRoom(d, 0);
   await d.lane(0, {ms: 500});
   await d.page.waitForFunction(() => document.getElementById('status').textContent === 'Released', undefined, {timeout: 5000});
-  await d.label('#status', 'Released', {tone: 'good'});
+  await d.label('#status', 'shipped', {tone: 'good', side: 'left'});
   const vo19 = say(d, 'n19a', {breathMs: 0});
   await d.sleep(900);
   await vo19;

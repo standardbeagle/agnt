@@ -5,6 +5,7 @@ description: Your AI coding assistant gives you a live tour of what it built, ri
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Your AI shows its work
 
@@ -20,7 +21,7 @@ feedback comes back to the AI.
   poster="/img/walkthrough-tour-poster.webp"
   label="Demo: on a coffee shop's new order-ahead page, the AI starts a five-step walkthrough; a timer step highlights the menu, a click step shows a labelled gesture on Add and waits for the click, a wait step moves on when checkout opens, two timer steps finish, and a replay button stays in the page. The AI publishes the tour as a share link over a snapshot of the page; a viewer takes it, sends feedback, and the AI reads the feedback back." />
 
-*Narrated, 1:06. The target app is a small order page built for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/walkthrough-tour/upstream.mjs)).*
+*Narrated, 1:05. The app is a small order page made for the film.*
 
 **At a glance**
 
@@ -61,15 +62,8 @@ clicks Add when the gesture asks, and sends feedback.
 **The feedback comes back.** Claude reads it with `publish feedback`: the
 message, and the step the viewer was on.
 
-## How it's made
+<MadeWithAgnt demo="walkthrough-tour">
 
-Recorded by the scripted demo engine against the real stack. The tour is a
-real `PROXY EXEC` of `window.__devtool.walkthrough.start`, the same call the
-MCP `walkthrough` tool sends, and each step transition is read from the
-overlay's own state, not timed. The share is created, read and revoked with
-the real `PUBLISH` daemon verbs behind the MCP `publish` tool, on a daemon whose
-public plane is bound to loopback (`AGNT_PUBLIC_ADDR=127.0.0.1:…`). The
-feedback row on screen is the one the viewer sent, read back from agnt's
-feedback store. The take throws if any step, the share or the feedback does
-not happen. `make demo NAME=walkthrough-tour` re-records it. That needs a
-daemon started with `AGNT_PUBLIC_ADDR=127.0.0.1:18234`.
+The walkthrough tour, step transitions, share link and viewer feedback were all live through agnt during the recording, with the share listener bound to `127.0.0.1`. Claude's steps are scripted so the film runs the same way every time.
+
+</MadeWithAgnt>

@@ -1,0 +1,176 @@
+{
+  "name": "intro",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
+  },
+  "env": {
+    "PROXY_ID": "demo-intro",
+    "PROXY_PORT": 18701,
+    "UPSTREAM_PORT": 8701
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8701/",
+    "proxy": {
+      "id": "demo-intro",
+      "target": "http://127.0.0.1:8701",
+      "port": 18701
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "film",
+      "type": "browser",
+      "script": "./segments/film.mjs",
+      "agentSession": true,
+      "endAt": "mark:tagline+0.08"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · open source",
+      "title": "Meet agnt.",
+      "sub": "It sees the page, says what's wrong, and checks the fix.",
+      "chip": "Every fix · checked live",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "i0",
+        "text": "Your AI can build a dashboard in an afternoon. Impressive. <#0.2#> One problem. It built it blind."
+      },
+      {
+        "id": "i1",
+        "text": "Click Incidents, and the panel lands in the middle of the page. So now you're its eyes. Clicking, squinting, explaining. All day."
+      },
+      {
+        "id": "i2",
+        "text": "Or, you type one command. agnt wraps your AI coding tools, and gives them an augmented view of the browser. And that's more than dev tools. Dev tools give your AI data. <#0.2#> agnt gives it answers.",
+        "minimax": {
+          "emotion": "happy"
+        }
+      },
+      {
+        "id": "i3",
+        "text": "Take that panel. One call, and agnt names every layout problem on the page, and what's causing each one."
+      },
+      {
+        "id": "i4",
+        "text": "Claude fixes the source, agnt checks again. Zero. <#0.2#> And the panel opens where it should.",
+        "minimax": {
+          "emotion": "happy"
+        }
+      },
+      {
+        "id": "i5",
+        "text": "Now the map works too. Except this pin. It just crashed the page. Don't copy anything! The error's already with Claude, file and line included."
+      },
+      {
+        "id": "i6",
+        "text": "Fixed. Same click, and it answers.",
+        "minimax": {
+          "emotion": "happy"
+        }
+      },
+      {
+        "id": "i7",
+        "text": "agnt will even break things on purpose. Here, the telemetry feed goes down, <#0.2#> and the page still says live. In a control room. You'd never find that by clicking around.",
+        "minimax": {
+          "emotion": "calm"
+        }
+      },
+      {
+        "id": "i8",
+        "text": "Now the page tells the truth.",
+        "minimax": {
+          "emotion": "happy"
+        }
+      },
+      {
+        "id": "i9",
+        "text": "Phones? agnt measures what hangs off the side, and names what's pushing it there."
+      },
+      {
+        "id": "i10",
+        "text": "One breakpoint later, it fits.",
+        "minimax": {
+          "emotion": "happy"
+        }
+      },
+      {
+        "id": "i11",
+        "text": "And you get a say in all of this. Point at anything on the page, and just type what you want. Claude gets your words, and the exact element you meant."
+      },
+      {
+        "id": "i12",
+        "text": "It does look like a template. agnt's design audit agrees, and gives it <#0.2#> a C. Ouch."
+      },
+      {
+        "id": "i13",
+        "text": "So Claude rebuilds it, and the grade climbs to an A.",
+        "minimax": {
+          "emotion": "happy"
+        }
+      },
+      {
+        "id": "i13b",
+        "text": "And if you can already picture what you want, you can show it. These readings need to work from across a control room. So pick one tile, choose Redesign, and make the number as big as you like."
+      },
+      {
+        "id": "i13c",
+        "text": "That's a copy you're working on, so your code hasn't changed yet. When it looks right, send it, and Claude makes the change where all four tiles come from."
+      },
+      {
+        "id": "i13d",
+        "text": "So you designed one tile, <#0.2#> and now you can read all four from the back of the room.",
+        "minimax": {
+          "emotion": "happy"
+        }
+      },
+      {
+        "id": "i14",
+        "text": "Same app. Same data. The difference is, this time, somebody looked."
+      },
+      {
+        "id": "i15a",
+        "text": "agnt. <#0.15#> Give your AI"
+      },
+      {
+        "id": "i15",
+        "at": "card-outro+0.05",
+        "text": "eyes.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
+}

@@ -29,7 +29,7 @@
       "id": "hook",
       "type": "coldopen",
       "from": "public",
-      "at": "mark:beat:allowed+1.0",
+      "at": "mark:beat:https+0.1",
       "dur": 2.4,
       "text": "Only the people you choose get in",
       "push": 1.07
@@ -62,9 +62,9 @@
       "id": "card-outro",
       "type": "card",
       "dur": 3,
-      "kicker": "agnt \u00b7 open source",
+      "kicker": "agnt · open source",
       "title": "Share the build with the people you choose",
-      "chip": "Cloudflare Access \u00b7 your list",
+      "chip": "Cloudflare Access · your list",
       "sub": "Your staging build at a hostname you own. Only the people on your list get in, and agnt checks every request again.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
@@ -84,11 +84,11 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your AI coding assistant just finished a staging build. Dana, your client at the agency, needs to see it today, and nobody else should."
+        "text": "Your AI coding assistant just finished a staging build. Dana, your client at the agency, needs to see it today. <#0.2#> And nobody else should."
       },
       {
         "id": "n1",
-        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser and your build."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build."
       },
       {
         "id": "n2",
@@ -103,17 +103,17 @@
       {
         "id": "n4",
         "beat": "stranger",
-        "text": "Anyone else with the link, from a forwarded email say, is stopped at the sign-in."
+        "text": "Links get forwarded. It happens. But anyone else who opens this one is stopped at the sign-in."
       },
       {
         "id": "n5",
         "beat": "forged",
-        "text": "And someone who goes around Cloudflare with a forged pass, straight to agnt's end of the link, is refused by agnt itself."
+        "text": "And someone sneakier, who goes around Cloudflare with a forged pass, straight to agnt's end of the link? <#0.2#> Refused, by agnt itself."
       },
       {
         "id": "n6",
         "beat": "login",
-        "text": "This is what that stranger sees: Cloudflare's sign-in page."
+        "text": "This is what that stranger sees: Cloudflare's sign-in page. That's all."
       },
       {
         "id": "n7",
@@ -123,12 +123,18 @@
       {
         "id": "n8",
         "beat": "https",
-        "text": "She sees your build over https, at the address you shared."
+        "text": "She sees your build over https, at the address you shared.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n9",
         "beat": "guard",
-        "text": "Every request through the shared link has to pass that check, agnt's live link to your AI included. Nobody outside your list can reach your AI."
+        "text": "Every request through the shared link has to pass that check, agnt's live link to your AI included. Nobody outside your list can reach your AI.",
+        "minimax": {
+          "emotion": "calm"
+        }
       },
       {
         "id": "n10a",

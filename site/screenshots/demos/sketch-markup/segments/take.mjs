@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {panelMessage, execJSON, reload} from './ai.mjs';
 import {seed, APP} from '../seed.mjs';
+import {hideButton} from '../../hero-pulse-ops/segments/agnt.mjs';
 import {sayOver, inChrome, rectOf, stroke, line, write, tool, moreTool, openSketch, attach, send, closePanel, laneLog, cut, swap, at} from './hand.mjs';
 
 const RED = '#f43f5e', GREEN = '#10b981', BLUE = '#3b82f6';
@@ -48,10 +49,10 @@ export default async function run(d) {
 
   // 1. agnt's panel → Sketch.
   await d.push('.intro', {scale: 1.04, ms: 3000, pad: 60});
-  await d.sleep(2000);
+  await d.sleep(2600);
   await d.unfocus({ms: 300});
   const vo2 = sayOver(d, 'n2');
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3000, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3000, sfx: false});
   await openSketch(d);
   await ink(d, 'Red');
   await vo2;
@@ -60,13 +61,13 @@ export default async function run(d) {
   const vo3 = sayOver(d, 'n3');
   const h1 = await rectOf(d, 'h1');
   const price = await rectOf(d, '.play.p1 .price');
-  const pin1 = {x: h1.x + 218, y: h1.y + 12}, pin2 = {x: price.x + price.w - 3, y: price.y + 8};
+  const pin1 = {x: h1.x + 366, y: h1.y + 12}, pin2 = {x: price.x + price.w - 3, y: price.y + 8};
   await moreTool(d, 'Pin');
   await d.click(at(d, pin1.x, pin1.y), {ms: 320, after: 200});
   await d.click(at(d, pin2.x, pin2.y), {ms: 420, after: 200});
   if (await count(d, 'marker') !== 2) throw new Error('expected two pins: ' + JSON.stringify(await marks(d)));
   await tool(d, 'text');
-  await write(d, pin1.x + 34, h1.y - 36, N_TYPO);
+  await write(d, pin1.x + 34, h1.y + h1.h + 20, N_TYPO); // under the title: the dock covers the space above it
   await write(d, pin2.x + 44, pin2.y - 2, N_PRICE);
   await vo3;
 
@@ -135,15 +136,15 @@ export default async function run(d) {
   for (const [re, what] of need) if (!items.some((s) => re.test(s))) throw new Error('agnt did not describe ' + what + ': ' + sum);
   if (items.length !== 4) throw new Error('expected exactly four marks: ' + sum);
   const show = laneLog(d);
-  await d.lane(760, {reflow: false});
-  await show({t: 'call', s: 'proxylog  panel_message'});
+  await d.lane(760, {ms: 500, fit: 'scale'});
+  await show({t: 'call', s: 'read your message'});
   for (const [re] of need) { await d.sleep(450); await show({t: 'ok', s: cut(items.find((s) => re.test(s)), 150)}); }
   await vo8;
 
   // 8. The edits, in the page source.
   const vo9 = sayOver(d, 'n9');
   const html = path.join(APP, 'index.html'), css = path.join(APP, 'styles.css');
-  const noticeHTML = '<p class="notice">Opening night is nearly full: 12 seats left.</p>';
+  const noticeHTML = '<p class="notice">Winter Light is nearly full: 12 seats left.</p>';
   fs.writeFileSync(html, swap(fs.readFileSync(html, 'utf8'), [
     ['Autumn seasn opens', 'Autumn season opens'],
     ['<p>Fri 18 Sep, 7:30 pm</p><span class="price">$18</span>', '<p>Fri 18 Sep, 7:30 pm</p><span class="price">$24</span>'],
@@ -160,6 +161,7 @@ export default async function run(d) {
   await d.unhud();
   await d.lane(0, {ms: 450});
   await reload(d);
+  await hideButton(d); // it would cover the new price
 
   // 9. Each correction, measured on the live page.
   const now = await execJSON(d, PAGE);
@@ -184,7 +186,7 @@ export default async function run(d) {
   await d.sleep(1700);
   await d.label('.book', `${before.book.w} × ${before.book.h} → ${now.book.w} × ${now.book.h}`, {tone: 'good'});
   await d.sleep(1300);
-  await d.label('.notice', 'moved up', {tone: 'good'});
+  await d.label('.notice', 'moved up', {tone: 'good', side: 'right'});
   await vo10;
   await d.sleep(300);
   await d.clearLabels();

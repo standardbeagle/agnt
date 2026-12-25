@@ -37,6 +37,7 @@
       "at": "mark:beat:joined-0.9",
       "dur": 2.2,
       "text": "3 blind guesses. 1 measured fix.",
+      "textAt": "top",
       "push": 1.06
     },
     {
@@ -48,9 +49,9 @@
       "id": "card-outro",
       "type": "card",
       "dur": 3,
-      "kicker": "agnt \u00b7 open source",
+      "kicker": "agnt · open source",
       "title": "Give your AI eyes.",
-      "chip": "3 guesses \u2192 1 check",
+      "chip": "3 guesses → 1 check",
       "sub": "Three blind guesses, or one measured fix.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
@@ -70,23 +71,23 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your AI coding assistant built this game lobby. Join lobby should respond. Click it: nothing."
+        "text": "Your AI coding assistant built this game lobby. Join lobby should respond. Click it: <#0.2#> nothing."
       },
       {
         "id": "n2",
-        "text": "It can't see the page. Guess one: z-index nine ninety-nine. Fixed, it says. Nothing."
+        "text": "It can't see the page, so it guesses. Guess one: z-index nine ninety-nine. Fixed, it says. Nothing."
       },
       {
         "id": "n3",
-        "text": "Guess two: rewrite the click handler. Still nothing."
+        "text": "Guess two: rewrite the click handler. <#0.15#> Still nothing."
       },
       {
         "id": "n4",
-        "text": "Guess three: force it. Nothing."
+        "text": "Guess three: force it. Nothing. You know this spiral."
       },
       {
         "id": "n5",
-        "text": "Reset. Same assistant, now through agnt, which wraps your AI coding tools and gives them a live view of your browser."
+        "text": "Reset. Same assistant, now through agnt, which wraps your AI coding tools and gives them an augmented view of the browser."
       },
       {
         "id": "n6",
@@ -99,7 +100,10 @@
       {
         "id": "n8",
         "text": "One click, and it responds.",
-        "beat": "joined"
+        "beat": "joined",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n9a",

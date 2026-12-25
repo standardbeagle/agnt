@@ -5,6 +5,7 @@ description: agnt init has your AI write a detailed .agnt.kdl with scripts, star
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Set up a project with agnt init
 
@@ -19,7 +20,7 @@ fit together. You read it and approve it with `agnt allow`. From then on
   poster="/img/agnt-init-poster.webp"
   label="Demo: a project with an API, a worker and a web page in plain folders. agnt init opens the AI in setup mode and it writes .agnt.kdl with three scripts, start order, an on-start hook, auto-restart and a proxy. Nothing runs until you type agnt allow; then agnt run starts the API first, then the worker, the web page and the proxy. Later the AI adds a mail catcher to the file. It does not run, and the next session starts nothing until you check the diff and approve it. Last, a setting is changed in agnt's own editor: the approval is kept, and only the worker restarts." />
 
-*Narrated, 1:25. The project and the AI's replies are made up for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/agnt-init/upstream.mjs)).*
+*Narrated, 1:28. The project is a small sample app made for the film.*
 
 **At a glance**
 
@@ -105,14 +106,8 @@ mail catcher keep theirs. The editor won't save a file that doesn't parse.
 See [Safe by default](./safe-by-default.md) for what this does with a cloned
 repo you don't trust yet.
 
-## How it's made
+<MadeWithAgnt demo="agnt-init">
 
-Recorded by the scripted demo engine in a throwaway world under
-`/tmp/in-world`, with its own `HOME`, approval store and agnt daemon. The
-terminal is a real shell in [ttyd](https://github.com/tsl0922/ttyd). The AI is a
-scripted stand-in installed as `claude`: it is launched with agnt's real setup
-prompt, and writes prepared files. Short waits while sessions close are cut.
-The take reads processes and sockets from `/proc`, and throws if anything runs
-before approval, if the worker or web page starts before the API is ready, if
-the AI's edit runs without a new approval, or if the live edit restarts anything
-but the worker.
+The shell, agnt's approval checks, process start order and the live editor restart are all real, run in an isolated test environment with its own approval store. The AI is a scripted stand-in launched with agnt's real setup prompt that writes prepared files, and short waits while sessions closed were cut.
+
+</MadeWithAgnt>

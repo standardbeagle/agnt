@@ -23,7 +23,7 @@ export default async function run(d) {
 
   const vo1 = d.say('n1', {wait: false});
   await d.unfocus({ms: 800, wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · gives them your live browser', {mode: 'stamp', at: 'bottom', holdMs: 4200, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 4200, sfx: false});
   await vo1;
 
   // Who gets in: the Access application's real allow list.

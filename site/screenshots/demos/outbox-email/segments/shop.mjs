@@ -64,7 +64,7 @@ export default async function run(d) {
   d.beat('order');
   const vo1 = sayOver(d, 'n1');
   d.unfocus({ms: 600, wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · live browser + build output', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
   await vo1;
 
   d.beat('open');

@@ -74,6 +74,7 @@ func TestTabsContentPull_Live(t *testing.T) {
 		chromedp.ExecPath(execPath),
 		chromedp.Headless,
 		chromedp.DisableGPU,
+		chromedp.NoSandbox,
 		chromedp.Flag("disable-dev-shm-usage", true),
 		chromedp.NoFirstRun,
 		chromedp.NoDefaultBrowserCheck,

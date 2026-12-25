@@ -51,8 +51,8 @@ for an explicit audit request, not routine debugging.
 | `error_queue` | Queue an external failure (CI, deploy, hosted service) — it appears in `get_incidents` with source `external` for every session on that project, and in `proc snapshot` |
 | `walkthrough` | Live in-browser walkthrough step list (load, start, stop, next, prev, play, pause, status, list) |
 | `devauth` | Dev OIDC personas (personas, as, token, handoffs, handoff) — see [devauth](#devauth-dev-oidc-personas) |
-| `replaytest` | Record browser sessions, replay them over CDP and compare live and replay runs (Pro: `advanced_testing`): record, stop, cancel, edit, undo, refine, replay, compare, explore; list and show are free — see [replaytest](#replaytest-tool) |
-| `flow` | Multi-page flow recording and API-waste report (Pro: `whole_site`): start and status; stop, list, report and compare are free — see [flow](#flow-tool) |
+| `replaytest` | Record browser sessions, replay them over CDP and compare live and replay runs (Pro: `advanced_testing`): record, edit, refine, replay, compare, explore; stop, cancel, undo, list and show are free — see [replaytest](#replaytest-tool) |
+| `flow` | Multi-page flow recording and API-waste report (Pro: `whole_site`): start, status; stop, report, compare and list are free — see [flow](#flow-tool) |
 | `watch` | Get monitor command for streaming events (errors, interactions, process, all) |
 | `channel_reply` | Send messages to developer's browser overlay (channel mode beta; registered only when channel mode and its reply tool are enabled) |
 | `board` | Wireframe and hi-fi design boards in `.agnt/designs` (list, templates, create, validate, export, open). Used only when the user asks for a board or sends one |
@@ -183,14 +183,14 @@ replay_cursor: 2026-07-06T01:20:00Z
 
 ## replaytest Tool
 
-Records a run through the proxy. A Go replay server answers requests in headless Chrome through the Chrome DevTools Protocol (CDP `Fetch.fulfillRequest`). Static assets and, for scenarios without documents, pages still load live. Pro (`advanced_testing`) except `list` and `show`. Code: `internal/tools/replaytest_tool.go`, `internal/replaytest/`.
+Records a run through the proxy. A Go replay server answers requests in headless Chrome through the Chrome DevTools Protocol (CDP `Fetch.fulfillRequest`). Static assets and, for scenarios without documents, pages still load live. Pro (`advanced_testing`) except `stop`, `cancel`, `undo`, `list` and `show`. Code: `internal/tools/replaytest_tool.go`, `internal/replaytest/`.
 
 | Action | Does |
 |---|---|
 | `record` | Needs `directory` (the project whose `.agnt/replaytests` store the scenario goes to), or `AGNT_PROJECT_PATH` from `agnt run`: the store is never the process's working directory. Opens a recording window on `proxy_id` and starts the proxy's replay recording (whole, decoded documents and API responses; if it cannot start, the reply warns and `stop` falls back to the traffic log). It then switches on cross-origin capture in every open tab of the app. This sets `localStorage.__agnt_replay_capture` through `proxy exec` and expires with the 2h window. If no page is connected, the window still opens and the reply says plainly that calls to other origins are not being captured, that the app's own calls are recorded anyway, and what to do: `cancel`, open (or reload) the app through the proxy, wait for it to load, and `record` again. |
 | `stop` | Stops the proxy's replay recording, takes the steps and cross-origin captures from the log, redacts (see **Redaction**) and saves `.agnt/replaytests/<name>.json`. It switches capture off (when no page is connected to clear it, the reply says the switch stays set until the 2h window ends, that the recording is unaffected, and that until then a tab of the app only reports other-origin responses to the local traffic log) and returns `recorded`: `same_origin` (of which `documents`), `external`, `static_skipped`, `canceled` (requests the page canceled before their answer arrived, such as an aborted fetch it resent with other variables; not recorded), `truncated` (keys whose body is only a prefix) and `unreplayable` (keys with no usable body; the message names them, and a replay that requests one fails), and `redacted`: counts by kind, never values. |
 | `edit` | Applies `operations` to a saved scenario (see **Editing a recording**). Nothing is written if any operation or the validation fails. |
-| `undo` | Swaps the scenario with the version its last `edit` or `stop` replaced (`<name>.prev.json`); a second `undo` swaps back. Free. |
+| `undo` | Swaps the scenario with the version its last `edit` or `stop` replaced (`<name>.prev.json`); a second `undo` goes back. |
 | `cancel` | Discards the window, stops the proxy's replay recording and switches capture off. |
 | `replay` | Headless Chrome answered from the recording, `preset` optional, `base_url` optional, credentials and `chrome_path` optional (see **Replay** and **Credentials**). Each seed reports `duration_ms`. A preset that breaks the page is a failed seed, not an error. A replay that cannot run saves a report with its `error`, so a stale passing report never stands. |
 | `compare` | Interleaves `runs` live runs (the real backend, nothing answered for it) with `runs` replay runs: default 3, at least 3, at most 20, replay first. Returns `comparison` and saves `<name>.compare.json`. A live backend that wants a sign-in needs **Credentials**. |
@@ -895,7 +895,7 @@ design_library {action: "states", detail: "fix"}
 
 | Preflight | What to expect |
 |---|---|
-| Chrome and license | Needs Chrome or Chromium on the daemon host. agnt looks for an installed browser, then on the `PATH`, then for Playwright's (`npx playwright install chromium`). Crawling one component and its states from one page is free. The full library needs Pro `component_extract`, and whole-site crawls need `whole_site` (`agnt license status`). |
+| Chrome and license | Needs Chrome or Chromium on the daemon host. agnt looks for an installed browser, then on the `PATH`, then for Playwright's (`npx playwright install chromium`). Crawling one component and its states from one page is free. The full library needs Pro `component_extract`, and whole-site crawls need `whole_site` (`agnt license status`). A saved library stays readable without a license, and `stop` always works. |
 | Signed-out page loads | Pages load signed out at 1280×800 with query strings dropped; use a disposable local app because [page loads](#crawl-safety-limits-and-retention) can change server state. For a screen behind a login or an in-app action, add a development-only route that shows it with fake data, then crawl `start: ["/dev/checkout"], max_pages: 1`. |
 | Sealed state checks | State checks run in disposable browser copies with network access refused. |
 | Fixed budgets | A full crawl: 128 checks per component family and 600 per crawl. A crawl of one component: no per-component limit, only the room the library has left under its 600 (not configurable). See [Budgets, timeouts and `no_shots`](#budgets-timeouts-and-no_shots). |
@@ -957,7 +957,9 @@ page is free and keeps one component at a time in `.agnt/component-states/`,
 replacing the previous component on each crawl. agnt Pro (`component_extract`
 for the library and `whole_site` for app-wide crawls) keeps every component
 in `.agnt/design-library/`, merges single-component crawls without touching
-other components, and unlocks `summary`, `export` and whole-site crawls.
+other components, and unlocks whole-site crawls. `summary` and `export` read
+a library that a license made, also after the license ends; without one they
+need Pro.
 
 **Times.** On Kiln, a full crawl with states took about 39 seconds and crawling
 `button` alone about 24 seconds. See [Kiln timing and coverage](#kiln-timing-and-coverage).
@@ -1505,7 +1507,7 @@ Pro (`whole_site`). Records a whole multi-page flow through the proxy and report
   - 3000 calls;
   - 512 KB per body;
   - 8 MB of bodies in all.
-- **Lifetime.** One recording per proxy. A proxy restart discards it, and `stop` says so.
+- **Lifetime.** One recording per proxy. A proxy restart discards it, and `stop` says so. A recording `stop` could not save is kept until the agnt session ends; the next `stop` saves it.
 
 **Findings.** Each finding has evidence, the avoidable calls, ms and bytes, and a fix:
 
@@ -1521,10 +1523,10 @@ Pro (`whole_site`). Records a whole multi-page flow through the proxy and report
 | Action | Parameters | Licence |
 |---|---|---|
 | `start` | `proxy_id`, `name` | Pro |
-| `stop` | `proxy_id` — analyses, saves `.agnt/flows/<name>.json`, returns the report | Pro |
+| `stop` | `proxy_id` — analyses, saves `.agnt/flows/<name>.json`, returns the report. A recording of the same name is kept as `<name>.prev` | Free |
 | `status` | `proxy_id` | Pro |
-| `report` | `name` — re-analyses a saved recording | Pro |
-| `compare` | `before`, `after` — per-finding `fixed` / `reduced` / `unchanged` / `worse` / `new`, plus calls, bytes and request time | Pro |
+| `report` | `name` — re-analyses a saved recording | Free |
+| `compare` | `before`, `after` — per-finding `fixed` / `reduced` / `unchanged` / `worse` / `new`, plus calls, bytes and request time | Free |
 | `list` | — | Free |
 
 All actions take an optional `directory` (default: the session project) and `raw` (full JSON).

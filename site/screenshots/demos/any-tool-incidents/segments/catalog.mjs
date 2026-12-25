@@ -145,7 +145,7 @@ async function film(d, st) {
   await d.lane(LANE, {fit: 'scale'});
   d.beat('watch');
   const vo1 = d.say('n1', {wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3200, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3200, sfx: false});
   await d.sleep(2600);
   await show({t: 'call', s: 'agnt incidents watch -- my-coding-tool ask "{message}"'},
     {t: 'out', s: 'session registered · waiting for browser errors'});

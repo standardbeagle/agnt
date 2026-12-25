@@ -82,6 +82,8 @@ type replaytestHandler struct {
 
 	mu       sync.Mutex
 	sessions map[string]recordingSession
+	// versions is held while a scenario and its previous version change together.
+	versions sync.Mutex
 	// now is the clock seam for recording expiry.
 	now           func() time.Time
 	saveRecording func(*replaytest.Store, *replaytest.Scenario) error

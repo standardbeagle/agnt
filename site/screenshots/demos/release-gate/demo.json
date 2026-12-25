@@ -73,9 +73,9 @@
       "id": "card-outro",
       "type": "card",
       "dur": 3,
-      "kicker": "agnt \u00b7 release gate",
+      "kicker": "agnt · release gate",
       "title": "Check the fix. Then check everything.",
-      "chip": "release_qa: PASS",
+      "chip": "Release check · PASS",
       "sub": "verify_change rechecks what you fixed. release_qa runs one broad pass before you ship.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
@@ -95,12 +95,12 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your coding assistant just built the class schedule for a yoga studio. Before it ships, Claude runs agnt's release gate."
+        "text": "Your coding assistant just built the class schedule for a yoga studio. It says it's ready. <#0.2#> Prove it. Before it ships, Claude runs agnt's release gate."
       },
       {
         "id": "n1",
         "beat": "gate",
-        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser. The release gate runs one broad check, here the responsive audit at phone, tablet and desktop widths, then digs into only what failed."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. The release gate runs one broad check, here the responsive audit at phone, tablet and desktop widths, then digs into only what failed."
       },
       {
         "id": "n2",
@@ -110,17 +110,20 @@
       {
         "id": "n3",
         "beat": "fix",
-        "text": "Claude fixes both, and runs verify change. It rechecks only what the gate recorded, nothing else. All of it comes back resolved."
+        "text": "Claude fixes both, and runs verify change. It rechecks only what the gate recorded, nothing else. All of it comes back resolved. Done, right?"
       },
       {
         "id": "n4",
         "beat": "caught",
-        "text": "Then the gate checks the whole page again. Claude's slimmer cookie bar keeps its message on one line, and on a phone or a tablet, that line runs off the screen. The narrow check was right. This is new, and only the broad pass sees it."
+        "text": "Not so fast. The gate checks the whole page again. Claude's slimmer cookie bar keeps its message on one line, and on a phone or a tablet, that line runs off the screen. The narrow check was right. This is new, and only the broad pass sees it."
       },
       {
         "id": "n5",
         "beat": "clean",
-        "text": "One more edit lets the message wrap. The gate passes, at phone, tablet and desktop widths."
+        "text": "One more edit lets the message wrap. The gate passes, at phone, tablet and desktop widths.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n6a",

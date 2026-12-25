@@ -2,9 +2,11 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -253,6 +255,79 @@ func TestFlowTool_AFailedSaveKeepsTheRecording(t *testing.T) {
 	}
 	if msg, ok := call(FlowInput{Action: "start", Name: "next", Directory: dir}); !ok {
 		t.Fatal(msg)
+	}
+}
+
+// Two stops at once share one kept recording: one saves it, and the other,
+// aimed at a directory it cannot use, does not bring it back.
+func TestFlowTool_TwoStopsAtOnceSaveAKeptRecordingOnce(t *testing.T) {
+	t.Setenv("AGNT_PROJECT_PATH", t.TempDir())
+	dir, blocked := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(blocked, ".agnt"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := flowHandlerFor(&fakeFlowClient{}, license.CapWholeSite)
+	stop := func(d string) {
+		_, _, _ = h.handle(context.Background(), FlowInput{Action: "stop", ProxyID: "dev", Directory: d})
+	}
+	second := make(chan struct{})
+	var entered atomic.Bool
+	h.clientFn = func() (flowClient, error) {
+		// The first stop has found the recording and not saved it. The second gets
+		// its chance here; it cannot finish while stops take turns.
+		if entered.CompareAndSwap(false, true) {
+			go func() {
+				defer close(second)
+				stop(dir)
+			}()
+			select {
+			case <-second:
+			case <-time.After(time.Second):
+			}
+		}
+		return nil, errors.New("daemon gone")
+	}
+	rec := &proxy.FlowRecording{Name: "checkout", ProxyID: "dev", Start: time.Now()}
+	h.unsaved = []unsavedFlow{{project: getProjectPath(), proxyID: "dev", saved: &flowhistory.Saved{Recording: rec}}}
+
+	stop(blocked)
+	select {
+	case <-second:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the second stop never ended")
+	}
+	if _, err := flowhistory.Load(dir, "checkout"); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.unsaved) != 0 {
+		t.Fatal("a saved recording is kept as unsaved")
+	}
+}
+
+// A stop keeps the recording of the same name it replaces, and says so.
+func TestFlowTool_StopKeepsTheRecordingItReplaces(t *testing.T) {
+	dir := t.TempDir()
+	full := &proxy.FlowRecording{Name: "checkout", Calls: []proxy.FlowCall{{Kind: proxy.FlowKindNavigation, URL: "/cart"}}}
+	fc := &fakeFlowClient{rec: full}
+	h := flowHandlerFor(fc, license.CapWholeSite)
+	stop := func() string {
+		t.Helper()
+		res, out, _ := h.handle(context.Background(), FlowInput{Action: "stop", ProxyID: "dev", Directory: dir})
+		if res != nil && res.IsError {
+			t.Fatal(resultText(res))
+		}
+		return out.Summary
+	}
+	if msg := stop(); strings.Contains(msg, "saved before") {
+		t.Fatal(msg)
+	}
+	fc.rec = &proxy.FlowRecording{Name: "checkout"}
+	if msg := stop(); !strings.Contains(msg, `"checkout" saved before is kept as "checkout.prev"`) {
+		t.Fatal(msg)
+	}
+	old, err := flowhistory.Load(dir, "checkout.prev")
+	if err != nil || len(old.Recording.Calls) != 1 {
+		t.Fatalf("the replaced recording: %+v, %v", old, err)
 	}
 }
 

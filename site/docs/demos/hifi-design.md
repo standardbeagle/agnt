@@ -1,10 +1,11 @@
 ---
 id: hifi-design
 title: "Design it with your AI, in the browser."
-description: A wireframe board gets a component, a working link and a finished look. Then you ask Claude for a restyle, and the open board picks it up.
+description: A saved wireframe switches to hi-fi and becomes a finished page, with your own picture, a component and a working link. Then you ask Claude for your brand look.
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Design it with your AI, in the browser.
 
@@ -16,44 +17,45 @@ project, so you can also ask your coding assistant to change it.
 <DemoVideo
   src="/video/hifi-design.webm"
   poster="/img/hifi-design-poster.webp"
-  label="Demo: on agnt's design board a wireframe of a ferry timetable is opened. One crossing becomes a component with two copies, a card is linked to the Seats page and clicked through in Play, and the board switches to hi-fi. The user asks Claude for navy, rounder corners and a stronger button, and all three crossings change in the open board." />
+  label="Demo: on agnt's design board a saved wireframe of a ferry timetable is switched to hi-fi. A harbour picture is uploaded, one crossing becomes a component with two copies, and a card is linked to the Seats page and clicked through in Play. The user asks Claude for navy and coral, the title on the picture and a stronger button, and the open board becomes a finished page." />
 
-*Narrated, 1:02. Skerry Line is an invented ferry company, written for this video.*
+*Narrated, 1:08. Skerry Line is a small ferry app made for the film.*
 
 **At a glance**
 
 - **Problem:** Agreeing on a look before anyone writes code.
 - **Edge case:** The AI edits the board file while the board is open in your browser.
-- **agnt features:** [design board](/api/frontend/boards) components, page links, Play and Hi-fi, and the `board` tool's validate and export.
-- **Result:** One request, and all three crossings change. Their times and the link stay as you set them.
+- **agnt features:** [design board](/api/frontend/boards) Hi-fi, picture upload, components, page links and Play, and the `board` tool's validate and export.
+- **Result:** One request, and the board becomes a finished page. All three crossings change. Their times and the link stay as you set them.
 
 ## What happens
 
 **Open the wireframe.** agnt's panel → **Tools → Design board** → **Open** →
 Tickets.
 
+**Switch to Hi-fi.** Same board and same layout, with real type, colour and
+borders. The rest of the work happens on the finished look.
+
+**Add your own picture.** Press **Upload image** and pick a file. It goes in
+under the navbar and is saved with the project.
+
 **Make a component.** Select a crossing and press **Make component**. Two
 copies go in from the palette, each with its own time.
 
 **Link and play.** Link the first card to the Seats page, press **Play**, and
-click it. The Seats page opens.
+click it. The Seats page opens, with its deck plan.
 
-**Switch to Hi-fi.** Same board and same layout, with real type, colour and
-borders.
+**Ask for the rest.** Save, then ask in agnt's panel: *use our navy #12324a and
+coral #c8401c, put the title on the picture, and make the Choose button stand
+out.* Claude edits `.agnt/designs/tickets.json`, then checks and exports it with
+agnt's `board` tool.
 
-**Ask for the rest.** Save, then ask in agnt's panel: *use our navy, rounder
-corners, and make the Choose button stand out.* Claude edits
-`.agnt/designs/tickets.json`, then checks and exports it with agnt's `board`
-tool.
+**See it land.** The open board reloads the file by itself. The title sits on
+the picture, all three crossings have the new look, and the link still opens the
+Seats page.
 
-**See it land.** The open board reloads the file by itself. All three crossings
-have the new look, and the link still opens the Seats page.
+<MadeWithAgnt demo="hifi-design">
 
-## How it's made
+Every board action uses agnt's real editor controls, and the `board` MCP tool calls are real. Claude's side is scripted, editing the saved board file and calling the `board` tool; the harbour picture and deck plan were drawn for the film.
 
-The scripted demo engine records the take against the real stack. Everything on
-the board is done through its real controls. Claude's side is scripted: it edits
-the saved board and calls the real `board` MCP tool. The take throws if any of
-the three crossings did not change colour and corners in the open editor, if a
-time changed, or if the link no longer opens Seats.
-`make demo NAME=hifi-design` re-records it.
+</MadeWithAgnt>

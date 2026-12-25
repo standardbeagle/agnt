@@ -5,6 +5,7 @@ description: In a standard npm project with a dev script and no .agnt.kdl, type 
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Just run agnt
 
@@ -18,7 +19,7 @@ breaks, without pasting whole logs into the conversation.
   poster="/img/zero-config-poster.webp"
   label="Demo: in an npm project with a dev script and no .agnt.kdl, you type agnt. It starts the AI coding tool, the dev server and a proxy on 127.0.0.1. A missing bracket breaks the Vite build and the AI gets a few lines instead of the whole log. Placing an order returns a 500 and the AI gets the TypeError behind it. While the AI works, five clicks throw the same page error five times; agnt waits, then sends one message. Last, Full Page Audit in agnt's panel grades the page and Send delivers the result to the AI." />
 
-*Narrated, 1:18. The shop and its bugs are made up for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/zero-config/upstream.mjs)).*
+*Narrated, 1:22. The shop and its bugs were made for the film.*
 
 **At a glance**
 
@@ -36,7 +37,7 @@ for the project, runs `npm run dev`, and opens a proxy on `127.0.0.1`.
 **The build breaks.** A bracket goes missing from `src/cart.ts`. Vite prints
 the failure twice, with a stack trace. Your AI gets a few lines: *Build
 failed: Expected ")" but found ";"* with the file and line, and the request
-that failed because of it. The video shows the line counts measured in that take.
+that failed because of it. The video shows the measured line counts.
 
 **The server breaks.** Placing a guest order returns a 500, and the page only
 says *Something went wrong*. The message your AI gets carries the cause from
@@ -64,14 +65,8 @@ first, with a summary saved in `.agnt/audit/SUMMARY.md`.
 - "Busy" means your AI's terminal is still printing. If it never goes quiet,
   agnt delivers after two minutes anyway.
 
-## How it's made
+<MadeWithAgnt demo="zero-config">
 
-Recorded by the scripted demo engine in a throwaway world under
-`/tmp/zc-world`, with its own `HOME`, state directory and agnt daemon. The
-terminal is a real shell in [ttyd](https://github.com/tsl0922/ttyd). The AI is
-a scripted stand-in installed as `claude`: it logs what agnt types to it and
-applies a fixed one-line edit for each bug. The take reads the process table,
-the kernel's socket table and the stand-in's log. It throws if a server or the
-proxy doesn't start, if a message lacks its cause, if any error is
-sent twice, if the message about the five page errors doesn't count five, if that message arrives before the AI is done,
-or if the grade the AI receives isn't the one the panel computed.
+The shell, generated `.agnt.kdl`, Vite dev server, `127.0.0.1` proxy, error batching and Full Page Audit were all real, run in an isolated test environment. Claude is a scripted stand-in that logs what agnt types into its terminal and applies a prepared one-line fix for each bug.
+
+</MadeWithAgnt>

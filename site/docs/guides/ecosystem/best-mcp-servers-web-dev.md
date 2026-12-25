@@ -55,11 +55,23 @@ The [Playwright MCP server](https://github.com/microsoft/playwright-mcp) from Mi
 claude mcp add playwright -- npx @playwright/mcp@latest
 ```
 
-**Strengths:** Full browser automation, handles SPAs and dynamic content, supports multiple browser engines. **Limitations:** Heavier than a proxy-based approach, oriented toward automation rather than live debugging of an already-running dev server.
+**Strengths:** Full browser automation, handles SPAs and dynamic content, supports multiple browser engines. **Limitations:** Its default page snapshot has roles and text but no positions, so a layout bug can pass unseen, and it does not read your dev server's output.
+
+### Chrome DevTools MCP
+
+The [Chrome DevTools MCP server](https://github.com/ChromeDevTools/chrome-devtools-mcp) gives an AI Chrome's own DevTools: performance traces, network and console, heap snapshots and Lighthouse audits, plus clicking and typing.
+
+```bash
+claude mcp add chrome-devtools -- npx chrome-devtools-mcp@latest
+```
+
+**Strengths:** The deepest performance and memory tooling, and it can attach to the Chrome you already have open. **Limitations:** Officially supports Chrome and Chrome for Testing only. It hands your AI raw data, so your AI has to know which question to ask.
 
 ### Choosing between them
 
-agnt and Playwright MCP solve different problems. agnt connects to your running dev server and gives the AI live visibility into what is happening. Playwright launches a browser and drives it programmatically. If you are debugging a visual bug in your existing app, agnt is the better fit. If you need the AI to navigate through a flow, fill forms, and verify outcomes, Playwright is more appropriate. They can coexist -- different tools for different tasks.
+The three solve different problems. agnt wraps your AI coding tool and gives it an augmented view of the app you are building: what is wrong, what causes it, and errors that arrive by themselves. Playwright MCP drives a browser it launches, or your own tabs through its extension, and suits flows, forms and tests. Chrome DevTools MCP suits performance and memory work. If you are debugging a visual bug in your own app, start with agnt. They can run side by side.
+
+We ran them on the same broken page: see [agnt vs browser access tools](/compare/browser-access).
 
 ## Database and Data
 

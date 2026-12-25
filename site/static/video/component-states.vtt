@@ -1,0 +1,152 @@
+WEBVTT
+
+00:00:00.029 --> 00:00:01.899
+Your AI built this whole component
+
+00:00:01.899 --> 00:00:03.934
+library in an afternoon. Looks great.
+
+00:00:04.234 --> 00:00:05.423
+Now watch Export.
+
+00:00:06.414 --> 00:00:07.011
+Gone.
+
+00:00:07.411 --> 00:00:08.534
+Here's the thing:
+
+00:00:08.534 --> 00:00:10.253
+nobody checks every hover,
+
+00:00:10.253 --> 00:00:12.830
+every focus ring, every disabled state.
+
+00:00:12.830 --> 00:00:14.482
+Not you, and not your AI.
+
+00:00:14.482 --> 00:00:16.993
+It wrote the CSS. It never saw it run.
+
+00:00:18.303 --> 00:00:19.501
+agnt closes that gap.
+
+00:00:19.501 --> 00:00:21.213
+It gives your coding assistant
+
+00:00:21.213 --> 00:00:23.096
+an augmented view of the browser,
+
+00:00:23.096 --> 00:00:24.580
+so Claude can go and look,
+
+00:00:24.580 --> 00:00:25.436
+state by state.
+
+00:00:25.962 --> 00:00:29.635
+Three pages. 137 states. Three findings.
+
+00:00:30.035 --> 00:00:31.196
+Not bad, for a library
+
+00:00:31.196 --> 00:00:32.304
+that looked finished.
+
+00:00:33.166 --> 00:00:34.258
+It reads the states
+
+00:00:34.258 --> 00:00:35.581
+straight from your CSS,
+
+00:00:35.581 --> 00:00:37.421
+and renders them in an isolated,
+
+00:00:37.421 --> 00:00:38.456
+throwaway browser.
+
+00:00:38.456 --> 00:00:39.893
+No clicking, no guessing.
+
+00:00:40.781 --> 00:00:43.020
+Take the button. Seven variants down,
+
+00:00:43.020 --> 00:00:44.411
+six core states across,
+
+00:00:44.411 --> 00:00:46.347
+and every cell is a real render.
+
+00:00:47.670 --> 00:00:50.133
+First, that hover, and Filter has
+
+00:00:50.133 --> 00:00:52.446
+it too. A contrast of 1.8 to 1,
+
+00:00:52.446 --> 00:00:54.238
+when the minimum is 4.5.
+
+00:00:54.238 --> 00:00:55.581
+That's not subtle.
+
+00:00:56.634 --> 00:00:58.533
+Second, and honestly worse:
+
+00:00:58.533 --> 00:00:59.587
+keyboard focus.
+
+00:00:59.587 --> 00:01:02.330
+On all seven variants, nothing changes.
+
+00:01:02.330 --> 00:01:04.580
+Use a keyboard, and you're lost.
+
+00:01:05.631 --> 00:01:06.934
+The third isn't a bug.
+
+00:01:06.934 --> 00:01:08.829
+It's a question. This hover rule
+
+00:01:08.829 --> 00:01:10.842
+needs a link button inside a card,
+
+00:01:10.842 --> 00:01:12.382
+and none was tested there.
+
+00:01:12.382 --> 00:01:14.099
+Dead code, or a missing test?
+
+00:01:14.399 --> 00:01:15.298
+Your call.
+
+00:01:16.779 --> 00:01:18.816
+Every finding names its source line,
+
+00:01:18.816 --> 00:01:20.909
+so Claude goes straight there: darker
+
+00:01:20.909 --> 00:01:22.832
+hover text, and a real focus ring.
+
+00:01:23.368 --> 00:01:25.381
+Then it rechecks just those two.
+
+00:01:26.914 --> 00:01:28.763
+Seconds later, both are resolved.
+
+00:01:28.763 --> 00:01:30.332
+The question stays with you.
+
+00:01:30.865 --> 00:01:33.654
+Hover contrast, from 1.8 to 14.3.
+
+00:01:33.654 --> 00:01:37.034
+And keyboard focus finally has its ring.
+
+00:01:37.915 --> 00:01:38.593
+agnt.
+
+00:01:38.843 --> 00:01:39.927
+Give your AI...
+
+00:01:40.249 --> 00:01:40.880
+eyes.
+

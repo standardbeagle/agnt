@@ -1,71 +1,89 @@
 WEBVTT
 
-00:00:02.167 --> 00:00:04.341
+00:00:02.200 --> 00:00:04.573
 Your coding assistant built this shift
 
-00:00:04.341 --> 00:00:06.401
+00:00:04.573 --> 00:00:06.821
 board for a freight depot. It works.
 
-00:00:06.401 --> 00:00:08.117
+00:00:06.821 --> 00:00:08.694
 But watch it load: one loader,
 
-00:00:08.117 --> 00:00:09.776
-then the next, then the next.
+00:00:08.944 --> 00:00:09.994
+then the next,
 
-00:00:10.330 --> 00:00:11.821
+00:00:10.244 --> 00:00:11.061
+then the next.
+
+00:00:11.588 --> 00:00:13.113
 It should be one short wait.
 
-00:00:13.448 --> 00:00:15.322
+00:00:14.742 --> 00:00:16.580
 agnt wraps your AI coding tools,
 
-00:00:15.322 --> 00:00:17.840
-and gives them a live view of your browser.
+00:00:16.580 --> 00:00:18.132
+and gives them an augmented
 
-00:00:17.840 --> 00:00:19.538
+00:00:18.132 --> 00:00:19.281
+view of the browser.
+
+00:00:19.281 --> 00:00:20.947
 Claude runs agnt's API audit,
 
-00:00:19.538 --> 00:00:21.881
+00:00:20.947 --> 00:00:23.245
 which times every request the page made.
 
-00:00:22.444 --> 00:00:24.179
+00:00:23.770 --> 00:00:25.498
 It finds a waterfall: each request
 
-00:00:24.179 --> 00:00:25.966
+00:00:25.498 --> 00:00:27.278
 waits for the one before it, though
 
-00:00:25.966 --> 00:00:27.905
+00:00:27.278 --> 00:00:29.210
 none of them needs the other's answer.
 
-00:00:28.452 --> 00:00:30.813
-agnt's loading audit sees the same thing
+00:00:29.210 --> 00:00:30.938
+They're queuing out of politeness.
 
-00:00:30.813 --> 00:00:33.292
-from your side: four loaders in one board,
+00:00:31.469 --> 00:00:32.847
+agnt's loading audit sees
 
-00:00:33.292 --> 00:00:35.771
-fired in a row, each held up by a request.
+00:00:32.847 --> 00:00:34.502
+the same thing from your side:
 
-00:00:36.331 --> 00:00:38.420
-Claude starts all four requests at once,
+00:00:34.502 --> 00:00:35.935
+four loaders in one board,
 
-00:00:38.420 --> 00:00:40.562
-and shows one loader for the whole board.
+00:00:35.935 --> 00:00:36.762
+fired in a row,
 
-00:00:41.113 --> 00:00:42.677
+00:00:36.762 --> 00:00:38.196
+each held up by a request.
+
+00:00:38.737 --> 00:00:39.923
+Claude starts all four
+
+00:00:39.923 --> 00:00:41.378
+requests at once, and shows
+
+00:00:41.378 --> 00:00:43.049
+one loader for the whole board.
+
+00:00:43.592 --> 00:00:45.401
 Same reload, same two audits.
 
-00:00:42.677 --> 00:00:44.781
+00:00:45.401 --> 00:00:47.833
 No waterfall, no cascade, and the board
 
-00:00:44.781 --> 00:00:46.830
+00:00:47.833 --> 00:00:50.203
 is ready in about a third of the time.
 
-00:00:48.435 --> 00:00:49.066
+00:00:51.812 --> 00:00:52.525
 agnt.
 
-00:00:49.316 --> 00:00:50.366
+00:00:52.775 --> 00:00:53.743
 Give your AI
 
-00:00:51.016 --> 00:00:51.729
+00:00:54.383 --> 00:00:55.014
 eyes.
 

@@ -20,12 +20,12 @@ const CoverageGloss = "Planned checks are the states selected for testing. Isola
 // render.
 const NoEligibleStates = "no eligible states"
 
-const statesFromEarlierCrawl = "The state results shown are from an earlier crawl."
+const statesFromOtherCrawls = "The state results shown come from other crawls."
 
 func (c *Crawl) StateMessage() string {
 	msg := c.stateMessage()
 	if msg != "" && c.StatesKept {
-		msg += " " + statesFromEarlierCrawl
+		msg += " " + statesFromOtherCrawls
 	}
 	return msg
 }

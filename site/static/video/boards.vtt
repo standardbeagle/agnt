@@ -1,110 +1,140 @@
 WEBVTT
 
-00:00:00.400 --> 00:00:01.916
+00:00:00.400 --> 00:00:01.895
 Your AI coding assistant built
 
-00:00:01.916 --> 00:00:03.180
-all of this from sketches
+00:00:01.895 --> 00:00:03.191
+all of this from sketches.
 
-00:00:03.180 --> 00:00:04.747
-drawn right on the running app.
+00:00:03.491 --> 00:00:04.831
+Drawn right on the running app.
 
-00:00:05.223 --> 00:00:06.870
+00:00:05.098 --> 00:00:06.722
 agnt wraps your AI coding tools,
 
-00:00:06.870 --> 00:00:09.082
-and gives them a live view of your browser.
+00:00:06.722 --> 00:00:08.093
+and gives them an augmented
 
-00:00:09.606 --> 00:00:12.297
-Pre-order has no checkout yet. In sketch mode,
+00:00:08.093 --> 00:00:09.108
+view of the browser.
 
-00:00:12.297 --> 00:00:15.046
-New page in this layout keeps the app's header,
+00:00:09.661 --> 00:00:11.477
+Pre-order has no checkout yet.
 
-00:00:15.046 --> 00:00:17.737
-menu and footer, and empties the content area.
+00:00:11.477 --> 00:00:13.837
+In sketch mode, New page in this layout
 
-00:00:18.275 --> 00:00:20.578
-Draw the checkout in it: payment on the left,
+00:00:13.837 --> 00:00:16.258
+keeps the app's header, menu and footer,
 
-00:00:21.359 --> 00:00:22.717
+00:00:16.258 --> 00:00:18.013
+and empties the content area.
+
+00:00:18.546 --> 00:00:19.494
+Draw the checkout
+
+00:00:19.494 --> 00:00:21.000
+in it: payment on the left,
+
+00:00:22.114 --> 00:00:23.443
 then the order summary,
 
-00:00:22.717 --> 00:00:24.370
+00:00:23.443 --> 00:00:25.060
 and its button on the right.
 
-00:00:26.866 --> 00:00:27.902
-On the launch page,
+00:00:25.060 --> 00:00:25.869
+Rough is fine.
 
-00:00:27.902 --> 00:00:29.757
-reviews belong above the features.
+00:00:27.147 --> 00:00:29.411
+On the launch page, reviews belong
 
-00:00:29.757 --> 00:00:31.939
-Make room drags the features panel down,
+00:00:29.411 --> 00:00:31.609
+above the features. So make room:
 
-00:00:31.939 --> 00:00:33.848
+00:00:31.609 --> 00:00:33.540
+drag the features panel down,
+
+00:00:33.540 --> 00:00:35.871
 and the live page opens real space.
 
-00:00:34.381 --> 00:00:36.406
+00:00:36.425 --> 00:00:38.581
 Draw what goes there: a heading,
 
-00:00:36.406 --> 00:00:37.799
+00:00:38.581 --> 00:00:40.063
 and three quote cards.
 
-00:00:40.445 --> 00:00:42.512
+00:00:42.278 --> 00:00:44.392
 Each card gets its label: a quote,
 
-00:00:42.512 --> 00:00:44.943
+00:00:44.392 --> 00:00:46.880
 and who said it. Then attach the sketch.
 
-00:00:47.068 --> 00:00:48.628
-Then open the shop menu.
+00:00:47.417 --> 00:00:49.685
+One more. Open the shop menu.
 
-00:00:51.063 --> 00:00:53.889
-Sketch the button it's missing: Compare lamps.
+00:00:52.644 --> 00:00:53.918
+Sketch the button it's
 
-00:01:00.699 --> 00:01:02.393
+00:00:53.918 --> 00:00:55.249
+missing: Compare lamps.
+
+00:00:55.549 --> 00:00:56.877
+Right where it should sit,
+
+00:00:56.877 --> 00:00:58.154
+beside the shipping note.
+
+00:01:01.460 --> 00:01:03.134
 Send. Claude gets each sketch
 
-00:01:02.393 --> 00:01:04.555
+00:01:03.134 --> 00:01:05.271
 as a picture and a plain description:
 
-00:01:04.555 --> 00:01:06.074
+00:01:05.271 --> 00:01:06.772
 a new page in this layout,
 
-00:01:06.074 --> 00:01:08.645
-the section to move, and what fills the gap.
+00:01:06.772 --> 00:01:07.927
+the section to move,
 
-00:01:09.185 --> 00:01:11.328
-It builds the checkout in the app's own layout,
+00:01:07.927 --> 00:01:09.255
+and what fills the gap.
 
-00:01:11.328 --> 00:01:12.970
+00:01:09.802 --> 00:01:10.896
+It builds the checkout
+
+00:01:10.896 --> 00:01:12.090
+in the app's own layout,
+
+00:01:12.090 --> 00:01:13.880
 adds the reviews above the features,
 
-00:01:12.970 --> 00:01:14.611
+00:01:13.880 --> 00:01:15.670
 and puts the new button in the menu.
 
-00:01:17.667 --> 00:01:19.413
-The reviews sit where you made room.
+00:01:18.564 --> 00:01:19.536
+The reviews sit right
 
-00:01:19.962 --> 00:01:21.572
+00:01:19.536 --> 00:01:20.461
+where you made room.
+
+00:01:21.003 --> 00:01:22.733
 Pre-order opens the checkout,
 
-00:01:21.572 --> 00:01:22.904
+00:01:22.733 --> 00:01:24.165
 in the app's own layout.
 
-00:01:23.871 --> 00:01:25.478
+00:01:24.701 --> 00:01:26.519
 And the Shop menu has its new
 
-00:01:25.478 --> 00:01:26.697
+00:01:26.519 --> 00:01:27.898
 button, on every page.
 
-00:01:27.253 --> 00:01:27.884
+00:01:28.450 --> 00:01:29.047
 agnt.
 
-00:01:28.134 --> 00:01:29.811
+00:01:29.297 --> 00:01:31.077
 Sketch it on your app. Get it
 
-00:01:30.149 --> 00:01:30.780
+00:01:31.416 --> 00:01:32.013
 built.
 

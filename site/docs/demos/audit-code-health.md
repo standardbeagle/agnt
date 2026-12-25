@@ -5,6 +5,7 @@ description: Clicking a label in a vet clinic's front desk puts the cursor in th
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Looks the same. Easier to change.
 
@@ -18,7 +19,7 @@ and CSS audits read them from the live page.
   poster="/img/audit-code-health-poster.webp"
   label="Demo: on a vet clinic's front desk, clicking the Phone label under Owner details puts the cursor in the New appointment form. agnt's DOM audit finds the duplicate ID, 320 patients in one list and fields nested too deep; its CSS audit finds over a thousand inline styles and 22 important overrides. Claude fixes the source, both audits go from F to A, and the label works." />
 
-*Narrated, 1:13. The target app is a made-up front desk, built for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/audit-code-health/upstream.mjs)).*
+*Narrated, 1:17. The app is a small front desk made for the film.*
 
 **At a glance**
 
@@ -48,11 +49,8 @@ field.
 seven `:nth-child()` rules. Suggestions like this never change the score. Each
 one lists which browsers support it.
 
-## How it's made
+<MadeWithAgnt demo="audit-code-health">
 
-Recorded by the scripted demo engine against the real stack: a live daemon, the
-proxy injecting agnt's bundle, and a real `PROXY EXEC` for each audit. The
-patients are made up. The take throws if the first click does not land in the
-wrong form or the last one in the right one, if the counts don't match the
-narration, or if more than 0.2% of either form's pixels changed between the
-first frame and the last. `make demo NAME=audit-code-health` re-records it.
+Both audits, every count and both clicks on the Phone label came from agnt and the browser during the recording. The patient records are made up, and the source edits are scripted so the film runs the same way every time.
+
+</MadeWithAgnt>

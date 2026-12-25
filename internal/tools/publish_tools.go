@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -108,7 +109,7 @@ Examples:
   publish {action: "rotate", id: "<share-id>"}
   publish {action: "feedback", id: "<share-id>", limit: 50}
   publish {action: "feedback", id: "<share-id>", cursor: "<next_cursor>"}`,
-	}, makePublishHandler(dt))
+	}, makePublishHandler(dt), objectShape[publish.PublishedWalkthrough]("walkthrough"))
 }
 
 func makePublishHandler(dt *DaemonTools) func(context.Context, *mcp.CallToolRequest, PublishInput) (*mcp.CallToolResult, PublishOutput, error) {
@@ -257,6 +258,9 @@ func mergeUpstream(walkthrough json.RawMessage, upstream string) (json.RawMessag
 	var artifact map[string]json.RawMessage
 	if err := json.Unmarshal(walkthrough, &artifact); err != nil {
 		return nil, fmt.Errorf("walkthrough must be a JSON object to merge upstream into: %w", err)
+	}
+	if artifact == nil { // JSON null decodes to a nil map without an error
+		return nil, errors.New("walkthrough must be a JSON object to merge upstream into, not null")
 	}
 	if existing, ok := artifact["upstream"]; ok && !isJSONNull(existing) {
 		var cur struct {

@@ -847,6 +847,37 @@ describe('board pages, components and prototype links', () => {
     expect(B.view()).toEqual({ kind: 'page', id: 'home' });
   });
 
+  it('marks links and component copies in the wireframe only, never over Hi-fi or in Play', () => {
+    const B = boot();
+    const d = B.create('Marks');
+    d.root.children = [B.stencil('button', { text: 'Next' })];
+    B.open({ doc: d });
+    B.addPage('Checkout');
+    B.goPage('home');
+    B.select(B.current().root.children[0].id);
+    B.makeComponent();
+    const doc = B.current();
+    doc.root.children[0].link = 'checkout';
+    B.close(); B.open({ doc });
+    const marks = () => {
+      const copy = shadowAll('.frame .s-instance')[0];
+      expect(copy.getAttribute('data-link')).toBe('checkout');
+      // jsdom does not cascade a shadow root's styles, so match its rules here.
+      const css = [...copy.getRootNode().querySelectorAll('style')].map((e) => e.textContent).join('\n');
+      const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((r) => /outline:[^;]*(dotted|dashed)/.test(r[2]));
+      expect(rules.length).toBeGreaterThan(0);
+      return rules.some((r) => copy.matches(r[1].trim()));
+    };
+    expect(marks()).toBe(true);
+    B.setPlay(true);
+    expect(marks()).toBe(false);
+    B.setPlay(false);
+    B.setFidelity('hifi');
+    expect(marks()).toBe(false);
+    B.setFidelity('wireframe');
+    expect(marks()).toBe(true);
+  });
+
   it('the build request lists pages and components', () => {
     const B = boot();
     const { d } = boardWithComponent(B);
