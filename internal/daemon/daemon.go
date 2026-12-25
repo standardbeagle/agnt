@@ -65,6 +65,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/proxy"
 	"github.com/standardbeagle/agnt/internal/publish"
 	"github.com/standardbeagle/agnt/internal/sessionhost"
+	"github.com/standardbeagle/agnt/internal/shims"
 	"github.com/standardbeagle/agnt/internal/store"
 	"github.com/standardbeagle/agnt/internal/tunnel"
 	"github.com/standardbeagle/agnt/internal/updater"
@@ -941,6 +942,11 @@ func (d *Daemon) registerCommands() error {
 // called from both paths to keep them in sync. See the "Test startup
 // contract" section of .claude/rules/daemon-architecture.md.
 func (d *Daemon) bootstrap() error {
+	// Before anything is launched, here or by a client.
+	if err := shims.DropFromProcessPATH(); err != nil {
+		return fmt.Errorf("remove shim directories from PATH: %w", err)
+	}
+
 	d.daemonStartupLog("info", "daemon_starting", "daemon bootstrap starting")
 
 	// Open the durable publish-share store. A corrupt/unreadable persisted store

@@ -13,6 +13,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/outbox"
 	"github.com/standardbeagle/agnt/internal/scope"
+	"github.com/standardbeagle/agnt/internal/shims"
 )
 
 // projectOutbox is one project's caught messages and the two loopback
@@ -241,7 +242,7 @@ func (d *Daemon) launchEnviron(projectPath, processID string, env []string) []st
 	own := append(append([]string(nil), env...), secrets...)
 	caught := append(d.outboxEnv(projectPath, processID, own), d.mocksEnv(projectPath, processID, own)...)
 	base := append(os.Environ(), caught...)
-	return append(append(base, own...), launchMarkerEnv+"="+d.launchMarker(processID))
+	return shims.DropFromEnv(append(append(base, own...), launchMarkerEnv+"="+d.launchMarker(processID)))
 }
 
 // outboxRestartNote names the running scripts that still have the addresses

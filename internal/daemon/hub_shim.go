@@ -3,7 +3,9 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -38,7 +40,8 @@ func (d *Daemon) hubHandleShimRegister(ctx context.Context, conn *hubpkg.Connect
 	if err != nil || req.ProjectPath == "" || req.BinDir == "" {
 		return conn.WriteErr(hubproto.ErrInvalidArgs, "SHIM REGISTER requires project_path and bin_dir")
 	}
-	if err := shims.RecordInstall(req.ProjectPath, req.BinDir, req.SessionCode); err != nil {
+	// The session end releases the entry under the session's normalized path.
+	if err := shims.RecordInstall(normalizePath(req.ProjectPath), req.BinDir, req.SessionCode); err != nil {
 		return conn.WriteErr(hubproto.ErrInternal, err.Error())
 	}
 	d.ensureShimWatcher()
@@ -54,6 +57,10 @@ func (d *Daemon) hubHandleShimExec(ctx context.Context, conn *hubpkg.Connection,
 	if err != nil || req.ProjectPath == "" || req.Command == "" {
 		return conn.WriteErr(hubproto.ErrInvalidArgs, "SHIM EXEC requires project_path and command")
 	}
+	// Sessions and processes are stored under the normalized path. The shim
+	// sends its raw working directory, which on Windows matched neither, so
+	// every command passed through.
+	req.ProjectPath = normalizePath(req.ProjectPath)
 	resp := d.routeShim(ctx, &req)
 	data, _ := json.Marshal(resp)
 	return conn.WriteJSON(data)
@@ -186,6 +193,9 @@ func (d *Daemon) shimStartDevServer(ctx context.Context, req *protocol.ShimExecR
 	}
 	result, err := d.hub.ProcessManager().StartOrReuse(ctx, procCfg)
 	if err != nil {
+		if errors.Is(err, exec.ErrNotFound) {
+			return passthroughResponse() // the shell's PATH may have it
+		}
 		return shimErrorResponse(cmdline, err)
 	}
 	if !result.Reused {
@@ -247,6 +257,13 @@ func (d *Daemon) shimRunOneShot(ctx context.Context, req *protocol.ShimExecReque
 
 	result, err := d.hub.ProcessManager().StartOrReuse(ctx, procCfg)
 	if err != nil {
+		// The shell's PATH may have it. Not while a watch is stopped for the
+		// command: postNote restarts it before the shell could run anything. Nor
+		// for a rerouted one: the shell would run it in the directory the rule
+		// keeps it out of.
+		if postNote == nil && rerouteDir == "" && errors.Is(err, exec.ErrNotFound) {
+			return passthroughResponse()
+		}
 		return shimErrorResponse(cmdline, err)
 	}
 	proc := result.Process

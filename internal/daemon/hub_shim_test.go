@@ -349,6 +349,92 @@ func TestRouteShim_OneShotRunsManaged(t *testing.T) {
 	}
 }
 
+// A daemon started from a managed shell inherits a PATH with the shim dir
+// first. A command it launched then ran its own shim, which asked the daemon to
+// launch it again, without end.
+func TestDaemonStartedInAManagedShellRunsTheRealCommand(t *testing.T) {
+	// No t.Parallel(): starts a real process and changes PATH.
+	project := shimTestProject(t, `shims {
+    rules {
+        go-version {
+            match "go version"
+            action "route"
+        }
+    }
+}
+`)
+	binDir := shims.BinDir(project)
+	require.NoError(t, os.MkdirAll(binDir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(binDir, "go"), []byte("#!/bin/sh\necho ran the shim\n"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(binDir, "go.cmd"), []byte("@echo ran the shim\r\n"), 0o755))
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	d := shimTestDaemon(t)
+	activeSession(t, d.sessionRegistry, "shim-nested", project, "")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	resp := d.routeShim(ctx, &protocol.ShimExecRequest{
+		ProjectPath: project, Command: "go", Args: []string{"version"},
+	})
+	assert.Equal(t, "handled", resp.Action)
+	assert.Contains(t, resp.Output, "go version")
+	assert.NotContains(t, resp.Output, "ran the shim")
+	assert.NotContains(t, filepath.SplitList(os.Getenv("PATH")), binDir)
+}
+
+// The daemon's PATH can lack a tool the shell has (nvm, a venv, a PATH changed
+// since the daemon started): the shell runs it then.
+func TestRouteShim_CommandTheDaemonCannotFindPasses(t *testing.T) {
+	// No t.Parallel(): changes PATH.
+	project := shimTestProject(t, "scripts {}\n")
+	d := shimTestDaemon(t)
+	activeSession(t, d.sessionRegistry, "shim-missing", project, "")
+	t.Setenv("PATH", t.TempDir())
+	for _, script := range []string{"build", "dev"} {
+		resp := d.routeShim(context.Background(), &protocol.ShimExecRequest{
+			ProjectPath: project, Command: "npm", Args: []string{"run", script},
+		})
+		assert.Equal(t, "passthrough", resp.Action, "npm run %s: %s", script, resp.Message)
+	}
+}
+
+// A rerouted command must not fall back to the shell, which would run it in the
+// directory the rule keeps it out of.
+func TestRouteShim_ReroutedCommandTheDaemonCannotFindIsAnError(t *testing.T) {
+	// No t.Parallel(): changes PATH.
+	project := shimTestProject(t, `shims {
+    rules {
+        elsewhere {
+            match "npm run build"
+            action "reroute"
+            dir "other"
+        }
+    }
+}
+`)
+	require.NoError(t, os.MkdirAll(filepath.Join(project, "other"), 0o755))
+	d := shimTestDaemon(t)
+	activeSession(t, d.sessionRegistry, "shim-reroute", project, "")
+	t.Setenv("PATH", t.TempDir())
+	resp := d.routeShim(context.Background(), &protocol.ShimExecRequest{
+		ProjectPath: project, Command: "npm", Args: []string{"run", "build"},
+	})
+	assert.Equal(t, "handled", resp.Action)
+	assert.Equal(t, 1, resp.ExitCode)
+	assert.NotEmpty(t, resp.Message)
+}
+
+// A client in a managed shell sends its PATH, shims first, with the command.
+func TestLaunchEnvironDropsTheClientsShims(t *testing.T) {
+	t.Parallel()
+	d := shimTestDaemon(t)
+	project, tools := t.TempDir(), t.TempDir()
+	sep := string(os.PathListSeparator)
+	env := d.launchEnviron(project, "", []string{"PATH=" + shims.BinDir(project) + sep + tools})
+	// Only this value: a failure message must never print the environment.
+	assert.Equal(t, tools, envMap(env)["PATH"])
+}
+
 // TestShimExecProtocolRoundTrip exercises the full socket path: client
 // ShimExec → hub SHIM EXEC handler → JSON response.
 func TestShimExecProtocolRoundTrip(t *testing.T) {
@@ -362,14 +448,16 @@ func TestShimExecProtocolRoundTrip(t *testing.T) {
     }
 }
 `)
-	activeSession(t, d.sessionRegistry, "shim-rt", project, "")
+	// SESSION REGISTER stores the normalized path; the shim sends the path as
+	// its shell has it.
+	activeSession(t, d.sessionRegistry, "shim-rt", normalizePath(project), "")
 
 	client := daemonclient.NewClient(daemonclient.WithSocketPath(d.config.SocketPath), daemonclient.WithTimeout(10*time.Second))
 	require.NoError(t, client.Connect())
 	defer client.Close()
 
 	resp, err := client.ShimExec(protocol.ShimExecRequest{
-		ProjectPath: project,
+		ProjectPath: project + string(filepath.Separator),
 		SessionCode: "shim-rt",
 		Command:     "npm",
 		Args:        []string{"run", "lint"},
@@ -399,13 +487,13 @@ func TestShimRegisterProtocolRoundTrip(t *testing.T) {
 	defer client.Close()
 
 	require.NoError(t, client.ShimRegister(protocol.ShimRegisterRequest{
-		ProjectPath: project,
+		ProjectPath: project + string(filepath.Separator),
 		BinDir:      filepath.Join(project, ".agnt", "bin"),
 		SessionCode: "shim-reg",
 	}))
 
 	m := shims.LoadManifest()
-	entry := m.Projects[project]
+	entry := m.Projects[normalizePath(project)]
 	require.NotNil(t, entry)
 	assert.Equal(t, []string{"shim-reg"}, entry.Sessions)
 }
@@ -521,17 +609,22 @@ func TestShimRunOneShot_PostNoteOnStartFailure(t *testing.T) {
 	d := shimTestDaemon(t)
 	project := shimTestProject(t, "scripts {}\n")
 
-	var postRan bool
-	resp := d.shimRunOneShot(context.Background(), &protocol.ShimExecRequest{
-		ProjectPath: project,
-		Command:     "", // StartOrReuse rejects an empty command
-	}, "empty", "", func() string { return "stopped watch" }, func() string {
-		postRan = true
-		return "restarted watch"
-	})
-	assert.Equal(t, 1, resp.ExitCode)
-	assert.True(t, postRan, "postNote must run even when the process fails to start")
-	assert.Contains(t, resp.Message, "restarted watch")
+	// StartOrReuse rejects an empty command. One the daemon cannot find must not
+	// pass to the shell either: the watch is running again by then.
+	for _, command := range []string{"", "agnt-no-such-tool"} {
+		var postRan bool
+		resp := d.shimRunOneShot(context.Background(), &protocol.ShimExecRequest{
+			ProjectPath: project,
+			Command:     command,
+		}, "cmd", "", func() string { return "stopped watch" }, func() string {
+			postRan = true
+			return "restarted watch"
+		})
+		assert.Equal(t, "handled", resp.Action, "command %q", command)
+		assert.Equal(t, 1, resp.ExitCode, "command %q", command)
+		assert.True(t, postRan, "postNote must run even when the process fails to start")
+		assert.Contains(t, resp.Message, "restarted watch")
+	}
 }
 
 // TestShimWorkingDir covers the filepath.Rel containment check.
