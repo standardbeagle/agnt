@@ -536,7 +536,7 @@ func TestStates_HarborAllPureOrNamed(t *testing.T) {
 				want = "not_rendered: not visible"
 			}
 		}
-		require.Equal(t, want, e.Render, "%v %v", e.Example, e.Assignment)
+		require.Equal(t, want, e.Render, "%v %v %q", e.Example, e.Assignment, e.Diagnostics)
 		if e.Render == "pure" {
 			pure++
 		}

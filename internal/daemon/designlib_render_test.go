@@ -915,6 +915,42 @@ func TestStates_RenderTaintedBase(t *testing.T) {
 	}
 }
 
+// A mismatch that does not say what differed cannot be traced afterwards.
+func TestStates_BaselineDifferencesNameEachPart(t *testing.T) {
+	sample := func(change func(*renderSample)) renderSample {
+		s := renderSample{sheetDigest: "sheet", baseDigest: "page", evidence: designlib.Evidence{
+			MatchedRules: []designlib.MatchedRule{{Source: "sheet.0", Selector: ".btn"}},
+			Longhands:    map[string]string{"color": "red", "width": "10px"},
+			PadRect:      designlib.Rect{W: 32, H: 32}, Subject: designlib.Rect{W: 2, H: 2},
+		}}
+		change(&s)
+		return s
+	}
+	base := sample(func(*renderSample) {})
+	require.Empty(t, base.differences(sample(func(*renderSample) {})))
+	for _, tc := range []struct {
+		want   string
+		change func(*renderSample)
+	}{
+		{"page styles", func(s *renderSample) { s.baseDigest = "other" }},
+		{"style sheets", func(s *renderSample) { s.sheetDigest = "other" }},
+		{"matched rules (1, now 0)", func(s *renderSample) { s.evidence.MatchedRules = nil }},
+		{`1 properties: color "red", now "blue"`, func(s *renderSample) { s.evidence.Longhands["color"] = "blue" }},
+		{`1 properties: width "10px", now ""`, func(s *renderSample) { delete(s.evidence.Longhands, "width") }},
+		{"captured area", func(s *renderSample) { s.evidence.PadRect.X = 1 }},
+		{"element box", func(s *renderSample) { s.evidence.Subject.X = 1 }},
+	} {
+		got := base.differences(sample(tc.change))
+		require.Len(t, got, 1, tc.want)
+		require.Contains(t, got[0], "not_rendered: baseline differs: "+tc.want)
+	}
+	// The store refuses evidence with a longer reason.
+	long := base.differences(sample(func(s *renderSample) { s.evidence.Longhands["color"] = strings.Repeat("x", 5000) }))
+	require.Len(t, long, 1)
+	require.LessOrEqual(t, len(long[0]), 214)
+	require.Equal(t, long[0], designlib.StateText(long[0], 214))
+}
+
 func TestStates_RenderRuleAttribution(t *testing.T) {
 	original := designlib.MatchedRule{RuleKey: "key", Source: "sheet.0", Selector: ".btn", SourceFile: "app.css", Line: 9, Declarations: []designlib.Declaration{{Value: strings.Repeat("x", designlib.MaxEvidenceBytes)}}}
 	e := designlib.Evidence{Render: "pure", MatchedRules: []designlib.MatchedRule{original}}
