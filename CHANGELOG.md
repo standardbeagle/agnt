@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+- **agnt says "Verified" only when every problem count is zero.** One count
+  reaching zero was enough while another stayed above it. The result now says
+  what got better and names what is left to fix. A count that is missing from the
+  second answer, or too small to show, no longer passes for zero.
+
 ## [0.19.0] - 2026-12-25
 
 ### Added
