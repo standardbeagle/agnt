@@ -2,7 +2,53 @@
 
 ## [Unreleased]
 
+### Fixed
+- **agnt says "Verified" only when every problem count is zero.** One count
+  reaching zero was enough while another stayed above it. The result now says
+  what got better and names what is left to fix. A count that is missing from the
+  second answer, or too small to show, no longer passes for zero.
+
+## [0.19.0] - 2026-12-25
+
 ### Added
+- **Redesign a component in place (free).** On a page open through agnt,
+  select an element in Inspect and choose **Design ▾ › Redesign this
+  element**. Edit a static copy in place. The original returns when you close
+  the board. Select a regular HTML component with a visible box. Captures are
+  limited to 2,000 nodes, 32 levels of nesting and 512 KiB. Capture notes
+  explain omissions and placeholders.
+- **Send a component to Figma (free in agnt).** In Inspect, choose
+  **Design ▾ › Send to Figma** to export up to 500 editable layers and 8 MiB
+  of images. Open your app through agnt and connect your AI to the project
+  and Figma's remote MCP server. You need a paid Figma Full seat, file edit
+  access and `curl` for images. Check text and images before sending;
+  unmapped CSS and font substitutions are listed.
+- **Check component states in the design library.** Choose **Design ▾ › Check
+  its states** in Inspect to compare hover, keyboard focus, disabled and
+  forced-colors states and recheck supported findings. Requires Chrome or
+  Chromium. Single-component crawls render states unless `plan: true` requests
+  a count only. Crawling one component from one page is free and replaces the
+  previous result. Keeping the full library and crawling the whole site
+  require agnt Pro; full-library crawls render states only when enabled.
+- **Edit multiple elements in Inspect (free).** On a page open through agnt,
+  Shift-click or use **Select matching** to edit up to 200 elements together.
+  Edit a stylesheet rule or selector, combine states with a width or
+  container query and a pseudo-element, and use visual shadow, gradient and
+  font editors. Copy and paste styles, resize the panel or queue an undoable
+  removal with the palette's Delete button.
+- **Run statewalk models against your app (agnt Pro).** From the approved
+  project root, run `agnt crawl run` with your disposable local app and proxy
+  running under agnt. Requires Chrome or Chromium, statewalk 1.1.0+ with
+  driver protocol 1, `.agnt.json` model bindings and an approved
+  [breakable crawl configuration](docs/configuration.md). agnt runs your
+  reset script and cannot verify that your database is disposable.
+- **Find WordPress templates and styles in Inspect (free).** For a local
+  WordPress 6.1+ site, install the development-only mu-plugin printed by
+  `agnt wordpress plugin`; it runs only when `WP_ENVIRONMENT_TYPE` is `local`
+  or `development`. Inspect identifies template files, template parts and
+  database posts. Without the plugin, it infers the theme and template,
+  matches local stylesheets and finds tokens in `theme.json` and
+  `styles/*.json`.
 - **A new agnt logo.** Four corners closing on a dot, the mark from the demo
   films. It is on agnt's button and panel in the page, the waiting and error
   pages, the MCP server entry, the README and the docs site.
@@ -18,6 +64,38 @@
   CSS from content and structure changes that apply everywhere.
   In full screen, Fit centres small captures and enlarges them up to 2×.
 
+### Changed
+- **Breakable crawl configs need canaries and `persona-check`.** With
+  `breakable true`, declare a GET canary for every provider and a
+  `persona-check` path if the app uses sign-in. Each canary now has 30 seconds
+  by default, up from 10. Set `canary-timeout` to 1–600 seconds to change it.
+  After editing `.agnt.kdl`, approve it again and restart managed backends.
+- **Check the models path in projects with a `crawl` block.** agnt now expects
+  `models` to be a directory inside the project if it exists, even without a
+  breakable crawl. If that name is already a file, set `models` in the `crawl`
+  block to another directory and approve the configuration again.
+- **Crawl checks now follow environment precedence.** By default, `.env`,
+  `.env.local`, `.env.development` and `.env.development.local` override
+  launch values, with later files winning. Set `env-files` to match your app's
+  load order or `env-precedence "process"` to prefer launch values. Known live
+  keys now fail checks under any variable name, including in example and
+  sample files and for undeclared providers.
+- **Design library crawls fetch external assets by default.** Crawls now load
+  external stylesheets, fonts and images over HTTPS without cookies or
+  credentials. To switch this off, set `static-assets "off"` in the `crawl`
+  block of `.agnt.kdl`.
+- **`stop_all` reports partial failures.** When a process remains running, the
+  `daemon` tool's `stop_all` action now omits `success` instead of returning
+  `success: true`. Check `processes_failed` and the returned message before
+  starting another copy.
+- **The `crawl` tool rejects numeric seeds above 2^53.** When replaying a
+  verification, pass the decimal string returned in `run_seed` as `seed`.
+  Numeric `seed` values above 2^53 are now rejected.
+- **Check existing flow names.** Back up any recording named `<name>.prev`
+  before recording `<name>` again: agnt saves the previous recording under
+  that filename and overwrites any existing one. New flow names have at most
+  59 characters and cannot end in a dot or `.prev`.
+
 ### Fixed
 - **agnt no longer loses track of a script that is being restarted.** When a
   project's autostart ran while auto-restart was replacing a crashed script that
@@ -31,7 +109,7 @@
   scenario it replaces for `undo`, and `flow stop` keeps the recording it replaces
   as `<name>.prev`. A flow recording that could not be saved is kept until the
   session ends, and the next `stop` saves it. New flow names have at most 59
-  characters and don't end in `.prev`. A crawl that ends without state results
+  characters and cannot end in a dot or `.prev`. A crawl that ends without state results
   keeps the last ones.
 - **`flow stop` keeps the last call.** A call answered just before the stop could
   be missing from the recording without a word. Stop now waits up to a second for
@@ -54,10 +132,6 @@
   button or a box with generated content set to `bottom: 0` or `right: 0` stayed
   where it was when its container grew. Offsets in per cent now follow the
   container too. Boards captured before this keep their old offsets.
-- **agnt says "Verified" only when every problem count is zero.** One count
-  reaching zero was enough while another stayed above it. The result now says
-  what got better and names what is left to fix. A count that is missing from the
-  second answer, or too small to show, no longer passes for zero.
 - **agnt's re-check no longer says "still failing" about a count it cannot read.**
   It reads longer names such as `overflowCount` or `totalIssues`. When the
   answer changed under a name it does not know, it says "could not compare". A

@@ -23,7 +23,7 @@ For more information, see:
     https://dev.standardbeagle.com/agnt/
 """
 
-__version__ = "0.18.0"
+__version__ = "0.19.0"
 __all__ = ["main", "get_binary_path", "run"]
 
 import os
