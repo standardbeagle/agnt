@@ -2,18 +2,27 @@
 
 package process
 
-import "os"
+import (
+	"strconv"
 
-// killOrphanProcess kills an orphan process on Windows.
-// On Windows, we don't have process groups in the Unix sense,
-// so we just kill the process directly.
-func killOrphanProcess(pid, pgid int) {
-	// Try to terminate the process
-	proc, err := os.FindProcess(pid)
+	"golang.org/x/sys/windows"
+)
+
+// killOrphanProcess kills the process identity was captured from, and reports
+// whether it did. Windows has no process groups in the Unix sense, so pgid is
+// unused. The open handle pins the process: the pid cannot pass to another one
+// between the check and the kill.
+func killOrphanProcess(pid, _ int, identity string) bool {
+	handle, err := windows.OpenProcess(
+		windows.PROCESS_TERMINATE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
 	if err != nil {
-		return
+		return false
 	}
-	_ = proc.Kill()
+	defer windows.CloseHandle(handle)
+	if identity == "" || handleIdentity(handle) != identity {
+		return false
+	}
+	return windows.TerminateProcess(handle, 1) == nil
 }
 
 // scanDescendantPIDs is a no-op on Windows.
@@ -28,7 +37,22 @@ func scanDescendantPIDs(pid int) []int {
 // Windows Job Objects own descendant teardown.
 func killStoredDescendants(pids []int, identities map[int]string) {}
 
-// processIdentity cannot be captured cheaply on Windows here; return "" so
-// callers fall back to a liveness-only check. Job Objects already bound
-// descendant lifetime, so the recycled-PID window this guards is narrower.
-func processIdentity(pid int) string { return "" }
+// processIdentity returns the creation time Windows keeps for pid, or "" when
+// it cannot be read. Windows hands a pid out again soon after its process is
+// gone; the pid and the creation time together name one process.
+func processIdentity(pid int) string {
+	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return ""
+	}
+	defer windows.CloseHandle(handle)
+	return handleIdentity(handle)
+}
+
+func handleIdentity(handle windows.Handle) string {
+	var created, exited, kernel, user windows.Filetime
+	if err := windows.GetProcessTimes(handle, &created, &exited, &kernel, &user); err != nil {
+		return ""
+	}
+	return strconv.FormatInt(created.Nanoseconds(), 10)
+}
