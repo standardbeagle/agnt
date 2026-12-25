@@ -218,7 +218,7 @@ func (h *replaytestHandler) handleUndo(in ReplaytestInput) (*mcp.CallToolResult,
 	if err != nil {
 		return fail[ReplaytestOutput]("failed to load scenario: " + err.Error())
 	}
-	if err := store.SaveScenario(prev); err != nil {
+	if err := h.restoreVersion(store, prev); err != nil {
 		return fail[ReplaytestOutput]("failed to restore the previous version: " + err.Error())
 	}
 	if err := store.SavePrevious(cur); err != nil {
