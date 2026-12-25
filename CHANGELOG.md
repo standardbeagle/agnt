@@ -54,6 +54,10 @@
   button or a box with generated content set to `bottom: 0` or `right: 0` stayed
   where it was when its container grew. Offsets in per cent now follow the
   container too. Boards captured before this keep their old offsets.
+- **agnt says "Verified" only when every problem count is zero.** One count
+  reaching zero was enough while another stayed above it. The result now says
+  what got better and names what is left to fix. A count that is missing from the
+  second answer, or too small to show, no longer passes for zero.
 - **agnt's re-check no longer says "still failing" about a count it cannot read.**
   It reads longer names such as `overflowCount` or `totalIssues`. When the
   answer changed under a name it does not know, it says "could not compare". A
