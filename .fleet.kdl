@@ -1,0 +1,4 @@
+// What fleet-run (our shared build machines) needs to know about this repository.
+// The real-browser tests run Chrome with its sandbox, as users do. A machine that restricts user namespaces stops Chrome at start
+// ("No usable sandbox!"), after the run has waited its turn. GitHub's workflow lifts that restriction.
+refuse "test-chrome-e2e|go test[^;&|]*chromee2e" "agnt's Chrome tests run on GitHub: gh workflow run test-chrome-e2e.yml --ref <branch>"

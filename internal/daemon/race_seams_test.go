@@ -11,6 +11,7 @@ package daemon
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -650,6 +651,91 @@ func TestRaceFallbackCheckSeesAReloadDuringCreation(t *testing.T) {
 	}
 }
 
+// The same for a proxy created for a detected URL. An unprotected daemon keeps
+// the proxy with the old config until the next edit.
+func TestRaceDetectedURLSeesAReloadDuringCreation(t *testing.T) {
+	const web = "proxies {\n    web {\n        script \"dev\"\n        max-log-size %d\n    }\n}\n"
+	for _, tc := range []struct {
+		name, reloaded string
+		want           int
+	}{
+		{"proxy removed", "scripts {\n    dev {\n        run \"true\"\n    }\n}\n", 0},
+		{"proxy changed", fmt.Sprintf(web, 222), 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := raceWorldFor(t)
+			defer w.close()
+			d := newDriverDaemon(w, DaemonConfig{})
+			dir := normalizePath(t.TempDir())
+			scriptID := makeProcessID(dir, "dev")
+			writeConfig(t, dir, fmt.Sprintf(web, 111))
+
+			seams.Arm("proxy.events.url.config", 1)
+			d.proxyEvents <- ProxyEvent{Type: URLDetected, ScriptID: scriptID, URL: "http://localhost:18093", Path: dir}
+			loop, err := seams.Expect(nil, "proxy.events.url.config", settleWindow)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeConfig(t, dir, tc.reloaded)
+			if _, err := d.ReconcileProjectConfig(t.Context(), dir); err != nil {
+				t.Fatal(err)
+			}
+			loop.Release()
+			drainProxyEvents(t, d)
+
+			ps := d.proxym.ListScoped(scope.Project(dir))
+			if ids := scriptProxyIDs(d, scriptID); len(ps) != tc.want || len(ids) != tc.want {
+				t.Fatalf("%d proxies run and %v are linked, want %d", len(ps), ids, tc.want)
+			}
+			if tc.want == 0 {
+				return
+			}
+			cfg, err := d.loadExecutionConfig(t.Context(), dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, _ := d.proxyConfigs.Load(ps[0].ID)
+			if got != (configuredProxy{name: "web", signature: proxySignature(cfg.Proxies["web"])}) {
+				t.Errorf("the proxy runs with %v, not with the reloaded config", got)
+			}
+		})
+	}
+}
+
+// A reload replays a URL while the event loop creates the proxy for it. The loop's creation failed then,
+// and the user was told that the proxy, which ran, could not be created.
+func TestRaceURLReplayedDuringCreation(t *testing.T) {
+	w := raceWorldFor(t)
+	defer w.close()
+	d := newDriverDaemon(w, DaemonConfig{})
+	dir := normalizePath(t.TempDir())
+	writeConfig(t, dir, "proxies {\n    web {\n        script \"dev\"\n    }\n}\n")
+	event := ProxyEvent{Type: URLDetected, ScriptID: makeProcessID(dir, "dev"), URL: "http://localhost:18094", Path: dir}
+
+	seams.Arm("proxy.events.url.create", 1)
+	d.proxyEvents <- event
+	loop, err := seams.Expect(nil, "proxy.events.url.create", settleWindow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reload := newActor("reload", func() any { d.handleURLDetected(event); return nil })
+	w.actors["reload"] = reload
+	_ = tryAdvance(reload, "end") // waits for the loop
+	loop.Release()
+	drainProxyEvents(t, d)
+	if reload.at != "end" {
+		mustAdvance(t, reload, "end")
+	}
+
+	if failed := startupEvents(d, event.ScriptID, "proxy_creation_failed"); len(failed) != 0 {
+		t.Errorf("reported as failed: %s", failed[0].Message)
+	}
+	ps := d.proxym.ListScoped(scope.Project(dir))
+	if ids := scriptProxyIDs(d, event.ScriptID); len(ps) != 1 || len(ids) != 1 {
+		t.Errorf("%d proxies run and %v are linked, want one", len(ps), ids)
+	}
+}
+
 // The reload is about to stop a proxy when another takes its id. One that has
 // the new config must stay, one restarted with the old config must go.
 func TestRaceReloadStopsTheOutdatedProxyOnly(t *testing.T) {
@@ -740,6 +826,41 @@ func drainProxyEvents(t *testing.T, d *Daemon) {
 	case <-handled:
 	case <-time.After(settleWindow):
 		t.Fatal("the proxy event loop did not handle its queue")
+	}
+}
+
+// The project's last session ends while its autostart is about to store its errors as alerts. They were
+// stored after the end had cleared the project's alerts, and the next session found them.
+func TestRaceSessionEndAgainstAutostartAlerts(t *testing.T) {
+	w := raceWorldFor(t)
+	defer w.close()
+	d := newDriverDaemon(w, DaemonConfig{})
+	dir := normalizePath(w.root)
+	writeConfig(t, dir, "proxies {") // does not parse
+	if err := d.sessionRegistry.Register(&Session{
+		Code: "last", ProjectPath: dir, Command: "claude", StartedAt: time.Now(), LastSeen: time.Now(), Status: SessionStatusActive,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	seams.Arm("autostart.alerts.current", 1)
+	run := newActor("autostart", func() any {
+		<-d.autostartManager.GetOrCreate(dir, d.makeAutostartStartFn(dir, dir, "last")).Done()
+		return nil
+	})
+	end := newActor("session end", func() any { d.CleanupSessionResources("last"); return nil })
+	w.actors["run"], w.actors["end"] = run, end
+
+	mustAdvance(t, run, "autostart.alerts.current")
+	_ = tryAdvance(end, "end") // waits for the alerts, which it then clears
+	mustAdvance(t, run, "end")
+	if end.at != "end" {
+		mustAdvance(t, end, "end")
+	}
+	if _, ok := d.sessionRegistry.Get("last"); ok {
+		t.Fatal("the session is still registered")
+	}
+	if n := d.alertStore.Len(); n != 0 {
+		t.Errorf("%d alerts are left for the next session", n)
 	}
 }
 

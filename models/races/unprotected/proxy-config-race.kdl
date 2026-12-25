@@ -1,0 +1,50 @@
+// UNPROTECTED VARIANT of ../proxy-config-race.kdl: the loop does not read the config again after it
+// registered the proxy. `statewalk check` must report `runs-with-the-config-on-disk` broken
+// (models/races/expect-violations.sh): edit, reload, createOld.
+model "unprotected-proxy-config-race"
+fixture "dev-running-url-detected"
+
+actor "user" role="user"
+actor "daemon" role="daemon"
+
+machine "Disk" {
+    state "Old" initial=#true observe=".agnt.kdl is as the loop read it"
+    state "New" terminal=#true observe=".agnt.kdl declares the proxy differently"
+    instance "config"
+    action "edit" environment=#true {
+        move from="Old" to="New"
+        roles "user"
+    }
+}
+
+machine "Reload" {
+    state "Waiting" initial=#true observe="the edit is not reloaded yet"
+    state "Done" terminal=#true observe="ReconcileProjectConfig returned"
+    instance "reload"
+    action "reconcile" environment=#true description="replaces the project's proxies that run with an old config" {
+        move from="Waiting" to="Done"
+        roles "daemon"
+        requires "config is New" bound=#true
+        effect instance="web" from="OldConfig" to="NewConfig"
+    }
+}
+
+machine "Loop" {
+    state "ReadOld" initial=#true observe="read the config before the edit, parked at proxy.events.url.config"
+    state "Finished" terminal=#true observe="handled the event"
+    instance "loop"
+    action "createOld" environment=#true {
+        move from="ReadOld" to="Finished"
+        roles "daemon"
+        effect instance="web" from="Absent" to="OldConfig"
+    }
+}
+
+machine "Proxy" {
+    state "Absent" initial=#true terminal=#true observe="no proxy runs"
+    state "OldConfig" terminal=#true observe="it runs with the config from before the edit"
+    state "NewConfig" terminal=#true observe="it runs with the config on disk"
+    instance "web"
+}
+
+invariant "runs-with-the-config-on-disk" "(loop is Finished and reload is Done) => web is NewConfig"

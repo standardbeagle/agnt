@@ -91,6 +91,20 @@ func TestCancelledAutostartSkipsProxies(t *testing.T) {
 	assert.Empty(t, startupEvents(d, makeProcessID(dir, "web"), "proxy_starting"))
 }
 
+// The last session's end clears the project's alerts and then cancels its
+// autostart. The cancelled run stored "context canceled" as an alert after
+// that, and the next session found it.
+func TestCancelledAutostartLeavesNoAlert(t *testing.T) {
+	d, dir := newFallbackTestDaemon(t)
+	writeConfig(t, dir, "proxies {\n web {\n port 8080\n }\n}\n")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	progress := make(chan AutostartProgress, 100)
+	result := d.makeAutostartStartFn(normalizePath(dir), dir, "")(ctx, progress)
+	assert.Contains(t, result.Errors, context.Canceled.Error())
+	assert.Zero(t, d.alertStore.Len(), "alerts left for the next session")
+}
+
 func TestConcurrentAutostartReadsEditedConfig(t *testing.T) {
 	d, dir := newFallbackTestDaemon(t)
 	writeConfig(t, dir, clusterBConfig(t))

@@ -434,7 +434,16 @@ func (d *Daemon) makeAutostartStartFn(normalizedPath, metadataPath, ownerSession
 		// monitor/MCP watch subscribers — no manual tee required here.
 		result := d.RunAutostartAsync(withAutostartOwner(ctx, ownerSession), metadataPath, progress)
 
-		emitAutostartErrorsToAlertStore(d, normalizedPath, result)
+		// A cancelled run has no errors to show: its last session has gone, and
+		// the next one would find these.
+		d.autostartAlertMu.Lock()
+		defer d.autostartAlertMu.Unlock()
+		if ctx.Err() == nil {
+			if seams.Enabled {
+				seams.At("autostart.alerts.current")
+			}
+			emitAutostartErrorsToAlertStore(d, normalizedPath, result)
+		}
 		return result
 	}
 }
