@@ -79,6 +79,10 @@
   of processes left by the last daemon knew them by number only, and the system
   may have given that number to something else since. It now compares the start
   time too, on every system.
+- **A stop lets a program finish cleaning up.** A command that a program started
+  because it was asked to stop, such as `docker compose down` in a shell trap,
+  could be ended at once. Each process is now asked once. A program that still
+  runs after the grace period is ended.
 - **A stop always answers.** Stopping a process the system cannot end, such as
   one waiting for a network drive that is gone, hung. `proc stop` now gives up
   after some seconds and says that the process still runs. agnt keeps listing it

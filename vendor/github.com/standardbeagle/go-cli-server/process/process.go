@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"os/exec"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -75,6 +76,14 @@ type ManagedProcess struct {
 
 	// pid holds the OS process ID (-1 if not started).
 	pid atomic.Int32
+
+	// stopAsked is set by whoever asks the process to stop first, a stop or its
+	// time limit, so that it gets one signal.
+	stopAsked atomic.Bool
+
+	// snapshotMu makes a snapshot of the descendants one step: a stop and a time
+	// limit may take one at the same time, and the later adds to the earlier.
+	snapshotMu sync.Mutex
 
 	// cmd is the underlying exec.Cmd.
 	cmd *exec.Cmd
