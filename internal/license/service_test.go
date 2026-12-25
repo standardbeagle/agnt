@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -61,7 +62,8 @@ func TestRedeem_InstallsLicenseAndDevice(t *testing.T) {
 	if err != nil || d.Token != "tok1" || d.Server != srv.URL || d.SeatID != "seat_1" {
 		t.Fatalf("device %+v err %v", d, err)
 	}
-	if info, err := os.Stat(seatPath("seat_1")); err != nil || info.Mode().Perm() != 0o600 {
+	// Windows has no such mode bits: the user's own folder keeps others out there.
+	if info, err := os.Stat(seatPath("seat_1")); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("device file mode: %v %v", info, err)
 	}
 	if blob, err := Load(); err != nil || blob == "" {
