@@ -567,6 +567,10 @@ type Daemon struct {
 	// what is registered now. See models/races/proc-restart-race.kdl and
 	// proxy-restart-race.kdl.
 	resourceOps sessionLifecycleGates
+	// autostartAlertMu makes "not cancelled, so store the alerts" of an
+	// autostart one step for the session end that cancels it and then clears
+	// the project's alerts.
+	autostartAlertMu sync.Mutex
 	// admission orders every agnt command against the idle-exit decision
 	// (idle_exit.go).
 	admission commandAdmission

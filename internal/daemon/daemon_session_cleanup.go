@@ -923,6 +923,20 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 
 		debug.Log("daemon", "cleared script registry for project %s (last session)", projectPath)
 
+		// Cancel any in-flight autostart run for this project, then drop the
+		// handle so the next session triggers a fresh autostart. Matching the
+		// "script registry is ephemeral" rule: autostart state does not carry
+		// over between sessions. Cancel must precede Remove — Cancel(projectPath)
+		// looks the handle up by key and is a no-op once the entry is gone.
+		// It also precedes the retire calls below: an autostart that has not
+		// yet applied the runtime config or started the mocks or the outbox
+		// sees it is cancelled (the apply...Ctx functions) and does not.
+		// Nor does it store alerts after they are cleared (autostartAlertMu).
+		if d.autostartManager != nil {
+			d.autostartManager.Cancel(projectPath)
+			d.autostartManager.Remove(projectPath)
+		}
+
 		// Clear this project's startup log — next session starts fresh.
 		// Scoped by the project's ProcessID prefix so tearing down this
 		// project's last session does not wipe other projects' startup logs
@@ -932,20 +946,10 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 		// Retention trigger 3: clear the project's alert-ring entries too —
 		// the next session must not inherit errors from processes that were
 		// just torn down. Pinned errors survive (they live outside the ring).
+		d.autostartAlertMu.Lock()
 		d.maybeRetireOnSessionEnd(projectPath)
+		d.autostartAlertMu.Unlock()
 
-		// Cancel any in-flight autostart run for this project, then drop the
-		// handle so the next session triggers a fresh autostart. Matching the
-		// "script registry is ephemeral" rule: autostart state does not carry
-		// over between sessions. Cancel must precede Remove — Cancel(projectPath)
-		// looks the handle up by key and is a no-op once the entry is gone.
-		// It also precedes the retire calls below: an autostart that has not
-		// yet applied the runtime config or started the mocks or the outbox
-		// sees it is cancelled (the apply...Ctx functions) and does not.
-		if d.autostartManager != nil {
-			d.autostartManager.Cancel(projectPath)
-			d.autostartManager.Remove(projectPath)
-		}
 		d.retireProjectRuntimeConfig(projectPath)
 		d.retireMocks(projectPath)
 		d.retireOutbox(projectPath)

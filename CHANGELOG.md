@@ -44,6 +44,8 @@
   updated every second made Redesign refuse to open, or put the original back
   while you worked. The board now keeps the text it copied. Only your own text
   edits reach your AI. A changed structure, class, link or key still refuses.
+- **Ending a session no longer leaves a "context canceled" alert** for the next
+  session of the project to find.
 - **Redesign: text you make larger gets a taller line.** A unitless
   `line-height` is kept as the number the page uses. The board held it at the
   captured pixels, so a larger heading ran over the text around it and did not
