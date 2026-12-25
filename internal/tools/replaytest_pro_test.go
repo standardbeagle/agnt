@@ -56,7 +56,7 @@ func TestReplaytestGateMessageNamesStateAndFix(t *testing.T) {
 }
 
 func TestReplaytestGateMessageDoesNotBlameActivationForReadErrors(t *testing.T) {
-	msg := replaytestGateMessage("replay", errors.New("reading license: permission denied"))
+	msg := replaytestGate("replay").refusal(errors.New("reading license: permission denied"))
 	assert.Contains(t, msg, "could not read the installed license")
 	assert.NotContains(t, msg, "agnt activate")
 }

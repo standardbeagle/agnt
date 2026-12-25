@@ -133,23 +133,21 @@ func validateMocksInput(in MocksInput) error {
 	return nil
 }
 
-func mocksGateMessage(err error) string {
-	var gate *license.GateError
-	if !errors.As(err, &gate) {
-		return "mocks run: could not read the installed license: " + err.Error() + " — `agnt license status` shows what is installed."
-	}
-	return fmt.Sprintf("Running a playbook is part of agnt Pro (%s). %s Free: the basic Stripe mock, the email and SMS mocks, your own mocks, `event` and `playbooks`; the other gateways and the simulated failures are Pro too. `agnt license status` shows what is installed.", mocks.PlaybookCapability, gate.Error())
-}
-
-func mocksFaultGateMessage(err error) string {
-	var gate *license.GateError
-	if !errors.As(err, &gate) {
-		return "mocks fault: could not read the installed license: " + err.Error() + " — `agnt license status` shows what is installed."
-	}
-	return fmt.Sprintf("Injecting faults into a mock is part of agnt Pro (%s). %s Free: the basic Stripe mock, the email and SMS mocks, your own mocks, `event` and `playbooks`; the other gateways and the simulated failures are Pro too. `agnt license status` shows what is installed.", mocks.PlaybookCapability, gate.Error())
+// mocksGate is the refusal of a mocks action.
+func mocksGate(action, is string) proGate {
+	return proGate{Action: "mocks " + action, Is: is, Capability: mocks.PlaybookCapability,
+		Free: "Free: the basic Stripe mock, the email and SMS mocks, your own mocks, `event` and `playbooks`; the other gateways and the simulated failures are Pro too."}
 }
 
 func makeMocksHandler(lic *license.Manager, dt *DaemonTools) func(context.Context, *mcp.CallToolRequest, MocksInput) (*mcp.CallToolResult, MocksOutput, error) {
+	run := runMocks(lic, dt)
+	return func(ctx context.Context, req *mcp.CallToolRequest, in MocksInput) (*mcp.CallToolResult, MocksOutput, error) {
+		res, out, err := run(ctx, req, in)
+		return withLines(res, licenseLine(out.LicenseWarning)), out, err
+	}
+}
+
+func runMocks(lic *license.Manager, dt *DaemonTools) func(context.Context, *mcp.CallToolRequest, MocksInput) (*mcp.CallToolResult, MocksOutput, error) {
 	return func(ctx context.Context, req *mcp.CallToolRequest, in MocksInput) (*mcp.CallToolResult, MocksOutput, error) {
 		var out MocksOutput
 		if err := validateMocksInput(in); err != nil {
@@ -187,16 +185,16 @@ func makeMocksHandler(lic *license.Manager, dt *DaemonTools) func(context.Contex
 			out.Coverage = &c
 			return nil, out, nil
 		case "run":
-			warning, err := lic.Check(mocks.PlaybookCapability)
-			if err != nil {
-				return errorResult(mocksGateMessage(err)), out, nil
+			warning, refusal := mocksGate("run", "Running a playbook is").check(lic)
+			if refusal != "" {
+				return errorResult(refusal), out, nil
 			}
 			out.LicenseWarning = warning
 		case "fault":
 			if !in.Clear {
-				warning, err := lic.Check(mocks.PlaybookCapability)
-				if err != nil {
-					return errorResult(mocksFaultGateMessage(err)), out, nil
+				warning, refusal := mocksGate("fault", "Injecting faults into a mock is").check(lic)
+				if refusal != "" {
+					return errorResult(refusal), out, nil
 				}
 				out.LicenseWarning = warning
 			}

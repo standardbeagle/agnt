@@ -56,6 +56,14 @@ func (in CrawlInput) seed(req *mcp.CallToolRequest) (uint64, error) {
 }
 
 func makeCrawlHandler(lic *license.Manager, dt *DaemonTools) func(context.Context, *mcp.CallToolRequest, CrawlInput) (*mcp.CallToolResult, CrawlOutput, error) {
+	run := runCrawl(lic, dt)
+	return func(ctx context.Context, req *mcp.CallToolRequest, in CrawlInput) (*mcp.CallToolResult, CrawlOutput, error) {
+		res, out, err := run(ctx, req, in)
+		return withLines(res, licenseLine(out.LicenseWarning)), out, err
+	}
+}
+
+func runCrawl(lic *license.Manager, dt *DaemonTools) func(context.Context, *mcp.CallToolRequest, CrawlInput) (*mcp.CallToolResult, CrawlOutput, error) {
 	return func(_ context.Context, req *mcp.CallToolRequest, in CrawlInput) (*mcp.CallToolResult, CrawlOutput, error) {
 		var out CrawlOutput
 		seed, err := in.seed(req)
@@ -68,9 +76,9 @@ func makeCrawlHandler(lic *license.Manager, dt *DaemonTools) func(context.Contex
 		switch in.Action {
 		case "check":
 		case "verify":
-			warning, err := lic.Check(license.CapWholeSite)
-			if err != nil {
-				return errorResult(designLibraryGateMessage(license.CapWholeSite, "Crawl verification", err)), out, nil
+			warning, refusal := proGate{Action: "crawl verify", Is: "Crawl verification is", Capability: license.CapWholeSite, Free: "`check` stays free."}.check(lic)
+			if refusal != "" {
+				return errorResult(refusal), out, nil
 			}
 			out.LicenseWarning = warning
 		default:

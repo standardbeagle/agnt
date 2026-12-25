@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -197,9 +196,9 @@ func (h *replaytestHandler) handle(ctx context.Context, in ReplaytestInput) (*mc
 
 	licenseWarning := ""
 	if replaytestGatedActions[in.Action] || ending {
-		warning, err := h.lic.Check(license.CapAdvancedTesting)
-		if err != nil && !ending {
-			return fail[ReplaytestOutput](replaytestGateMessage(in.Action, err))
+		warning, refusal := replaytestGate(in.Action).check(h.lic)
+		if refusal != "" && !ending {
+			return fail[ReplaytestOutput](refusal)
 		}
 		licenseWarning = warning
 	}
@@ -208,7 +207,8 @@ func (h *replaytestHandler) handle(ctx context.Context, in ReplaytestInput) (*mc
 	// than fall back to an ambient location. Checked after the license gate so
 	// an unlicensed caller still gets the license message first.
 	if replaytestWriteActions[in.Action] && in.Directory == "" {
-		return fail[ReplaytestOutput]("replaytest " + in.Action + " needs a project directory: pass `directory` or run under `agnt` so AGNT_PROJECT_PATH is set — the scenario store is never written to the process working directory")
+		res := errorResult("replaytest " + in.Action + " needs a project directory: pass `directory` or run under `agnt` so AGNT_PROJECT_PATH is set — the scenario store is never written to the process working directory")
+		return withLines(res, licenseLine(licenseWarning)), ReplaytestOutput{LicenseWarning: licenseWarning}, nil
 	}
 
 	if replaytestGatedActions[in.Action] || ending {
@@ -237,9 +237,9 @@ func (h *replaytestHandler) handle(ctx context.Context, in ReplaytestInput) (*mc
 		case "undo":
 			res, out, err = h.handleUndo(in)
 		}
-		if licenseWarning != "" && res != nil && !res.IsError {
+		if licenseWarning != "" && res != nil { // also when it failed: see flowHandler.handle
 			out.LicenseWarning = licenseWarning
-			res.Content = append(res.Content, &mcp.TextContent{Text: "License: " + licenseWarning})
+			res = withLines(res, licenseLine(licenseWarning))
 		}
 		return res, out, err
 	}
@@ -275,18 +275,10 @@ func (h *replaytestHandler) handle(ctx context.Context, in ReplaytestInput) (*mc
 	return fail[ReplaytestOutput]("unknown action: " + in.Action)
 }
 
-// replaytestGateMessage explains a refused Pro action: the license state and
-// the command that fixes it (from license.GateError), what stays free, and how
-// to see what is installed. A license file that cannot be read is reported as
-// that, since activating again would not fix a disk error.
-func replaytestGateMessage(action string, err error) string {
-	var gate *license.GateError
-	if !errors.As(err, &gate) {
-		return "replaytest " + action + ": could not read the installed license: " + err.Error() +
-			" — `agnt license status` shows what is installed."
-	}
-	return "replaytest " + action + " is part of agnt Pro (advanced_testing). " + gate.Error() +
-		" `list` and `show` stay free, and `stop`, `cancel` and `undo` always work. `agnt license status` shows what is installed."
+// replaytestGate is the refusal of a replaytest action.
+func replaytestGate(action string) proGate {
+	return proGate{Action: "replaytest " + action, Is: "replaytest " + action + " is", Capability: license.CapAdvancedTesting,
+		Free: "`list` and `show` stay free, and `stop`, `cancel` and `undo` always work."}
 }
 
 func replaytestOK(msg string) *mcp.CallToolResult {
