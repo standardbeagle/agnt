@@ -4,7 +4,7 @@ package daemon
 
 // Each test here forces one interleaving of a race the models in models/races/ describe, through the
 // pause points of package seams (compiled only into this `statewalk` build), and checks the invariant the
-// model states. Every one of them failed before its fix. A point added with a fix marks a place the code
+// model states. Each failed before its fix, unless its comment says otherwise. A point added with a fix marks a place the code
 // before it had too.
 //
 //	go test -tags statewalk -run 'TestRace' ./internal/daemon
