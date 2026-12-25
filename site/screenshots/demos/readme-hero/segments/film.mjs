@@ -1,4 +1,4 @@
-// README film: the core loop in about 30 s, made to be read muted at GitHub
+// README film: the core loop in about a minute, made to be read muted at GitHub
 // width (1280x720, labels and lane type at >= 26 px). One continuous take
 // against the real agnt stack, Pulse Ops showcase app in a working copy:
 //   Claude says "done" → the map pins ignore clicks and the Incidents panel
@@ -56,6 +56,14 @@ const siteCard = (cf) => cf.evaluate(() => {
   return r.width > 0 ? c.textContent : null;
 });
 
+// The app replaces every pin on each one-second poll, and a press that spans a
+// replacement never becomes a click. Resolves just after one, so the next click lands.
+const pinsRedrawn = (cf) => cf.evaluate(() => new Promise((resolve, reject) => {
+  const late = setTimeout(() => reject(new Error('the map pins were not redrawn within 5 s')), 5000);
+  const seen = new MutationObserver(() => { seen.disconnect(); clearTimeout(late); resolve(); });
+  seen.observe(document.querySelector('#pins'), {childList: true});
+}));
+
 export async function setup(d) {
   resetWorkCopy();
   await reload(d, appReady);
@@ -82,26 +90,22 @@ async function take(d) {
   const drawerMid = () => cf.evaluate(() => { const r = document.querySelector('#drawer').getBoundingClientRect(); return r.width > 0 && r.right < innerWidth - 40; });
 
   // ── HOOK: Claude's "done" is on screen from the first frame; the camera
-  // drifts toward the map, and the first dead click lands by ~1.6 s ──
+  // drifts toward the map while the voice says it looks done ──
   await d.lane(LANE, {ms: 10, fit: 'scale'}); // the full 1280 layout, scaled: map, panel and Incidents all on camera
   await show({t: 'user', s: 'build the grid ops dashboard'}, {t: 'ok', s: 'Done. The dashboard is ready.'});
   const vo0 = d.say('n0', {wait: false});
-  // The camera push and Claude's "Done" line overlap, so the opening is in
-  // motion throughout (the cursor glide alone reads as a still picture).
-  // The dead click starts while the camera is still easing in: on the
-  // unfixed page it lands on the overlay wherever it lands on the pin.
-  const cam = d.push(PIN, {scale: 1.5, ms: 2400});
-  await d.sleep(700);
-  await d.click(PIN, {ms: 400, after: 120});
+  // The camera moves through the whole opening line (the cursor glide alone
+  // reads as a still picture).
+  await d.push(PIN, {scale: 1.25, ms: 4200});
+  await vo0;
+  const vo1a = d.say('n1a', {wait: false});
+  await d.push(PIN, {scale: 1.5, ms: 1100}); // still before the click, so the cursor lands on the pin
+  await d.click(PIN, {ms: 600, after: 120});
   if (await siteCard(cf)) throw new Error('narration says the pins ignore clicks; the site card opened');
   await d.label(PIN, 'click: nothing happens', {tone: 'bad'});
-  await cam;
-  await vo0;
-
-  // ── One bug per line ──
-  const vo1a = d.say('n1a', {wait: false});
-  await d.sleep(600);
   await vo1a;
+
+  // ── The second bug ──
   await d.clearLabels();
   await d.unfocus({ms: 450});
   const vo1b = d.say('n1b', {wait: false});
@@ -114,14 +118,11 @@ async function take(d) {
 
   // ── What agnt is, on screen while the voice says it; the lane waits ──
   const vo2 = d.say('n2', {wait: false});
-  await d.unfocus({ms: 500, wait: false});
-  await d.label('.main', 'your live page, seen through agnt', {tone: 'info', only: true});
-  await d.push('.main', {scale: 1.06, ms: 3200});
+  await d.push('.main', {scale: 1.06, ms: 2200});
+  await d.label('.main', 'your live page, seen through agnt', {tone: 'info', only: true}); // after the push, which would carry it off the pane
+  await vo2;
   await d.clearLabels();
   await show({t: 'note', s: ''}, {t: 'user', s: 'Check this page for layout problems.'});
-  await d.sleep(700);
-  await show(call('diagnose the layout'));
-  await vo2;
 
   // ── The result, and each finding pinned on the page as it lands ──
   const L0 = await diagnose(d);
@@ -132,7 +133,9 @@ async function take(d) {
     throw new Error(`narration says fourteen problems: a trapped panel, eaten clicks and four z-index rules; got ${L0.count}: ` + G0.map((g) => `${g.check}×${g.n}`).join(','));
   d.beat('found');
   const vo2b = d.say('n2b', {wait: false});
-  await d.sleep(1700);                         // the count lands on "fourteen"
+  await d.sleep(1500);
+  await show(call('diagnose the layout'));
+  await d.sleep(2600);                         // the count lands on "fourteen"
   await show({t: 'err', s: `${L0.count} layout problems`});
   await d.score('Layout problems  {n}', L0.count, {tone: 'bad'});
   await vo2b;
@@ -141,27 +144,31 @@ async function take(d) {
   await show({t: 'out', s: `${eaten.n} map pins blocked`});
   await d.frame(['#map'], {pad: 90, max: 1.35, ms: 600});
   await d.label('#map .map-vignette', `overlay blocks ${eaten.n} pins`, {tone: 'bad', only: true});
-  await d.sleep(1500);
+  await vo3;
+  const vo3b = d.say('n3b', {wait: false});
   await show({t: 'out', s: `${trap.n} panel trapped`});
   await d.clearLabels();
   await d.unfocus({ms: 450});
   await d.click('#open-incidents', {ms: 400, after: 200});
   await d.label('#drawer', 'trapped · by main { transform }', {tone: 'bad', only: true});
-  await d.sleep(1600);
+  await vo3b;
+  const vo3c = d.say('n3c', {wait: false});
   await d.clearLabels();
   await closeDrawer();
   await show({t: 'out', s: `${zi.n} z-index rules ignored`});
+  await d.push('#t-load', {scale: 1.35, ms: 900});
   await d.label('#t-load .trend', 'z-index: 2 · ignored', {tone: 'bad', only: true});
-  await vo3;
+  await vo3c;
   await d.clearLabels();
 
   // ── Fix, then agnt checks again ──
+  await d.unfocus({ms: 500, wait: false});
   const vo4 = d.say('n4', {wait: false});
   applyEdits(WORK, beat('01-layout').edits);
   await fresh(call('Edit index.html, styles.css'),
     {t: 'ok', s: '+ panel moved out of <main>'}, {t: 'ok', s: '+ overlay: pointer-events: none'},
     {t: 'ok', s: '- .trend { z-index: 2 }'});
-  await d.sleep(1200);
+  await d.sleep(2200);
   await reload(d, appReady);
   const L1 = await diagnose(d);
   if (L1.count !== 0) throw new Error(`narration says zero; found ${L1.count}: ` + JSON.stringify(L1.findings.slice(0, 3)));
@@ -171,19 +178,22 @@ async function take(d) {
 
   // ── Proof on the page: the same clicks now work ──
   await d.push(PIN, {scale: 1.5, ms: 700});   // this click must land: the card is the proof
+  await pinsRedrawn(cf);
   await d.click(PIN, {ms: 300, after: 120});
   if (!(await siteCard(cf))) throw new Error('narration says the pin opens; no site card after the fix');
   const vo5 = d.say('n5', {wait: false});      // said once the card is on screen
   await d.label(PIN, 'click: it opens', {tone: 'good'});
-  await d.sleep(1300);
+  await vo5;
   await d.clearLabels();
+  const vo5b = d.say('n5b', {wait: false});
   await d.unfocus({ms: 500});
   await d.click('#open-incidents', {ms: 400, after: 350});
   const edge = await cf.evaluate(() => { const r = document.querySelector('#drawer').getBoundingClientRect(); return r.top >= 0 && r.right >= innerWidth - 1 && r.width > 100; });
   if (!edge) throw new Error('narration says the panel opens at the right edge; it did not');
   await d.label('#drawer', 'opens at the right edge', {tone: 'good', only: true});
   d.mark('payoff');
-  await vo5;
+  await vo5b;
+  await d.say('n5c');
 
   // ── A beat on the fixed page, then the card: the tagline is said whole on it ──
   await d.sleep(1400);                         // the open panel holds before the card's dissolve

@@ -66,44 +66,59 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Claude says it's <#0.15#> done."
+        "text": "So Claude just told you your new power-grid dashboard is done. <#0.2#> And it does look done, doesn't it?"
       },
       {
         "id": "n1a",
-        "text": "But the map pins ignore clicks."
+        "text": "But click on one of these map pins, and <#0.2#> nothing happens."
       },
       {
         "id": "n1b",
-        "text": "And Incidents opens in the middle of the page. Not quite done."
+        "text": "And when you click Incidents, the panel's supposed to slide in at the right edge of the screen. This one's opened in the middle of the page."
       },
       {
         "id": "n2",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output."
+        "text": "That's where agnt comes in. It wraps your AI coding tools, and gives them an augmented view of the browser and your build output."
       },
       {
         "id": "n2b",
-        "beat": "found",
-        "text": "Claude asks agnt to check the page: <#0.15#> fourteen layout problems, each with its cause."
+        "text": "So now Claude can ask agnt to check the page you're looking at, and it comes back with <#0.15#> fourteen layout problems, and what's causing each one."
       },
       {
         "id": "n3",
-        "text": "An invisible layer eats the clicks on the map. A CSS transform traps the panel. And four z-index rules do nothing."
+        "text": "Those map pins? There's an invisible layer lying on top of the map, and it's been catching your clicks."
+      },
+      {
+        "id": "n3b",
+        "text": "The Incidents panel is stuck because a CSS transform on the main part of the page is holding it in."
+      },
+      {
+        "id": "n3c",
+        "text": "And four of the z-index rules aren't doing anything at all. We've all written one of those."
       },
       {
         "id": "n4",
-        "text": "Claude fixes the source. agnt checks the live page again: <#0.15#> zero."
+        "text": "So Claude knows what to fix. It edits the source, and then agnt checks the live page again. <#0.2#> Zero problems."
       },
       {
         "id": "n5",
-        "text": "Now the pin opens, and the panel sits at the right edge.",
+        "text": "Now click that same pin, and there's the Ashby Cross site.",
         "minimax": {
           "emotion": "happy"
         }
       },
       {
+        "id": "n5b",
+        "text": "And the Incidents panel opens at the right edge, where you wanted it in the first place."
+      },
+      {
+        "id": "n5c",
+        "text": "So next time Claude says it's done, it can check the page first."
+      },
+      {
         "id": "n6",
-        "at": "card-outro+1.0",
         "text": "agnt. Give your AI eyes.",
+        "at": "card-outro+1.0",
         "minimax": {
           "vol": 1.2
         }
