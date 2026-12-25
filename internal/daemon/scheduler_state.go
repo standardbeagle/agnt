@@ -122,8 +122,8 @@ func writeFileAtomic(path string, data []byte) error {
 	return nil
 }
 
-// SetWriteErrorHandler registers fn to be called (outside every lock) for each
-// state-file write that fails. A failed write leaves the task alive in memory
+// SetWriteErrorHandler registers fn to be called for each state-file write that
+// fails. It runs while the writer holds ioMu, so it must not save tasks. A failed write leaves the task alive in memory
 // but not on disk, so it would silently not survive a restart.
 func (m *SchedulerStateManager) SetWriteErrorHandler(fn func(projectPath string, err error)) {
 	m.mu.Lock()

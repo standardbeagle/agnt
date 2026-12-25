@@ -16,6 +16,7 @@
 //
 // Outside this model:
 //   - the last retry (a refused message is dropped and reported after 3 attempts);
+//   - what the overlay does after its answer: it answers once it has the message, and types it then;
 //   - a power cut: the state file is not flushed to the disk itself, only out of the daemon.
 //
 // Safety: the message is never typed twice (`never-typed-twice`). A run ends only with the message delivered

@@ -120,6 +120,9 @@ type ScheduledTask struct {
 	// sending is set from just before the message goes out. Until then a
 	// claimed task is saved as pending: nothing of it can have been typed.
 	sending atomic.Bool
+	// unsaved counts the deliveries put off because the state file could not
+	// be written.
+	unsaved atomic.Int32
 }
 
 // GetDeliverAt returns the scheduled delivery time.
@@ -192,10 +195,13 @@ type scheduledTaskJSON struct {
 // would take a status it does not know for pending, leaves the task alone.
 func (t *ScheduledTask) MarshalJSON() ([]byte, error) {
 	status := t.Status()
+	lastError := t.LastError()
 	switch {
 	case status == TaskStatusUnconfirmed:
 		status = TaskStatusDelivering
-	case status == TaskStatusDelivering && !t.sending.Load():
+	case status == TaskStatusDelivering && t.sending.Load():
+		lastError = "" // an earlier attempt's: it does not say why this one has no outcome
+	case status == TaskStatusDelivering:
 		status = TaskStatusPending
 	}
 	return json.Marshal(scheduledTaskJSON{
@@ -207,7 +213,7 @@ func (t *ScheduledTask) MarshalJSON() ([]byte, error) {
 		ProjectPath: t.ProjectPath,
 		Status:      status,
 		Attempts:    t.Attempts(),
-		LastError:   t.LastError(),
+		LastError:   lastError,
 	})
 }
 
@@ -529,20 +535,9 @@ func (s *Scheduler) deliverTask(task *ScheduledTask) {
 		return
 	}
 
-	// Send to overlay /type endpoint
-	ctx, cancel := context.WithTimeout(s.ctx, s.config.DeliveryTimeout)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(ctx, "POST", "http://localhost/type", bytes.NewReader(data))
-	if err != nil {
-		s.handleDeliveryFailure(task, fmt.Sprintf("failed to create request: %v", err))
-		return
-	}
-	req.Header.Set("Content-Type", "application/json")
-
 	// Connected first, so that everything up to here is known not to have
 	// reached the overlay, and is retried.
-	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", session.OverlayPath)
+	conn, err := (&net.Dialer{Timeout: s.config.DeliveryTimeout}).DialContext(s.ctx, "unix", session.OverlayPath)
 	if err != nil {
 		s.handleDeliveryFailure(task, fmt.Sprintf("delivery failed: %v", err))
 		return
@@ -554,14 +549,24 @@ func (s *Scheduler) deliverTask(task *ScheduledTask) {
 	task.sending.Store(true)
 	if s.stateMgr != nil {
 		if err := s.stateMgr.SaveTaskNow(task); err != nil {
-			s.handleDeliveryFailure(task, fmt.Sprintf("not sent, because a restart could then send it twice: %v", err))
+			s.putOff(task, fmt.Sprintf("not sent yet, because a restart could then send it twice: %v", err))
 			return
 		}
 	}
-	if err := ctx.Err(); err != nil {
-		s.handleDeliveryFailure(task, fmt.Sprintf("delivery failed: %v", err))
+	if s.ctx.Err() != nil {
+		s.requeue(task)
 		return
 	}
+
+	// Send to overlay /type endpoint
+	ctx, cancel := context.WithTimeout(s.ctx, s.config.DeliveryTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "POST", "http://localhost/type", bytes.NewReader(data))
+	if err != nil {
+		s.handleDeliveryFailure(task, fmt.Sprintf("failed to create request: %v", err))
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
 
 	client := overlayClientOn(conn)
 	resp, err := client.Do(req)
@@ -570,6 +575,12 @@ func (s *Scheduler) deliverTask(task *ScheduledTask) {
 		return
 	}
 	defer resp.Body.Close()
+	// The outcome is known: the state file says so at once, or a daemon killed
+	// in the next moment would leave it unconfirmed. A failed write is reported
+	// and tried again by the state manager.
+	if s.stateMgr != nil {
+		defer func() { _ = s.stateMgr.writePending(task.ProjectPath) }()
+	}
 
 	// The overlay refuses a message before it types any of it.
 	if resp.StatusCode != http.StatusOK {
@@ -640,6 +651,15 @@ func (s *Scheduler) handleDeliveryFailure(task *ScheduledTask, errMsg string) {
 	if s.config.RetryDelay > 0 {
 		task.SetDeliverAt(time.Now().Add(retryBackoff(s.config.RetryDelay, attempts)))
 	}
+	s.requeue(task)
+}
+
+// putOff delays a claimed task whose delivery could not be recorded. That is no
+// fault of the message or its session, so it does not count as an attempt: the
+// message goes out once the state file can be written.
+func (s *Scheduler) putOff(task *ScheduledTask, errMsg string) {
+	task.SetLastError(errMsg)
+	task.SetDeliverAt(time.Now().Add(retryBackoff(s.config.RetryDelay, int(task.unsaved.Add(1)))))
 	s.requeue(task)
 }
 

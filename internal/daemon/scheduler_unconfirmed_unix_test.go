@@ -4,6 +4,7 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -98,7 +99,7 @@ func TestScheduler_KilledDuringADeliveryDoesNotTypeTwice(t *testing.T) {
 		<-killed
 	})
 	first := schedulerOn(t, project, overlay, nil)
-	dueTask(t, first, project)
+	dueTask(t, first, project).SetLastError("overlay returned status 500") // by an earlier attempt
 	first.checkDueTasks()
 	wait.For(t, "the message to reach the overlay", reached)
 
@@ -198,16 +199,58 @@ func TestScheduler_SendsOnlyWhatItCouldRecord(t *testing.T) {
 			require.NoError(t, err)
 			_ = s.stateMgr.Flush()
 			full.Store(true)
-			makeDue(task)
-			s.checkDueTasks()
-			wait.Until(t, "the attempt to end", func() bool { return task.Status() != TaskStatusDelivering })
-			if !tc.saved {
-				assert.Equal(t, TaskStatusDelivered, task.Status())
-				return
+			attempt := func() {
+				makeDue(task)
+				s.checkDueTasks()
+				wait.Until(t, "the attempt to end", func() bool { return task.Status() != TaskStatusDelivering })
 			}
-			assert.Zero(t, overlay.typed.Load())
-			assert.Equal(t, TaskStatusPending, task.Status())
-			assert.Contains(t, task.LastError(), "no space left on device")
+			attempt()
+			if tc.saved {
+				for range s.config.MaxRetries {
+					attempt()
+				}
+				assert.Zero(t, overlay.typed.Load())
+				require.Equal(t, TaskStatusPending, task.Status(), "a full disk must not use up the message's attempts")
+				assert.Contains(t, task.LastError(), "no space left on device")
+				full.Store(false)
+				attempt()
+			}
+			assert.Equal(t, TaskStatusDelivered, task.Status())
+			assert.EqualValues(t, 1, overlay.typed.Load())
+		})
+	}
+}
+
+// Once the overlay has answered, a daemon killed in the next moment must not
+// leave the message unconfirmed, also when the project has another message.
+func TestScheduler_KilledAfterTheAnswerKeepsTheOutcome(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		answer int
+		status TaskStatus // on disk; "" is none
+	}{{"delivered", http.StatusOK, ""}, {"refused", http.StatusBadRequest, TaskStatusPending}} {
+		t.Run(tc.name, func(t *testing.T) {
+			project := normalizePath(t.TempDir())
+			overlay := newTypingOverlay(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(tc.answer) })
+			s := schedulerOn(t, project, overlay, nil) // its batch writer waits an hour
+			_, err := s.Schedule("s1", time.Hour, "later", project)
+			require.NoError(t, err)
+			task := dueTask(t, s, project)
+			s.checkDueTasks()
+			require.NoError(t, s.deliverySem.Acquire(t.Context(), 1)) // the delivery is over
+			defer s.deliverySem.Release(1)
+
+			data, err := os.ReadFile(stateFile(project))
+			require.NoError(t, err)
+			var onDisk PersistedTaskState
+			require.NoError(t, json.Unmarshal(data, &onDisk))
+			var got TaskStatus
+			for _, saved := range onDisk.Tasks {
+				if saved.ID == task.ID {
+					got = saved.Status()
+				}
+			}
+			assert.Equal(t, tc.status, got)
 		})
 	}
 }
