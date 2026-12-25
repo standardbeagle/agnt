@@ -23,7 +23,7 @@ agnt does.
 **At a glance**
 
 - **Problem:** The page looks finished, and your AI has never seen it.
-- **agnt features:** [layout diagnostics](/api/frontend/layout-diagnostics), [errors that arrive by themselves](/api/get_incidents), [chaos](/features/chaos-engineering), [responsive mode](/api/frontend/responsive-mode), [element picks](/demos/element-context), the [design audit](/api/frontend/quality-auditing#auditdesign), [Redesign](/features/on-page-design#redesign-a-component).
+- **agnt features:** [layout diagnostics](/api/frontend/layout-diagnostics), [errors that arrive by themselves](/api/get_incidents), [chaos](/features/chaos-engineering), [responsive mode](/api/frontend/responsive-mode), [element picks](/demos/element-context), the [design audit](/api/frontend/quality-auditing#auditdesign), [Redesign](./redesign-component.md).
 - **Result:** Layout problems go to zero, the crash and the hidden outage are fixed, the page fits a phone, the design grade goes from C to A, and all four readings are half as large again.
 
 ## What happens

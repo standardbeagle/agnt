@@ -23,7 +23,7 @@ page to each of them, and shows what the AI gets back.
 
 - **Problem:** A panel opens in the wrong place, and nothing fails.
 - **The usual tools:** the script passes, the snapshot has no position, the console is empty, the screenshot has no cause.
-- **agnt features:** [layout diagnostics](/api/frontend/layout-diagnostics) (`containing-block-trap`), [Redesign](/features/on-page-design#redesign-a-component).
+- **agnt features:** [layout diagnostics](/api/frontend/layout-diagnostics) (`containing-block-trap`), [Redesign](./redesign-component.md).
 - **Result:** One call names the cause, and after the edit the same call returns zero problems. One tile redesigned on the page changes all four.
 
 ## What the other tools can do

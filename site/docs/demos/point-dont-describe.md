@@ -23,7 +23,7 @@ new look in mind, you can make it there too.
 **At a glance**
 
 - **Problem:** The last tile in a row slides under the panel beside it.
-- **agnt features:** the element picker in agnt's panel ([more on what it sends](/demos/element-context)), [layout diagnostics](/api/frontend/layout-diagnostics) (`content-spill`), [Redesign](/features/on-page-design#redesign-a-component).
+- **agnt features:** the element picker in agnt's panel ([more on what it sends](/demos/element-context)), [layout diagnostics](/api/frontend/layout-diagnostics) (`content-spill`), [Redesign](./redesign-component.md).
 - **Result:** Four words and one pick, one edit, and the tile fits. Then one tile redesigned by hand, and all four match it.
 
 <MadeWithAgnt demo="point-dont-describe">
