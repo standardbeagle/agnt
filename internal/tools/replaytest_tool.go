@@ -88,6 +88,8 @@ type replaytestHandler struct {
 	// now is the clock seam for recording expiry.
 	now           func() time.Time
 	saveRecording func(*replaytest.Store, *replaytest.Scenario) error
+	// restoreVersion writes the version undo brings back; tests make it fail.
+	restoreVersion func(*replaytest.Store, *replaytest.Scenario) error
 	// compareRunners builds compare's live and replay lanes; tests script them.
 	compareRunners func(o laneOptions) (live, replay replaytest.SeedRunner)
 	// replayRunner turns replay's configured driver into the runner it uses;
@@ -102,6 +104,7 @@ func newReplaytestHandler(lic *license.Manager, clientFn func() (replaytestLogCl
 		sessions:       make(map[string]recordingSession),
 		now:            time.Now,
 		saveRecording:  saveKeepingPrevious,
+		restoreVersion: (*replaytest.Store).SaveScenario,
 		compareRunners: headlessCompareRunners,
 		replayRunner:   func(d *replaytest.Driver) replaytest.SeedRunner { return d },
 	}

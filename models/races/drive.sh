@@ -1,6 +1,6 @@
 #!/bin/bash
-# Drives the race models through agnt's real code: builds the race driver (the daemon package's test
-# binary with -tags statewalk, the only build that has pause points), generates each model's scenarios
+# Drives the race models through agnt's real code: builds the race drivers (the daemon and tools
+# packages' test binaries with -tags statewalk, the only build that has pause points), generates each model's scenarios
 # and runs them. testwalk.kdl's "models-races" tier does the same for the protected models; this script
 # is for a look by hand, and for driving the unprotected variants against a build without the fixes.
 #
@@ -15,10 +15,12 @@ out=$repo/models/out/races; mkdir -p "$out" "$repo/models/out/bin"
 models=("$@")
 # daemon-replace-race, upgrade-lock-race, scheduled-message-race and proxy-config-race are checked and model-checked only (models/README.md says why).
 if [ ${#models[@]} -eq 0 ]; then for f in "$here"/*.kdl; do m=${f##*/}; m=${m%.kdl}; case $m in daemon-replace-race|upgrade-lock-race|scheduled-message-race|proxy-config-race) ;; *) models+=("$m") ;; esac; done; fi
-driver=$repo/models/out/bin/race-driver
-(cd "$repo" && go test -c -tags statewalk -o "$driver" ./internal/daemon) || { echo "drive: the race driver did not build" >&2; exit 2; }
+bin=$repo/models/out/bin
+(cd "$repo" && go test -c -tags statewalk -o "$bin/race-driver" ./internal/daemon && go test -c -tags statewalk -o "$bin/race-driver-tools" ./internal/tools) ||
+  { echo "drive: the race drivers did not build" >&2; exit 2; }
 status=0
 for m in "${models[@]}"; do
+  driver=$bin/race-driver; [[ $m == *scenario-save-race* ]] && driver=$bin/race-driver-tools
   name=${m//\//-}; dir=$out/$name; rm -rf "$dir"; mkdir -p "$dir"
   statewalk gen "$here/$m.kdl" --out "$dir/gen" >/dev/null || { echo "drive: gen $m failed" >&2; status=2; continue; }
   statewalk run "$here/$m.kdl" "$dir/gen" --junit "$dir/junit.xml" \
