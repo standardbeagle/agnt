@@ -60,7 +60,32 @@ jobs:
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
-      - name: Run the tests
+      - name: Choose this job's tests
+        id: tests
         run: |
           names=$(scripts/chrome-test-names.sh internal/${{ matrix.pkg }} ${{ matrix.shard }} ${{ matrix.shards }})
-          scripts/with-chrome.sh go test -count=1 -v -timeout 50m -tags=chromee2e -run "$names" ./internal/${{ matrix.pkg }}/
+          echo "names=$names" >> "$GITHUB_OUTPUT"
+      # The checkout model is driven by statewalk: nuget.org, pinned as in models.yml.
+      - uses: actions/setup-dotnet@v4
+        if: contains(steps.tests.outputs.names, 'TestCrawlE2E_CheckoutModel')
+        with:
+          dotnet-version: "10.0.x"
+      - name: Install statewalk
+        if: contains(steps.tests.outputs.names, 'TestCrawlE2E_CheckoutModel')
+        run: dotnet tool install -g Statewalk --version 1.2.0
+      - name: Run the tests
+        env:
+          NAMES: ${{ steps.tests.outputs.names }}
+        run: |
+          set -o pipefail
+          scripts/with-chrome.sh go test -count=1 -v -timeout 50m -tags=chromee2e -run "$NAMES" ./internal/${{ matrix.pkg }}/ | tee "$RUNNER_TEMP/tests.log"
+      # Everything these tests need is installed here, so a skip means that a test
+      # did not run. The pipe helper only runs as the checkout model's driver.
+      - name: No test may be skipped
+        run: |
+          skipped=$(grep -E '^ *--- SKIP: ' "$RUNNER_TEMP/tests.log" | grep -vE '^--- SKIP: TestCrawlDriverPipeHelper ' || true)
+          if [ -n "$skipped" ]; then
+            echo "::error::Chrome tests were skipped"
+            echo "$skipped"
+            exit 1
+          fi
