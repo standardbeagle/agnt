@@ -65,80 +65,99 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your AI coding assistant just built this power-grid dashboard."
+        "text": "Your AI coding assistant just built you this dashboard. It's for a small power grid, and the people watching it need to know the moment something goes wrong."
       },
       {
         "id": "n1",
-        "text": "It looks finished. <#0.2#> Then you click Incidents."
+        "text": "And it looks finished, <#0.15#> right up until you click Incidents."
       },
       {
         "id": "n1b",
-        "text": "The incident panel should slide in at the right edge of the screen. Instead, it opens in the middle of the page, stuck under the charts."
+        "text": "That panel's supposed to slide in at the right edge of the screen. Instead, it's opened in the middle of the page, stuck underneath the charts."
       },
       {
         "id": "n2",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. Claude asks agnt to check the layout. One call finds every layout bug, and what causes it."
+        "text": "Now, you could try describing that to Claude, or you could just let it look. agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output."
+      },
+      {
+        "id": "n2b",
+        "text": "So Claude asks agnt to check the layout, and that one call brings back every problem it found, and what's causing it."
       },
       {
         "id": "n3",
-        "text": "A CSS transform on the main area traps the panel inside it. An invisible overlay swallows every click on the map. And the stat tiles are too wide for their column, so they spill under the event feed."
+        "text": "The panel's stuck because a CSS transform on the main part of the page is holding it in."
+      },
+      {
+        "id": "n3b",
+        "text": "Then there's an invisible layer lying over the map, so your clicks never get to the pins."
+      },
+      {
+        "id": "n3c",
+        "text": "And the number tiles are too wide for their column, so they've slid underneath the event feed. Honestly, I'd have missed that one."
       },
       {
         "id": "n4",
-        "text": "Claude fixes the source and runs it again. Zero issues, and the drawer opens.",
+        "text": "Claude fixes all three in the source, and agnt checks the page again. Zero problems, <#0.2#> and now the Incidents panel opens on the right, where it belongs.",
         "minimax": {
           "emotion": "happy"
         }
       },
       {
         "id": "n5",
-        "text": "That was the easy part. agnt can also simulate the hard edge cases: here, an overloaded network in the middle of an emergency. The telemetry feed starts failing. The charts freeze, <#0.2#> but the badge still says live."
+        "text": "That was the easy part, though. What does this dashboard do on a really bad day, when there's an emergency, and the network's overloaded?"
+      },
+      {
+        "id": "n5b",
+        "text": "You don't want to wait for one of those to find out, so agnt can fake it. It makes every telemetry request fail. And look at that badge. The charts have frozen, <#0.2#> and it still says live."
       },
       {
         "id": "n6",
-        "text": "Operators would trust stale data. That's worse than an error. agnt notices the page hid the failure, and files an incident. Claude picks it up from agnt's inbox.",
+        "text": "If you ask me, that's worse than an error, because the operators would carry on trusting numbers that stopped moving a while ago.",
         "minimax": {
           "emotion": "calm"
         }
       },
       {
+        "id": "n6b",
+        "text": "agnt notices that the page hid the failure, so it files an incident, and Claude picks it up from there."
+      },
+      {
         "id": "n7",
-        "text": "Claude adds a status check and a retry with backoff. Same failing network, and now the page tells the truth: reconnecting."
+        "text": "So Claude makes the page check for a failed reply, and keep trying again, waiting a little longer each time. The network's still broken, but now the badge tells you the truth: <#0.15#> reconnecting."
       },
       {
         "id": "n7b",
-        "beat": "reported",
-        "text": "The page reports the failure, and agnt marks it verified.",
+        "text": "And once agnt sees the page reporting the failure, it marks that one verified.",
         "minimax": {
           "emotion": "happy"
         }
       },
       {
         "id": "n8",
-        "text": "Next, phones. agnt's responsive mode resizes the live page to phone widths. At 390 pixels, the whole layout spills sideways."
+        "text": "Next up, phones, because sooner or later somebody's going to check this from one. agnt can shrink the live page down to a phone's width, and at 390 pixels, the whole layout spills off the side."
       },
       {
         "id": "n9",
-        "text": "One click sends the findings to Claude. agnt names every root cause, and Claude adds a breakpoint."
+        "text": "One click sends that to Claude, along with the parts of the page that are causing it. So Claude adds a layout for small screens."
       },
       {
         "id": "n10",
-        "text": "Recheck at the same width. It fits.",
+        "text": "Then you check it again at the same width, and <#0.2#> it fits.",
         "minimax": {
           "emotion": "happy"
         }
       },
       {
         "id": "n11",
-        "text": "Last, agnt's design audit scores the look: contrast, type and spacing. It grades this page <#0.2#> a C. Fair. It works, but it looks like a template."
+        "text": "So everything works. But does it look any good? agnt's design audit scores the contrast, the type and the spacing, and it gives this page <#0.2#> a C. Which is fair, because it looks like a template."
       },
       {
         "id": "n12",
-        "text": "So Claude rebuilds the look on the same live data. Re-audit, and the grade climbs."
+        "text": "So Claude gives the dashboard a whole new look, on the same live data, and agnt runs the audit again. <#0.2#> This time, it gets an A."
       },
       {
         "id": "n13",
-        "text": "Same app. Same data. Every problem found on the live page, and every fix verified.",
+        "text": "It's the same app you started with, showing the same data. The difference is that Claude could see the page, so it could find what was wrong with it, and check that each fix really worked.",
         "minimax": {
           "emotion": "happy"
         }
@@ -149,8 +168,8 @@
       },
       {
         "id": "n14",
-        "at": "card-outro+0.05",
         "text": "eyes.",
+        "at": "card-outro+0.05",
         "minimax": {
           "vol": 1.4
         }

@@ -86,27 +86,31 @@ export default async function run(d) {
     // ── HOOK: context first (this video is often seen alone), on a drift
     // across the dashboard, then the push toward Incidents and the click ──
     const vo0 = d.say('n0', {wait: false});
-    await d.push('.top-right', {scale: 1.18, ms: 3000}); // slow drift: never a still frame
+    await d.push('.top-right', {scale: 1.24, ms: 7200}); // slow drift: never a still frame
     await vo0;
     const vo1 = d.say('n1', {wait: false});
-    await d.push('.top-right', {scale: 1.55, ms: 1700}); // keeps moving through "It looks finished."
+    await d.push('.top-right', {scale: 1.55, ms: 2200}); // keeps moving through "it looks finished"
     await d.click('#open-incidents', {ms: 380, after: 250});
     await vo1;
 
     // ── What the viewer is looking at, and what should have happened ──
     const vo1b = d.say('n1b', {wait: false});
     await d.unfocus({ms: 650});
-    await d.label('#drawer', 'opens mid-page, under the charts', {tone: 'bad'});
-    await d.sleep(1600);
-    await d.label('#drawer', 'should be: a panel at the right edge', {tone: 'warn', only: true});
+    await d.label('#drawer', 'should be: a panel at the right edge', {tone: 'warn'});
+    await d.sleep(2600);
+    await d.label('#drawer', 'opens mid-page, under the charts', {tone: 'bad', only: true});
     await vo1b;
     await d.clearLabels();
 
     // ── BEAT 1: layout diagnostics ──
     const vo2 = d.say('n2', {wait: false});
     // Name the product on screen as the voice does, for viewers with no context.
+    await d.sleep(3600);
     await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
-    await d.sleep(2600);
+    await d.push('.charts', {scale: 1.1, ms: 5200}); // the page keeps moving under the badge
+    await vo2;
+    await d.unfocus({ms: 500, wait: false});
+    const vo2b = d.say('n2b', {wait: false});
     await d.lane(LANE, {ms: 750});
     await fresh({t: 'user', s: 'the Incidents drawer is broken'},
       call('diagnose the layout'));
@@ -120,7 +124,7 @@ export default async function run(d) {
       await d.sleep(260);
     }
     await d.score('Layout issues  {n}', L0.count, {tone: 'bad'});
-    await vo2;
+    await vo2b;
 
     const vo3 = d.say('n3', {wait: false});
     const trap = G0.find((g) => g.check === 'containing-block-trap');
@@ -128,9 +132,11 @@ export default async function run(d) {
     if (!trap || !eaten) throw new Error('narration names the drawer trap and the eaten clicks; findings: ' + G0.map((g) => g.check).join(','));
     await d.frame(['#drawer', '#map'], {pad: 28, ms: 700});
     await d.label('#drawer', 'trapped by main { transform }', {tone: 'bad'});
-    await d.sleep(1700);
+    await vo3;
+    const vo3b = d.say('n3b', {wait: false});
     await d.label('#map', `${eaten.n} clicks eaten by ${eaten.cause}`, {tone: 'bad', only: true});
-    await d.sleep(1900);
+    await vo3b;
+    const vo3c = d.say('n3c', {wait: false});
     // The film's zoom makes the content column ~620px: the tiles and charts
     // are wider and spill under the event feed. agnt's content-spill check
     // names it; the narration says so only when it does.
@@ -139,7 +145,7 @@ export default async function run(d) {
     await d.clearLabels();
     await d.frame(['.tiles', '.feed'], {pad: 24, ms: 700});
     await d.label('.tiles', 'too wide for its column · spills under the feed', {tone: 'bad'});
-    await vo3;
+    await vo3c;
 
     const vo4 = d.say('n4', {wait: false});
     await d.clearLabels();
@@ -164,6 +170,10 @@ export default async function run(d) {
 
     // ── BEAT 2: chaos, swallowed error, verified ──
     const vo5 = d.say('n5', {wait: false});
+    await d.push('.charts', {scale: 1.12, ms: 6000}); // the healthy page, still live
+    await vo5;
+    const vo5b = d.say('n5b', {wait: false});
+    await d.sleep(2200);
     await fresh(call('break the telemetry on purpose'), {t: 'out', s: 'every call fails: 500'},
       {t: 'out', s: 'on /api/telemetry'});
     await chaos('ADD-RULE', {chaos_rule: {id: 'fail-telemetry', type: 'http_error', enabled: true, url_pattern: '/api/telemetry',
@@ -173,7 +183,7 @@ export default async function run(d) {
     await d.frame(['#live', '.charts'], {pad: 30, ms: 800});
     await d.sleep(800);
     await d.label('#live', 'still says LIVE', {tone: 'bad'});
-    await vo5;
+    await vo5b;
 
     const vo6 = d.say('n6', {wait: false});
     const swal = await waitFor(async () => (await cards(d)).find((c) => /swallow/i.test(c.kind + ' ' + c.title)), 9000);
@@ -184,11 +194,13 @@ export default async function run(d) {
       return got.length;
     }, 6000, 500);
     if (!got.length) throw new Error('no chaos_swallowed_error in the inbox');
+    await vo6;
+    const vo6b = d.say('n6b', {wait: false});
     await d.clearLabels();
     await show(call('read agnt’s alerts'), {t: 'err', s: 'the page hid the error'},
       {t: 'note', s: '  ' + got[0].summary.split('\n')[0].replace(/^chaos injected /, 'injected ').replace(/ — possible.*$/, '')});
     await d.score('Swallowed errors  {n}', got.length, {tone: 'bad'});
-    await vo6;
+    await vo6b;
 
     const vo7 = d.say('n7', {wait: false});
     applyEdits(WORK, beat('02-resilience').edits);
@@ -196,6 +208,7 @@ export default async function run(d) {
       {t: 'err', s: '- // transient — the next poll will catch up'},
       {t: 'ok', s: '+ console.error(…); setLink("stale")'}, {t: 'ok', s: '+ retry with backoff 1 · 2 · 4 · 8 s'});
     await reload(d);
+    const showButton = await hideButton(d); // the framing moves it onto a chart title
     const tR = Date.now();
     await cf.waitForFunction(() => /RECONNECTING/.test(document.querySelector('#live').textContent), undefined, {timeout: 8000});
     await d.frame(['#live', '.charts'], {pad: 30, ms: 500}); // the badge has grown past the last framing
@@ -219,6 +232,7 @@ export default async function run(d) {
     await chaos('CLEAR');
     await d.clearLabels();
     await d.unfocus({ms: 500});
+    await showButton();
 
     // ── BEAT 3: responsive mode at phone width ──
     await clearCards(d);            // the chaos receipts have had their moment

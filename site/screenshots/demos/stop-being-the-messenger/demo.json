@@ -65,36 +65,44 @@
     "segments": [
       {
         "id": "m0",
-        "text": "Click a site, and this map should tell you who's on call. <#0.2#> Nothing. The page just broke."
+        "text": "This map's supposed to tell you who's on call at each site. So you click on Harrow North, and... <#0.3#> nothing. The page just broke, and it didn't even tell you."
       },
       {
         "id": "m1",
-        "text": "And you know the drill. Open dev tools. Copy the red text. Switch windows. Paste. Explain what you clicked. <#0.2#> Congratulations. You're the messenger.",
+        "text": "And you know what comes next, because you've done it a hundred times. You open dev tools. You copy the red text, switch windows, and paste it in. And then you have to explain what you clicked. <#0.2#> Congratulations, you're the messenger.",
         "minimax": {
           "emotion": "calm"
         }
       },
       {
         "id": "m2",
-        "text": "Funny thing, though. While I was complaining, <#0.2#> Claude already had it.",
+        "text": "Here's the funny thing, though. While I was going on about all that, <#0.2#> Claude already had the error.",
         "minimax": {
           "emotion": "happy"
         }
       },
       {
         "id": "m3",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. So when the page throws, the error goes straight to Claude, with the file and the line. It took less than a second, and you did nothing."
+        "text": "That's because agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "m3b",
+        "text": "So when the page broke, agnt sent the error straight to Claude, along with the file and the line it came from. It took less than a second, and you didn't have to do a thing."
       },
       {
         "id": "m4",
-        "text": "The bug? This site has no open incident, so there was nobody to name. Claude fixes that line. Same click, <#0.2#> and now it answers.",
+        "text": "And the bug itself? Harrow North doesn't have an open incident, so there was nobody to name, and the code fell over."
+      },
+      {
+        "id": "m4b",
+        "text": "Claude fixes that one line, you click Harrow North again, and <#0.2#> now it tells you there's no open incident.",
         "minimax": {
           "emotion": "happy"
         }
       },
       {
         "id": "m5",
-        "text": "You didn't get into this to carry red text between windows."
+        "text": "You didn't get into this to carry red text from one window to another. So let agnt do it."
       },
       {
         "id": "m6a",
@@ -102,8 +110,8 @@
       },
       {
         "id": "m6",
-        "at": "card-outro+0.05",
         "text": "eyes.",
+        "at": "card-outro+0.05",
         "minimax": {
           "vol": 1.4
         }
