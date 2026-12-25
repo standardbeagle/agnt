@@ -61,6 +61,8 @@ function Main {
     } catch {
         $sums = $null
     }
+    # GitHub serves the file as application/octet-stream, so Content is a byte array, not text.
+    if ($sums -is [byte[]]) { $sums = [System.Text.Encoding]::UTF8.GetString($sums) }
     if ($sums) {
         $asset = "$BinaryName-$platform-$arch.exe"
         $expected = $null
