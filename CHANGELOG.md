@@ -29,6 +29,9 @@
   session ends, and the next `stop` saves it. New flow names have at most 59
   characters and don't end in `.prev`. A crawl that ends without state results
   keeps the last ones.
+- **`flow stop` keeps the last call.** A call answered just before the stop could
+  be missing from the recording without a word. Stop now waits up to a second for
+  requests that have not ended, and the report says how many never did.
 - **A scheduled message is never typed twice.** When the daemon ended, or the
   answer was lost, while a message was being delivered, it was sent again, so an
   agent could get the same instruction twice. Such a message is now kept as

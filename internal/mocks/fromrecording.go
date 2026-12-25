@@ -334,6 +334,9 @@ func flowExchanges(s *flowhistory.Saved, rules replaytest.RedactRules, counts ma
 	if rec.CallsDropped > 0 {
 		incomplete = append(incomplete, fmt.Sprintf("the recording dropped %d calls over its cap", rec.CallsDropped))
 	}
+	if rec.InFlight > 0 {
+		incomplete = append(incomplete, fmt.Sprintf("%d calls were still in flight when it stopped", rec.InFlight))
+	}
 	if rec.BodiesDropped > 0 {
 		incomplete = append(incomplete, fmt.Sprintf("the recording dropped %d response bodies over its budget", rec.BodiesDropped))
 	}

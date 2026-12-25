@@ -767,8 +767,15 @@ func (ps *ProxyServer) handleProxy(w http.ResponseWriter, r *http.Request) {
 	if !probe && !IsAgntRoute(r.URL.Path) {
 		ps.lastAppRequest.Store(startTime.UnixNano())
 	}
-	if !probe && ps.flowCaptureWanted(r) {
-		recorder.flowBody = &bytes.Buffer{}
+	if !probe {
+		if fr, withBody := ps.beginFlow(r); fr != nil {
+			// Runs after the transaction is recorded, also when it aborts.
+			defer fr.end()
+			recorder.flow = fr
+			if withBody {
+				recorder.flowBody = &bytes.Buffer{}
+			}
+		}
 	}
 	// A replaytest recording keeps the upstream's own response (see
 	// replay_recorder.go); modifyResponse fills the capture.
@@ -917,8 +924,10 @@ type responseRecorder struct {
 	binaryType   string
 	skippedBytes int64
 
-	// flowBody, when non-nil, is the flow recording's larger capture
+	// flow is the flow recording this request began in, nil when none ran.
+	// flowBody, when non-nil, is that recording's larger capture
 	// (FlowMaxBody); flowSize counts every body byte streamed.
+	flow          *FlowRecorder
 	flowBody      *bytes.Buffer
 	flowTruncated bool
 	flowSize      int64

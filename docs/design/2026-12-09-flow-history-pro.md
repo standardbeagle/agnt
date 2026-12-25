@@ -47,7 +47,9 @@ Each finding carries a fix suggestion and measured counts, time and bytes.
 | One captured body | 512 KB | Body marked truncated |
 | All bodies together | 8 MB | Later bodies dropped, `bodies_dropped` counted |
 
-All three keep the stop reply under the IPC frame cap (16 MiB). gzip and deflate bodies are decoded at analysis time (the proxy already narrows `Accept-Encoding` to those). A body in any other coding is reported as not analysable.
+`stop` waits up to one second for requests that have not ended, because a call is recorded after its client has the answer. A request that still runs then (an event stream) is counted in `in_flight` and reported.
+
+The three bounds keep the stop reply under the IPC frame cap (16 MiB). gzip and deflate bodies are decoded at analysis time (the proxy already narrows `Accept-Encoding` to those). A body in any other coding is reported as not analysable.
 
 **Lifetime.** The recording lives only in the proxy's memory. One recording per proxy at a time; `start` on a busy proxy fails and names the running flow. A proxy restart loses it, and `stop` then says so.
 
