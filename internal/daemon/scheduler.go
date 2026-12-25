@@ -29,6 +29,8 @@ const (
 	taskStatusDelivered  taskStatus = 2
 	taskStatusFailed     taskStatus = 3
 	taskStatusCancelled  taskStatus = 4
+
+	taskStatusUnconfirmed taskStatus = 5
 )
 
 // TaskStatus represents the string form of a task status for JSON serialization.
@@ -45,6 +47,10 @@ const (
 	TaskStatusFailed TaskStatus = "failed"
 	// TaskStatusCancelled indicates the task was cancelled.
 	TaskStatusCancelled TaskStatus = "cancelled"
+	// TaskStatusUnconfirmed indicates a delivery that was cut off after it
+	// began: the message may have been typed. It is kept for its sender to
+	// see, and never sent again.
+	TaskStatusUnconfirmed TaskStatus = "unconfirmed"
 )
 
 // taskStatusToString maps numeric status to string form.
@@ -60,6 +66,8 @@ func taskStatusToString(s taskStatus) TaskStatus {
 		return TaskStatusFailed
 	case taskStatusCancelled:
 		return TaskStatusCancelled
+	case taskStatusUnconfirmed:
+		return TaskStatusUnconfirmed
 	default:
 		return TaskStatusPending
 	}
@@ -78,6 +86,8 @@ func taskStatusFromString(s TaskStatus) taskStatus {
 		return taskStatusFailed
 	case TaskStatusCancelled:
 		return taskStatusCancelled
+	case TaskStatusUnconfirmed:
+		return taskStatusUnconfirmed
 	default:
 		return taskStatusPending
 	}
@@ -107,6 +117,12 @@ type ScheduledTask struct {
 	// withdrawn is set when the session is retired while a delivery is under
 	// way: a failed attempt then ends the task instead of retrying it.
 	withdrawn atomic.Bool
+	// sending is set from just before the message goes out. Until then a
+	// claimed task is saved as pending: nothing of it can have been typed.
+	sending atomic.Bool
+	// unsaved counts the deliveries put off because the state file could not
+	// be written.
+	unsaved atomic.Int32
 }
 
 // GetDeliverAt returns the scheduled delivery time.
@@ -174,8 +190,20 @@ type scheduledTaskJSON struct {
 	LastError   string     `json:"last_error,omitempty"`
 }
 
-// MarshalJSON implements json.Marshaler for atomic-safe serialization.
+// MarshalJSON writes the task for the state file. An unconfirmed task is
+// written as "delivering": it reads back the same way, and an older agnt, which
+// would take a status it does not know for pending, leaves the task alone.
 func (t *ScheduledTask) MarshalJSON() ([]byte, error) {
+	status := t.Status()
+	lastError := t.LastError()
+	switch {
+	case status == TaskStatusUnconfirmed:
+		status = TaskStatusDelivering
+	case status == TaskStatusDelivering && t.sending.Load():
+		lastError = "" // an earlier attempt's: it does not say why this one has no outcome
+	case status == TaskStatusDelivering:
+		status = TaskStatusPending
+	}
 	return json.Marshal(scheduledTaskJSON{
 		ID:          t.ID,
 		SessionCode: t.SessionCode,
@@ -183,13 +211,14 @@ func (t *ScheduledTask) MarshalJSON() ([]byte, error) {
 		DeliverAt:   t.GetDeliverAt(),
 		CreatedAt:   t.CreatedAt,
 		ProjectPath: t.ProjectPath,
-		Status:      t.Status(),
+		Status:      status,
 		Attempts:    t.Attempts(),
-		LastError:   t.LastError(),
+		LastError:   lastError,
 	})
 }
 
-// UnmarshalJSON implements json.Unmarshaler for atomic-safe deserialization.
+// UnmarshalJSON reads the task from the state file. The daemon that wrote
+// "delivering" ended before it knew the outcome, so nobody does.
 func (t *ScheduledTask) UnmarshalJSON(data []byte) error {
 	var raw scheduledTaskJSON
 	if err := json.Unmarshal(data, &raw); err != nil {
@@ -201,10 +230,16 @@ func (t *ScheduledTask) UnmarshalJSON(data []byte) error {
 	t.SetDeliverAt(raw.DeliverAt)
 	t.CreatedAt = raw.CreatedAt
 	t.ProjectPath = raw.ProjectPath
-	t.SetStatus(raw.Status)
 	t.attempts.Store(int32(raw.Attempts))
 	if raw.LastError != "" {
 		t.SetLastError(raw.LastError)
+	}
+	t.SetStatus(raw.Status)
+	if raw.Status == TaskStatusDelivering {
+		t.SetStatus(TaskStatusUnconfirmed)
+		if raw.LastError == "" {
+			t.SetLastError("the daemon ended while the message was being delivered")
+		}
 	}
 	return nil
 }
@@ -292,7 +327,7 @@ type Scheduler struct {
 	// Task ID counter
 	nextTaskID atomic.Int64
 
-	// onTaskFailed reports a task dropped after exhausting its retries.
+	// onTaskFailed reports a task that was not delivered, or may not have been.
 	onTaskFailed atomic.Pointer[func(task *ScheduledTask, errMsg string)]
 }
 
@@ -346,7 +381,7 @@ func (s *Scheduler) Start(ctx context.Context) error {
 
 	var maxTaskNum int64
 	for _, task := range loaded {
-		if task.Status() == TaskStatusPending {
+		if task.unfinished() {
 			s.tasks.Store(task.ID, task)
 		}
 		// Seed the ID counter past the highest restored suffix so a fresh
@@ -487,10 +522,6 @@ func (s *Scheduler) deliverTask(task *ScheduledTask) {
 		return
 	}
 
-	// Create HTTP client for overlay socket
-	client := s.createOverlayClient(session.OverlayPath)
-	defer client.CloseIdleConnections()
-
 	// Prepare the message payload
 	payload := map[string]interface{}{
 		"text":    task.Message,
@@ -504,10 +535,32 @@ func (s *Scheduler) deliverTask(task *ScheduledTask) {
 		return
 	}
 
+	// Connected first, so that everything up to here is known not to have
+	// reached the overlay, and is retried.
+	conn, err := (&net.Dialer{Timeout: s.config.DeliveryTimeout}).DialContext(s.ctx, "unix", session.OverlayPath)
+	if err != nil {
+		s.handleDeliveryFailure(task, fmt.Sprintf("delivery failed: %v", err))
+		return
+	}
+	defer conn.Close()
+
+	// The state file says so before the message goes out: a daemon that finds
+	// it still pending there would type it again.
+	task.sending.Store(true)
+	if s.stateMgr != nil {
+		if err := s.stateMgr.SaveTaskNow(task); err != nil {
+			s.putOff(task, fmt.Sprintf("not sent yet, because a restart could then send it twice: %v", err))
+			return
+		}
+	}
+	if s.ctx.Err() != nil {
+		s.requeue(task)
+		return
+	}
+
 	// Send to overlay /type endpoint
 	ctx, cancel := context.WithTimeout(s.ctx, s.config.DeliveryTimeout)
 	defer cancel()
-
 	req, err := http.NewRequestWithContext(ctx, "POST", "http://localhost/type", bytes.NewReader(data))
 	if err != nil {
 		s.handleDeliveryFailure(task, fmt.Sprintf("failed to create request: %v", err))
@@ -515,13 +568,21 @@ func (s *Scheduler) deliverTask(task *ScheduledTask) {
 	}
 	req.Header.Set("Content-Type", "application/json")
 
+	client := overlayClientOn(conn)
 	resp, err := client.Do(req)
 	if err != nil {
-		s.handleDeliveryFailure(task, fmt.Sprintf("delivery failed: %v", err))
+		s.unconfirmed(task, fmt.Sprintf("delivery cut off: %v", err))
 		return
 	}
 	defer resp.Body.Close()
+	// The outcome is known: the state file says so at once, or a daemon killed
+	// in the next moment would leave it unconfirmed. A failed write is reported
+	// and tried again by the state manager.
+	if s.stateMgr != nil {
+		defer func() { _ = s.stateMgr.writePending(task.ProjectPath) }()
+	}
 
+	// The overlay refuses a message before it types any of it.
 	if resp.StatusCode != http.StatusOK {
 		s.handleDeliveryFailure(task, fmt.Sprintf("overlay returned status %d", resp.StatusCode))
 		return
@@ -560,9 +621,9 @@ func retryBackoff(base time.Duration, attempts int) time.Duration {
 // handleDeliveryFailure processes a failed delivery attempt.
 // If max retries reached, marks as failed; otherwise reverts to pending for retry.
 //
-// Two failures are not the task's: the scheduler stopping cuts the attempt
-// off, which does not count as one, and a session retired meanwhile takes its
-// task with it.
+// Only for an attempt that typed nothing (see unconfirmed). Two failures are
+// not the task's: the scheduler stopping cuts the attempt off, which does not
+// count as one, and a session retired meanwhile takes its task with it.
 func (s *Scheduler) handleDeliveryFailure(task *ScheduledTask, errMsg string) {
 	if s.ctx != nil && s.ctx.Err() != nil {
 		s.requeue(task)
@@ -593,20 +654,53 @@ func (s *Scheduler) handleDeliveryFailure(task *ScheduledTask, errMsg string) {
 	s.requeue(task)
 }
 
+// putOff delays a claimed task whose delivery could not be recorded. That is no
+// fault of the message or its session, so it does not count as an attempt: the
+// message goes out once the state file can be written.
+func (s *Scheduler) putOff(task *ScheduledTask, errMsg string) {
+	task.SetLastError(errMsg)
+	task.SetDeliverAt(time.Now().Add(retryBackoff(s.config.RetryDelay, int(task.unsaved.Add(1)))))
+	s.requeue(task)
+}
+
 // requeue makes a claimed task that was not delivered pending and saves it, or
 // cancels it when its session was retired meanwhile. Withdrawing marks first
 // and cancels second, and the check here runs after the status is back, so one
 // of the two gets it.
 func (s *Scheduler) requeue(task *ScheduledTask) {
+	task.sending.Store(false)
 	task.status.Store(uint32(taskStatusPending))
 	if task.withdrawn.Load() && s.cancelPending(task) {
 		return
 	}
+	s.keepTask(task)
+}
+
+// unconfirmed ends a delivery that was cut off after it began. The message may
+// have been typed, so it is not sent again: it is kept, and reported to its
+// sender, who can.
+func (s *Scheduler) unconfirmed(task *ScheduledTask, errMsg string) {
+	task.SetLastError(errMsg)
+	task.status.Store(uint32(taskStatusUnconfirmed))
+	s.keepTask(task)
+	if fn := s.onTaskFailed.Load(); fn != nil {
+		(*fn)(task, errMsg)
+	}
+}
+
+// keepTask saves a task that is not finished.
+func (s *Scheduler) keepTask(task *ScheduledTask) {
 	s.persistTask(task)
-	if status := task.Status(); status != TaskStatusPending && status != TaskStatusDelivering {
-		// Cancelled or delivered between the two: the save above put it back.
+	if !task.unfinished() && task.Status() != TaskStatusDelivering {
+		// Cancelled or delivered meanwhile: the save above put it back.
 		s.removeTaskFromStorage(task)
 	}
+}
+
+// unfinished reports whether the task waits for its delivery or its sender.
+func (t *ScheduledTask) unfinished() bool {
+	status := t.Status()
+	return status == TaskStatusPending || status == TaskStatusUnconfirmed
 }
 
 // cancelPending cancels task if it is pending, and reports whether it did.
@@ -620,24 +714,20 @@ func (s *Scheduler) cancelPending(task *ScheduledTask) bool {
 }
 
 // SetTaskFailedHandler registers a callback invoked when a scheduled task is
-// dropped after its final delivery attempt, so the loss is visible rather than
-// only counted.
+// dropped after its final delivery attempt, or kept as unconfirmed, so that is
+// visible rather than only counted. The task's status says which.
 func (s *Scheduler) SetTaskFailedHandler(fn func(task *ScheduledTask, errMsg string)) {
 	s.onTaskFailed.Store(&fn)
 }
 
-// createOverlayClient creates an HTTP client that connects via Unix socket.
-// Each delivery builds its own client for one request, so keep-alives are
-// off: a pooled idle connection would outlive the delivery (and its
-// transport) and leak one socket per delivered task.
-func (s *Scheduler) createOverlayClient(socketPath string) *http.Client {
+// overlayClientOn returns a client for the one request sent over conn, which the
+// caller closes.
+func overlayClientOn(conn net.Conn) *http.Client {
 	return &http.Client{
-		Timeout: s.config.DeliveryTimeout,
 		Transport: &http.Transport{
 			DisableKeepAlives: true,
-			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				var d net.Dialer
-				return d.DialContext(ctx, "unix", socketPath)
+			DialContext: func(context.Context, string, string) (net.Conn, error) {
+				return conn, nil
 			},
 		},
 	}
@@ -711,13 +801,13 @@ func (s *Scheduler) Schedule(sessionCode string, duration time.Duration, message
 	// unbounded queue grows memory and disk without limit.
 	pending := 0
 	s.tasks.Range(func(_, v interface{}) bool {
-		if t := v.(*ScheduledTask); t.SessionCode == sessionCode && t.Status() == TaskStatusPending {
+		if t := v.(*ScheduledTask); t.SessionCode == sessionCode && t.unfinished() {
 			pending++
 		}
 		return true
 	})
 	if pending >= maxPendingTasksPerSession {
-		return nil, fmt.Errorf("session %q already has %d pending scheduled tasks (max %d)", sessionCode, pending, maxPendingTasksPerSession)
+		return nil, fmt.Errorf("session %q already has %d pending or unconfirmed scheduled tasks (max %d)", sessionCode, pending, maxPendingTasksPerSession)
 	}
 
 	taskID := fmt.Sprintf("task-%d", s.nextTaskID.Add(1))
@@ -743,7 +833,7 @@ func (s *Scheduler) Schedule(sessionCode string, duration time.Duration, message
 	return task, nil
 }
 
-// Cancel cancels a scheduled task.
+// Cancel cancels a scheduled task, or removes an unconfirmed one.
 // Uses atomic CAS to prevent races with concurrent delivery.
 func (s *Scheduler) Cancel(taskID string) error {
 	val, ok := s.tasks.Load(taskID)
@@ -753,9 +843,9 @@ func (s *Scheduler) Cancel(taskID string) error {
 
 	task := val.(*ScheduledTask)
 
-	// Atomically transition Pending -> Cancelled.
-	// If the task is already being delivered (Delivering), the CAS fails.
-	if !task.CompareAndSwapStatus(taskStatusPending, taskStatusCancelled) {
+	// If the task is already being delivered (Delivering), both fail.
+	if !task.CompareAndSwapStatus(taskStatusPending, taskStatusCancelled) &&
+		!task.CompareAndSwapStatus(taskStatusUnconfirmed, taskStatusCancelled) {
 		currentStatus := task.Status()
 		return fmt.Errorf("task %q is not pending (status: %s)", taskID, currentStatus)
 	}
@@ -768,7 +858,8 @@ func (s *Scheduler) Cancel(taskID string) error {
 
 // CancelSession cancels every pending task addressed to sessionCode and
 // returns how many it cancelled. Called when the session is retired, after it
-// left the registry. A delivery under way is left to finish, but not retried.
+// left the registry. A delivery under way is left to finish, but not retried,
+// and an unconfirmed task stays: its sender has yet to see it.
 func (s *Scheduler) CancelSession(sessionCode string) int {
 	if sessionCode == "" {
 		return 0
@@ -788,7 +879,7 @@ func (s *Scheduler) CancelSession(sessionCode string) int {
 	return cancelled
 }
 
-// RestoreProject loads the pending tasks persisted for projectPath into the
+// RestoreProject loads the pending and unconfirmed tasks persisted for projectPath into the
 // scheduler and returns how many it added. Task state lives in the project
 // directory, and the daemon only learns which projects exist as their
 // sessions register, so this runs on SESSION REGISTER; Start has no project
@@ -814,7 +905,7 @@ func (s *Scheduler) RestoreProject(projectPath string) int {
 				}
 			}
 		}
-		if task.Status() != TaskStatusPending {
+		if !task.unfinished() {
 			continue
 		}
 		existing, loaded := s.tasks.LoadOrStore(task.ID, task)

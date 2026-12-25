@@ -187,6 +187,7 @@ from a race found in a review of the daemon, and each protection was added with 
 | `reload-proxy-race` | a config reload restarting a script, the proxy event loop with a URL event of the old process | the event queue: the reload removes the script's proxies by an event behind the old process's, and waits for it, 5s at most (`dropStoppedScriptProxies`) | no proxy to the old process runs beside its replacement | the loop finds the old process registered; the reload stops it, removes the proxies and starts the replacement; the loop then creates a proxy to the old port |
 | `daemon-replace-race` | `agnt daemon restart`, the old daemon, the new one, another client | the old daemon's process decides (`daemonclient.OldDaemonGone`), never its socket | the old daemon is never killed while it stops; its work is never orphaned; it is reported as still running only when it is | the socket closes, the new daemon starts and kills the old one mid-stop as a zombie. Or (`-silent-socket`) another client's new daemon answers and the restart gives up on an old one that has stopped |
 | `upgrade-lock-race` | three clients upgrading one older daemon, one of them killed | a kernel file lock (`internal/filelock`) the others wait for; the version is read once it is held | one upgrade at a time; none is refused because another runs; no new daemon while the old one is seen stopping (the limits are in its header) | the lock file exists: the second client's connection fails. Or a killed upgrade leaves it, two clients judge it stale, and the second removes the first one's new lock |
+| `scheduled-message-race` | the daemon delivering a scheduled message, a kill of it, the next daemon | the state file says "delivering" before the message goes out, and a delivery without an answer ends as `unconfirmed` (`Scheduler.unconfirmed`) | the message is never typed twice | the daemon is killed after the overlay typed the message, and the next one finds it pending and sends it again. Or the answer is lost and the retry sends it again |
 
 ### Pause points
 
@@ -236,7 +237,9 @@ model-checked but not driven: its actors are three processes, and the step that 
 daemon's zombie kill) is in vendored go-cli-server, where no point can go; cmd/agnt's
 `TestDaemonRestart_*` tests drive the restart command's side through `daemonLifecycle`'s injected probes,
 and internal/tools' `TestDaemonToolRestart_*` the MCP tool's. `upgrade-lock-race` is not driven either: its actors
-are processes and one is killed; internal/daemonclient's upgrade tests force its counterexamples.
+are processes and one is killed; internal/daemonclient's upgrade tests force its counterexamples. Nor is
+`scheduled-message-race`, whose kill is the operating system's; internal/daemon's `TestScheduler_Killed*` and
+`TestScheduler_LostAnswerIsNotRetried` do.
 
 In `testwalk.kdl`: each race model's `check` and `tlc` are in the `models` tier, the unprotected variants in
 `models-races-unprotected`, and the driven runs in the named-only `models-races` tier.

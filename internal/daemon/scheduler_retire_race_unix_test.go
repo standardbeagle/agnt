@@ -110,17 +110,18 @@ func TestScheduler_RequeueDoesNotSaveADeliveredTask(t *testing.T) {
 }
 
 // Stopping the daemon cut a delivery off and counted it as a failed attempt.
-// On the last attempt the message was dropped as undeliverable.
+// On the last attempt the message was dropped as undeliverable. The overlay may
+// have typed it, so the next daemon keeps it and does not send it again.
 func TestScheduler_StopDuringDeliveryKeepsTheTask(t *testing.T) {
 	project := normalizePath(t.TempDir())
 	s, task, _ := deliveryUnderWay(t, project)
 	task.attempts.Store(2) // the next failure would be the last
 	s.Stop(context.Background())
-	assert.Equal(t, TaskStatusPending, task.Status())
+	assert.Equal(t, TaskStatusUnconfirmed, task.Status())
 	assert.EqualValues(t, 2, task.attempts.Load(), "a delivery cut off by the stop is not an attempt")
 	saved := savedTasks(t, s, project)
 	require.Len(t, saved, 1, "the next daemon must still find the task")
-	assert.Equal(t, TaskStatusPending, saved[0].Status(), "a daemon restores only pending tasks")
+	assert.Equal(t, TaskStatusUnconfirmed, saved[0].Status())
 }
 
 // A delivery that was claimed, then waited for a slot while its session was

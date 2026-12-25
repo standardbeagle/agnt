@@ -29,6 +29,12 @@
   session ends, and the next `stop` saves it. New flow names have at most 59
   characters and don't end in `.prev`. A crawl that ends without state results
   keeps the last ones.
+- **A scheduled message is never typed twice.** When the daemon ended, or the
+  answer was lost, while a message was being delivered, it was sent again, so an
+  agent could get the same instruction twice. Such a message is now kept as
+  `unconfirmed`: the project's startup log and `agnt session tasks` show it,
+  also after a restart, and you decide whether to schedule it again.
+  `agnt session cancel` removes it.
 - **Redesign shows a canvas as it looks on the page.** A chart or sparkline was
   a pale block in the copy. The copy now has its pixels at capture, with
   transparency. If they cannot be read, a see-through box marked **Canvas**

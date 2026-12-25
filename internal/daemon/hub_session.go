@@ -348,6 +348,7 @@ func (d *Daemon) hubHandleSessionRegister(conn *hubpkg.Connection, cmd *hubproto
 	// Scheduled tasks persist per project; pick up the ones a previous daemon
 	// lifetime left for this project now that it has a session again.
 	d.scheduler.RestoreProject(session.ProjectPath)
+	d.logUnconfirmedTasksForProject(session.ProjectPath)
 	// A quarantined share is reported at boot, but this project's startup log
 	// is cleared with its last session: tell every new session again.
 	d.logQuarantinedSharesForProject(session.ProjectPath)
@@ -712,6 +713,31 @@ func (d *Daemon) hubHandleSessionSchedule(conn *hubpkg.Connection, cmd *hubproto
 
 	data, _ := json.Marshal(resp)
 	return conn.WriteJSON(data)
+}
+
+// logUnconfirmedTask tells the project's startup log, where the sender of a
+// scheduled message looks for one that failed, that nobody knows whether this
+// one arrived. It says so once for as long as the log keeps it.
+func (d *Daemon) logUnconfirmedTask(task *ScheduledTask) {
+	message := fmt.Sprintf("scheduled message %s for session %s may not have arrived (%s). It will not be sent again by itself: "+
+		"if it did not arrive, schedule it again. SESSION TASKS shows its text, and cancelling %s removes it.",
+		task.ID, task.SessionCode, task.LastError(), task.ID)
+	for _, e := range d.startupErrorStore.Query(StartupLogFilter{ProjectPath: task.ProjectPath}) {
+		if e.Message == message {
+			return
+		}
+	}
+	d.startupLog(task.ProjectPath).Error("", "scheduled_task_unconfirmed", message)
+}
+
+// logUnconfirmedTasksForProject repeats it for a new session: the log is
+// cleared with a project's last one.
+func (d *Daemon) logUnconfirmedTasksForProject(projectPath string) {
+	for _, task := range d.scheduler.ListTasks(projectPath, false) {
+		if task.Status() == TaskStatusUnconfirmed {
+			d.logUnconfirmedTask(task)
+		}
+	}
 }
 
 // hubHandleSessionCancel handles SESSION CANCEL command.
