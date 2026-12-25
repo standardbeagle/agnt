@@ -58,6 +58,7 @@ tier "models" {
   statewalk "check" "models/races/upgrade-lock-race.kdl"
   statewalk "check" "models/races/scheduled-message-race.kdl"
   statewalk "check" "models/races/proxy-config-race.kdl"
+  statewalk "check" "models/races/flow-stop-race.kdl"
   statewalk "tlc" "models/races/proc-restart-race.kdl"
   statewalk "tlc" "models/races/autorestart-stop-race.kdl"
   statewalk "tlc" "models/races/proxy-restart-race.kdl"
@@ -70,6 +71,7 @@ tier "models" {
   statewalk "tlc" "models/races/upgrade-lock-race.kdl"
   statewalk "tlc" "models/races/scheduled-message-race.kdl"
   statewalk "tlc" "models/races/proxy-config-race.kdl"
+  statewalk "tlc" "models/races/flow-stop-race.kdl"
 
   statewalk "gen" "models/proxy.kdl" "--out" "models/out/gen/proxy"
   statewalk "gen" "models/chaos.kdl" "--out" "models/out/gen/chaos"

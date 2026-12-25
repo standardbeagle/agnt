@@ -308,11 +308,11 @@ func TestGzipBodyIsDecoded(t *testing.T) {
 
 func TestLimitsAreReported(t *testing.T) {
 	b := newBuilder().nav("/a").get("/a", "/api/x", `{"a":1}`)
-	b.rec.CallsDropped, b.rec.BodiesDropped, b.rec.BodiesCut = 4, 2, 1
+	b.rec.CallsDropped, b.rec.BodiesDropped, b.rec.BodiesCut, b.rec.InFlight = 4, 2, 1, 3
 	b.rec.Calls[1].ContentEncoding = "br"
 	r := Analyze(&b.rec, nil)
 	joined := strings.Join(r.Limits, "\n")
-	for _, want := range []string{"4 call(s) not recorded", "2 response body(ies) not kept", "1 response body(ies) over", "1 response body(ies) in an encoding"} {
+	for _, want := range []string{"4 call(s) not recorded", "3 request(s) had not ended", "2 response body(ies) not kept", "1 response body(ies) over", "1 response body(ies) in an encoding"} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("limit %q missing from %q", want, joined)
 		}

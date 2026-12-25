@@ -1,0 +1,48 @@
+// UNPROTECTED VARIANT of ../flow-stop-race.kdl: the stop does not wait for open requests or count them.
+// `statewalk check` must report `no-call-is-lost-in-silence` broken (models/races/expect-violations.sh):
+// shortest by ask alone, with the call still running; the reported fault is answer, ask, tooLate.
+model "unprotected-flow-stop-race"
+fixture "flow-recording-one-call-running"
+
+actor "proxy" role="proxy"
+actor "agent" role="agent"
+
+machine "Call" {
+    state "Running" initial=#true observe="forwarded, the client has no complete answer"
+    state "Answered" observe="the client has its answer, the handler has not recorded it"
+    state "Ended" terminal=#true observe="the handler returned"
+    instance "last"
+    action "answer" environment=#true {
+        move from="Running" to="Answered"
+        roles "proxy"
+    }
+    action "record" environment=#true description="the recording is open: the call goes in" {
+        move from="Answered" to="Ended"
+        roles "proxy"
+        requires "stop is Recording" bound=#true
+        effect instance="recording" from="Without" to="WithCall"
+    }
+    action "tooLate" environment=#true description="the recording was returned: nothing is added" {
+        move from="Answered" to="Ended"
+        roles "proxy"
+        requires "stop is Returned" bound=#true
+    }
+}
+
+machine "Stop" {
+    state "Recording" initial=#true observe="nobody has asked for the stop"
+    state "Returned" terminal=#true observe="StopFlow returned the recording"
+    instance "stop"
+    action "ask" environment=#true {
+        move from="Recording" to="Returned"
+        roles "agent"
+    }
+}
+
+machine "Recording" {
+    state "Without" initial=#true terminal=#true observe="says nothing of the call"
+    state "WithCall" terminal=#true observe="holds the call"
+    instance "recording"
+}
+
+invariant "no-call-is-lost-in-silence" "stop is Returned => recording is WithCall"
