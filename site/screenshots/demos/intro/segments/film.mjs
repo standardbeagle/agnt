@@ -5,7 +5,7 @@
 // fits a phone, the picked element arrives, the design grade climbs, and one tile
 // designed on the page becomes all four.
 import {liveLabel, panelLabel, textBox, HOUSE, LANE, ON_CALL_FIX, REBUILT, SPARK_FLOW, SPILL_FIX, addOnCall, appReady, applyEdits, applyRedesign, beat, call, cards, checkRedesign, clearCards, copyAmazing, designAudit, diagnose,
-  digestLines, drawerRect, elementLines, enlargeReading, groups, guarded, hideButton, holdFrequency, laneLog, lineOf, mapHeading, moveLabel, nextDigest, onlyTheCopy, openRedesign, pickElement, prepare, reload, sendMessage,
+  digestLines, drawerRect, elementLines, enlargeReading, groups, guarded, hideButton, laneLog, lineOf, mapHeading, moveLabel, nextDigest, onlyTheCopy, onlyYourEdits, openRedesign, pickElement, prepare, reload, sendMessage,
   sendRedesign, showGroups, speak, swallowDetect, tagline, waitFor, workDir} from '../kit.mjs';
 import {demoDir, reset} from '../upstream.mjs';
 
@@ -190,34 +190,31 @@ export default guarded(async (d) => {
     // ── Your side again: design one tile, get all four ──
     await showButton();
     const v13b = speak(d, 'i13b');
-    const release = await holdFrequency(d); // the tile's reading stands still while its copy is open
-    try {
-      await d.frame('.tiles', {pad: 30, ms: 800, wait: false});
-      await v13b.at(4.6);
-      await d.unfocus({ms: 500});
-      const tile = await openRedesign(d, WORK, REBUILT);
-      await enlargeReading(d, tile);
-      await v13b.done;
-      const v13c = speak(d, 'i13c');
-      await moveLabel(d, tile);
-      await onlyTheCopy(d, tile);
-      const sent = await sendRedesign(d, tile);
-      await d.lane(LANE, {ms: 500, fit: 'scale'});
-      await fresh({t: 'note', s: 'from your redesign'}, ...sent.lines.map((s) => ({t: 'out', s})));
-      await v13c.done;
-      applyRedesign(tile, sent);
-      await show(call('Edit styles.css'), ...REBUILT.lines({S: sent.size}).map((s) => ({t: 'add', s})));
-      await d.sleep(1000);
-      await release();
-      await reload(d, appReady);
-      await d.unhud();
-      await d.lane(0, {ms: 500});
-      const v13d = speak(d, 'i13d');
-      d.sfx('chime');
-      await d.push('.tiles', {scale: 1.04, ms: 3600});
-      await checkRedesign(d, tile, sent);
-      await v13d.done;
-    } finally { await release().catch(() => {}); }
+    await d.frame('.tiles', {pad: 30, ms: 800, wait: false});
+    await v13b.at(2.6); // so that the copy opens on "choose Redesign"
+    await d.unfocus({ms: 500});
+    const tile = await openRedesign(d, WORK, REBUILT, {pace: 0.8});
+    await enlargeReading(d, tile, {pace: 0.8});
+    await v13b.done;
+    const v13c = speak(d, 'i13c');
+    await moveLabel(d, tile);
+    await onlyTheCopy(d, tile);
+    const sent = await sendRedesign(d, tile);
+    await onlyYourEdits(d, tile, sent);
+    await d.lane(LANE, {ms: 500, fit: 'scale'});
+    await fresh({t: 'note', s: 'from your redesign'}, ...sent.lines.map((s) => ({t: 'out', s})));
+    await v13c.done;
+    applyRedesign(tile, sent);
+    await show(call('Edit styles.css'), ...REBUILT.lines({S: sent.size}).map((s) => ({t: 'add', s})));
+    await d.sleep(1000);
+    await reload(d, appReady);
+    await d.unhud();
+    await d.lane(0, {ms: 500});
+    const v13d = speak(d, 'i13d');
+    d.sfx('chime');
+    await d.push('.tiles', {scale: 1.04, ms: 3600});
+    await checkRedesign(d, tile, sent);
+    await v13d.done;
     await hideButton(d);
     await d.unfocus({ms: 400});
 

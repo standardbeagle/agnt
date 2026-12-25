@@ -210,9 +210,10 @@ export const REBUILT = {reading: 'v', size: 46, to: 70, hugs: true,
     ['styles.css', '.spark { margin:', '.spark { order: 2; margin:'],
   ],
   lines: ({S}) => [`.tile-val .v { font-size: ${S}px }`, '.tile-label { order: 1 }', '.spark { order: 2 }']};
-// The rebuilt tile pins its sparkline to its foot. In Redesign's copy a chart
-// is a plain block that cannot be moved, so a larger reading would run under
-// it. Part of the prepared rebuild: the sparkline follows the reading instead.
+// The rebuilt tile pins its sparkline to its foot, right below a 46px reading,
+// so a larger reading or a label under it would run into the line, on the page
+// and in Redesign's copy. Part of the prepared rebuild: the sparkline follows
+// the reading instead, and the tile grows.
 export const SPARK_FLOW = [['styles.css', '.spark { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 44px;',
   '.spark { margin: 4px -18px 0; width: calc(100% + 36px); height: 44px;']];
 
@@ -266,10 +267,10 @@ export async function panelLabel(d, text, {tone, on = '#drawer'}) {
   await clearTag(d);
 }
 
-// Redesign refuses a component whose own text changes while it is open: the
-// text is part of how agnt knows it still has the right element. This tile's
-// reading changes every second, so the feed repeats the frequency on screen
-// until release(). Every other reading keeps moving.
+// The feed repeats the frequency on screen until release(); every other
+// reading keeps moving. Point, don't describe and agnt vs browser access were
+// filmed when Redesign still refused a component whose text changes. It no
+// longer does, so a new take has no need of this.
 export async function holdFrequency(d) {
   const url = '**/api/telemetry*';
   const freq = await d.cf().evaluate(() => parseFloat(document.querySelector('#t-freq .tile-val').textContent));
@@ -315,28 +316,55 @@ const findNode = (n, id) => (n.id === id ? n : (n.children || []).map((c) => fin
 
 // Open agnt's panel by its button, pick the tile in Inspect, choose
 // Design > Redesign this element. Resolves once the copy is in the tile's place.
-export async function openRedesign(d, work, version) {
+// `pace` below 1 shortens the moves and the rests between them.
+export async function openRedesign(d, work, version, {pace = 1} = {}) {
   const cf = d.cf();
   const start = {source: styles(work), tiles: await readTiles(d, version.reading), work, version};
   if (start.tiles.some((t) => t.size !== version.size + 'px')) throw new Error('unexpected tiles to start from: ' + JSON.stringify(start.tiles));
-  await d.click(d.page.locator('[aria-label="Toggle agnt developer panel"]'), {frame: 'chrome', ms: 450, after: 350});
+  await d.click(d.page.locator('[aria-label="Toggle agnt developer panel"]'), {frame: 'chrome', ms: 450 * pace, after: 350 * pace});
   const inspect = d.page.locator('.__devtool-compose-bar .__devtool-inspect-btn');
   await inspect.evaluate((e) => e.scrollIntoView({block: 'nearest'})); // a long thread leaves the panel's tools below its fold
-  await d.click(inspect, {frame: 'chrome', ms: 400, after: 150});
+  await d.click(inspect, {frame: 'chrome', ms: 400 * pace, after: 150 * pace});
   await panel(d, false);
   const b = await d.boxOf(TILE);
-  await d.click({x: b.x + b.width - 14, y: b.y + 8, width: 1, height: 1}, {ms: 600, after: 250});
+  await d.click({x: b.x + b.width - 14, y: b.y + 8, width: 1, height: 1}, {ms: 600 * pace, after: 250 * pace});
   const sel = await cf.evaluate(() => window.__devtool_style_editor.getState().selector);
   if (sel !== TILE) throw new Error('Inspect should have the frequency tile; it has ' + sel);
-  await d.click(cf.locator('#__devtool-style-design-menu-btn'), {ms: 450, after: 300});
-  await d.click(cf.locator('#__devtool-style-redesign-btn'), {ms: 350, after: 100});
+  await d.click(cf.locator('#__devtool-style-design-menu-btn'), {ms: 450 * pace, after: 300 * pace});
+  const live = start.tiles.some((t) => t.spark) && await ink(d, TILE + ' .spark');
+  await d.click(cf.locator('#__devtool-style-redesign-btn'), {ms: 350 * pace, after: 100 * pace});
   const {spot, doc} = board(d);
   await spot.locator('[data-b]').first().waitFor({timeout: 15000});
   const placed = await cf.evaluate(() => window.__devtool_board.where().state);
   if (placed !== 'placed') throw new Error('the copy is not in the tile’s place: ' + placed);
   start.ids = {reading: nodeId(await doc(), version.reading), label: nodeId(await doc(), 'tile-label')};
   d.beat('board');
+  if (live) await realSparkline(d, nodeId(await doc(), 'spark'), live);
   return start;
+}
+// The opaque pixels of a canvas or of a picture, and their commonest colour.
+// The page's own canvas has no size while the copy stands in its place, so it
+// is read just before that.
+const ink = (d, selector) => d.cf().evaluate(async (q) => {
+  const spot = document.querySelector('#__devtool-board-spot'), e = (spot ? spot.shadowRoot : document).querySelector(q);
+  if (!e || !/^(img|canvas)$/.test(e.localName)) return {problem: 'neither a picture nor a canvas: ' + (e && e.outerHTML)};
+  if (e.decode) await e.decode();
+  const c = document.createElement('canvas'), w = c.width = e.naturalWidth || e.width, h = c.height = e.naturalHeight || e.height;
+  const x = c.getContext('2d');
+  x.drawImage(e, 0, 0);
+  const px = x.getImageData(0, 0, w, h).data, seen = {};
+  let n = 0;
+  for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 200) { n++; const k = [px[i], px[i + 1], px[i + 2]].join(); seen[k] = (seen[k] || 0) + 1; }
+  return {w, h, n, color: Object.keys(seen).sort((p, r) => seen[r] - seen[p])[0]};
+}, selector);
+// The sparkline in the copy is a picture of the page's own: the same ink, not
+// the box that stands in for a canvas agnt could not read.
+async function realSparkline(d, id, live) {
+  const copy = await ink(d, `[data-b="${id}"]`);
+  if (copy.problem || copy.w !== live.w || copy.h !== live.h || copy.n < 50 || copy.n < live.n / 2 || copy.color !== live.color) {
+    throw new Error('the sparkline in the copy is not the page’s: ' + JSON.stringify({copy, live}));
+  }
+  console.log('  sparkline in the copy', JSON.stringify({copy, live}));
 }
 
 const group = async (d, name) => {
@@ -367,14 +395,14 @@ const slide = async (d, prop, to, ms) => {
 // The reading, much larger. A press on words selects the words, so the plain
 // reading is picked beside them, and the rebuilt one, which hugs them, by its
 // row in Layers.
-export async function enlargeReading(d, start) {
+export async function enlargeReading(d, start, {pace = 1} = {}) {
   const {spot, props} = board(d), {ids, version} = start;
   const b = await d.boxOf(spot.locator(`[data-b="${ids.reading}"]`));
-  await d.click({x: b.x + b.width * 0.6, y: b.y + b.height / 2, width: 1, height: 1}, {ms: 450, after: 200});
+  await d.click({x: b.x + b.width * 0.6, y: b.y + b.height / 2, width: 1, height: 1}, {ms: 450 * pace, after: 200 * pace});
   if (version.hugs) {
     const row = props.locator('.tree > div', {hasText: /^span · \d/});
     await row.evaluate((e) => e.scrollIntoView({block: 'center'}));
-    await d.click(row, {ms: 350, after: 200});
+    await d.click(row, {ms: 350 * pace, after: 200 * pace});
   }
   await selected(d, ids.reading);
   // The tile and its Properties, side by side, fill the picture.
@@ -444,6 +472,21 @@ export async function sendRedesign(d, start, {read = 1200} = {}) {
   await d.hideCursor();
   return {msg, size: +size[2],
     lines: [`.${version.reading === 'v' ? 'tile-val .v' : version.reading}  ${size[0].replace(/"/g, '')}`, '.tile-label  moved under the reading']};
+}
+// The live reading went on changing under the copy, and none of that is in what
+// was sent: the changes are the reading's size and the label's move, with the
+// reading's own move that follows from it.
+export async function onlyYourEdits(d, start, sent) {
+  const was = start.tiles.find((t) => t.id === TILE).text, now = (await readTiles(d, start.version.reading)).find((t) => t.id === TILE).text;
+  if (now === was) throw new Error('the reading should have kept changing; it still says ' + was);
+  const changes = sent.msg.split('\n').filter((l) => /^- s\d+ \|/.test(l)).map((l) => l.replace(/^- s\d+ \|.*?\] \| /, ''));
+  const moves = changes.filter((c) => /^moved s1\[\d\] → s1\[\d\]$/.test(c)), sizes = changes.filter((c) => /^base font-size "\d+px" → "\d+px"( \(source [^)]*\))?$/.test(c));
+  if (changes.length !== 3 || moves.length !== 2 || sizes.length !== 1 || !sent.msg.includes(': 3 changed nodes (2 structure, 1 style).')) {
+    throw new Error('the message should carry the size and the move, nothing else: ' + JSON.stringify(changes));
+  }
+  if (sent.msg.includes(now)) throw new Error('the message carries the new reading ' + now);
+  if (start.tiles.some((t) => t.spark) && (!/1 live canvas shown as a still picture/.test(sent.msg) || /shown as a placeholder/.test(sent.msg))) throw new Error('the message does not call the sparkline a live canvas');
+  console.log('  only the edits were sent', JSON.stringify({was, now, changes}));
 }
 // The stand-in for Claude's edit: prepared, but its values are the message's.
 export const applyRedesign = (start, sent) => applyEdits(start.work, start.version.edits({S: sent.size}));
