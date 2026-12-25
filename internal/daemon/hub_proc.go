@@ -516,11 +516,11 @@ func (d *Daemon) stopProcess(ctx context.Context, processID, projectPath string,
 	if how == stopPlanned {
 		d.plannedStops.Store(proc, struct{}{})
 	}
-	err = d.hub.ProcessManager().StopProcess(stopCtx, proc)
+	err = d.stopManaged(stopCtx, proc)
 	if how == stopForce && errors.Is(err, context.Canceled) && ctx.Err() == nil {
 		// Another stop already owns the process (state Stopping) and will
 		// escalate on its own; wait for it like a plain stop would.
-		err = d.hub.ProcessManager().StopProcess(ctx, proc)
+		err = d.stopManaged(ctx, proc)
 	}
 	if err != nil {
 		if how == stopPlanned {
@@ -851,7 +851,7 @@ func (d *Daemon) restartProcess(ctx context.Context, proc *goprocess.ManagedProc
 			stopCtx, cancel = context.WithTimeout(ctx, 5*time.Second)
 			defer cancel()
 		}
-		if err := pm.StopProcess(stopCtx, proc); err != nil {
+		if err := d.stopManaged(stopCtx, proc); err != nil {
 			debug.Warn("daemon", "error stopping process %s: %v", processID, err)
 			d.recordStartupEntry(processID, "", "warning", "stop_failed",
 				fmt.Sprintf("restart: failed to stop process: %v", err), 0)

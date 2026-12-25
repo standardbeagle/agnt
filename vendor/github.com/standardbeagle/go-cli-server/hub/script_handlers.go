@@ -250,7 +250,7 @@ func (h *Hub) handleScriptRestart(ctx context.Context, conn *Connection, cmd *pr
 
 	// Stop existing process if running. Resolve by project path as well as ID so
 	// identical script names in different projects cannot stop each other.
-	if proc, err := h.pm.GetByPath(entry.ProcessID, entry.ProjectPath); err == nil && proc.IsRunning() {
+	if proc, err := h.pm.GetByPath(entry.ProcessID, entry.ProjectPath); err == nil && !proc.IsDone() {
 		if stopErr := h.pm.StopProcess(ctx, proc); stopErr != nil {
 			return conn.WriteInternalErr(fmt.Sprintf("failed to stop process: %v", stopErr))
 		}
@@ -342,7 +342,7 @@ func (h *Hub) handleScriptStop(ctx context.Context, conn *Connection, cmd *proto
 	if err != nil && !errors.Is(err, process.ErrProcessNotFound) {
 		return conn.WriteInternalErr(fmt.Sprintf("failed to look up process: %v", err))
 	}
-	if errors.Is(err, process.ErrProcessNotFound) || !proc.IsRunning() {
+	if errors.Is(err, process.ErrProcessNotFound) || proc.IsDone() {
 		entry.SetState(script.StateStopped)
 		resp := map[string]any{
 			"name":       name,

@@ -49,6 +49,14 @@
   the next edit.
 - **Ending a session no longer leaves a "context canceled" alert** for the next
   session of the project to find.
+- **Starting agnt after a crash no longer ends another program.** The cleanup
+  of processes left by the last daemon knew them by number only, and the system
+  may have given that number to something else since. It now compares the start
+  time too, on every system.
+- **A stop always answers.** Stopping a process the system cannot end, such as
+  one waiting for a network drive that is gone, hung. `proc stop` now gives up
+  after some seconds and says that the process still runs. agnt keeps listing it
+  and starts no second copy beside it, and `stop_all` names what still runs.
 - **Redesign: text you make larger gets a taller line.** A unitless
   `line-height` is kept as the number the page uses. The board held it at the
   captured pixels, so a larger heading ran over the text around it and did not
