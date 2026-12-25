@@ -35,6 +35,9 @@
   `unconfirmed`: the project's startup log and `agnt session tasks` show it,
   also after a restart, and you decide whether to schedule it again.
   `agnt session cancel` removes it.
+- **Redesign: dragging an element by its words moves the element.** Only the
+  words moved before, and left the element empty. Words directly in the
+  component itself still move on their own.
 - **Redesign shows a canvas as it looks on the page.** A chart or sparkline was
   a pale block in the copy. The copy now has its pixels at capture, with
   transparency. If they cannot be read, a see-through box marked **Canvas**
