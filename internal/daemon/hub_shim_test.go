@@ -609,17 +609,22 @@ func TestShimRunOneShot_PostNoteOnStartFailure(t *testing.T) {
 	d := shimTestDaemon(t)
 	project := shimTestProject(t, "scripts {}\n")
 
-	var postRan bool
-	resp := d.shimRunOneShot(context.Background(), &protocol.ShimExecRequest{
-		ProjectPath: project,
-		Command:     "", // StartOrReuse rejects an empty command
-	}, "empty", "", func() string { return "stopped watch" }, func() string {
-		postRan = true
-		return "restarted watch"
-	})
-	assert.Equal(t, 1, resp.ExitCode)
-	assert.True(t, postRan, "postNote must run even when the process fails to start")
-	assert.Contains(t, resp.Message, "restarted watch")
+	// StartOrReuse rejects an empty command. One the daemon cannot find must not
+	// pass to the shell either: the watch is running again by then.
+	for _, command := range []string{"", "agnt-no-such-tool"} {
+		var postRan bool
+		resp := d.shimRunOneShot(context.Background(), &protocol.ShimExecRequest{
+			ProjectPath: project,
+			Command:     command,
+		}, "cmd", "", func() string { return "stopped watch" }, func() string {
+			postRan = true
+			return "restarted watch"
+		})
+		assert.Equal(t, "handled", resp.Action, "command %q", command)
+		assert.Equal(t, 1, resp.ExitCode, "command %q", command)
+		assert.True(t, postRan, "postNote must run even when the process fails to start")
+		assert.Contains(t, resp.Message, "restarted watch")
+	}
 }
 
 // TestShimWorkingDir covers the filepath.Rel containment check.

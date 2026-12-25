@@ -71,23 +71,30 @@ func DropFromProcessPATH() error {
 	if !changed {
 		return nil
 	}
+	if path == "" { // an empty PATH means the current directory to many programs
+		return os.Unsetenv("PATH")
+	}
 	return os.Setenv("PATH", path)
 }
 
 // DropFromEnv is DropFromProcessPATH for the environment of a command the
 // daemon launches. A client sends its own environment along, and in a managed
 // shell that PATH has the shims first: the command would be found on the
-// daemon's PATH, but what it starts itself would hit them.
+// daemon's PATH, but what it starts itself would hit them. A PATH that held
+// nothing else is left out, so that an earlier one in env applies.
 func DropFromEnv(env []string) []string {
-	out := slices.Clone(env)
-	for i := range out {
-		if pathEnvIndex(out[i:i+1]) != 0 {
-			continue
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		if pathEnvIndex([]string{kv}) == 0 {
+			name, value, _ := strings.Cut(kv, "=")
+			if path, changed := withoutShimDirs(value); changed {
+				if path == "" {
+					continue
+				}
+				kv = name + "=" + path
+			}
 		}
-		name, value, _ := strings.Cut(out[i], "=")
-		if path, changed := withoutShimDirs(value); changed {
-			out[i] = name + "=" + path
-		}
+		out = append(out, kv)
 	}
 	return out
 }
