@@ -399,6 +399,10 @@ type Daemon struct {
 	restoreReapTimer atomic.Pointer[time.Timer]
 	pidTracker       *process.FilePIDTracker
 
+	// stopManaged is ProcessManager.StopProcess. A test has no process that
+	// survives a kill, so it replaces this to stand for one.
+	stopManaged func(context.Context, *process.ManagedProcess) error
+
 	// publishStore is the durable, authoritative store for public walkthrough
 	// shares + their token lifecycle (P6). Unlike every other daemon-side state
 	// above (caches, rebuilt-from-config or evicted on session end), its on-disk
@@ -567,6 +571,10 @@ type Daemon struct {
 	// what is registered now. See models/races/proc-restart-race.kdl and
 	// proxy-restart-race.kdl.
 	resourceOps sessionLifecycleGates
+	// scriptProxyCreation serializes the two that create proxies for a script's
+	// URLs: the event loop, and a config reload replaying the URLs it knows.
+	// Both find no proxy and create it, and the second one's port is taken.
+	scriptProxyCreation sync.Mutex
 	// autostartAlertMu makes "not cancelled, so store the alerts" of an
 	// autostart one step for the session end that cancels it and then clears
 	// the project's alerts.
@@ -697,6 +705,7 @@ func New(config DaemonConfig) *Daemon {
 	d := &Daemon{
 		config:             config,
 		hub:                h,
+		stopManaged:        h.ProcessManager().StopProcess,
 		proxym:             proxy.NewProxyManager(),
 		tunnelm:            tunnel.NewManager(),
 		browserm:           browser.NewManager(),

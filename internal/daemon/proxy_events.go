@@ -147,6 +147,12 @@ func (d *Daemon) handleProxyEvents() {
 // (replaceFallbackProxy) unless it already targets the detected URL, so a late
 // detection never leaves two proxies for one config.
 func (d *Daemon) handleURLDetected(event ProxyEvent) {
+	d.scriptProxyCreation.Lock()
+	defer d.scriptProxyCreation.Unlock()
+	d.createURLProxies(event)
+}
+
+func (d *Daemon) createURLProxies(event ProxyEvent) {
 	debug.Log("daemon", "URL detected from %s: %s (path: %s)", event.ScriptID, event.URL, event.Path)
 
 	if event.process != nil && !d.isRegisteredProcess(event.process) {
@@ -184,8 +190,12 @@ func (d *Daemon) handleURLDetected(event ProxyEvent) {
 		return
 	}
 	debug.Log("daemon", "Loaded %d proxies from config", len(agntConfig.Proxies))
+	if seams.Enabled {
+		seams.At("proxy.events.url.config")
+	}
 
 	// Find proxy configs linked to this script
+	outdated := false
 	for proxyName, proxyConfig := range agntConfig.Proxies {
 		debug.Log("daemon", "Checking proxy %q (script=%q) against scriptName=%q", proxyName, proxyConfig.Script, scriptName)
 		if proxyConfig.Script != scriptName {
@@ -242,6 +252,10 @@ func (d *Daemon) handleURLDetected(event ProxyEvent) {
 			continue
 		}
 
+		if seams.Enabled {
+			seams.At("proxy.events.url.create")
+		}
+
 		// Create proxy
 		proxyServerConfig := buildProxyServerConfig(proxyID, event.URL, projectPath, proxyConfig)
 
@@ -260,6 +274,13 @@ func (d *Daemon) handleURLDetected(event ProxyEvent) {
 				fmt.Sprintf("failed to create proxy %s: %v", proxyID, err), 0)
 			continue
 		}
+		d.inheritProxyOwner(server.ID, event.ScriptID, fallbackOwner)
+		d.snapshotProxyConfig(server.ID, proxyName, proxyConfig)
+		d.wireCreatedProxy(server, proxyConfig, URLDetected, event.ScriptID)
+		if d.dropOutdatedProxy(server, proxyName, proxyConfig, event.ScriptID) {
+			outdated = true
+			continue
+		}
 		if !hasFallback {
 			// Resolves an earlier proxy_creation_failed for this script in the
 			// notices banner (same key). The replace path records its own
@@ -268,11 +289,10 @@ func (d *Daemon) handleURLDetected(event ProxyEvent) {
 				fmt.Sprintf("proxy %s started for detected URL %s", proxyID, event.URL), server.BoundPort())
 		}
 
-		d.inheritProxyOwner(server.ID, event.ScriptID, fallbackOwner)
-		d.snapshotProxyConfig(server.ID, proxyName, proxyConfig)
-		d.wireCreatedProxy(server, proxyConfig, URLDetected, event.ScriptID)
-
 		debug.Log("daemon", "Created proxy %s targeting %s", proxyID, event.URL)
+	}
+	if outdated {
+		d.createURLProxies(event)
 	}
 }
 
@@ -527,6 +547,12 @@ func sameProxyTarget(target *url.URL, detected string) bool {
 // Both success and failure entries flow through startupErrorStore so the
 // decision is visible via get_incidents and the overlay — no silent drops.
 func (d *Daemon) handleFallbackPortCheck(event ProxyEvent) {
+	d.scriptProxyCreation.Lock()
+	defer d.scriptProxyCreation.Unlock()
+	d.checkFallbackPort(event)
+}
+
+func (d *Daemon) checkFallbackPort(event ProxyEvent) {
 	if event.Config == nil || event.ProxyName == "" || event.Path == "" {
 		debug.Warn("daemon", "Invalid FallbackPortCheck event: missing config, proxyName, or path")
 		d.recordStartupEntry(event.ScriptID, event.ProxyName, "warning", "startup_proxy_fallback_failed",
@@ -646,22 +672,31 @@ func (d *Daemon) handleFallbackPortCheck(event ProxyEvent) {
 	d.inheritProxyOwner(server.ID, event.ScriptID, nil)
 	d.wireCreatedProxy(server, event.Config, FallbackPortCheck, event.ScriptID)
 
-	// A reload that listed the project's proxies before this one was registered
-	// left it alone. Its config was on disk by then, so reading again shows it;
-	// a reload after this read finds the proxy itself.
-	if d.proxyConfigChanged(event.Path, event.ProxyName, event.Config) {
-		debug.Log("daemon", "Fallback proxy %s: its config changed while it was created, checking again", fallbackProxyID)
-		if err := d.stopExactProxy(d.ctx, server); err != nil {
-			d.recordStartupEntry(event.ScriptID, event.ProxyName, "warning", "proxy_stop_failed",
-				fmt.Sprintf("dropping proxy %s: its shutdown failed: %v", server.ID, err), 0)
-		}
-		d.handleFallbackPortCheck(event)
+	if d.dropOutdatedProxy(server, event.ProxyName, event.Config, event.ScriptID) {
+		d.checkFallbackPort(event)
 		return
 	}
 
 	d.recordStartupEntry(event.ScriptID, event.ProxyName, "info", "startup_proxy_fallback_used",
 		fmt.Sprintf("created fallback proxy %s for script %s targeting %s", event.ProxyName, event.Config.Script, targetURL), event.Config.FallbackPort)
 	debug.Log("daemon", "Created fallback proxy %s targeting %s (script %s)", fallbackProxyID, targetURL, event.Config.Script)
+}
+
+// dropOutdatedProxy stops a proxy just created from used when the config
+// declares it differently by now, and reports whether it did. A reload that
+// listed the project's proxies before this one was registered left it alone.
+// Its config was on disk by then, so reading again shows it; a reload after
+// this read finds the proxy itself.
+func (d *Daemon) dropOutdatedProxy(server *proxy.ProxyServer, name string, used *config.ProxyConfig, scriptID string) bool {
+	if !d.proxyConfigChanged(server.Path, name, used) {
+		return false
+	}
+	debug.Log("daemon", "Proxy %s: its config changed while it was created, checking again", server.ID)
+	if err := d.stopExactProxy(d.ctx, server); err != nil {
+		d.recordStartupEntry(scriptID, name, "warning", "proxy_stop_failed",
+			fmt.Sprintf("dropping proxy %s: its shutdown failed: %v", server.ID, err), 0)
+	}
+	return true
 }
 
 // proxyConfigChanged reports whether the project's config now declares proxy

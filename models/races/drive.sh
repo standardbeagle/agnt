@@ -13,8 +13,8 @@ set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$here/../.." && pwd)
 out=$repo/models/out/races; mkdir -p "$out" "$repo/models/out/bin"
 models=("$@")
-# daemon-replace-race, upgrade-lock-race and scheduled-message-race are checked and model-checked only (models/README.md says why).
-if [ ${#models[@]} -eq 0 ]; then for f in "$here"/*.kdl; do m=${f##*/}; m=${m%.kdl}; case $m in daemon-replace-race|upgrade-lock-race|scheduled-message-race) ;; *) models+=("$m") ;; esac; done; fi
+# daemon-replace-race, upgrade-lock-race, scheduled-message-race and proxy-config-race are checked and model-checked only (models/README.md says why).
+if [ ${#models[@]} -eq 0 ]; then for f in "$here"/*.kdl; do m=${f##*/}; m=${m%.kdl}; case $m in daemon-replace-race|upgrade-lock-race|scheduled-message-race|proxy-config-race) ;; *) models+=("$m") ;; esac; done; fi
 driver=$repo/models/out/bin/race-driver
 (cd "$repo" && go test -c -tags statewalk -o "$driver" ./internal/daemon) || { echo "drive: the race driver did not build" >&2; exit 2; }
 status=0

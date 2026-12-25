@@ -188,6 +188,7 @@ from a race found in a review of the daemon, and each protection was added with 
 | `daemon-replace-race` | `agnt daemon restart`, the old daemon, the new one, another client | the old daemon's process decides (`daemonclient.OldDaemonGone`), never its socket | the old daemon is never killed while it stops; its work is never orphaned; it is reported as still running only when it is | the socket closes, the new daemon starts and kills the old one mid-stop as a zombie. Or (`-silent-socket`) another client's new daemon answers and the restart gives up on an old one that has stopped |
 | `upgrade-lock-race` | three clients upgrading one older daemon, one of them killed | a kernel file lock (`internal/filelock`) the others wait for; the version is read once it is held | one upgrade at a time; none is refused because another runs; no new daemon while the old one is seen stopping (the limits are in its header) | the lock file exists: the second client's connection fails. Or a killed upgrade leaves it, two clients judge it stale, and the second removes the first one's new lock |
 | `scheduled-message-race` | the daemon delivering a scheduled message, a kill of it, the next daemon | the state file says "delivering" before the message goes out, and a delivery without an answer ends as `unconfirmed` (`Scheduler.unconfirmed`) | the message is never typed twice | the daemon is killed after the overlay typed the message, and the next one finds it pending and sends it again. Or the answer is lost and the retry sends it again |
+| `proxy-config-race` | the proxy event loop creating a proxy, an edit and reload of the config | the loop reads the config again once the proxy is registered (`dropOutdatedProxy`) | after the reload the proxy runs with the config on disk | the loop reads the config; the reload lists the project's proxies and finds none; the loop then creates the proxy from the old config |
 
 ### Pause points
 
@@ -239,7 +240,8 @@ daemon's zombie kill) is in vendored go-cli-server, where no point can go; cmd/a
 and internal/tools' `TestDaemonToolRestart_*` the MCP tool's. `upgrade-lock-race` is not driven either: its actors
 are processes and one is killed; internal/daemonclient's upgrade tests force its counterexamples. Nor is
 `scheduled-message-race`, whose kill is the operating system's; internal/daemon's `TestScheduler_Killed*` and
-`TestScheduler_LostAnswerIsNotRetried` do.
+`TestScheduler_LostAnswerIsNotRetried` do. Nor is `proxy-config-race`: its order is one pause, which two
+`TestRace*` tests force.
 
 In `testwalk.kdl`: each race model's `check` and `tlc` are in the `models` tier, the unprotected variants in
 `models-races-unprotected`, and the driven runs in the named-only `models-races` tier.

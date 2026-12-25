@@ -825,6 +825,9 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 		}()
 	}
 
+	// The processes that outlived their stop keep their records: they run on.
+	survivors := make(map[string]bool)
+
 	// Stop only orphaned script processes (no remaining observers)
 	if len(orphanedProcessIDs) > 0 || !hasOtherSessions {
 		wg.Add(1)
@@ -840,7 +843,12 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 			}
 			d.cancelAutoRestarts(ctx, ending)
 			for _, pid := range orphanedProcessIDs {
-				if err := pm.Stop(ctx, pid); err != nil {
+				proc, err := pm.Get(pid)
+				if err == nil {
+					err = d.stopManaged(ctx, proc)
+				}
+				if err != nil {
+					survivors[pid] = proc != nil && !proc.IsDone()
 					debug.Log("daemon", "error stopping orphaned process %s: %v", pid, err)
 					d.recordStartupEntry(pid, "", "warning", "stop_failed",
 						fmt.Sprintf("error stopping orphaned process: %v", err), 0)
@@ -865,6 +873,10 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 				if len(stoppedIDs) > 0 {
 					debug.Log("daemon", "stopped processes: %v", stoppedIDs)
 				}
+				clear(survivors) // that stopped the orphans again
+				for _, proc := range procsForProject(pm.List(), projectPath) {
+					survivors[proc.ID] = !proc.IsDone()
+				}
 			}
 		}()
 	}
@@ -877,6 +889,10 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 		// Last session: remove ALL script entries for this project.
 		// The next session will re-register from current .agnt.kdl config.
 		for _, entry := range d.scriptRegistry.List(projectPath) {
+			if survivors[entry.ProcessID] {
+				entry.SetState(script.StateStopped) // so the next session starts it, once this one is gone
+				continue
+			}
 			d.scriptRegistry.Remove(entry.Name, projectPath)
 			d.scriptConfigs.Delete(entry.ProcessID)
 			d.portKillDeclined.Delete(entry.ProcessID)
@@ -942,6 +958,12 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 		// project's last session does not wipe other projects' startup logs
 		// from the shared ring buffer.
 		d.startupErrorStore.ClearByPrefix(makeProcessID(projectPath, ""))
+		for id, runs := range survivors {
+			if runs {
+				d.startupLog(projectPath).Warn(stripProcessPrefix(id), "stop_failed",
+					fmt.Sprintf("%s still runs: it could not be stopped when the project's last session ended", id))
+			}
+		}
 
 		// Retention trigger 3: clear the project's alert-ring entries too —
 		// the next session must not inherit errors from processes that were
@@ -958,6 +980,9 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 		// Other sessions remain: only remove entries that were orphaned (no observers).
 		for _, pid := range orphanedProcessIDs {
 			if entry, ok := d.scriptRegistry.GetByProcessID(pid); ok {
+				if survivors[pid] {
+					continue
+				}
 				d.scriptRegistry.Remove(entry.Name, entry.ProjectPath)
 				d.scriptConfigs.Delete(pid)
 				d.portKillDeclined.Delete(pid)

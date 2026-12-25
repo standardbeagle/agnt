@@ -2898,7 +2898,13 @@
       if (ed.dragMake) { insert(ed.dragMake(), parentId, index); ed.dragMake = null; }
       else if (ed.dragId) { move(ed.dragId, parentId, index); ed.dragId = null; }
     });
-    // Existing nodes drag to reorder or re-parent.
+    // Existing nodes drag to reorder or re-parent. A drag that starts on
+    // words takes the element that holds them. The view's own frame cannot
+    // move, so words directly in it do.
+    var holders = {};
+    walk(viewRoot(), function(n, parent) {
+      if (parent && parent !== viewRoot() && ((n.kind === 'text' && n.inline) || plainWrapper(n))) holders[n.id] = holders[parent.id] || parent.id;
+    });
     Object.keys(ids).forEach(function(id) {
       if (id === viewRoot().id || lockedPlaceholder(ed.doc, id)) return;
       var x = ids[id];
@@ -2906,9 +2912,14 @@
       x.addEventListener('dragstart', function(e) {
         e.stopPropagation();
         if (ed.editing) { e.preventDefault(); return; }
-        ed.dragId = id;
+        ed.dragId = holders[id] || id;
+        var held = ids[ed.dragId];
+        if (held && held !== x) {
+          var box = held.getBoundingClientRect();
+          e.dataTransfer.setDragImage(held, e.clientX - box.left, e.clientY - box.top);
+        }
         e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('text/plain', id);
+        e.dataTransfer.setData('text/plain', ed.dragId);
       });
     });
   }
@@ -3809,14 +3820,20 @@
     return d;
   }
 
+  // plainWrapper reports formatting added in the board, such as bold on part
+  // of a text. An element copied from the page is not one.
+  function plainWrapper(n) {
+    return n.kind === 'frame' && !n.staticNode && /^(span|strong|em|b|i)$/.test(n.tag) &&
+      !n.richClass && !n.attrs && !n.at && !n.keyframes && !Object.keys(n.style || {}).length;
+  }
+
   // Editing can split one text run into several wrappers. Keep captured
   // elements and independently styled wrappers reachable in Layers.
   function formattedRun(n) {
     var text = '', formatted = false;
     function collect(child) {
       if (child.kind === 'text' && child.inline) { text += child.text; return true; }
-      if (child.kind !== 'frame' || child.staticNode || !/^(span|strong|em|b|i)$/.test(child.tag) ||
-          child.richClass || child.attrs || child.at || child.keyframes || Object.keys(child.style || {}).length) return false;
+      if (!plainWrapper(child)) return false;
       formatted = true;
       return child.children.every(collect);
     }
