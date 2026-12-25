@@ -2,10 +2,11 @@
 // one thing agnt does, on the live page, and the take throws when a claim the
 // voice makes does not hold: layout problems go to 0, the crash reaches the
 // session by itself, the hidden outage is caught and then reported, the page
-// fits a phone, the picked element arrives, and the design grade climbs.
-import {HOUSE, LANE, ON_CALL_FIX, SPILL_FIX, addOnCall, appReady, applyEdits, beat, call, cards, clearCards, copyAmazing, designAudit, diagnose,
-  digestLines, drawerRect, elementLines, groups, guarded, hideButton, laneLog, lineOf, mapHeading, nextDigest, pickElement, prepare, reload, sendMessage,
-  showGroups, swallowDetect, tagline, waitFor, workDir} from '../kit.mjs';
+// fits a phone, the picked element arrives, the design grade climbs, and one tile
+// designed on the page becomes all four.
+import {liveLabel, panelLabel, textBox, HOUSE, LANE, ON_CALL_FIX, REBUILT, SPARK_FLOW, SPILL_FIX, addOnCall, appReady, applyEdits, applyRedesign, beat, call, cards, checkRedesign, clearCards, copyAmazing, designAudit, diagnose,
+  digestLines, drawerRect, elementLines, enlargeReading, groups, guarded, hideButton, holdFrequency, laneLog, lineOf, mapHeading, moveLabel, nextDigest, onlyTheCopy, openRedesign, pickElement, prepare, reload, sendMessage,
+  sendRedesign, showGroups, speak, swallowDetect, tagline, waitFor, workDir} from '../kit.mjs';
 import {demoDir, reset} from '../upstream.mjs';
 
 const WORK = workDir(demoDir);
@@ -35,7 +36,7 @@ export default guarded(async (d) => {
     await d.push('.top-right', {scale: 1.45, ms: 1500});
     await d.click('#open-incidents', {ms: 380, after: 250});
     await d.unfocus({ms: 600});
-    await d.label('#drawer', 'should slide in at the right edge', {tone: 'bad'});
+    await panelLabel(d, 'should slide in at the right edge', {tone: 'bad'});
     await v1;
     await d.clearLabels();
 
@@ -48,26 +49,31 @@ export default guarded(async (d) => {
     await v2;
 
     // ── Layout: every problem, with its cause ──
-    const v3 = d.say('i3', {wait: false});
+    const v3 = speak(d, 'i3');
+    await v3.at(1.1);
     await show({t: 'note', s: ''}, call('diagnose the layout'));
     const L0 = await diagnose(d);
     const G = groups(L0.findings);
     if (!G.some((g) => g.check === 'containing-block-trap')) throw new Error('the voice says agnt names why the panel is misplaced: ' + JSON.stringify(G));
     await showGroups(d, show, G.slice(0, 4));
     await d.score('Layout problems  {n}', L0.count, {tone: 'bad'});
-    await v3;
-    const v4 = d.say('i4', {wait: false});
+    await v3.done;
+    const v4 = speak(d, 'i4');
     applyEdits(WORK, [...beat('01-layout'), ...SPILL_FIX]);
     await fresh(call('Edit index.html, styles.css'), {t: 'add', s: 'the panel moved out of <main>'}, {t: 'add', s: 'overlay lets clicks through'}, {t: 'add', s: 'tiles shrink to their column'});
     await reload(d, appReady);
     const L1 = await diagnose(d);
     if (L1.count !== 0) throw new Error('the voice says zero: ' + JSON.stringify(L1.findings.slice(0, 3)));
-    await show(call('checked again'), {t: 'ok', s: `${L0.count} → 0 problems`});
+    await v4.at(1.3);
+    await show(call('checked again'));
+    await v4.at(2.1);
+    await show({t: 'ok', s: `${L0.count} → 0 problems`});
     await d.score('Layout problems  {n}', 0, {tone: 'good'});
+    await v4.at(3);
     await d.click('#open-incidents', {ms: 420, after: 600});
     const r = await drawerRect(d);
     if (Math.abs(r.right - r.vw) > 20 || r.top < 0) throw new Error('the panel should sit at the right edge: ' + JSON.stringify(r));
-    await v4;
+    await v4.done;
     await d.click('#close-drawer', {ms: 350, after: 150});
 
     // ── A crash that reports itself ──
@@ -90,25 +96,27 @@ export default guarded(async (d) => {
     await d.click(PIN, {ms: 400, after: 200});
     const head = await mapHeading(d);
     if (!/Harrow North · on call: no open incident/.test(head)) throw new Error('the same click should answer now: ' + head);
-    await d.label('.map-card .card-head', 'same click · it answers', {tone: 'good'});
+    await d.label(await textBox(d, '.map-card .card-head'), 'it answers', {tone: 'good', side: 'right'});
     await v6;
     await d.clearLabels();
     await clearCards(d);
 
     // ── Break the network on purpose ──
-    const v7 = d.say('i7', {wait: false});
+    const v7 = speak(d, 'i7');
     await d.frame(['#live', '.charts'], {pad: 30, ms: 700});
     await chaos('ADD-RULE', {chaos_rule: {id: 'fail-telemetry', type: 'http_error', enabled: true, url_pattern: '/api/telemetry',
       error_codes: [500], error_message: 'chaos: injected failure', probability: 1.0}});
+    await fresh(call('break the telemetry on purpose'));
+    await v7.at(2.5); // "Here, the telemetry feed goes down"
     await chaos('ENABLE');
-    await fresh(call('break the telemetry on purpose'), {t: 'err', s: '500 on every call'});
-    await d.sleep(900);
+    await show({t: 'err', s: '500 on every call'});
+    await v7.at(4.8); // "and the page still says live"
     if (!/LIVE/.test(await cf.textContent('#live'))) throw new Error('the voice says the page still says live');
-    await d.label('#live', 'still says LIVE', {tone: 'bad'});
+    await liveLabel(d, 'still says LIVE', {tone: 'bad'});
     const swal = await waitFor(async () => (await cards(d)).find((c) => /swallow/i.test(c.kind + ' ' + c.title)), 9000);
     if (!swal) throw new Error('agnt did not catch the hidden failure: ' + JSON.stringify(await cards(d)));
     await show({t: 'err', s: 'the page hid a failed request'});
-    await v7;
+    await v7.done;
     const v8 = d.say('i8', {wait: false});
     applyEdits(WORK, beat('02-resilience'));
     await d.clearLabels();
@@ -116,7 +124,7 @@ export default guarded(async (d) => {
     await cf.waitForFunction(() => /RECONNECTING/.test(document.querySelector('#live').textContent), undefined, {timeout: 8000});
     await show(call('Edit app.js'), {t: 'add', s: 'status check · retry with backoff'});
     await d.frame(['#live', '.charts'], {pad: 30, ms: 500}); // the badge has grown past the last framing
-    await d.label('#live', 'RECONNECTING · honest', {tone: 'good'});
+    await liveLabel(d, 'now it says so', {tone: 'good'});
     await v8;
     await chaos('CLEAR');
     await d.clearLabels();
@@ -148,7 +156,7 @@ export default guarded(async (d) => {
     const v11 = d.say('i11', {wait: false});
     await pickElement(d, '#t-load', '#t-load');
     const msg = await sendMessage(d, ASK);
-    await hideButton(d);
+    const showButton = await hideButton(d);
     await d.lane(LANE, {ms: 600});
     await fresh({t: 'user', s: `"${ASK}"`}, ...elementLines(msg).slice(0, 4).map((s) => ({t: 'out', s})));
     await v11;
@@ -162,6 +170,7 @@ export default guarded(async (d) => {
     await v12;
     const v13 = d.say('i13', {wait: false});
     copyAmazing(WORK);
+    applyEdits(WORK, SPARK_FLOW);
     addOnCall(WORK, {fixed: true});
     await reload(d, appReady);
     await d.sleep(800);
@@ -177,7 +186,41 @@ export default guarded(async (d) => {
     await d.unhud();
     await d.unpill();
     await d.lane(0, {ms: 600});
-    await d.sleep(400);
+
+    // ── Your side again: design one tile, get all four ──
+    await showButton();
+    const v13b = speak(d, 'i13b');
+    const release = await holdFrequency(d); // the tile's reading stands still while its copy is open
+    try {
+      await d.frame('.tiles', {pad: 30, ms: 800, wait: false});
+      await v13b.at(4.6);
+      await d.unfocus({ms: 500});
+      const tile = await openRedesign(d, WORK, REBUILT);
+      await enlargeReading(d, tile);
+      await v13b.done;
+      const v13c = speak(d, 'i13c');
+      await moveLabel(d, tile);
+      await onlyTheCopy(d, tile);
+      const sent = await sendRedesign(d, tile);
+      await d.lane(LANE, {ms: 500, fit: 'scale'});
+      await fresh({t: 'note', s: 'from your redesign'}, ...sent.lines.map((s) => ({t: 'out', s})));
+      await v13c.done;
+      applyRedesign(tile, sent);
+      await show(call('Edit styles.css'), ...REBUILT.lines({S: sent.size}).map((s) => ({t: 'add', s})));
+      await d.sleep(1000);
+      await release();
+      await reload(d, appReady);
+      await d.unhud();
+      await d.lane(0, {ms: 500});
+      const v13d = speak(d, 'i13d');
+      d.sfx('chime');
+      await d.push('.tiles', {scale: 1.04, ms: 3600});
+      await checkRedesign(d, tile, sent);
+      await v13d.done;
+    } finally { await release().catch(() => {}); }
+    await hideButton(d);
+    await d.unfocus({ms: 400});
+
     const v14 = d.say('i14', {wait: false});
     await d.wipe(d.prep.before, {labels: ['BEFORE · looked finished', 'AFTER · checked live'], ms: 1900, to: 0.5, assert: true});
     await d.sleep(1100);

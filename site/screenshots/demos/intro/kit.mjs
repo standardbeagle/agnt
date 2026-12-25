@@ -23,6 +23,12 @@ export const SPILL_FIX = [
   ['styles.css', 'grid-template-columns: repeat(4, minmax(190px, 1fr));', 'grid-template-columns: repeat(4, minmax(0, 1fr));'],
   ['styles.css', '.chart { width: 560px;', '.chart { width: 100%;'],
 ];
+// The same fix for the films that go on to redesign a tile of the plain
+// console: two tiles to a row, so a tile has the width for a larger reading.
+export const WRAP_FIX = [
+  ['styles.css', SPILL_FIX[0][1], 'grid-template-columns: repeat(2, minmax(0, 1fr));'],
+  SPILL_FIX[1],
+];
 
 // "Who is on call for this site?" Click a map pin and the map's heading
 // answers. It works for a site with an open incident and throws for one
@@ -51,6 +57,7 @@ export const workDir = (demoDir) => path.join(demoDir, 'out', '.work', 'app');
 // A fresh copy of the generated template ('00-meh'), or of the finished
 // console ('amazing').
 export function resetWorkCopy(demoDir, version = '00-meh') {
+  fs.rmSync(path.join(demoDir, '.agnt', 'designs'), {recursive: true, force: true}); // the last take's Redesign board
   const work = workDir(demoDir);
   fs.rmSync(work, {recursive: true, force: true});
   fs.mkdirSync(work, {recursive: true});
@@ -90,7 +97,7 @@ export const showGroups = async (d, show, gs, gap = 260) => {
     await d.sleep(gap);
   }
 };
-export const designAudit = (d) => execJSON(d, '__devtool.audit.auditDesign().then(function(r){return {score:r.score,grade:r.grade,n:(r.stats.errors||0)+(r.stats.warnings||0)}})');
+export const designAudit = (d) => execJSON(d, '__devtool.audit.auditDesign().then(function(r){return {score:r.score,grade:r.grade,problems:(r.stats.errors||0)+(r.stats.warnings||0)}})');
 export const drawerRect = (d) => d.cf().evaluate(() => {
   const r = document.querySelector('#drawer').getBoundingClientRect();
   return {left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right), width: Math.round(r.width), vw: innerWidth};
@@ -181,4 +188,283 @@ export async function tagline(d, id, target, from, to) {
   const vo = d.say(id, {wait: false, breathMs: 0}).then((r) => { d.mark('tagline'); return r; });
   await d.push(target, {scale: to, ms: 2400});
   await vo;
+}
+
+// ── Redesign: one tile, designed on the page ──
+// The shared scene of the sales films. The Frequency tile is opened in agnt's
+// Redesign, its reading is made much larger and its label goes under it, the
+// board is sent, and the source edit is built from the values in the message.
+// `console` is what differs between the two versions of the app.
+const TILE = '#t-freq';
+const TILES = ['#t-load', '#t-freq', '#t-renew', '#t-lat'];
+export const PLAIN = {reading: 'tile-val', size: 34, to: 64,
+  edits: ({S}) => [
+    ['styles.css', 'padding: 10px 16px; }\n.tile-label { color', 'padding: 10px 16px; display: flex; flex-direction: column; }\n.tile-label { order: 1; color'],
+    ['styles.css', '.tile-val { font-size: 34px;', `.tile-val { font-size: ${S}px;`],
+  ],
+  lines: ({S}) => [`.tile-val { font-size: ${S}px }`, '.tile-label { order: 1 }']};
+export const REBUILT = {reading: 'v', size: 46, to: 70, hugs: true,
+  edits: ({S}) => [
+    ['styles.css', 'overflow: hidden; min-height: 122px; }\n.tile-label { font', 'overflow: hidden; min-height: 122px; display: flex; flex-direction: column; }\n.tile-label { order: 1; font'],
+    ['styles.css', '.tile-val .v { font: 700 46px/.9', `.tile-val .v { font: 700 ${S}px/.9`],
+    ['styles.css', '.spark { margin:', '.spark { order: 2; margin:'],
+  ],
+  lines: ({S}) => [`.tile-val .v { font-size: ${S}px }`, '.tile-label { order: 1 }', '.spark { order: 2 }']};
+// The rebuilt tile pins its sparkline to its foot. In Redesign's copy a chart
+// is a plain block that cannot be moved, so a larger reading would run under
+// it. Part of the prepared rebuild: the sparkline follows the reading instead.
+export const SPARK_FLOW = [['styles.css', '.spark { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 44px;',
+  '.spark { margin: 4px -18px 0; width: calc(100% + 36px); height: 44px;']];
+
+// Start line `id` and carry on. `at(s)` waits until s seconds into the line,
+// so a move lands on its words; `done` is the end of the line.
+export const speak = (d, id, o = {}) => {
+  const t0 = d.now(), done = d.say(id, {wait: false, ...o});
+  done.catch(() => {});
+  return {done, at: (s) => d.sleep(Math.max(0, t0 + s * 1000 - d.now()))};
+};
+
+// The box of an element's words, without the empty rest of its line.
+export async function textBox(d, sel) {
+  const b = await d.box(sel), part = await d.cf().evaluate((q) => {
+    const e = document.querySelector(q), r = document.createRange();
+    r.selectNodeContents(e);
+    return r.getBoundingClientRect().width / e.getBoundingClientRect().width;
+  }, sel);
+  return {...b, width: b.width * Math.min(1, part)};
+}
+
+// A label may cover neither a reading nor a heading that the page shows.
+export async function clearTag(d) {
+  const tags = await d.page.evaluate(() => {
+    const k = window.__agntStage.rectScale();
+    return [...document.querySelectorAll('.agnt-tag')].map((t) => { const b = t.getBoundingClientRect(); return {text: t.textContent, x: b.x * k, y: b.y * k, r: b.right * k, b: b.bottom * k}; });
+  });
+  if (!tags.length) throw new Error('no label to check');
+  for (const l of await d.cf().locator('.tile-label, .tile-val, .card-head').all()) {
+    if (!(await l.isVisible())) continue;
+    const e = await d.box(l), hit = tags.find((t) => e.x < t.r && e.x + Math.min(e.width, 200) > t.x && e.y < t.b && e.y + e.height > t.y);
+    if (hit) throw new Error(`the label "${hit.text}" covers "${await l.textContent()}"`);
+  }
+}
+
+// Name the link state in the header's free space, left of it: a tag below it
+// would cover the tiles.
+export async function liveLabel(d, text, {tone}) {
+  const b = await d.box('#live');
+  await d.label('#live', '', {tone});
+  await d.label({x: b.x - 12, y: 42, width: b.width, height: 1}, text, {tone, side: 'left', outline: false});
+  await clearTag(d);
+}
+
+// Name something about the incidents panel in the panel's own empty lower
+// half: a tag at its edge would cover the readings behind it.
+export async function panelLabel(d, text, {tone, on = '#drawer'}) {
+  const b = await d.box('#drawer');
+  await d.label(on, '', {tone});
+  await d.label({x: b.x + 12, y: d.pane().height * 0.6, width: b.width - 24, height: 1}, text, {tone, side: 'bottom', outline: false});
+  await clearTag(d);
+}
+
+// Redesign refuses a component whose own text changes while it is open: the
+// text is part of how agnt knows it still has the right element. This tile's
+// reading changes every second, so the feed repeats the frequency on screen
+// until release(). Every other reading keeps moving.
+export async function holdFrequency(d) {
+  const url = '**/api/telemetry*';
+  const freq = await d.cf().evaluate(() => parseFloat(document.querySelector('#t-freq .tile-val').textContent));
+  if (!(freq > 49 && freq < 51)) throw new Error('no frequency to hold: ' + freq);
+  const repeat = async (route) => {
+    try {
+      const response = await route.fetch();
+      await route.fulfill({response, json: {...await response.json(), freq}});
+    } catch { await route.abort().catch(() => {}); } // the page went away
+  };
+  await d.page.route(url, repeat);
+  // A sample already on its way may still differ: wait for the held one.
+  const text = freq.toFixed(3);
+  await d.page.waitForResponse(/\/api\/telemetry/, {timeout: 8000});
+  await d.page.waitForResponse(/\/api\/telemetry/, {timeout: 8000});
+  await d.cf().waitForFunction((t) => document.querySelector('#t-freq .tile-val').textContent.startsWith(t), text, {timeout: 5000});
+  return () => d.page.unroute(url, repeat);
+}
+
+// Each tile as the browser shows it.
+const readTiles = (d, reading) => d.cf().evaluate(([ids, cls]) => ids.map((id) => {
+  const t = document.querySelector(id), box = (e) => { const r = e.getBoundingClientRect(); return {top: r.top, bottom: r.bottom, left: r.left, right: r.right}; };
+  const num = t.querySelector('.' + cls), label = t.querySelector('.tile-label'), spark = t.querySelector('.spark');
+  const words = document.createRange();
+  words.selectNodeContents(t.querySelector('.tile-val'));
+  return {id, text: num.textContent, size: getComputedStyle(num).fontSize, tile: box(t), value: box(words), line: box(num).bottom, label: box(label), spark: spark && box(spark),
+    spill: t.scrollWidth > t.clientWidth + 1 || t.scrollHeight > t.clientHeight + 1, styled: !!t.querySelector('[style]') || t.hasAttribute('style')};
+}), [TILES, reading]);
+const styles = (work) => ['index.html', 'styles.css', 'app.js'].map((f) => fs.readFileSync(path.join(work, f), 'utf8')).join('\0');
+
+const board = (d) => {
+  const cf = d.cf(), ui = cf.locator('[data-agnt-board]');
+  return {cf, ui, spot: cf.locator('#__devtool-board-spot'), props: ui.locator('.insp'),
+    doc: () => cf.evaluate(() => { const b = window.__devtool_board; return b && b.current() ? JSON.parse(JSON.stringify(b.current())) : null; })};
+};
+// The board's node for a class of the original, and where it is drawn.
+const nodeId = (doc, cls) => {
+  const id = Object.keys(doc.redesign.provenance).find((k) => doc.redesign.provenance[k].classes.includes(cls));
+  if (!id) throw new Error('the board has no copy of .' + cls);
+  return id;
+};
+const findNode = (n, id) => (n.id === id ? n : (n.children || []).map((c) => findNode(c, id)).find(Boolean));
+
+// Open agnt's panel by its button, pick the tile in Inspect, choose
+// Design > Redesign this element. Resolves once the copy is in the tile's place.
+export async function openRedesign(d, work, version) {
+  const cf = d.cf();
+  const start = {source: styles(work), tiles: await readTiles(d, version.reading), work, version};
+  if (start.tiles.some((t) => t.size !== version.size + 'px')) throw new Error('unexpected tiles to start from: ' + JSON.stringify(start.tiles));
+  await d.click(d.page.locator('[aria-label="Toggle agnt developer panel"]'), {frame: 'chrome', ms: 450, after: 350});
+  const inspect = d.page.locator('.__devtool-compose-bar .__devtool-inspect-btn');
+  await inspect.evaluate((e) => e.scrollIntoView({block: 'nearest'})); // a long thread leaves the panel's tools below its fold
+  await d.click(inspect, {frame: 'chrome', ms: 400, after: 150});
+  await panel(d, false);
+  const b = await d.boxOf(TILE);
+  await d.click({x: b.x + b.width - 14, y: b.y + 8, width: 1, height: 1}, {ms: 600, after: 250});
+  const sel = await cf.evaluate(() => window.__devtool_style_editor.getState().selector);
+  if (sel !== TILE) throw new Error('Inspect should have the frequency tile; it has ' + sel);
+  await d.click(cf.locator('#__devtool-style-design-menu-btn'), {ms: 450, after: 300});
+  await d.click(cf.locator('#__devtool-style-redesign-btn'), {ms: 350, after: 100});
+  const {spot, doc} = board(d);
+  await spot.locator('[data-b]').first().waitFor({timeout: 15000});
+  const placed = await cf.evaluate(() => window.__devtool_board.where().state);
+  if (placed !== 'placed') throw new Error('the copy is not in the tile’s place: ' + placed);
+  start.ids = {reading: nodeId(await doc(), version.reading), label: nodeId(await doc(), 'tile-label')};
+  d.beat('board');
+  return start;
+}
+
+const group = async (d, name) => {
+  const {props, cf} = board(d);
+  const sum = props.locator('summary', {hasText: new RegExp(`^${name}$`)}).last();
+  await sum.waitFor({timeout: 5000});
+  await sum.evaluate((e) => e.scrollIntoView({block: 'center'}));
+  const g = props.locator('details', {has: cf.locator(`xpath=./summary[normalize-space()="${name}"]`)}).last();
+  if (!(await g.evaluate((e) => e.open))) await d.click(sum, {ms: 350, after: 200});
+};
+// Drag one of the board's sliders with the visible cursor; the value it lands on.
+const slide = async (d, prop, to, ms) => {
+  const {props} = board(d);
+  const s = props.locator(`input[aria-label="Adjust ${prop}"]`), z = d.uiZoom * d.cam.s;
+  await s.evaluate((e) => e.scrollIntoView({block: 'center'}));
+  await d.sleep(100);
+  const b = await d.boxOf(s), v = await s.evaluate((e) => ({now: +e.value, min: +e.min, max: +e.max}));
+  if (to > v.max) throw new Error(`${prop}: the slider ends at ${v.max}`);
+  const thumb = 16 * z, x = (q) => b.x + thumb / 2 + (b.width - thumb) * (q - v.min) / (v.max - v.min), y = b.y + b.height / 2;
+  await d.moveTo(x(v.now), y, {ms: 400});
+  await d.page.mouse.down();
+  for (let i = 1; i <= 8; i++) await d.moveTo(x(v.now + (to - v.now) * i / 8), y, {ms: ms / 8});
+  await d.page.mouse.up();
+  await d.sleep(200);
+  return Number(await props.locator(`input[aria-label="${prop}"]`).inputValue());
+};
+
+// The reading, much larger. A press on words selects the words, so the plain
+// reading is picked beside them, and the rebuilt one, which hugs them, by its
+// row in Layers.
+export async function enlargeReading(d, start) {
+  const {spot, props} = board(d), {ids, version} = start;
+  const b = await d.boxOf(spot.locator(`[data-b="${ids.reading}"]`));
+  await d.click({x: b.x + b.width * 0.6, y: b.y + b.height / 2, width: 1, height: 1}, {ms: 450, after: 200});
+  if (version.hugs) {
+    const row = props.locator('.tree > div', {hasText: /^span · \d/});
+    await row.evaluate((e) => e.scrollIntoView({block: 'center'}));
+    await d.click(row, {ms: 350, after: 200});
+  }
+  await selected(d, ids.reading);
+  // The tile and its Properties, side by side, fill the picture.
+  const p = await d.boxOf(props), t = await d.boxOf(spot), left = Math.max(0, Math.min(p.x, t.x) - 24);
+  const wide = Math.max(p.x + p.width, t.x + t.width) + 24 - left, z = 1920 / wide;
+  await d.focus({x: left, y: 0, width: wide, height: 980 / z}, {scale: z, ms: 500});
+  await group(d, 'Typography');
+  start.S = await slide(d, 'font-size', version.to, 1100);
+}
+const selected = async (d, id) => {
+  const got = await board(d).spot.locator('.sel').first().getAttribute('data-b');
+  if (got !== id) throw new Error(`${id} should be selected on the board; ${got} is`);
+};
+// The label, moved under it with the board's own key for that.
+export async function moveLabel(d, start) {
+  const {spot, ui, doc} = board(d), {ids, version} = start, z = d.uiZoom * d.cam.s;
+  const label = spot.locator(`[data-b="${ids.label}"]`), b = await d.boxOf(label);
+  await d.click({x: b.x + 84 * z, y: b.y + b.height / 2, width: 1, height: 1}, {ms: 450, after: 150});
+  await selected(d, ids.label);
+  for (let i = 0; i < (version.hugs ? 1 : 2); i++) {
+    await d.page.keyboard.press('Alt+ArrowDown');
+    d.sfx('pop');
+    await d.sleep(260);
+  }
+  const root = (await doc()).root, kids = root.children.map((c) => c.id), at = kids.indexOf(ids.label);
+  const over = kids.findIndex((k) => findNode(findNode(root, k), ids.reading));
+  if (at < 0 || over < 0 || at <= over) throw new Error('the label should come after the reading: ' + JSON.stringify(kids));
+  await d.sleep(250);
+  await d.click(ui.locator('button[aria-label="Close Properties"]'), {ms: 350, after: 50, sfx: false});
+  await d.unfocus({ms: 500});
+}
+// Nothing has changed yet: not the source, not the other three tiles.
+export async function onlyTheCopy(d, start) {
+  if (styles(start.work) !== start.source) throw new Error('the source changed before anything was sent');
+  const now = await readTiles(d, start.version.reading);
+  if (now.some((t) => t.id !== TILE && t.size !== start.version.size + 'px')) throw new Error('another tile changed: ' + JSON.stringify(now));
+}
+
+// Send to AI, the Before and After review, and Send again. Resolves to the
+// message as the AI receives it.
+export async function sendRedesign(d, start, {read = 1200} = {}) {
+  const {cf, ui, doc} = board(d), {S, version, ids} = start;
+  await onlyTheCopy(d, start);
+  const design = await doc(), reading = findNode(design.root, ids.reading);
+  if (reading.style.fontSize !== `${S}px`) throw new Error(`the board says ${reading.style.fontSize}, the slider ${S}`);
+  await d.click(cf.locator('button:visible', {hasText: 'Send to AI'}).first(), {ms: 450, after: 100});
+  const review = ui.locator('.review');
+  await review.locator('.drawing').nth(1).waitFor({timeout: 15000});
+  d.beat('review');
+  const text = await review.innerText();
+  for (const part of [`3 changed elements`, `${version.size}px → ${S}px`, 'Moved from 1st to ']) {
+    if (!text.includes(part)) throw new Error(`the review does not list "${part}": ` + text);
+  }
+  await d.sleep(read);
+  await d.click(review.locator('footer button', {hasText: 'Send to AI'}), {ms: 400, after: 100});
+  d.sfx('whoosh');
+  const msg = await waitFor(async () => (await proxylog(d, {types: ['panel_message'], limit: 5}))
+    .map((e) => (e.panel_message && e.panel_message.message) || '').find((m) => m.startsWith('Redesign ')), 10000, 100);
+  if (!msg) throw new Error('the redesign never reached the proxy log');
+  console.log('  redesign message:\n' + msg);
+  const line = (cls) => msg.split('\n').find((l) => l.startsWith('- s') && l.includes(`classes ["${cls}"]`)) || '';
+  const size = /font-size "(\d+)px" → "(\d+)px"/.exec(line(version.reading));
+  if (!size || +size[1] !== version.size || +size[2] !== S) throw new Error('the message lacks the reading’s old and new size: ' + line(version.reading));
+  const moved = /moved s1\[0\] → s1\[\d\]/.exec(line('tile-label'));
+  if (!moved) throw new Error('the message does not say the label moved: ' + line('tile-label'));
+  await panel(d, false);
+  await d.hideCursor();
+  return {msg, size: +size[2],
+    lines: [`.${version.reading === 'v' ? 'tile-val .v' : version.reading}  ${size[0].replace(/"/g, '')}`, '.tile-label  moved under the reading']};
+}
+// The stand-in for Claude's edit: prepared, but its values are the message's.
+export const applyRedesign = (start, sent) => applyEdits(start.work, start.version.edits({S: sent.size}));
+// All four tiles, from the source alone, on the full-width page.
+export async function checkRedesign(d, start, sent) {
+  const {version} = start;
+  const left = await d.cf().evaluate(() => !!document.querySelector('#__devtool-board-spot, [data-agnt-board], [data-agnt-board-replace], #__devtool_overrides'));
+  if (left) throw new Error('the reloaded page still carries the board');
+  const now = await readTiles(d, version.reading);
+  for (const t of now) {
+    const ok = t.size === `${sent.size}px` && t.label.top >= t.line - 1 && !t.spill && !t.styled && t.value.right <= t.tile.right - 8 && t.label.bottom <= t.tile.bottom - 4 &&
+      (!t.spark || t.label.bottom <= t.spark.top + 2);
+    if (!ok) throw new Error('a tile does not match the design: ' + JSON.stringify(t));
+  }
+  if (sent.size < version.size * 1.4) throw new Error('that is not much larger: ' + sent.size);
+  const moved = await d.cf().waitForFunction(([ids, cls, was]) => {
+    window.__seen = window.__seen || new Set();
+    ids.forEach((id, i) => { if (document.querySelector(`${id} .${cls}`).textContent !== was[i]) window.__seen.add(id); });
+    return window.__seen.size === ids.length;
+  }, [TILES, version.reading, now.map((t) => t.text)], {timeout: 12000}).catch(() => null);
+  if (!moved) throw new Error('the readings stopped updating');
+  if ((await diagnose(d)).count !== 0) throw new Error('the redesign broke the layout: ' + JSON.stringify((await diagnose(d)).findings));
+  console.log('  redesign verified', JSON.stringify(now.map((t) => [t.id, t.size])));
 }

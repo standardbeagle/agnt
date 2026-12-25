@@ -113,11 +113,22 @@
       },
       {
         "id": "c9",
-        "text": "And that's one check. agnt also reads your build output, sends errors to your AI as they happen, breaks your network on request, and lets you point at the page and say, this. Fix this."
+        "text": "And that's just one check. agnt also reads your build output, sends errors to your AI as they happen, and can break your network on request, so you see what your page does when things go wrong."
+      },
+      {
+        "id": "c9b",
+        "text": "And it isn't only for finding problems. When you want something to look different, you can pick one of these tiles, choose Redesign, and change it right there on the page."
+      },
+      {
+        "id": "c9c",
+        "text": "Send it over, Claude updates the source, <#0.2#> and all four tiles match the one you designed.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "c10",
-        "text": "So keep Playwright for your test suite, and computer use for native apps. They're great at that. For the app you're building right now, <#0.2#> you want more than dev tools."
+        "text": "So keep Playwright for your test suite, and keep computer use for your native apps. They're great at that. But for the app you're building right now, <#0.2#> you want more than dev tools."
       },
       {
         "id": "c11a",
