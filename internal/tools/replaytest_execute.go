@@ -63,7 +63,7 @@ func (h *replaytestHandler) handleReplay(ctx context.Context, in ReplaytestInput
 		return fail[ReplaytestOutput]("provide a scenario name to replay")
 	}
 	store := replaytest.NewStore(in.Directory)
-	sc, err := store.LoadScenario(in.Name)
+	sc, loaded, err := store.LoadScenarioContent(in.Name)
 	if err != nil {
 		// No run happened: an older report must not read as this one's.
 		msg := "failed to load scenario: " + err.Error()
@@ -148,10 +148,13 @@ func (h *replaytestHandler) handleReplay(ctx context.Context, in ReplaytestInput
 	}
 	// The baseline run filled in DOM skeletons the scenario did not have yet;
 	// persist them so later replays compare against this run.
-	if agg.BaselineCaptured > 0 {
-		if err := store.SaveScenario(sc); err != nil {
-			return fail[ReplaytestOutput]("failed to save captured DOM baseline: " + err.Error())
-		}
+	saved, err := h.finishWorkedOn(store, sc, loaded, agg.BaselineCaptured > 0)
+	otherBaselines := agg.BaselineCaptured > 0 && !saved
+	if !saved {
+		agg.BaselineCaptured = 0
+	}
+	if err != nil {
+		return failRun(err.Error())
 	}
 
 	data, err := agg.JSON()
@@ -176,6 +179,9 @@ func (h *replaytestHandler) handleReplay(ctx context.Context, in ReplaytestInput
 	}
 	if agg.BaselineCaptured > 0 {
 		msg += fmt.Sprintf(" — captured the DOM baseline for %d step(s); later replays compare against it", agg.BaselineCaptured)
+	}
+	if otherBaselines {
+		msg += otherBaselinesNote
 	}
 	if n := len(agg.UnusedRecordings); n > 0 && agg.Passed() {
 		msg += fmt.Sprintf(" — but %d of %d recording(s) were never requested (unused_recordings in the report): this run did not test everything that was recorded", n, len(sc.Recordings))
@@ -213,7 +219,7 @@ func (h *replaytestHandler) handleCompare(ctx context.Context, in ReplaytestInpu
 		}
 	}
 	store := replaytest.NewStore(in.Directory)
-	sc, err := store.LoadScenario(in.Name)
+	sc, loaded, err := store.LoadScenarioContent(in.Name)
 	if err != nil {
 		return fail[ReplaytestOutput]("failed to load scenario: " + err.Error())
 	}
@@ -227,10 +233,13 @@ func (h *replaytestHandler) handleCompare(ctx context.Context, in ReplaytestInpu
 	if err != nil {
 		return fail[ReplaytestOutput]("compare failed: " + auth.Redact(err.Error()))
 	}
-	if cmp.BaselineCaptured > 0 {
-		if err := store.SaveScenario(sc); err != nil {
-			return fail[ReplaytestOutput]("failed to save captured DOM baseline: " + err.Error())
-		}
+	saved, err := h.finishWorkedOn(store, sc, loaded, cmp.BaselineCaptured > 0)
+	if err != nil {
+		return fail[ReplaytestOutput](err.Error())
+	}
+	otherBaselines := cmp.BaselineCaptured > 0 && !saved
+	if !saved {
+		cmp.BaselineCaptured = 0
 	}
 	data, err := json.MarshalIndent(cmp, "", "  ")
 	if err != nil {
@@ -240,6 +249,9 @@ func (h *replaytestHandler) handleCompare(ctx context.Context, in ReplaytestInpu
 		return fail[ReplaytestOutput]("failed to save comparison: " + err.Error())
 	}
 	msg := compareSummary(cmp)
+	if otherBaselines {
+		msg += otherBaselinesNote
+	}
 	if noSandbox {
 		msg += noSandboxNote(in)
 	}

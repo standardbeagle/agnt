@@ -32,6 +32,10 @@
 - **`flow stop` keeps the last call.** A call answered just before the stop could
   be missing from the recording without a word. Stop now waits up to a second for
   requests that have not ended, and the report says how many never did.
+- **A long replay no longer overwrites a newer recording.** `replaytest replay`,
+  `compare` and `refine` saved the scenario as they had loaded it, minutes later,
+  over a recording, edit or undo made meanwhile. They now save nothing then, fail
+  and say so, also when they had nothing to save.
 - **A scheduled message is never typed twice.** When the daemon ended, or the
   answer was lost, while a message was being delivered, it was sent again, so an
   agent could get the same instruction twice. Such a message is now kept as

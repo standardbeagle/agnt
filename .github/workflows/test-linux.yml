@@ -53,8 +53,8 @@ jobs:
       # modelled interleaving through the real code (models/races/).
       - name: Race interleavings (statewalk build)
         run: |
-          go vet -tags statewalk ./internal/seams/... ./internal/daemon
-          go test -tags statewalk -count=1 -run '^TestRace' ./internal/daemon
+          go vet -tags statewalk ./internal/seams/... ./internal/daemon ./internal/tools
+          go test -tags statewalk -count=1 -run '^TestRace' ./internal/daemon ./internal/tools
 
   test-js:
     name: Injected-script DOM tests (vitest + jsdom)

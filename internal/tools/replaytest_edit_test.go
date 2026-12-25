@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -97,16 +98,49 @@ func TestReplaytestEditPreservesUnreadableTarget(t *testing.T) {
 func TestReplaytestUndoKeepsRestorePointOnWriteFailure(t *testing.T) {
 	dir := t.TempDir()
 	store := replaytest.NewStore(dir)
-	require.NoError(t, store.SaveScenario(&replaytest.Scenario{Name: "s"}))
-	// Load by filename, save by embedded name: block only the restore rename.
-	root := filepath.Join(dir, ".agnt", "replaytests")
-	require.NoError(t, os.WriteFile(filepath.Join(root, "s.prev.json"), []byte(`{"name":"old"}`), 0600))
-	require.NoError(t, os.Mkdir(filepath.Join(root, "old.json"), 0700))
-	res, _, _ := new(replaytestHandler).handleUndo(ReplaytestInput{Name: "s", Directory: dir})
+	require.NoError(t, store.SaveScenario(&replaytest.Scenario{Name: "s", BaseURL: "http://old.test"}))
+	require.NoError(t, store.SaveKeepingPrevious(&replaytest.Scenario{Name: "s", BaseURL: "http://new.test"}))
+	// Only the restore fails; writing the previous version would work.
+	h := newReplaytestHandler(nil, nil)
+	h.restoreVersion = func(*replaytest.Store, *replaytest.Scenario) error { return errors.New("disk full") }
+	res, _, _ := h.handleUndo(ReplaytestInput{Name: "s", Directory: dir})
 	require.True(t, res.IsError)
+	require.Contains(t, resultText(res), "disk full")
 	prev, err := store.LoadPrevious("s")
 	require.NoError(t, err)
-	assert.Equal(t, "old", prev.Name)
+	assert.Equal(t, "http://old.test", prev.BaseURL)
+	cur, err := store.LoadScenario("s")
+	require.NoError(t, err)
+	assert.Equal(t, "http://new.test", cur.BaseURL)
+}
+
+// Undo of a scenario copied by hand writes the copy, not the original whose
+// name the kept version still carries.
+func TestReplaytestUndoOfACopyLeavesTheOriginal(t *testing.T) {
+	dir := t.TempDir()
+	store := replaytest.NewStore(dir)
+	root := filepath.Join(dir, ".agnt", "replaytests")
+	require.NoError(t, store.SaveScenario(cartVersion("http://old.test")))
+	old, err := os.ReadFile(filepath.Join(root, "cart.json"))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(root, "copy.json"), old, 0o600))
+	require.NoError(t, store.SaveScenario(cartVersion("http://new.test")))
+	h := newReplaytestHandler(grantingManager(t), nil)
+	for _, in := range []ReplaytestInput{
+		{Action: "edit", Operations: []replaytest.EditOp{{Op: "set_dom_similarity", Value: 0.5}}},
+		{Action: "undo"},
+	} {
+		in.Name, in.Directory = "copy", dir
+		res, _, err := h.handle(context.Background(), in)
+		require.NoError(t, err)
+		require.False(t, res.IsError, resultText(res))
+	}
+	cart, err := store.LoadScenario("cart")
+	require.NoError(t, err)
+	assert.Equal(t, "http://new.test", cart.BaseURL)
+	undone, err := store.LoadScenario("copy")
+	require.NoError(t, err)
+	assert.Zero(t, undone.DOMSimilarity)
 }
 
 func TestReplaytestEditReportsKeptBaselines(t *testing.T) {
