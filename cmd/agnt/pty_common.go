@@ -1006,7 +1006,9 @@ func runHelpRequested(args []string) bool {
 
 func parseRunCommandArgs(args []string) ([]string, error) {
 	commandArgs := make([]string, 0, len(args))
+	runOwnArgs = nil
 	for i := 0; i < len(args); i++ {
+		first := i
 		switch args[i] {
 		case "--":
 			// End of agnt's own flags: everything after the first `--` belongs
@@ -1060,7 +1062,9 @@ func parseRunCommandArgs(args []string) ([]string, error) {
 			i++
 		default:
 			commandArgs = append(commandArgs, args[i])
+			continue
 		}
+		runOwnArgs = append(runOwnArgs, args[first:i+1]...)
 	}
 	return commandArgs, nil
 }
@@ -1261,6 +1265,14 @@ type agentLaunch struct {
 	// Env are KEY=value entries agnt adds to the child's environment (the
 	// opencode session MCP server).
 	Env []string
+	// Cleanup deletes what the launch left on disk; nil when there is nothing.
+	Cleanup func()
+}
+
+func (l agentLaunch) cleanup() {
+	if l.Cleanup != nil {
+		l.Cleanup()
+	}
 }
 
 // CommandLine renders the launch for display, e.g. `kimi --agent-file /tmp/x`.
@@ -1341,7 +1353,7 @@ func phaseCmdArgsAndPrompt(adapter agentadapter.Adapter, command string, cmdArgs
 			notifyUser(overlay.LevelInfo, "%s", msg)
 		}
 	}
-	built := adapter.BuildArgs(cmdArgs, prompt)
+	built, removePrompt := promptThroughFile(adapter, command, prompt, adapter.BuildArgs(cmdArgs, prompt))
 	injected := injectedArgs(cmdArgs, built)
 	var mcp sessionMCP
 	if !setupPhase {
@@ -1361,6 +1373,7 @@ func phaseCmdArgsAndPrompt(adapter agentadapter.Adapter, command string, cmdArgs
 		Injected: injected,
 		Adapter:  adapter.Name(),
 		Env:      mcp.Env,
+		Cleanup:  removePrompt,
 	}, prompt, injectInitialPrompt
 }
 
@@ -1594,6 +1607,10 @@ type ptyHandle struct {
 	// SessionJobHandle is the Windows Job Object handle as a uint64
 	// (zero on Unix). See daemonSessionConfig.SessionJobHandle.
 	SessionJobHandle uint64
+
+	// Resume relays the child's resume reports; nil where agnt has no terminal
+	// to report to, and on Windows.
+	Resume *resumeRelay
 
 	// Resize is invoked by the resize watcher (SIGWINCH on Unix,
 	// polling on Windows) when the host terminal changes size. childRows
@@ -1951,7 +1968,14 @@ func runOverlayPipeline(
 		if rt.netOverlay != nil {
 			rt.netOverlay.SetInputProbe(activityMonitor.CursorRowsContain)
 		}
-		_, _ = io.Copy(io.MultiWriter(newActivityPulse(outputPulse), activityMonitor), handle.Backend)
+		// Past the gate: it holds output back while a menu is open, and drops it
+		// when the menu closes.
+		emit := func(b []byte) { _, _ = os.Stdout.Write(b) }
+		if gate := rt.outputGate; gate != nil {
+			emit = func(b []byte) { _, _ = gate.WriteDirect(b) }
+		}
+		childOutput := handle.Resume.wrap(io.MultiWriter(newActivityPulse(outputPulse), activityMonitor), emit, rt.done)
+		_, _ = io.Copy(childOutput, handle.Backend)
 		close(rt.done)
 	}()
 

@@ -103,7 +103,8 @@ func initDebug() {
 
 func main() {
 	// Before anything can start a program: none of agnt's children may have it.
-	progresume.TakeToken()
+	// `agnt run` alone uses it (run_resume.go).
+	terminalResumeToken = progresume.TakeToken()
 	if err := rootCmd.Execute(); err != nil {
 		os.Exit(1)
 	}

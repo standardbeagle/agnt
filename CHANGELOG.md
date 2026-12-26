@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+- **An agent started with `agnt run` can be resumed after its terminal
+  restarts, and comes back inside agnt.** In a terminal that supports resume
+  messages (OSC 7577), such as BeagleTerm, agnt reports `agnt run ...` with the
+  agent's own resume command. Claude Code reports through BeagleTerm's plugin.
+  Not on Windows. See `docs/beagleterm.md`.
+
 ### Fixed
 - **A dev server gets the whole `graceful-timeout` to save.** Several stops
   (restart, changed config, session end, the daemon's end) carried a limit of
