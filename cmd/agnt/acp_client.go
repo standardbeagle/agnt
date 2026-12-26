@@ -11,8 +11,11 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	acp "github.com/coder/acp-go-sdk"
+
+	"github.com/standardbeagle/agnt/internal/config"
 )
 
 // acpClient implements acp.Client. It renders streamed session updates to
@@ -42,6 +45,8 @@ type acpClient struct {
 	termMu    sync.Mutex
 	terminals map[string]*acpTerminal
 	termSeq   int
+	released  map[*acpTerminal]struct{} // released, their commands still stopping
+	stopGrace time.Duration             // between SIGTERM and SIGKILL
 }
 
 var _ acp.Client = (*acpClient)(nil)
@@ -52,6 +57,8 @@ func newACPClient(autoApprove bool) *acpClient {
 		out:         os.Stdout,
 		err:         os.Stderr,
 		terminals:   make(map[string]*acpTerminal),
+		released:    make(map[*acpTerminal]struct{}),
+		stopGrace:   config.DefaultGracefulTimeout,
 	}
 	return c
 }

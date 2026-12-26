@@ -14,11 +14,13 @@ import (
 	"golang.org/x/term"
 
 	"github.com/standardbeagle/agnt/internal/debug"
+	"github.com/standardbeagle/agnt/internal/platform"
 )
 
 // reapSessionPGID terminates the setup child's process group before the coding
 // phase spawns, so backgrounded jobs (npm run dev &, etc.) can't hold ports the
-// coding child needs. SIGTERM, a brief grace window, then SIGKILL to survivors.
+// coding child needs. SIGTERM, up to the configured grace, then SIGKILL to
+// survivors; it returns as soon as the group is empty.
 // A non-positive pgid is a no-op (the child had no usable group). The setup
 // child has its own session/pgid via creack/pty's Setsid, so the negative-PID
 // signal never reaches agnt itself.
@@ -26,9 +28,35 @@ func reapSessionPGID(pgid int) {
 	if pgid <= 1 {
 		return
 	}
-	_ = syscall.Kill(-pgid, syscall.SIGTERM)
-	time.Sleep(300 * time.Millisecond)
-	_ = syscall.Kill(-pgid, syscall.SIGKILL)
+	if err := platform.KillSessionPGID(pgid, 0, configuredStopGrace(), false); err != nil {
+		debug.Warn("run", "stopping the session group %d: %v", pgid, err)
+	}
+}
+
+// stopUnownedChild stops a PTY child that nothing will run: its whole group, or
+// the child alone when it has no known group. It returns once the child is
+// reaped.
+func stopUnownedChild(c *exec.Cmd, pgid int) {
+	if c.Process == nil {
+		return
+	}
+	// Reaped meanwhile: an unreaped child still counts as a member of its group.
+	reaped := make(chan struct{})
+	go func() {
+		defer close(reaped)
+		_ = c.Wait()
+	}()
+	if pgid > 1 {
+		reapSessionPGID(pgid)
+	} else {
+		_ = c.Process.Signal(syscall.SIGTERM)
+		select {
+		case <-reaped:
+		case <-time.After(configuredStopGrace()):
+			_ = c.Process.Kill()
+		}
+	}
+	<-reaped
 }
 
 // childExitGrace is how long each step of awaitChildExit's escalation waits

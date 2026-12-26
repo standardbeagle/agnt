@@ -3,11 +3,16 @@
 package main
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
 	acp "github.com/coder/acp-go-sdk"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 func TestAcpTerminalWriteTruncation(t *testing.T) {
@@ -90,3 +95,54 @@ func TestGetTerminalUnknown(t *testing.T) {
 // Sanity: the client satisfies the ACP Client interface (compile-time guard
 // also exists in acp_client.go).
 var _ acp.Client = (*acpClient)(nil)
+
+// savingCommand saves on SIGTERM, a moment after it was asked.
+const savingCommand = `trap 'sleep 0.3; echo done > "$0"; exit 0' TERM; echo ready; while :; do sleep 0.05; done`
+
+func startSavingTerminal(t *testing.T, c *acpClient) (id, saved string) {
+	t.Helper()
+	saved = filepath.Join(t.TempDir(), "saved")
+	dir := t.TempDir()
+	resp, err := c.CreateTerminal(context.Background(), acp.CreateTerminalRequest{
+		Command: "sh", Args: []string{"-c", savingCommand, saved}, Cwd: &dir,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait.Until(t, "the command to be ready", func() bool {
+		out, err := c.TerminalOutput(context.Background(), acp.TerminalOutputRequest{TerminalId: resp.TerminalId})
+		return err == nil && strings.Contains(out.Output, "ready")
+	})
+	return resp.TerminalId, saved
+}
+
+func TestAcpTerminalKillLetsTheCommandSave(t *testing.T) {
+	c := newACPClient(true)
+	t.Cleanup(c.releaseAllTerminals)
+	id, saved := startSavingTerminal(t, c)
+	if _, err := c.KillTerminal(context.Background(), acp.KillTerminalRequest{TerminalId: id}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.WaitForTerminalExit(context.Background(), acp.WaitForTerminalExitRequest{TerminalId: id}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(saved); err != nil {
+		t.Fatalf("the command was killed before it could save: %v", err)
+	}
+}
+
+// The session's end waits for commands of terminals the agent released before.
+func TestAcpSessionEndWaitsForReleasedTerminals(t *testing.T) {
+	c := newACPClient(true)
+	releasedID, released := startSavingTerminal(t, c)
+	_, live := startSavingTerminal(t, c)
+	if _, err := c.ReleaseTerminal(context.Background(), acp.ReleaseTerminalRequest{TerminalId: releasedID}); err != nil {
+		t.Fatal(err)
+	}
+	c.releaseAllTerminals()
+	for _, saved := range []string{released, live} {
+		if _, err := os.Stat(saved); err != nil {
+			t.Fatalf("a command was still running or was killed: %v", err)
+		}
+	}
+}
