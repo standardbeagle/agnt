@@ -56,7 +56,7 @@ A program can tell its terminal what it is doing (OSC 7501) and which command br
 
 For resume messages agnt is a terminal of its own:
 
-- The terminal hands agnt a secret in `OSC7577_TOKEN`. agnt takes it out of its environment at once, so no program it starts has it. The agent gets a different one, made for this session. Reports not signed with that are dropped.
+- The terminal hands agnt a secret in `OSC7577_TOKEN`. agnt takes it out of its environment at once, so no program it starts inherits it. The agent gets a different one, made for this session. Reports not signed with that are dropped.
 - The arguments agnt adds to the agent's command (its prompt, a session MCP server) are left out of the report, because the next `agnt run` adds them again. Claude Code gets the prompt through `--append-system-prompt-file` when the terminal supports resuming: a report is made from Claude's command line and cannot hold a text of that length.
 - agnt withdraws the command when the agent does, when the agent ends by itself and when you quit. After a SIGTERM, a SIGHUP or a lost terminal it stays, since that is when you want it.
 - A command that does not fit in a report (8192 bytes, 64 arguments) is not offered.
