@@ -390,7 +390,11 @@ func (d *Daemon) Stop(ctx context.Context) error {
 
 	// Stop Hub (handles listener, clients, connections, and ProcessManager)
 	d.daemonStartupLog("info", "hub_stopping", "stopping daemon hub")
-	if err := d.hub.Stop(ctx); err != nil {
+	// Not on ctx: a crawl's reset above may have used it up, and the process
+	// manager kills at once when little of its time is left.
+	hubCtx, cancelHub := d.stopContext(ctx)
+	defer cancelHub()
+	if err := d.hub.Stop(hubCtx); err != nil {
 		debug.Log("daemon", "error stopping hub: %v", err)
 		d.daemonStartupLog("warning", "hub_stop_failed", fmt.Sprintf("error stopping hub: %v", err))
 	} else {
@@ -560,12 +564,13 @@ func (d *Daemon) SetOnShutdown(fn func()) {
 }
 
 func (d *Daemon) StopAllResources(ctx context.Context) {
-	// Use a reasonable timeout for cleanup
-	cleanupCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-
 	// Nothing may start a process back up behind the stop.
-	d.quiesceLaunchers(cleanupCtx, "")
+	quiesceCtx, cancelQuiesce := d.stopContext(ctx)
+	defer cancelQuiesce()
+	d.quiesceLaunchers(quiesceCtx, "")
+	// From here, so that the wait above costs the programs none of their grace.
+	cleanupCtx, cancel := d.stopContext(ctx)
+	defer cancel()
 	defer d.markStoppedScripts(d.scriptRegistry.ListAll())
 
 	var wg sync.WaitGroup
@@ -722,12 +727,14 @@ func (d *Daemon) stopProjectAutomationSessions(ctx context.Context, projectPath 
 // Per-proxy overlay bindings are released when their own proxy is stopped; the
 // other projects' proxies keep theirs.
 func (d *Daemon) StopProjectResources(ctx context.Context, projectPath string) {
-	cleanupCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-
 	// Nothing may start a process back up behind the stop. Pending launches
 	// are keyed by the normalized path PROC RUN used.
-	d.quiesceLaunchers(cleanupCtx, normalizePath(projectPath))
+	quiesceCtx, cancelQuiesce := d.stopContext(ctx)
+	defer cancelQuiesce()
+	d.quiesceLaunchers(quiesceCtx, normalizePath(projectPath))
+	// From here, so that the wait above costs the programs none of their grace.
+	cleanupCtx, cancel := d.stopContext(ctx)
+	defer cancel()
 	defer d.markStoppedScripts(d.scriptRegistry.List(projectPath))
 
 	var wg sync.WaitGroup

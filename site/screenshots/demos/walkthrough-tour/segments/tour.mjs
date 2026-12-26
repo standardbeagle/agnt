@@ -31,7 +31,7 @@ export async function setup(d) {
 export default async function run(d) {
   // Context first, on a slow drift.
   const vo0 = d.say('n0', {wait: false});
-  await d.push('.menu', {scale: 1.12, ms: 2800});
+  await d.push('.menu', {scale: 1.12, ms: 10500});
   await vo0;
 
   // agnt, in plain words.
@@ -44,10 +44,11 @@ export default async function run(d) {
   d.beat('tour');
   const vo2 = d.say('n2', {wait: false});
   await d.lane(LANE, {ms: 600});
-  await show(d, {t: 'note', s: 'Built order ahead. Let me show you.'},
-    {t: 'call', s: 'walkthrough start · "Order ahead" · 5 steps'},
-    {t: 'out', s: 'timer · click · wait for /checkout · timer · timer'});
+  await show(d, {t: 'note', s: 'Built order ahead. Let me show you.'});
   await d.sleep(1300);
+  await show(d, {t: 'call', s: 'walkthrough start · "Order ahead" · 5 steps'},
+    {t: 'out', s: 'timer · click · wait for /checkout · timer · timer'});
+  await d.sleep(1700);
   await d.lane(0, {ms: 600});
   await d.walkthrough(STEPS_LIVE, {id: 'order-ahead', title: 'Order ahead'});
   await vo2;
@@ -56,7 +57,7 @@ export default async function run(d) {
   await d.walkthroughStep(2);
   d.beat('gesture');
   const vo3 = d.say('n3', {wait: false});
-  await d.sleep(2600);
+  await d.sleep(6000); // the click comes as the voice asks for it
   await d.click('.add-flat');
   await d.walkthroughStep(3);
   if ((await count(d)) !== '1') throw new Error('Add did not reach the cart: ' + await count(d));
@@ -65,7 +66,7 @@ export default async function run(d) {
   // Step 3: waits on the app (the URL reaching /checkout).
   d.beat('wait');
   const vo4 = d.say('n4', {wait: false});
-  await d.sleep(1900);
+  await d.sleep(4300);
   const st3 = await status(d);
   if (!st3 || st3.stepIndex !== 2) throw new Error('step 3 moved on before checkout: ' + JSON.stringify(st3));
   await d.click('.cart');
@@ -96,7 +97,6 @@ export default async function run(d) {
   await d.clearLabels();
 
   // Publish: the same tour as a share link, over a snapshot of the menu.
-  await d.lane(LANE, {ms: 600});
   d.beat('publish');
   const vo7 = d.say('n7', {wait: false});
   const res = decode(await d.session.conn.req('PUBLISH CREATE', {walkthrough: {
@@ -105,11 +105,15 @@ export default async function run(d) {
   fs.mkdirSync(path.dirname(path.join(here, SHARE_FILE)), {recursive: true});
   fs.writeFileSync(path.join(here, SHARE_FILE), JSON.stringify({id: res.id, url: res.share_url}), {mode: 0o600});
   console.log('  share created', res.id);
+  await d.sleep(3700);
+  await d.lane(LANE, {ms: 600}); // not before there is something in it
   await show(d, {t: 'note', s: ''},
-    {t: 'call', s: 'publish create · "Order ahead" · 3 steps + page snapshot'},
-    {t: 'ok', s: 'share link /s/•••••• (token shown once)'},
+    {t: 'call', s: 'publish create · "Order ahead" · 3 steps + page snapshot'});
+  await d.sleep(3600);
+  await show(d, {t: 'ok', s: 'share link /s/•••••• (token shown once)'},
     {t: 'out', s: 'viewers: the tour + feedback · no dev setup'});
   await vo7;
+  await d.say('n7b');
   d.mark('tour-end');
   await d.sleep(400);
 }

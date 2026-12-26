@@ -49,6 +49,8 @@ const measure = (d) => d.cf().evaluate(() => {
     fw: getComputedStyle(document.querySelector('.hero-title')).fontWeight};
 });
 const sp = (d, ms) => d.sleep(ms);
+// cue(d, id)(f): wait until the line `id` is a fraction f of the way through.
+const cue = (d, id) => { const t = d.now(), ms = d.sayDurs[id] * 1000; return (f) => d.sleep(Math.max(0, t + ms * f - d.now())); };
 
 export async function setup(d) {
   const st = await startSession(d.env);
@@ -74,11 +76,11 @@ async function film(d) {
   const cf = d.cf();
 
   // ── Context on motion: the page the AI built.
-  const vo1 = sayOver(d, 'n1');
+  const vo1 = sayOver(d, 'n1'), in1 = cue(d, 'n1');
   await d.push('.hero', {scale: 1.06, ms: 4200, pad: 40});
-  await sp(d, 900);
+  await in1(0.33);
   await d.label('.hero-title', 'too heavy for the brand', {tone: 'bad'});
-  await sp(d, 700);
+  await in1(0.45);
   await d.label('.plan-photo', 'too small for its card', {tone: 'bad'});
   await vo1;
   await d.clearLabels();
@@ -86,30 +88,32 @@ async function film(d) {
 
   // ── agnt, then Inspect (in the composer bar), then the headline.
   const vo2 = sayOver(d, 'n2');
-  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'middle', holdMs: 3000, sfx: false});
-  await sp(d, 1100);
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
+  await vo2;
+  const vo2b = sayOver(d, 'n2b'), in2b = cue(d, 'n2b');
   await d.click(bug(d), {ms: 600, after: 500});
   if (!(await panelOpen(d))) { await d.click(bug(d), {ms: 200, after: 500, sfx: false}); }
   if (!(await panelOpen(d))) throw new Error("agnt's panel did not open");
+  await in2b(0.24);
   await d.click(d.page.locator('.__devtool-compose-bar .__devtool-inspect-btn'), {ms: 500, after: 400});
   if (await panelOpen(d)) await d.click(bug(d), {ms: 400, after: 300, sfx: false});
   const t = await d.box('.hero-title');
   await d.moveTo(t.x + t.width * 0.35, t.y + t.height * 0.3, {ms: 700});
-  await sp(d, 500);
+  await in2b(0.82);
   await d.click({x: t.x + t.width * 0.35, y: t.y + t.height * 0.3, width: 1, height: 1}, {ms: 150, after: 700});
   const sel = await cf.evaluate(() => window.__devtool_style_editor.getState());
   if (!sel.isOpen || !sel.hasSelection) throw new Error('Inspect did not select the headline: ' + JSON.stringify(sel));
-  await vo2;
+  await vo2b;
 
   // ── The style editor: font-weight 800 → 400, live.
   d.beat('styles');
-  const vo3 = sayOver(d, 'n3');
+  const vo3 = sayOver(d, 'n3'), in3 = cue(d, 'n3');
   const fw = cf.locator('#__devtool-style-panel [data-property-row="font-weight"] input[type=number]').first();
   await fw.scrollIntoViewIfNeeded();
-  await sp(d, 900);
+  await in3(0.27);
   await d.click(fw, {ms: 600, after: 200});
   await d.page.keyboard.press('Control+A');
-  await sp(d, 250);
+  await in3(0.76);
   await d.page.keyboard.type('400', {delay: 200});
   await sp(d, 600);
   const live = await measure(d);
@@ -119,15 +123,15 @@ async function film(d) {
   await vo3;
 
   // ── Attach, Re-select, the photo.
-  const vo4 = sayOver(d, 'n4');
+  const vo4 = sayOver(d, 'n4'), in4 = cue(d, 'n4');
   await d.clearLabels();
   const attach = cf.locator('#__devtool-style-attach-btn');
   await d.click(attach, {ms: 600, after: 500});
-  await sp(d, 300);
+  await in4(0.34);
   await d.click(cf.locator('#__devtool-style-panel button[title="Re-select element"]'), {ms: 700, after: 300});
   const p0 = await d.box('.plan-photo');
   await d.moveTo(p0.x + p0.width * 0.45, p0.y + p0.height * 0.4, {ms: 800});
-  await sp(d, 400);
+  await in4(0.6);
   await d.click({x: p0.x + p0.width * 0.45, y: p0.y + p0.height * 0.4, width: 1, height: 1}, {ms: 150, after: 700});
   const onPhoto = await cf.evaluate(() => {
     const root = window.__devtoolGetMountRoot();
@@ -140,7 +144,7 @@ async function film(d) {
 
   // ── Drag the corner: the live readout, snapping.
   d.beat('drag');
-  const vo5 = sayOver(d, 'n5');
+  const vo5 = sayOver(d, 'n5'), in5 = cue(d, 'n5');
   const se = await d.boxOf(cf.locator('[data-transform-handle="se"]'));
   const z = d.uiZoom;
   const start = {x: se.x + se.width / 2, y: se.y + se.height / 2};
@@ -156,7 +160,7 @@ async function film(d) {
       const x = a.x + (b.x - a.x) * k / 14, y = a.y + (b.y - a.y) * k / 14;
       await d.page.mouse.move(x, y);
       await d.page.evaluate(([xx, yy]) => window.__agntStage.move(xx, yy), [x, y]);
-      await sp(d, i === 1 ? 40 : 28);
+      await sp(d, i === 1 ? 88 : 84);
     }
     if (i === 3) await sp(d, 250);
   }
@@ -167,7 +171,10 @@ async function film(d) {
   const W = Number(m[1]), H = Number(m[2]);
   if (W % 4 || H % 4) throw new Error(`the drag did not snap to the grid: ${W} × ${H}`);
   console.log('  readout', W, '×', H);
+  await in5(0.5);
+  await d.label(cf.locator('[data-transform-readout]'), 'the size, live', {tone: 'good', side: 'left', only: true});
   await vo5;
+  await d.clearLabels();
 
   // ── Release: the size joins the queue with the headline change; Attach.
   await d.page.mouse.up();
@@ -182,13 +189,14 @@ async function film(d) {
   const preview = await measure(d);
   if (preview.w !== W || preview.h !== H) throw new Error(`the preview is ${preview.w} × ${preview.h}, the readout said ${W} × ${H}`);
   d.beat('queued');
-  const vo6 = sayOver(d, 'n6');
+  const vo6 = sayOver(d, 'n6'), in6 = cue(d, 'n6');
   await d.label('.plan-photo', `queued: ${W} × ${H}`, {tone: 'good', only: true});
-  await sp(d, 500);
+  await in6(0.6);
   // Two changes wait, so Attach lists them for review first; send from there.
   await d.click(attach, {ms: 600, after: 700});
   const review = await shadowText(d, '#__devtool-style-panel [role="dialog"][aria-label="Review changes"]');
   if (!new RegExp(`width \\S+ → ${W}px`).test(review || '') || !new RegExp(`height \\S+ → ${H}px`).test(review || '')) throw new Error('the review should list the new size: ' + JSON.stringify(review));
+  await in6(0.88);
   await d.click(cf.locator('#__devtool-style-panel [data-review-send]'), {ms: 450, after: 400});
   if (await cf.evaluate(() => window.__devtool_style_editor.getChanges().length)) throw new Error('the changes are still waiting after Attach');
   d.sfx('pop');
@@ -196,15 +204,15 @@ async function film(d) {
   await sp(d, 300);
 
   // ── Send both attachments from the panel, with one line.
-  const vo7 = sayOver(d, 'n7');
+  const vo7 = sayOver(d, 'n7'), in7 = cue(d, 'n7');
   await d.clearLabels();
-  await d.click(bug(d), {ms: 700, after: 600});
+  await d.click(bug(d), {ms: 600, after: 350});
   if (!(await panelOpen(d))) { await d.click(bug(d), {ms: 200, after: 600, sfx: false}); }
   const nBefore = aiLog().filter((e) => e.msg).length;
   await d.click(d.page.locator('#__devtool-message'), {ms: 500, sfx: false});
-  await d.page.keyboard.type(NOTE, {delay: 22});
-  await sp(d, 300);
-  await d.click(d.page.locator('button', {hasText: 'Send'}), {ms: 400, after: 500});
+  await d.page.keyboard.type(NOTE, {delay: 24});
+  await in7(0.8);
+  await d.click(d.page.locator('button', {hasText: 'Send'}), {ms: 400, after: 300});
   d.sfx('whoosh');
   const note = await until('both changes reaching Claude', () => aiLog().filter((e) => e.msg).slice(nBefore).find((e) => e.msg.includes('style-edit')), 10000);
   if (!/font-weight:\s*800\s*→\s*400/.test(note.msg)) throw new Error('the headline change is not in the message: ' + note.msg.slice(0, 400));
@@ -215,16 +223,13 @@ async function film(d) {
   await d.cf().evaluate(() => { window.__dePreReload = true; });
   if (aiLog().some((e) => e.reloaded)) throw new Error('Claude reloaded the page before the editor was closed on camera');
   await d.click(bug(d), {ms: 400, after: 300, sfx: false});
-  await d.click(cf.locator('#__devtool-style-panel button[title="Close"]'), {ms: 500, after: 300, sfx: false});
+  // The line starts while the editor closes, so the terminal slides in on its name.
+  d.beat('received');
+  const vo8 = sayOver(d, 'n8'), in8 = cue(d, 'n8');
+  await d.click(cf.locator('#__devtool-style-panel button[title="Close"]'), {ms: 400, after: 150, sfx: false});
   await d.hideCursor();
 
   // ── Claude's side: what arrived, what it changed.
-  const edits = await until('both edits in styles.css', () => {
-    const e = aiLog().filter((x) => x.edited);
-    return e.length >= 2 ? e : null;
-  }, 15000);
-  d.beat('received');
-  const vo8 = sayOver(d, 'n8');
   const log = [];
   const show = async (...ls) => { log.push(...ls); await d.hud(log, {pos: 'lane', maxLines: 15, title: 'Claude · via agnt run'}); };
   await d.lane(720, {ms: 500, fit: 'scale'});
@@ -233,10 +238,14 @@ async function film(d) {
     {t: 'out', s: lineOf(/^\s+font-weight:.*$/m)},
     {t: 'out', s: lineOf(/^\s+width:.*resized with the handles$/m).replace(' (base style), resized with the handles', ' · resized')},
     {t: 'out', s: lineOf(/^\s+height:.*$/m).replace(/ \(base style\).*$/, '')});
-  await sp(d, 900);
+  await in8(0.58);
+  const edits = await until('both edits in styles.css', () => {
+    const e = aiLog().filter((x) => x.edited);
+    return e.length >= 2 ? e : null;
+  }, 15000);
   for (const e of edits) {
     await show({t: 'call', s: `Edit styles.css  ${e.rule}`}, ...e.changes.map((c) => ({t: 'ok', s: `  ${c.prop}: ${c.from} → ${c.to}`})));
-    await sp(d, 700);
+    await sp(d, 1300);
   }
   await until('the reload', () => aiLog().find((e) => e.reloaded), 10000);
   await show({t: 'call', s: 'reload the page'});
@@ -257,9 +266,10 @@ async function film(d) {
   console.log('  verified', JSON.stringify(after));
   d.beat('verified');
   d.sfx('chime');
-  const vo9 = sayOver(d, 'n9');
+  const vo9 = sayOver(d, 'n9'), in9 = cue(d, 'n9');
+  await in9(0.46);
   await d.label('.plan-photo', `${after.w} × ${after.h}, from the source`, {tone: 'good'});
-  await sp(d, 700);
+  await in9(0.8);
   await d.label('.hero-title', `font-weight ${after.fw}, from the source`, {tone: 'good'});
   await vo9;
 

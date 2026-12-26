@@ -6,7 +6,7 @@ sidebar_label: Introduction
 description: agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. It finds the defects that only show up in a real browser, and verifies the fix on the real page.
 ---
 
-import DemoVideo from '@site/src/components/DemoVideo';
+import HomeVideo from '@site/src/components/HomeVideo';
 import Link from '@docusaurus/Link';
 import {PastePrompt, InstallPrompt, RunPrompt} from '@site/src/components/AskYourAI';
 
@@ -26,9 +26,11 @@ and your AI. It watches the live page and the build output, finds those
 defects with named checks, hands your AI the evidence, and checks the fix on
 the real page.
 
-<DemoVideo
+<HomeVideo
+  loop="/video/hero-pulse-ops-loop.webm"
+  loopPoster="/img/hero-pulse-ops-loop-poster.webp"
   src="/video/hero-pulse-ops.webm"
-  poster="/img/hero-pulse-ops-poster.webp"
+  length="2:53"
   label="Demo: an ops console looks finished; agnt's layout diagnostics find a trapped drawer, an overlay that eats clicks and tiles that spill under the event feed; chaos simulates an overloaded network and agnt catches the page hiding the failure; responsive mode finds a sideways spill at 390px; the design audit grades the look a C and, after the restyle, an A. Every fix is verified on the live page." />
 
 *[From admin template to command centre](/demos/hero-pulse-ops): one take, four

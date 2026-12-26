@@ -299,9 +299,13 @@ func killPIDProbed(pid int, gracefulTimeout int, birthFn func(int) (string, bool
 		return err
 	}
 	if groupLeader {
-		_ = killFn(-pid, syscall.SIGTERM)
+		// Once: the group has the process in it, and a second SIGTERM ends the
+		// clean-up of a program that takes it for "now".
+		err = killFn(-pid, syscall.SIGTERM)
 	}
-	_ = killFn(pid, syscall.SIGTERM)
+	if !groupLeader || err != nil {
+		_ = killFn(pid, syscall.SIGTERM)
+	}
 
 	deadline := time.Now().Add(time.Duration(gracefulTimeout) * time.Second)
 	for time.Now().Before(deadline) {

@@ -349,9 +349,7 @@ func (d *Daemon) stopReconcileScript(ctx context.Context, name, projectPath stri
 	// rebuild, not a crash.
 	d.healthTracker.MarkDaemonInitiatedStop(processID)
 
-	stopCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	if _, err := d.stopProcess(stopCtx, processID, projectPath, stopPlanned); err != nil {
+	if _, err := d.stopProcess(context.WithoutCancel(ctx), processID, projectPath, stopPlanned); err != nil {
 		err = fmt.Errorf("stop script %s: %w", processID, err)
 		d.startupLog(projectPath).Error(name, "reconcile_script_stop_failed", err.Error())
 		return err

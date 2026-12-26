@@ -399,7 +399,7 @@ type Daemon struct {
 	restoreReapTimer atomic.Pointer[time.Timer]
 	pidTracker       *process.FilePIDTracker
 
-	// stopManaged is ProcessManager.StopProcess. A test has no process that
+	// stopManaged is stopPolitely. A test has no process that
 	// survives a kill, so it replaces this to stand for one.
 	stopManaged func(context.Context, *process.ManagedProcess) error
 
@@ -705,7 +705,6 @@ func New(config DaemonConfig) *Daemon {
 	d := &Daemon{
 		config:             config,
 		hub:                h,
-		stopManaged:        h.ProcessManager().StopProcess,
 		proxym:             proxy.NewProxyManager(),
 		tunnelm:            tunnel.NewManager(),
 		browserm:           browser.NewManager(),
@@ -733,6 +732,7 @@ func New(config DaemonConfig) *Daemon {
 		ctx:                ctx,
 		cancel:             cancel,
 	}
+	d.stopManaged = d.stopPolitely
 	incBus.SetTypedFilter(d.mayTypeIncident)
 
 	// Wire proxy manager into EventHub so crash alerts are broadcast to

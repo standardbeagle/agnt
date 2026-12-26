@@ -12,18 +12,12 @@ import (
 	"github.com/standardbeagle/agnt/internal/platform"
 	"github.com/standardbeagle/agnt/internal/seams"
 	"github.com/standardbeagle/agnt/internal/selflog"
+	goprocess "github.com/standardbeagle/go-cli-server/process"
 	"github.com/standardbeagle/go-cli-server/script"
 )
 
 // defaultCleanupGracePeriod is used when config has no explicit value.
 const defaultCleanupGracePeriod = 5 * time.Second
-
-// sessionPGIDGracePeriod is how long we give the PTY child session pgid
-// to respond to SIGTERM before escalating to SIGKILL. On a dropped connection
-// this fires only after the owning agnt wrapper is confirmed gone; explicit
-// unregister/shutdown are independently authoritative. Anything surviving in
-// the pgid is therefore teardown work, commonly a backgrounded process.
-const sessionPGIDGracePeriod = 2 * time.Second
 
 // sessionLifecycleGates is a set of mutexes keyed by a string: lock(key)
 // waits for and takes key's mutex, and the returned func releases it. lockCtx
@@ -388,6 +382,11 @@ func reapSessionPGID(
 	return sessionPGIDReapKilled, err
 }
 
+// killSessionPGID stops what is left in the process group of the session's
+// agent, commonly a dev server it put in the background, with the configured
+// grace. On a dropped connection this runs only after the owning agnt wrapper
+// is confirmed gone; explicit unregister/shutdown are independently
+// authoritative.
 func (d *Daemon) killSessionPGID(session *Session, expected *sessionPGIDIdentity) {
 	session.mu.RLock()
 	pgid := session.SessionPGID
@@ -400,12 +399,13 @@ func (d *Daemon) killSessionPGID(session *Session, expected *sessionPGIDIdentity
 		return
 	}
 
-	debug.Log("daemon", "session %s: killing pgid %d (grace=%s)", code, pgid, sessionPGIDGracePeriod)
+	grace := d.stopGrace()
+	debug.Log("daemon", "session %s: killing pgid %d (grace=%s)", code, pgid, grace)
 
 	outcome, err := reapSessionPGID(code, projectPath, pgid, []int{os.Getpid(), ownerPID}, expected,
 		checkedPGIDMembers, platform.ProcessBirthID,
 		func(pgid int) error {
-			return platform.KillSessionPGID(pgid, os.Getpid(), sessionPGIDGracePeriod, false)
+			return platform.KillSessionPGID(pgid, os.Getpid(), grace, false)
 		})
 
 	if outcome != sessionPGIDReapKilled {
@@ -777,8 +777,7 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 		}
 	}
 
-	// Use a reasonable timeout for cleanup
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := d.stopContext(context.Background())
 	defer cancel()
 
 	// Check if any other sessions remain for this project
@@ -865,11 +864,24 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 				ending = append(ending, d.autoRestarter.RegisteredIDs(projectPath)...)
 			}
 			d.cancelAutoRestarts(ctx, ending)
-			for _, pid := range orphanedProcessIDs {
-				proc, err := pm.Get(pid)
-				if err == nil {
-					err = d.stopManaged(ctx, proc)
+			// Together, and each with a grace of its own: one after the other
+			// under one deadline, the last ones would be killed unasked.
+			procs := make([]*goprocess.ManagedProcess, len(orphanedProcessIDs))
+			errs := make([]error, len(orphanedProcessIDs))
+			var stops sync.WaitGroup
+			for i, pid := range orphanedProcessIDs {
+				if procs[i], errs[i] = pm.Get(pid); errs[i] != nil {
+					continue
 				}
+				stops.Add(1)
+				go func() {
+					defer stops.Done()
+					errs[i] = d.stopManaged(context.Background(), procs[i])
+				}()
+			}
+			stops.Wait()
+			for i, pid := range orphanedProcessIDs {
+				proc, err := procs[i], errs[i]
 				if err != nil {
 					survivors[pid] = proc != nil && !proc.IsDone()
 					debug.Log("daemon", "error stopping orphaned process %s: %v", pid, err)
@@ -884,7 +896,9 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 			// including bare `proc run` processes, which are never in the
 			// orphaned-scripts list and would otherwise leak.
 			if !hasOtherSessions {
-				stoppedIDs, err := pm.StopByProjectPath(ctx, projectPath)
+				rest, cancelRest := d.stopContext(context.Background())
+				defer cancelRest()
+				stoppedIDs, err := pm.StopByProjectPath(rest, projectPath)
 				if err != nil {
 					debug.Log("daemon", "error stopping processes for project %s: %v", projectPath, err)
 					d.daemonStartupLog("warning", "stop_failed",

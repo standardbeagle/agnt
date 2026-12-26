@@ -34,7 +34,7 @@
       "type": "coldopen",
       "from": "build",
       "at": "mark:verdict-0.3",
-      "dur": 2.2,
+      "dur": 5,
       "text": "Drew it. Got it.",
       "push": 1.06
     },
@@ -69,56 +69,61 @@
     "segments": [
       {
         "id": "n1",
-        "at": "hook",
-        "text": "Your AI coding assistant built these pricing cards from <#0.15#> three boxes, drawn on the live page."
+        "text": "This is the launch page for a folding desk lamp. And your AI coding assistant built these prices from <#0.15#> three boxes, drawn on the page.",
+        "at": "hook"
+      },
+      {
+        "id": "n1b",
+        "text": "Here's what was there before. It's a to-do, and it says it's waiting for the final numbers from finance. <#0.2#> Aren't we all."
       },
       {
         "id": "n2",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. Pricing was still a to-do, so in agnt's sketch mode, you draw the cards right on the running app."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n2b",
+        "text": "So you don't have to wait to show Claude what you're after. You open agnt's sketch mode, and you draw three boxes where the prices should go. They snap to the page, and to each other, so you don't need a steady hand."
       },
       {
         "id": "n3",
-        "text": "Each box snaps to the page and to its neighbours, so you don't need a steady hand. Type a label, and it binds to its box."
+        "text": "Then you type what goes in each one. There's the Fold One, at two eighty-nine. There's the Fold Pro, which is the one that you'd really like people to buy. And there's the Studio Kit, for six eighty-nine."
       },
       {
         "id": "n5",
         "beat": "chip",
-        "text": "Done attaches the sketch. One line, and send it to Claude."
+        "text": "And that's the design finished. You attach the sketch, you add a line about where the details come from, and you send it to Claude."
       },
       {
         "id": "n6",
-        "text": "Claude gets three equal boxes with your labels, finds the to-do under them, and pulls the features from the catalog."
+        "text": "Claude can tell that it's a row of three equal boxes, and it knows what you've called them. It looks underneath, and finds that old to-do. And then it goes to the shop's own catalog, to find out what you actually get with each lamp."
       },
       {
         "id": "n7",
-        "text": "It swaps the to-do for three cards in the page source. <#0.2#> Watch the reload."
+        "text": "So the to-do comes out, and three real cards go in. They use the styles that the page already has, so they'll look as if they've always been there."
       },
       {
         "id": "n8",
         "beat": "ghost",
-        "text": "agnt ghosts your sketch back over the page and measures every box. Built here, within six pixels.",
-        "minimax": {
-          "emotion": "happy"
-        }
+        "text": "And when it reloads, agnt puts your sketch back on top, to check. It says built here, and it's measured every one of them. All three are within six pixels of the boxes that you drew."
       },
       {
         "id": "n9",
-        "text": "Your sketch, then the build. One round trip.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "The Fold Pro's the one that stands out, like you asked, and those are the prices that you typed in. So now, all you need is for finance to agree with you. <#0.2#> Good luck with that."
       },
       {
         "id": "n10a",
-        "text": "agnt. <#0.15#> Sketch it on your app. Get it"
+        "text": "agnt. <#0.4#> Sketch it on your app. Get it"
       },
       {
         "id": "n10",
         "at": "card-outro+0.05",
-        "text": "built.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "built."
       }
     ]
   },

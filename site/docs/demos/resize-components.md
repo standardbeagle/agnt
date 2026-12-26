@@ -21,6 +21,8 @@ from 5 of 6 widths breaking to all ten fitting, one component at a time.
   poster="/img/resize-components-poster.webp"
   label="Demo: Check all widths on the Orbit Arcade lobby finds 5 of 6 widths breaking; at 375px the party rail, the game grid and the leaderboard table are named as causes and their fixes previewed one by one; after the coding assistant's stylesheet edit, Check all widths finds ten widths, all fitting." />
 
+*Narrated, 1:50. Orbit Arcade is a small game lobby made for the film.*
+
 **At a glance**
 
 - **Problem:** Your AI coding assistant says the lobby is responsive.
@@ -31,21 +33,23 @@ from 5 of 6 widths breaking to all ten fitting, one component at a time.
 ## What happens
 
 **The sweep.** The lobby fits at 1440px. *Check all widths* measures it at
-320, 375, 414, 768, 1024 and 1440px: five widths break, with up to 765px of
-sideways scroll.
+320, 375, 414, 768, 1024 and 1440px: five of them scroll sideways, by anything
+from 116px at 1024px wide to 820px at 320px. The only one that fits is the
+desktop.
 
 **The components.** Opening the 375px result shows the numbered causes. The
 film takes the top three in turn: the party rail that sits beside the lobby in
 a row that never wraps, the game grid's three fixed columns, and the
 leaderboard table that will not go below 720px. Each card's *Preview fix* is
-stacked live, and the spill shrinks with each one. Three previews remove most
-of the spill but not all of it, which is why the page needs real breakpoints
-rather than three patches.
+stacked live, and the spill shrinks with each one. With all three on, the
+sideways scroll is down from 765px to 225px. That's most of it but not all of
+it, which is why the page needs real breakpoints rather than three patches.
 
-**The handoff.** *Send to AI* hands the report to your coding assistant:
-each component, its selector and the suggested fix. It edits `styles.css` per
-component and adds breakpoints at 900px and 600px. The dev server hot-reloads
-the stylesheet.
+**The handoff.** *Send to AI* hands the report to Claude: each component, its
+selector and the suggested fix. Claude edits `styles.css` so the
+party rail goes underneath below 900px, the games wrap onto new rows, and the
+leaderboard is allowed to shrink. There's a second breakpoint at 600px. The dev
+server hot-reloads the stylesheet.
 
 **Every width again.** *Check all widths* now measures ten widths, because it
 tests one pixel either side of each new breakpoint (600/601, 900/901), where

@@ -41,12 +41,19 @@ const NEXT = 'button[aria-label="Next alternative"]';
 const PREV = 'button[aria-label="Previous alternative"]';
 const SHIP = 'button[aria-label="Ship this option"]';
 const RESULT = '#__devtool-design-result .card';
+// cue(d, id)(f): wait until the line `id` is a fraction f of the way through.
+const cue = (d, id) => { const t = d.now(), ms = d.sayDurs[id] * 1000; return (f) => d.sleep(Math.max(0, t + ms * f - d.now())); };
 const LANE = 600;
 
 const appReady = () => !!document.querySelector('#finishes .swatch');
 const place = () => {
   const el = [...document.querySelectorAll('.summary')].find((e) => e.getBoundingClientRect().height > 0);
   window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 24);
+};
+// The opening shot: the whole lamp in the configurator, with the price box beside it.
+const wide = () => {
+  const r = document.querySelector('.summary').getBoundingClientRect();
+  window.scrollTo(0, r.bottom + window.scrollY - window.innerHeight + 40);
 };
 const add = (d, o) => execJSON(d, `window.__devtool.design.addAlternative(${JSON.stringify(o.html)}, ${JSON.stringify({label: 'variation', note: o.note, style: o.style})})`);
 const short = (s, n = 34) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
@@ -101,21 +108,33 @@ async function film(d) {
   const show = async (...ls) => { log.push(...ls); await d.hud(log, {pos: 'lane', maxLines: 18}); };
   const call = (s) => ({t: 'call', s});
 
-  await cf.evaluate(place);
+  await cf.evaluate(wide);
   await d.sleep(150);
   // ── 0. Context first (this video is often seen alone), on a slow drift.
-  const vo0 = d.say('n0', {wait: false});
-  await d.push(SUM, {scale: 1.12, ms: 4000});
+  const vo0 = d.say('n0', {wait: false}), in0 = cue(d, 'n0');
+  await d.push('.config-grid', {scale: 1.03, ms: 2400});
+  await in0(0.26);
+  // Then in on the box, keeping it above the agnt badge that comes next.
+  const low = async () => { const b = await d.box(SUM); return {x: b.x, y: b.y + 70, width: b.width, height: b.height}; };
+  await cf.evaluate(() => window.scrollBy({top: 130, behavior: 'smooth'}));
+  await d.sleep(700);
+  await d.focus(await low(), {scale: 1.2, ms: 3000});
+  await d.focus(await low(), {scale: 1.23, ms: 7000, wait: false});
+  await vo0;
+  const vo1w = d.say('n1', {wait: false});
   // Name the product on screen as the voice does, for viewers with no context.
   await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
-  await d.push(SUM, {scale: 1.18, ms: 2600});
-  await vo0;
+  await vo1w;
 
   // ── 1. The pick, in design mode.
-  const vo1 = d.say('n1', {wait: false});
-  const push = d.push(SUM, {scale: 1.3, ms: 2000});
+  const vo1 = d.say('n1a', {wait: false}), in1 = cue(d, 'n1a');
+  await cf.evaluate(() => { const r = document.querySelector('.summary').getBoundingClientRect(); window.scrollBy({top: r.top - 24, behavior: 'smooth'}); });
+  await d.sleep(600);
+  await cf.evaluate(place);
+  const push = d.focus(SUM, {scale: 1.3, ms: 1300});
   await cf.evaluate(() => window.__devtool.design.start());
   await push;
+  await in1(0.2);
   const sb = await d.box(SUM);
   await d.click({x: sb.x + sb.width - 26, y: sb.y + 14, width: 2, height: 2}, {ms: 600});
   await waitFor(() => cf.evaluate(() => window.__devtool.design.getState().hasSelection), 5000);
@@ -130,14 +149,15 @@ async function film(d) {
   d.sfx('pop');
   await vo2;
   const rej = await add(d, {html: OFF, note: 'purple gradient'});
+  if ((rej.clashes || []).filter((c) => !/^font /.test(c)).length !== 4 || rej.clashes.length !== 5) throw new Error('the voice says four colors and a font: ' + JSON.stringify(rej));
   if (rej.error !== 'off-scheme' || !(rej.clashes || []).length) throw new Error('the purple proposal was not refused: ' + JSON.stringify(rej));
   await waitFor(() => cf.locator(GUARD).first().isVisible(), 3000);
   if (!(await cf.locator(GUARD).first().isVisible())) throw new Error('design mode refused the option but its refusal card is not on screen (dock compact?)');
   await refuseGhost(d, 'Refused · never shown');
   d.sfx('thud');
   d.beat('refused');
-  const vo3 = d.say('n3', {wait: false});
-  await d.sleep(1100);
+  const vo3 = d.say('n3', {wait: false}), in3 = cue(d, 'n3');
+  await in3(0.27);
   await unghost(d);
   await d.focus(GUARD, {pad: 36, ms: 700});
   await vo3;
@@ -180,9 +200,10 @@ async function film(d) {
   if (!fit.some((f) => /past its/.test(f))) throw new Error('fit guard did not flag the overflowing option: ' + JSON.stringify(fit));
   await d.frame([SUM, FIT], {pad: 36, max: 1.8, ms: 600});
   d.beat('fit');
-  const vo7 = d.say('n7', {wait: false});
+  const vo7 = d.say('n7', {wait: false}), in7 = cue(d, 'n7');
+  await in7(0.55);
   await show({t: 'warn', s: `flagged · ${short(fit[0], 40)}`});
-  await d.sleep(1600);
+  await in7(0.86);
   await d.unhud();
   await d.lane(0, {ms: 500});
   await d.frame([SUM, DOCK], {pad: 40, max: 1.6, ms: 450});
@@ -200,10 +221,11 @@ async function film(d) {
   };
 
   // ── 4. Ship the split header from the dock; the AI writes it to source.
-  const vo8a = d.say('n8', {wait: false});
+  const vo8a = d.say('n8', {wait: false}), in8a = cue(d, 'n8');
   s = await goTo(idx['split header']);
   if ((s.fitIssues || []).length) throw new Error('split header was flagged: ' + s.fitIssues.join('; '));
-  await d.click(SHIP, {ms: 160});
+  await in8a(0.66);
+  await d.click(SHIP, {ms: 360});
   await vo8a;
   d.beat('ship');
   const vo8 = d.say('n8b', {wait: false});
@@ -223,9 +245,10 @@ async function film(d) {
   await show(call('read your choice'), {t: 'out', s: short(ev.message || 'ship', 44)},
     call('Edit lumen/index.html'),
     {t: 'err', s: '- <div class="summary-name">Fold One</div>'},
-    {t: 'ok', s: '+ <div class="summary-top">…Fold One…$289'},
-    call('reload the page'));
+    {t: 'ok', s: '+ <div class="summary-top">…Fold One…$289'});
   await vo8;
+  const vo9 = d.say('n9', {wait: false});
+  await show(call('reload the page'));
   await reload(d, appReady);
   await settle(d, 700);
   const verified = await waitFor(async () => {
@@ -238,10 +261,10 @@ async function film(d) {
   await d.lane(0, {ms: 600});
   await d.focus(RESULT, {pad: 40, ms: 650});
   d.beat('verified');
-  const vo9 = d.say('n9', {wait: false});
-  await d.sleep(2000);
-  await d.frame([SUM, RESULT], {pad: 40, max: 1.6, ms: 700});
   await vo9;
+  await d.sleep(300);
+  await d.frame([SUM, RESULT], {pad: 40, max: 1.6, ms: 700});
+  await d.sleep(300);
 
   // ── Payoff: the refused proposal beside what shipped, same slot.
   await d.unfocus({ms: 500});

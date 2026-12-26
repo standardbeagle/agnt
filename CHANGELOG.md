@@ -2,7 +2,23 @@
 
 ## [Unreleased]
 
+### Added
+- **An agent started with `agnt run` can be resumed after its terminal
+  restarts, and comes back inside agnt.** In a terminal that supports resume
+  messages (OSC 7577), such as BeagleTerm, agnt reports `agnt run ...` with the
+  agent's own resume command. Claude Code reports through BeagleTerm's plugin.
+  Not on Windows. See `docs/beagleterm.md`.
+
 ### Fixed
+- **A dev server gets the whole `graceful-timeout` to save.** Several stops
+  (restart, changed config, session end, the daemon's end) carried a limit of
+  their own of 5 to 20 seconds and killed a program that needed longer, however
+  high the setting. A lifecycle hook that ran out of time, a command of an ACP
+  agent, the ACP agent itself, a tunnel and a browser agnt started were killed
+  at once; they now get SIGTERM and time to finish first. A process agnt stops
+  by its number gets one SIGTERM, not two.
+- **Programs agnt starts no longer inherit the terminal's `OSC7577_TOKEN`**, the
+  secret with which a program tells its terminal how to bring it back.
 - **agnt says "Verified" only when every problem count is zero.** One count
   reaching zero was enough while another stayed above it. The result now says
   what got better and names what is left to fix. A count that is missing from the

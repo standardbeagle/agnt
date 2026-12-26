@@ -16,7 +16,7 @@
     "PROXY_PORT": 18477,
     "UPSTREAM_PORT": 8277,
     "PORT": "8277",
-    "DE_RELOAD_AFTER_MS": 6500
+    "DE_RELOAD_AFTER_MS": 11000
   },
   "setup": {
     "upstream": "./upstream.mjs",
@@ -74,60 +74,63 @@
     "segments": [
       {
         "id": "n1",
-        "at": "hook",
-        "text": "Your AI coding assistant built this tea shop page. Two things are off. And honestly, <#0.15#> it's quicker to fix them by hand, right on the page."
+        "text": "Your AI coding assistant built this page, for a shop that sells loose-leaf tea. And it's nearly right. But the headline's much too heavy, and the photo's too small for the space it's in. You could type all of that out, and hope. Or you could just fix it yourself, right on the page."
       },
       {
         "id": "n2",
-        "text": "agnt wraps your AI coding tools and gives them an augmented view of the browser. In agnt's panel, pick Inspect, and click the headline."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n2b",
+        "text": "So you open up agnt's panel, and you pick Inspect, which lets you click on anything you can see. And you go for the headline first."
       },
       {
         "id": "n3",
         "beat": "styles",
-        "text": "agnt's style editor shows the headline's real styles. Way too heavy: the brand wants a light serif. Take the weight from eight hundred to four hundred, and watch it change."
+        "text": "These are the styles that it's really using, and there's your problem. The weight's eight hundred, which is pretty chunky, and this shop wants something a lot lighter. So you type in four hundred, and <#0.2#> there it is, live on the page."
       },
       {
         "id": "n4",
-        "text": "Attach it for later, re-select, and pick the photo. agnt draws resize handles around it."
+        "text": "You attach that, so that it's ready for Claude later. Then you pick something else, and this time it's the photo. And agnt puts handles around it, so you can resize it."
       },
       {
         "id": "n5",
         "beat": "drag",
-        "text": "Drag a corner. agnt shows the size as you go, snapped to the page's own size tokens and a four pixel grid."
+        "text": "So you grab a corner, and you drag it until it looks right. agnt shows you the size as you go, and it snaps to the sizes that your page already uses. So you don't end up with a photo that's four hundred and thirteen pixels wide."
       },
       {
         "id": "n6",
         "beat": "queued",
-        "text": "Let go, and the new size waits beside the headline change, in the same queue, with the same undo. Attach it."
+        "text": "When you let go, nothing gets sent yet. The new size just waits there, and you can still undo it, if you change your mind. But it looks good, so you attach that one too."
       },
       {
         "id": "n7",
-        "text": "Both changes are attached in agnt's panel. Add one line to go with them, and send."
+        "text": "Now both of your changes are sitting in agnt's panel. You add one line to go with them, and you press Send."
       },
       {
         "id": "n8",
         "beat": "received",
-        "text": "Both arrive in Claude's terminal. It finds each element in the source, writes the new values into the stylesheet, and reloads the page."
+        "text": "And they turn up in Claude's terminal, with the old value and the new one for each, so there's nothing for it to guess. It finds the right places in your stylesheet, it changes the numbers, and then it reloads the page."
       },
       {
         "id": "n9",
         "beat": "verified",
-        "text": "Now the page is built from the source alone. The photo measures exactly what you dragged, and the headline is light.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "So this isn't a preview any more. It's the real page, built from the real source. The photo's exactly the size that you dragged it to, and the headline's nice and light."
       },
       {
         "id": "n10a",
-        "text": "agnt. <#0.15#> Drag it on the page. Get it in the..."
+        "text": "agnt. <#0.4#> Drag it on the page. Get it in the..."
       },
       {
         "id": "n10",
         "at": "card-outro+0.05",
-        "text": "source.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "source."
       }
     ]
   }

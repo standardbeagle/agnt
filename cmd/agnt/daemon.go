@@ -269,13 +269,9 @@ func runDaemonStart(cmd *cobra.Command, args []string) {
 	log.Println("Daemon shutdown signal received...")
 
 	// Graceful shutdown
-	// Stop spends the first graceful-timeout window (5s) in hub.Stop waiting
-	// for managed process groups; every later step (scheduler, proxies, state
-	// flush, goroutine wait) shares what is left of this context, so it must be
-	// well above that or they run with it already expired.
 	shutdownCtx, shutdownCancel := context.WithTimeout(
 		context.Background(),
-		20*time.Second,
+		daemonclient.DaemonShutdownBudget(daemonCfg.ProcessConfig.GracefulTimeout),
 	)
 	defer shutdownCancel()
 
@@ -320,7 +316,7 @@ func defaultDaemonLifecycle() daemonLifecycle {
 		startDetached: startDetachedDaemon,
 		daemonPID:     daemonclient.DaemonPID,
 		pidAlive:      daemonclient.ProcessAlive,
-		exitTimeout:   daemonclient.DaemonStopBound,
+		exitTimeout:   daemonclient.DaemonStopBound(),
 		pollInterval:  100 * time.Millisecond,
 		now:           time.Now,
 		sleep:         time.Sleep,
