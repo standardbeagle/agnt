@@ -23,8 +23,8 @@ import (
 	"time"
 
 	"github.com/creack/pty"
-	"github.com/standardbeagle/agnt/internal/scope"
 	"github.com/standardbeagle/agnt/internal/progresume"
+	"github.com/standardbeagle/agnt/internal/scope"
 	"github.com/standardbeagle/agnt/internal/shims"
 	goprocess "github.com/standardbeagle/go-cli-server/process"
 	hubprotocol "github.com/standardbeagle/go-cli-server/protocol"
