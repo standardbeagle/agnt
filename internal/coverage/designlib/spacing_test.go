@@ -1,6 +1,7 @@
 package designlib
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -190,5 +191,135 @@ func TestRenderSnapshot_MergedAndContained(t *testing.T) {
 	}
 	if strings.Contains(SnapshotCSP, "script") {
 		t.Error("a saved copy may run script")
+	}
+}
+
+// A stack whose first and last elements drop their outer margin, two to a
+// form: every element leaves one side unset.
+func TestSpacingDifferences_NoElementHasEverySide(t *testing.T) {
+	first, last := "0px 0px 0px 0px - 0px 8px 0px - -", "0px 0px 0px 0px 8px 0px - 0px - -"
+	odd := func(v string) string { return strings.ReplaceAll(v, "8px", "12px") }
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []PageObs{
+		{V: 1, URL: "/a", Boxes: []Box{box(".field", first, "#a", 6), box(".field", last, "#b", 6)}},
+		{V: 1, URL: "/b", Boxes: []Box{box(".field", odd(first), "#c", 1), box(".field", odd(last), "#d", 1)}},
+	} {
+		if err := p.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		st.Add(p, time.Now())
+	}
+	sum := st.Summary()
+	if len(sum.Differences) != 1 {
+		t.Fatalf("%+v", sum.Differences)
+	}
+	g := sum.Differences[0]
+	if g.UsualValue != "8px" || g.UsualSides != "top and bottom" || g.Usual == nil || len(g.Usual.Changes) != 1 || len(g.Versions) != 2 {
+		t.Errorf("%+v usual %+v", g, g.Usual)
+	}
+	// Even with no element to show for it, the page says the usual value.
+	sum.Differences[0].Usual = nil
+	html, err := RenderView(sum, "app", "n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(html), "usually <b>8px</b> on top and bottom") {
+		t.Error("the usual value is not on the page")
+	}
+}
+
+func TestMergeAdvice_NamesARuleOnlyWhenRemovingItIsRight(t *testing.T) {
+	pad := []SpacingChange{{"padding-top", "20px", "24px"}, {"padding-right", "20px", "24px"}, {"padding-bottom", "20px", "24px"}, {"padding-left", "20px", "24px"}}
+	bottom := []SpacingChange{{"margin-bottom", "20px", "24px"}}
+	line := func(op, s string) DiffLine { return DiffLine{op, s} }
+	for name, c := range map[string]struct {
+		changes   []SpacingChange
+		css       []DiffLine
+		elsewhere []string
+		want      string
+	}{
+		"its own rule":       {pad, []DiffLine{line("+", ".price-card { padding: 20px; }")}, nil, "Remove padding: 20px from .price-card"},
+		"a utility":          {pad, []DiffLine{line("+", ".p-5 { padding: 20px; }")}, nil, "Take the class p-5 off this element"},
+		"another utility":    {pad, []DiffLine{line("-", ".p-6 { padding: 24px; }"), line("+", `.md\\:p-5 { padding: 20px; }`)}, nil, "Use the class p-6 here instead of md:p-5"},
+		"a shared rule":      {pad, []DiffLine{line("+", ".promo, .hero { padding: 20px; }")}, nil, "Set it to 24px. The rule that sets it, .promo, .hero, is shared, so change it for this element only"},
+		"a class elsewhere":  {pad, []DiffLine{line("+", ".promo { padding: 20px; }")}, []string{".promo"}, "Set it to 24px. The rule that sets it, .promo, also styles other kinds of element"},
+		"about another side": {bottom, []DiffLine{line("+", ".x { margin-top: 0px; }")}, nil, "Set it to 24px (bottom)"},
+		"another value":      {bottom, []DiffLine{line("+", ".x { margin: 0px; }")}, nil, "Set it to 24px (bottom)"},
+		"one side of it":     {pad, []DiffLine{line("+", ".x { padding-top: 20px; }")}, nil, "Set it to 24px"},
+		"a variable":         {bottom, []DiffLine{line("+", ".x { margin-block: var(--s); }")}, nil, "Remove margin-block: var(--s) from .x"},
+		"a class like one":   {pad, []DiffLine{line("+", ".m-card { padding: 20px; }")}, nil, "Remove padding: 20px from .m-card"},
+	} {
+		v := SpacingVersion{Changes: c.changes, CSS: c.css, elsewhere: c.elsewhere}
+		v.Value, v.Instead, v.Sides = describeChanges(c.changes)
+		if got := mergeAdvice(v, "", true); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+func TestSnapshots_AnInterruptedCrawlKeepsThemMarkedOld(t *testing.T) {
+	st, g := spacingStore(t)
+	fp, usual := g.Versions[0].FP, g.Usual.FP
+	missing, err := st.ReplaceSnapshots(map[string]Snapshot{usual: {HTML: "<div></div>", Tag: "<div>", W: 1, H: 1}}, usual, fp, "0badf00d")
+	if err != nil || missing != 1 {
+		t.Fatalf("missing %d, %v", missing, err)
+	}
+	g = st.Summary().Differences[0]
+	if v := g.Versions[0]; !v.HasCopy || !strings.Contains(v.Partial, "earlier crawl") || g.Usual.Partial != "" {
+		t.Errorf("version %+v usual %+v", v, g.Usual)
+	}
+	if _, err := st.Snapshot(fp); err != nil {
+		t.Error(err)
+	}
+	if _, err := st.ReplaceSnapshots(nil, usual); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(st.snapshotFile(fp)); !os.IsNotExist(err) {
+		t.Error("a copy nothing wants is still on disk")
+	}
+}
+
+func TestPruneGone_BeforeChoosingCopies(t *testing.T) {
+	st, _ := spacingStore(t)
+	st.BeginCrawl([]string{"/"}, false)
+	for _, u := range []string{"/c", "/d"} {
+		p := PageObs{V: 1, URL: u, Boxes: []Box{box(".card", pad24, "#a", 6)}}
+		if err := p.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		st.Add(p, time.Now())
+	}
+	done := Crawl{Start: []string{"/"}, Stopped: "done"}
+	st.PruneGone(done)
+	if byPath, _ := st.Summary().SnapshotsWanted(); len(byPath) != 0 {
+		t.Errorf("copies wanted from pages that are gone: %v", byPath)
+	}
+	st.EndCrawl(done)
+	if p := st.Summary().Crawl.Pruned; len(p) != 2 {
+		t.Errorf("pruned %v", p)
+	}
+}
+
+func TestRenderView_SaysWhenSpacingWasNotCompared(t *testing.T) {
+	old := Page{Route: "/a", Path: "/a", Obs: PageObs{V: 1, URL: "/a"}}
+	fresh := Page{Route: "/b", Path: "/b", Obs: PageObs{V: 1, URL: "/b", Boxes: []Box{box(".card", pad24, "#a", 6)}}}
+	for _, c := range []struct {
+		pages []Page
+		want  string
+	}{
+		{[]Page{old}, "Not compared yet"},
+		{[]Page{old, fresh}, "Spacing was read on 1 of 2 pages"},
+		{[]Page{fresh}, "No differences: every kind"},
+	} {
+		html, err := RenderView(Summarize(c.pages, nil), "app", "n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(html), c.want) || strings.Contains(string(html), "No differences: every kind") != strings.HasPrefix(c.want, "No differences") {
+			t.Errorf("%d pages: want only %q", len(c.pages), c.want)
+		}
 	}
 }

@@ -1243,6 +1243,8 @@ classes without the spacing ones, or a tag inside a class (`.event h2`).
   other value is a version with its uses, routes and example selectors.
 - `split: true` means no value is the usual one: 4 or more elements, 2 to 4
   values. A kind with more values is counted in `varied_kinds`, not listed.
+- `spacing_pages` is how many pages were compared. It is 0 for a library crawled
+  before agnt compared spacing: crawl again.
 - Not compared: elements with a size class of their own (`btn--large`,
   `btn-sm`; counted in `named_variants`), auto and percentage margins, spacing
   that grows with the font size, and widths other than the crawl's 1280px.
@@ -1250,16 +1252,20 @@ classes without the spacing ones, or a tag inside a class (`.event h2`).
   `gaps`.
 
 After the page walk the crawl goes back to the pages that show a difference and
-saves a copy of each element: its HTML without scripts, handlers, frames or
-password, email and hidden values, and the CSS rules that style it. From these
+saves a copy of each element: its HTML and the CSS rules that style it, without
+scripts, handlers, frames or field values. Attributes such as `data-*` are left
+out unless a CSS rule selects by them. Text and image addresses on the page are
+kept, so a copy can show what the crawl's session could see. From these
 come `tag` and `css` (`+` is only on this element, `-` only on the usual one)
-and `fix`. The page draws each copy as it is and merged. A copy is served as its own
+and `fix`. `fix` names a rule to remove only when that one rule is the cause and
+styles no other kind of element; otherwise it gives the value to set. The page draws each copy as it is and merged. A copy is served as its own
 document that can run no script. At most 160 copies, 384 KiB each and 24 MiB in
-all, are kept in `snapshots/`; each crawl replaces the set and `no_shots`
-removes it.
+all, are kept in `snapshots/`. Copying takes at most half the time the crawl has
+left. Each crawl replaces the set; a copy it could not take again stays, with
+`copy_note` saying it is from an earlier crawl. `no_shots` removes them all.
 
 **Open on the live page** (`/__agnt/design-library/live/<fp>`) shows the running
-app with the elements outlined and previews the merge on them. It reads the
+app, 1280px wide, with the elements outlined and previews the merge on them. It reads the
 app's own CSS twice a second and says so once your code has been merged.
 
 <a id="findings-catalog"></a>

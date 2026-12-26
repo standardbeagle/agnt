@@ -478,4 +478,18 @@ describe('design-lib spacing', () => {
     expect(snap.root.class).toBe('theme');
     expect(lib.snapshot('.gone')).toBe(null);
   });
+
+  it('keeps no field values and no page data from attributes', () => {
+    const lib = load(
+      `<div data-page='{"csrf":"TOK123"}' class="app"><div class="card" data-state="open" data-user="SECRET1" wire:snapshot="SECRET2" x-data="SECRET3">
+       <input type="text" value="SECRET4"><input value="SECRET5"><textarea>SECRET6</textarea><input type="submit" value="Send">
+       <user-chip token="SECRET7" style="padding:4px">Ana</user-chip><svg viewBox="0 0 4 4" data-id="SECRET8"><path d="M0 0h4"></path></svg></div></div>`,
+      '.card{padding:20px} .card[data-state=open]{color:red}');
+    const snap = lib.snapshot('.card');
+    expect(JSON.stringify(snap)).not.toMatch(/SECRET|TOK123/);
+    expect(snap.tag).toBe('<div class="card" data-state="open">');
+    expect(snap.html).toContain('value="Send"');
+    expect(snap.html).toContain('d="M0 0h4"');
+    expect(lib.snapshot('input').tag).toBe('<input type="text">');
+  });
 });

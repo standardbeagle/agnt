@@ -81,19 +81,24 @@ type SpacingVersion struct {
 	Fix           string     `json:"fix,omitempty"`
 	Partial       string     `json:"copy_note,omitempty"`
 	scale, height int
+	elsewhere     []string // Classes that other kinds of element have too
 }
 
 // SpacingGroup is one kind of element whose padding, margin or gap is not the
 // same everywhere.
 type SpacingGroup struct {
-	ID       string           `json:"id"`
-	Selector string           `json:"selector"`
-	Prop     string           `json:"prop"` // padding, margin or gap
-	Split    bool             `json:"split,omitempty"`
-	Usual    *SpacingVersion  `json:"usual,omitempty"`
-	Versions []SpacingVersion `json:"versions"`
-	Uses     int              `json:"uses"`
-	Pages    int              `json:"pages"`
+	ID       string `json:"id"`
+	Selector string `json:"selector"`
+	Prop     string `json:"prop"` // padding, margin or gap
+	Split    bool   `json:"split,omitempty"`
+	// UsualValue is what most of them have, on UsualSides. Usual is an element
+	// that shows it, absent when none has every side of it.
+	UsualValue string           `json:"usual_value,omitempty"`
+	UsualSides string           `json:"usual_sides,omitempty"`
+	Usual      *SpacingVersion  `json:"usual,omitempty"`
+	Versions   []SpacingVersion `json:"versions"`
+	Uses       int              `json:"uses"`
+	Pages      int              `json:"pages"`
 	// NamedVariants counts elements left out because a class such as btn--large
 	// says they are meant to differ.
 	NamedVariants int `json:"named_variants,omitempty"`
@@ -205,6 +210,17 @@ func spacingDifferences(pages []Page) (groups []SpacingGroup, varied int) {
 			varied += many
 			for _, o := range out {
 				o.NamedVariants = left
+				for vi := range o.Versions {
+					v := &o.Versions[vi]
+					for _, c := range v.Classes {
+						for _, b := range kinds[c] {
+							if !contains(b.Keys, k) {
+								v.elsewhere = append(v.elsewhere, c)
+								break
+							}
+						}
+					}
+				}
 				groups = append(groups, o)
 			}
 		}
@@ -304,23 +320,42 @@ func compareKind(key, prop string, from, to int, boxes []placedBox, said map[str
 		}
 		if len(g.Versions) > 0 {
 			var usual []placedBox
+			// The elements that show most of the usual sides. One side can be
+			// unset on all of them: the first and last of a stack.
+			most, shows := 0, ""
 			for _, b := range boxes {
-				same := true
+				n, sides, same := 0, "", true
 				for i := from; i < to; i++ {
-					if w, ok := slots[boxProps[i]]; ok && b.Values[i] != w {
+					w, ok := slots[boxProps[i]]
+					switch {
+					case !ok:
+					case b.Values[i] == w:
+						n++
+						sides += boxProps[i] + " "
+					case b.Values[i] != "-":
 						same = false
 					}
 				}
-				if same {
+				if !same || n == 0 || n < most {
+					continue
+				}
+				if n > most {
+					most, shows, usual = n, sides, nil
+				}
+				if sides == shows {
 					usual = append(usual, b)
 				}
 			}
-			var ch []SpacingChange
+			var ch, all []SpacingChange
 			for i := from; i < to; i++ {
 				if w, ok := slots[boxProps[i]]; ok {
-					ch = append(ch, SpacingChange{Prop: boxProps[i], Got: w})
+					all = append(all, SpacingChange{Prop: boxProps[i], Got: w})
+					if strings.Contains(shows, boxProps[i]+" ") {
+						ch = append(ch, SpacingChange{Prop: boxProps[i], Got: w})
+					}
 				}
 			}
+			g.UsualValue, _, g.UsualSides = describeChanges(all)
 			if len(usual) > 0 {
 				u := version(key, ch, usual)
 				g.Usual = &u

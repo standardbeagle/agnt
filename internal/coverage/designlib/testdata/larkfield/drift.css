@@ -1,7 +1,7 @@
 /* Each rule is one planted slip. truth.json says what the rest of the site does. */
 .lesson-card-feature{padding:23px}
 .lesson-grid{gap:26px}
-.price-card{padding:20px}
+@media (min-width:1100px){.price-card{padding:20px}}
 .price-section{margin-bottom:63px}
 .teacher-card{padding:22px}
 .teacher-section{margin-bottom:48px}

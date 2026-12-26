@@ -137,7 +137,7 @@ func TestDesignLib_SpacingDrift_RealChrome(t *testing.T) {
 // app, and notices when the app's own CSS has been merged.
 func checkLiveMerge(t *testing.T, url string, drift *atomic.Bool) {
 	t.Helper()
-	opts := append(cdp.DefaultExecAllocatorOptions[:], cdp.WindowSize(1280, 800))
+	opts := append(cdp.DefaultExecAllocatorOptions[:], cdp.WindowSize(1000, 800)) // narrower than the crawl's 1280: .price-card's rule is for wide windows
 	if os.Getenv("AGNT_CHROME_NO_SANDBOX") == "1" {
 		opts = append(opts, cdp.NoSandbox)
 	}
@@ -164,13 +164,18 @@ func checkLiveMerge(t *testing.T, url string, drift *atomic.Bool) {
 			return os.WriteFile(filepath.Join(dir, name), buf, 0o644)
 		})
 	}
-	var before, preview, status string
+	var before, preview, status, since string
 	err := cdp.Run(ctx, cdp.Navigate(url), said("20px. The usual is 24px"), cdp.Evaluate(padding, &before), shot("live-as-is.png"),
 		cdp.Click("#pick button:nth-child(2)"), said("Preview:"), cdp.Evaluate(padding, &preview), shot("live-preview.png"),
+		// Negative check: over several looks, the preview is never taken for a
+		// merge, although .card has a transition.
+		cdp.Evaluate(`window.saidSince=[];new MutationObserver(function(){saidSince.push(document.getElementById("said").textContent)}).observe(document.getElementById("said"),{childList:true,characterData:true,subtree:true});1`, nil),
+		cdp.Sleep(1800*time.Millisecond), cdp.Evaluate(`saidSince.join("\n")`, &since),
 		cdp.Text("#said", &status))
 	require.NoError(t, err, status)
 	require.Equal(t, "20px", before)
 	require.Equal(t, "24px", preview)
+	require.Empty(t, since, "the page changed its mind about a preview")
 	drift.Store(false)
 	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`document.getElementById("app").contentWindow.location.reload()`, nil), said("Merged in your code"), shot("live-merged.png")))
 }

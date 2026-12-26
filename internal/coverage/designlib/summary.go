@@ -161,6 +161,9 @@ type Summary struct {
 	Outliers    []Outlier   `json:"outliers"`
 	// Differences are elements of one kind that are not spaced alike.
 	Differences []SpacingGroup `json:"differences"`
+	// SpacingPages is how many pages Differences compares; a page read before
+	// agnt kept spacing is not one of them.
+	SpacingPages int `json:"spacing_pages"`
 	// VariedKinds had too many different spacings to have a usual one.
 	VariedKinds int    `json:"varied_kinds,omitempty"`
 	Vars        int    `json:"vars"`
@@ -322,6 +325,11 @@ func Summarize(pages []Page, shots map[string]bool) *Summary {
 	s.TextStyles = textStyles(pages)
 	s.Components = components(pages, shots)
 	s.Differences, s.VariedKinds = spacingDifferences(pages)
+	for i := range pages {
+		if len(pages[i].Obs.Boxes) > 0 {
+			s.SpacingPages++
+		}
+	}
 
 	for i := range s.Colors {
 		t := &s.Colors[i]

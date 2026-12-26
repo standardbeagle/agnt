@@ -591,7 +591,7 @@
   // order. Media queries are answered now, as the crawl's browser answers
   // them, so the copy looks the same in a dark or narrow window.
   function usedCSS(nodes, notes) {
-    var pd = pageDom(), win = pd.win(), size = 0;
+    var pd = pageDom(), win = pd.win();
     function hits(selector) {
       var plain = selector.replace(/::?(?:before|after|placeholder|marker|selection|first-line|first-letter|hover|focus-visible|focus-within|focus|active|visited|link|backdrop|file-selector-button|-webkit-[\w-]+|-moz-[\w-]+)(?:\([^)]*\))?/g, '');
       plain = plain.split(',').map(function(p) { p = p.trim(); return !p || /[>+~]$/.test(p) ? p + '*' : p; }).join(',');
@@ -629,21 +629,43 @@
         css += list(sheet.cssRules, sheet.href || docURL);
       } catch (e) { notes.push('css'); } // another origin's sheet
     });
-    size = css.length;
-    if (size > SNAP_CSS) { notes.push('cut'); css = css.slice(0, css.lastIndexOf('}\n', SNAP_CSS) + 2); }
+    if (css.length > SNAP_CSS) css = css.replace(/@font-face\s*\{[^}]*\}\n?/g, function(f) { return f.length > 2048 ? '' : f; }); // inline fonts first
+    if (css.length > SNAP_CSS) { notes.push('rules'); css = css.slice(0, css.lastIndexOf('}\n', SNAP_CSS) + 2); }
     return css;
   }
 
   var DROP = /^(?:script|noscript|template|iframe|object|embed|link|style|meta|base|frame|portal)$/;
 
-  // copyOf clones an element as inert markup: no scripts, handlers, frames or
-  // typed-in values.
+  // What shows, or lays out, in HTML. Any other attribute (data-*, a
+  // framework's state, a custom element's) can hold page data or a token, so
+  // it is copied only when a rule selects by it and its value is short.
+  var SHOWS = /^(?:class|id|style|type|role|dir|lang|hidden|disabled|checked|selected|open|readonly|required|multiple|size|rows|cols|colspan|rowspan|span|align|valign|width|height|src|poster|href|alt|placeholder|wrap|start|reversed|min|max|low|high|optimum|label|border|cellpadding|cellspacing|bgcolor|color|face|nowrap)$/;
+  var styledBy = {}; // the attributes this page's rules select by
+
+  function attributesInRules(rules, out) {
+    for (var i = 0; i < (rules ? rules.length : 0); i++) {
+      if (rules[i].selectorText) rules[i].selectorText.replace(/\[\s*([\w-]+)/g, function(all, name) { out[name.toLowerCase()] = true; return all; });
+      if (rules[i].cssRules) attributesInRules(rules[i].cssRules, out);
+    }
+    return out;
+  }
+
+  function copiesAttribute(el, name, value) {
+    // A field's value is what was typed, or what a framework mirrors there.
+    if (name === 'value') return /^(?:meter|progress|li)$/.test(el.localName) || (el.localName === 'input' && /^(?:submit|reset|button)$/i.test(el.type));
+    if (styledBy[name]) return value.length <= 64;
+    if (el.namespaceURI && el.namespaceURI.indexOf('svg') >= 0) return !/^(?:data-|aria-|x-|v-|ng-)/.test(name) && (name.indexOf(':') < 0 || /^x(?:link:href|ml:space)$/.test(name));
+    return SHOWS.test(name);
+  }
+
+  // copyOf clones an element as inert markup: no scripts, handlers, frames,
+  // field values or page data in attributes. Text on the page is kept.
   function copyOf(el, deep, state) {
     var out = el.ownerDocument.createElementNS(el.namespaceURI, el.localName);
     for (var i = 0; i < el.attributes.length; i++) {
       var a = el.attributes[i], name = a.name.toLowerCase(), v = a.value;
       if (/^on/.test(name) || /^data-(?:agnt|devtool)/.test(name) || /^(?:srcdoc|nonce|srcset|sizes|action|formaction|autofocus|ping|loading)$/.test(name)) continue;
-      if (name === 'value' && /^(?:password|hidden|email|tel)$/i.test(el.type || '')) continue;
+      if (!copiesAttribute(el, name, v)) continue;
       if (name === 'href' || name === 'xlink:href') { if (v.charAt(0) !== '#') continue; }
       if (name === 'src' || name === 'poster') { v = absolute(el.currentSrc || v, el.baseURI); if (!v) continue; }
       if (name === 'class') v = v.trim().replace(/\s+/g, ' ');
@@ -652,7 +674,7 @@
     }
     // An <a> without href is not :link, so it says what it was.
     if (el.localName === 'a' && el.hasAttribute('href') && !out.hasAttribute('href')) out.setAttribute('href', '#');
-    if (!deep) return out;
+    if (!deep || el.localName === 'textarea') return out;
     for (var c = el.firstChild; c; c = c.nextSibling) {
       if (c.nodeType === 3) {
         state.bytes += c.nodeValue.length;
@@ -673,6 +695,7 @@
   function snapshot(sel) {
     var pd = pageDom(), el = sel ? pd.query(sel) : null;
     if (!el) return null;
+    styledBy = attributesInRules(pd.cssRules(), Object.create(null));
     var cs = pd.computed(el), r = el.getBoundingClientRect();
     var state = { nodes: [el], bytes: 0, cut: false }, notes = [];
     var copy = copyOf(el, true, state);
@@ -698,6 +721,7 @@
       }
     })(pd.cssRules());
     if (state.cut) notes.push('cut');
+    if (own.length >= 60) notes.push('rules');
     var markup = copy.outerHTML;
     if (markup.length > SNAP_HTML * 3) return null;
     var attrs = function(n) { return { 'class': n.getAttribute('class') || '', id: n.id || '', style: n.getAttribute('style') || '' }; };

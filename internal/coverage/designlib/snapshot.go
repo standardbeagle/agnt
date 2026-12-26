@@ -37,7 +37,7 @@ type Snapshot struct {
 	Border  [4]float64     `json:"border"`
 	Margin  [4]float64     `json:"margin"`
 	Padding [4]float64     `json:"padding"`
-	Notes   []string       `json:"notes,omitempty"` // "css": a stylesheet could not be read; "cut": too large, shortened
+	Notes   []string       `json:"notes,omitempty"` // "css": a stylesheet could not be read; "cut": the element is too large; "rules": its CSS is
 }
 
 // SnapshotRule is an authored rule that matches the element.
@@ -103,52 +103,81 @@ func (s *Store) snapshotFile(fp string) string {
 	return filepath.Join(s.dir, "snapshots", fp+".json")
 }
 
-// ReplaceSnapshots makes snaps the library's copies: those of an earlier crawl
-// are removed, because the elements may look different now. It returns how
-// many the storage limits left out.
-func (s *Store) ReplaceSnapshots(snaps map[string]Snapshot) (dropped int, err error) {
+// ReplaceSnapshots makes snaps the library's copies. Those of an earlier crawl
+// are removed, because the elements may look different now, except for a wanted
+// one this crawl could not copy again: it stays, marked as old. missing is how
+// many of the wanted and given copies the library does not have now.
+func (s *Store) ReplaceSnapshots(snaps map[string]Snapshot, wanted ...string) (missing int, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.ensureDirLocked(); err != nil {
 		return 0, err
 	}
 	dir := filepath.Join(s.dir, "snapshots")
-	if err := os.RemoveAll(dir); err != nil {
-		return 0, err
-	}
+	before := s.data.Snapshots
 	s.data.Snapshots = map[string]snapshotMeta{}
 	s.rev++
-	if len(snaps) == 0 {
-		return 0, nil
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return 0, err
+	total := 0
+	if len(snaps)+len(wanted) > 0 {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return 0, err
+		}
 	}
 	fps := make([]string, 0, len(snaps))
 	for fp := range snaps {
 		fps = append(fps, fp)
 	}
 	sort.Strings(fps)
-	total := 0
 	for _, fp := range fps {
 		if !fpRe.MatchString(fp) {
-			return dropped, fmt.Errorf("bad fingerprint %q", fp)
+			return missing, fmt.Errorf("bad fingerprint %q", fp)
 		}
 		raw, err := json.Marshal(snaps[fp])
 		if err != nil {
-			return dropped, err
+			return missing, err
 		}
 		if len(raw) > MaxSnapshotBytes || total+len(raw) > MaxSnapshotsTotal || len(s.data.Snapshots) >= MaxSnapshots {
-			dropped++
+			missing++
 			continue
 		}
 		if err := pathutil.ReplaceFile(s.snapshotFile(fp), ".snap-*", raw, 0o600, pathutil.NoSync); err != nil {
-			return dropped, err
+			return missing, err
 		}
 		total += len(raw)
 		s.data.Snapshots[fp] = metaOf(snaps[fp])
 	}
-	return dropped, nil
+	for _, fp := range wanted {
+		if _, taken := snaps[fp]; taken {
+			continue
+		}
+		m, ok := before[fp]
+		var size int64
+		if ok && fpRe.MatchString(fp) {
+			fi, err := os.Stat(s.snapshotFile(fp))
+			if ok = err == nil; ok {
+				size = fi.Size()
+			}
+		}
+		if !ok || total+int(size) > MaxSnapshotsTotal || len(s.data.Snapshots) >= MaxSnapshots {
+			missing++
+			continue
+		}
+		total += int(size)
+		m.Notes = appendOnce(append([]string(nil), m.Notes...), "old")
+		s.data.Snapshots[fp] = m
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return missing, err
+	}
+	for _, e := range entries {
+		if _, kept := s.data.Snapshots[strings.TrimSuffix(e.Name(), ".json")]; !kept {
+			if err := os.Remove(filepath.Join(dir, e.Name())); err != nil {
+				return missing, err
+			}
+		}
+	}
+	return missing, nil
 }
 
 // snapshotMeta is what the library keeps in memory of a copy: enough to say
@@ -211,7 +240,7 @@ func (s *Summary) attachSnapshots(metas map[string]snapshotMeta) {
 				v.Tag, v.CSS = diffSnapshots(usual, &m, g.Prop)
 			}
 			if !g.Split {
-				v.Fix = mergeAdvice(*v, usual != nil)
+				v.Fix = mergeAdvice(*v, g.Prop, usual != nil)
 			}
 		}
 	}
@@ -225,6 +254,10 @@ func copyNote(notes []string) string {
 			out = append(out, "a stylesheet from another site could not be read, so the copy may look different")
 		case "cut":
 			out = append(out, "the element is large, so the copy stops part-way")
+		case "rules":
+			out = append(out, "its stylesheets are large, so some rules are missing and the copy may look different")
+		case "old":
+			out = append(out, "this copy is from an earlier crawl")
 		}
 	}
 	return strings.Join(out, "; ")
@@ -283,6 +316,10 @@ func (a SnapshotAttrs) markup() string {
 	}
 	return b.String()
 }
+
+// snapSel picks the copied element, above any selector the app may use with
+// !important: :is() counts as its strongest part.
+const snapSel = `:is([data-agnt-snap],#agnt-1#agnt-2#agnt-3#agnt-4)`
 
 func num(f float64) string {
 	return strings.TrimSuffix(strings.TrimRight(fmt.Sprintf("%.2f", f), "0"), ".")
@@ -355,7 +392,7 @@ func RenderSnapshot(sn *Snapshot, prop string, changes []SpacingChange, merged b
 	fmt.Fprintf(&c, "html{overflow:hidden!important;pointer-events:none;margin:0!important;padding:0!important;height:100vh!important;display:flex!important;flex-direction:column!important;%s!important;align-items:flex-start!important}", anchor)
 	fmt.Fprintf(&c, "body{flex:none!important;display:%s!important;align-items:flex-start!important;position:relative!important;box-sizing:content-box!important;width:fit-content!important;min-width:0!important;max-width:none!important;height:auto!important;min-height:0!important;padding:0!important;border:0!important;margin:%spx %dpx %dpx %spx!important}", bodyDisplay, num(snapPad-dy), snapPad, snapPad, num(snapPad-dx))
 	fmt.Fprintf(&c, "[data-agnt-shell]{display:contents!important}")
-	fmt.Fprintf(&c, "[data-agnt-snap]{%s%sbox-sizing:border-box!important;flex:none!important;min-width:0!important;max-width:none!important;float:none!important;position:relative!important;inset:auto!important;transform:none!important;opacity:1!important;margin:%spx %spx %spx %spx!important;%s}",
+	fmt.Fprintf(&c, snapSel+"{%s%sbox-sizing:border-box!important;flex:none!important;min-width:0!important;max-width:none!important;float:none!important;position:relative!important;inset:auto!important;transform:none!important;opacity:1!important;margin:%spx %spx %spx %spx!important;%s}",
 		height, width, num(margin[0]), num(margin[1]), num(margin[2]), num(margin[3]), apply.String())
 	band := func(inset, width [4]float64, colour string) {
 		for i := range width {
@@ -445,26 +482,101 @@ func diffSnapshots(usual, this *snapshotMeta, prop string) (tag, rules []DiffLin
 	return tag, rules
 }
 
-// mergeAdvice says what to change, naming the rule when one rule is the cause.
-func mergeAdvice(v SpacingVersion, compared bool) string {
-	var plus, minus []string
-	for _, l := range v.CSS {
-		switch l.Op {
-		case "+":
-			plus = append(plus, l.Text)
-		case "-":
-			minus = append(minus, l.Text)
+// spacingUtilRe is a class that only sets spacing (p-5, md:px-4, gap-[20px]):
+// its rule serves the whole site, so the element's class is what to change.
+var spacingUtilRe = regexp.MustCompile(`^\.(?:[\w-]+:)*-?(?:[pm][trblxyse]?|gap|gap-[xy]|space-[xy])-(?:[a-z]{2}-)?(?:\d|\[|px$|auto$)[^\s>+~.]*$`)
+
+// setsProp reports whether a declaration such as "padding-inline: 4px" sets
+// prop, and could be what gives it the value got.
+func setsProp(decl, prop, got string) (sets, maybe bool) {
+	name, value, _ := strings.Cut(decl, ":")
+	name, value = strings.TrimPrefix(strings.TrimSpace(name), "grid-"), strings.TrimSpace(value)
+	switch base, side, _ := strings.Cut(prop, "-"); {
+	case strings.HasSuffix(prop, "gap"):
+		sets = name == prop || name == "gap"
+	case name == prop || name == base:
+		sets = true
+	case strings.HasPrefix(name, base+"-inline"):
+		sets = side == "left" || side == "right"
+	case strings.HasPrefix(name, base+"-block"):
+		sets = side == "top" || side == "bottom"
+	}
+	if !sets {
+		return false, false
+	}
+	// Plain px values can be checked; var(), em and calc() cannot.
+	for _, v := range strings.Fields(strings.ReplaceAll(value, "!important", "")) {
+		if v == "0" {
+			v = "0px"
+		}
+		if v == got || !lenRe.MatchString(v) {
+			return true, true
 		}
 	}
+	return true, false
+}
+
+// mergeAdvice says what to change. It names a rule to remove only when that
+// one rule is the cause and is about these elements; otherwise it gives the
+// value to set.
+func mergeAdvice(v SpacingVersion, prop string, compared bool) string {
 	target := v.Instead
 	if v.Sides != "" && v.Sides != "all sides" {
 		target += " (" + v.Sides + ")"
 	}
-	if compared && len(plus) == 1 && len(minus) == 0 && !strings.Contains(tagText(v.Tag), "style=") {
-		sel, body, _ := strings.Cut(plus[0], " { ")
-		return "Remove " + strings.TrimSuffix(strings.TrimSuffix(body, " }"), ";") + " from " + sel
+	set := "Set it to " + target
+	if !compared || strings.Contains(tagText(v.Tag), "style=") {
+		return set
 	}
-	return "Set it to " + target
+	var causes, utils []string
+	minus := 0
+	for _, l := range v.CSS {
+		if l.Op == " " {
+			continue
+		}
+		sel, body, _ := strings.Cut(l.Text, " { ")
+		decls := strings.Split(strings.TrimSuffix(strings.TrimSuffix(body, " }"), ";"), "; ")
+		all, any := true, false
+		for _, c := range v.Changes {
+			sets, maybe := false, false
+			for _, d := range decls {
+				s, m := setsProp(d, c.Prop, c.Got)
+				sets, maybe = sets || s, maybe || m
+			}
+			all, any = all && maybe, any || sets
+		}
+		name := strings.ReplaceAll(sel, `\`, "")
+		util := spacingUtilRe.MatchString(name)
+		switch {
+		case !any: // about another side
+		case l.Op == "-" && util:
+			utils = append(utils, name[1:])
+		case l.Op == "-":
+			minus++
+		case !all:
+			return set
+		default:
+			causes = append(causes, l.Text)
+		}
+	}
+	if len(causes) != 1 || minus > 0 || len(utils) > 1 {
+		return set
+	}
+	sel, body, _ := strings.Cut(causes[0], " { ")
+	name := strings.ReplaceAll(sel, `\`, "")
+	switch {
+	case spacingUtilRe.MatchString(name) && len(utils) == 1:
+		return "Use the class " + utils[0] + " here instead of " + name[1:]
+	case len(utils) > 0:
+		return set
+	case spacingUtilRe.MatchString(name):
+		return "Take the class " + name[1:] + " off this element"
+	case strings.Contains(sel, ","):
+		return set + ". The rule that sets it, " + sel + ", is shared, so change it for this element only"
+	case contains(v.elsewhere, name):
+		return set + ". The rule that sets it, " + sel + ", also styles other kinds of element"
+	}
+	return "Remove " + strings.TrimSuffix(strings.TrimSuffix(body, " }"), ";") + " from " + sel
 }
 
 func tagText(lines []DiffLine) (out string) {
@@ -541,20 +653,24 @@ button{font:inherit;font-weight:600;padding:6px 14px;border:1px solid #c7cad1;bo
 button[aria-pressed=true]{background:#4f46e5;border-color:#4f46e5;color:#fff}
 button:focus-visible{outline:3px solid #a5b4fc;outline-offset:1px}
 #said{flex:1 1 320px;margin:0}#said.done{color:#166534;font-weight:600}#said.lost{color:#b91c1c}
-iframe{flex:1;width:100%;border:0}
+#wide{flex:1;min-height:0;overflow:auto;background:#e5e7eb}iframe{display:block;width:1280px;height:100%;margin:0 auto;border:0;background:#fff}
 </style></head><body>
 <header><a href="{{.Back}}">All differences</a><h1><code>{{.G.Selector}}</code> {{.G.Prop}} on <code>{{.Path}}</code></h1>
 <div class="pick" id="pick"><button type="button" aria-pressed="true">Now: {{.V.Value}}</button></div>
 <p id="said" role="status">Loading the page…</p></header>
-<iframe id="app" src="{{.Frame}}" title="{{.Path}}, running"></iframe>
+<div id="wide"><iframe id="app" src="{{.Frame}}" title="{{.Path}}, running, 1280px wide as the crawl read it"></iframe></div>
 <script nonce="{{.Nonce}}">
 (function(){
   var d={{.Data}},frame=document.getElementById('app'),said=document.getElementById('said'),pick=document.getElementById('pick');
-  var props=Object.keys(d.got),target=null,held=[],shown=null,ready=false;
+  var props=Object.keys(d.got),target=null,held=[],shown=null,ready=false,gone=0;
   function say(text,cls){if(said.textContent!==text)said.textContent=text;said.className=cls||'';}
-  function release(){held.forEach(function(h){h.set.forEach(function(s){if(s[1])h.el.style.setProperty(s[0],s[1],s[2]);else h.el.style.removeProperty(s[0]);});if(h.bare&&!h.el.getAttribute('style'))h.el.removeAttribute('style');});held=[];}
+  function put(el,s){if(s[1])el.style.setProperty(s[0],s[1],s[2]);else el.style.removeProperty(s[0]);}
+  // release takes the preview off. The app's transitions stay off until its own
+  // values have been read: with them on, the preview's value would linger.
+  function release(){held.forEach(function(h){h.set.forEach(function(s){if(s[0]!=='transition')put(h.el,s);});});}
+  function resume(){held.forEach(function(h){h.set.forEach(function(s){if(s[0]==='transition')put(h.el,s);});if(h.bare&&!h.el.getAttribute('style'))h.el.removeAttribute('style');});held=[];}
   function hold(el,values){
-    var h={el:el,bare:!el.hasAttribute('style'),set:[]};
+    var h={el:el,bare:!el.hasAttribute('style'),set:[]};values.transition='none';
     Object.keys(values).forEach(function(p){h.set.push([p,el.style.getPropertyValue(p),el.style.getPropertyPriority(p)]);el.style.setProperty(p,values[p],'important');});
     held.push(h);
   }
@@ -570,6 +686,10 @@ iframe{flex:1;width:100%;border:0}
     var all;
     try{all=Array.prototype.slice.call(doc.querySelectorAll(d.selector));}catch(e){say('agnt could not look for '+d.selector+' here.','lost');return;}
     var off=all.filter(function(el){return has(win.getComputedStyle(el),d.got);});
+    resume();
+    if(off.length)gone=0;
+    // Two looks in a row: the app may still be moving to its new value.
+    else if(++gone<2)return;
     if(!off.length){
       if(!all.length)say('There is no '+d.selector+' on this page now.','lost');
       else if(d.usual&&all.some(function(el){return has(win.getComputedStyle(el),d.targets[0].values);}))say('Merged in your code. No '+d.selector+' here has '+d.value+' any more.','done');
@@ -594,7 +714,7 @@ iframe{flex:1;width:100%;border:0}
     b.textContent=(d.usual&&i===0?'Merged: ':'Try ')+t.label;
     b.addEventListener('click',function(){choose(b,t);});pick.appendChild(b);
   });
-  frame.addEventListener('load',function(){ready=true;held=[];look();});
+  frame.addEventListener('load',function(){ready=true;held=[];gone=0;look();});
   setInterval(look,500);
 })();
 </script></body></html>`))

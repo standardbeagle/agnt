@@ -751,10 +751,11 @@ const viewHTML = `<!DOCTYPE html>
 <section id="differences"><h2>Spacing differences</h2>
 <p class="lede">The same kind of element, spaced differently in different places. Each one is drawn from a saved copy of its HTML and CSS: padding is tinted green, margin orange, the gap between children violet. Read in a window 1280px wide.</p>
 {{range $g := .S.Differences}}<div class="diff" id="g-{{.ID}}"><header><h3><code>{{.Selector}}</code> {{.Prop}}</h3>
-<span class="dim">{{if .Split}}no usual value: {{len .Versions}} versions in use{{else}}usually <b>{{.Usual.Value}}</b>{{with .Usual.Sides}} on {{.}}{{end}}, {{len .Versions}} {{plural (len .Versions) "difference" "differences"}}{{end}}</span></header>
+<span class="dim">{{if .Split}}no usual value: {{len .Versions}} versions in use{{else}}usually <b>{{.UsualValue}}</b>{{with .UsualSides}} on {{.}}{{end}}, {{len .Versions}} {{plural (len .Versions) "difference" "differences"}}{{end}}</span></header>
 <div class="cards">{{with .Usual}}{{template "copy" (card $g . true)}}{{end}}{{range .Versions}}{{template "copy" (card $g . false)}}{{end}}</div>
 {{if .NamedVariants}}<p class="dim">{{.NamedVariants}} more {{plural .NamedVariants "has" "have"}} a size class of its own, so {{plural .NamedVariants "it is" "they are"}} not compared.</p>{{end}}</div>
-{{else}}<p class="empty">No differences: every kind of element that repeats has the same padding, margin and gap wherever it appears.</p>{{end}}
+{{else}}{{if not .S.SpacingPages}}<p class="empty">Not compared yet. This library was read before agnt compared spacing: run the crawl again.</p>{{else if or .S.VariedKinds (lt .S.SpacingPages .S.Pages)}}<p class="empty">No differences among what was compared.</p>{{else}}<p class="empty">No differences: every kind of element that repeats has the same padding, margin and gap wherever it appears.</p>{{end}}{{end}}
+{{if and .S.SpacingPages (lt .S.SpacingPages .S.Pages)}}<p class="dim">Spacing was read on {{.S.SpacingPages}} of {{.S.Pages}} pages. Run the crawl again to compare the rest.</p>{{end}}
 {{if .S.VariedKinds}}<p class="dim">{{.S.VariedKinds}} {{plural .S.VariedKinds "kind" "kinds"}} of element had too many different spacings to have a usual one, so {{plural .S.VariedKinds "it is" "they are"}} not listed.</p>{{end}}
 </section>
 

@@ -652,6 +652,11 @@ func designSection(s *designlib.Summary, section string, limit, offset int, name
 		head["components"] = designSlice(bounds, "components", s.Components, limit)
 	case "differences":
 		head["differences"] = designSlice(bounds, "differences", s.Differences, limit)
+		head["spacing_pages"], head["varied_kinds"] = s.SpacingPages, s.VariedKinds
+		if s.SpacingPages == 0 {
+			head["differences_note"] = "Spacing has not been compared: the library holds no page read since agnt compares it. Run action: \"crawl\" first; an empty list here does not mean the spacing is consistent."
+			break
+		}
 		head["differences_note"] = "One entry per kind of element (selector) and property. versions differ from usual; split means no value is the usual one. css and tag compare with the usual element: + is only here, - only there. Read at a 1280px wide window; a difference can be deliberate, so check before merging."
 	case "outliers":
 		head["outliers"] = designSlice(bounds, "outliers", s.Outliers, limit)
@@ -1098,8 +1103,14 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 			_ = st.Checkpoint()
 		}
 	})
+	walk := designlib.Crawl{Start: start, Stopped: res.Stopped, Unvisited: res.Unvisited, UnvisitedCount: res.UnvisitedCount}
+	for _, vis := range res.Visits {
+		if vis.Error != "" {
+			walk.FailedRoutes = append(walk.FailedRoutes, vis.Route)
+		}
+	}
+	st.PruneGone(walk)
 	switch {
-	case ctx.Err() != nil:
 	case shots:
 		c.setPhase("comparing spacing")
 		v.takeSnapshots(ctx)
