@@ -4,6 +4,7 @@ package aichannel
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -503,6 +504,10 @@ func runWithPipe(ctx context.Context, cmd *exec.Cmd, adapter AgentAdapter, confi
 	// Run command
 	platform.StopOnCancel(cmd, stopGrace)
 	err := cmd.Run()
+	// It has succeeded; something it started holds its output open.
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil
+	}
 
 	// Check for context timeout
 	if ctx.Err() == context.DeadlineExceeded {

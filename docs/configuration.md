@@ -74,7 +74,7 @@ settings {
 |---|---|---|
 | `default-timeout` | `0` | Whole seconds; `0` means no timeout. A fractional or negative value is refused, because truncating `0.5` (or ignoring `-30`) would silently mean "no limit". |
 | `max-output-buffer` | `262144` | A non-positive value falls back to the default. |
-| `graceful-timeout` | `5` | Whole seconds; a non-positive value falls back to the default. Holds for every stop and restart of a script, for the daemon's own end, for a lifecycle hook that runs out of time and for the programs of `agnt acp`. A program that ends sooner is not waited for. `PROC STOP` with force kills at once. On Windows, which has no SIGTERM, only the kill applies. |
+| `graceful-timeout` | `5` | Whole seconds; a non-positive value falls back to the default. Holds for every stop and restart of a script, for the daemon's own end, for what an agent under `agnt run` left in the background, for a lifecycle hook that runs out of time and for the programs of `agnt acp`. A program that ends sooner is not waited for. `PROC STOP` with force kills at once. On Windows, which has no SIGTERM, only the kill applies. |
 
 The defaults live in `config.DefaultConfig` (`internal/config/config.go`) and are
 threaded into the process manager by `newDaemonConfig` (`cmd/agnt/daemon.go`),

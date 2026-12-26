@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -152,6 +153,13 @@ func (c *acpClient) CreateTerminal(_ context.Context, params acp.CreateTerminalR
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	t.cmd = cmd
 
+	// Under termMu, so that releaseAllTerminals sees the command or keeps it
+	// from starting: the agent works on while its other commands stop.
+	c.termMu.Lock()
+	defer c.termMu.Unlock()
+	if c.closing {
+		return acp.CreateTerminalResponse{}, errors.New("the session is ending")
+	}
 	if err := cmd.Start(); err != nil {
 		return acp.CreateTerminalResponse{}, fmt.Errorf("start terminal %q: %w", params.Command, err)
 	}
@@ -166,11 +174,9 @@ func (c *acpClient) CreateTerminal(_ context.Context, params acp.CreateTerminalR
 		close(t.done)
 	}()
 
-	c.termMu.Lock()
 	c.termSeq++
 	id := fmt.Sprintf("term-%d", c.termSeq)
 	c.terminals[id] = t
-	c.termMu.Unlock()
 
 	return acp.CreateTerminalResponse{TerminalId: id}, nil
 }
@@ -307,6 +313,7 @@ func (c *acpClient) ReleaseTerminal(_ context.Context, params acp.ReleaseTermina
 // on session teardown so no agent-spawned command is orphaned.
 func (c *acpClient) releaseAllTerminals() {
 	c.termMu.Lock()
+	c.closing = true
 	terms := make([]*acpTerminal, 0, len(c.terminals))
 	for id, t := range c.terminals {
 		terms = append(terms, t)

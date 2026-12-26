@@ -6,10 +6,12 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
 	goprocess "github.com/standardbeagle/go-cli-server/process"
+	"github.com/standardbeagle/go-cli-server/script"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -77,6 +79,53 @@ func TestEveryStopLetsADevServerSave(t *testing.T) {
 			require.NoError(t, err, "the program was killed before it had saved")
 		})
 	}
+}
+
+// The end of a project's last session stops its scripts together. One after the
+// other they shared a deadline, and those late in the row were killed unasked.
+func TestSessionEndLetsEveryProgramSave(t *testing.T) {
+	d := newBootedDaemonWithConfig(t, DaemonConfig{ProcessConfig: goprocess.ManagerConfig{GracefulTimeout: 30 * time.Second}})
+	project := normalizePath(t.TempDir())
+	require.NoError(t, d.sessionRegistry.Register(&Session{
+		Code: "s1", ProjectPath: project, StartedAt: time.Now(), LastSeen: time.Now(), Status: SessionStatusActive,
+	}))
+	_, bare := startSavingServer(t, d, makeProcessID(project, "bare"), project)
+	saved := []string{bare}
+	names := []string{"api", "web"}
+	for _, name := range names {
+		entry, err := d.scriptRegistry.Register(name, project, &script.Config{Run: name})
+		require.NoError(t, err)
+		entry.SetOwner("s1")
+		entry.AddSession("s1")
+		_, file := startSavingServer(t, d, entry.ProcessID, project)
+		saved = append(saved, file)
+	}
+
+	// Each stop waits for the other to begin: in a row, the first would never end.
+	var begun sync.WaitGroup
+	begun.Add(len(names))
+	d.stopManaged = func(ctx context.Context, proc *goprocess.ManagedProcess) error {
+		begun.Done()
+		begun.Wait()
+		return d.stopPolitely(ctx, proc)
+	}
+	done := make(chan struct{})
+	go func() { defer close(done); d.CleanupSessionResources("s1") }()
+	wait.For(t, "the session's end", done, wait.Within(30*time.Second))
+	for _, file := range saved {
+		assert.FileExists(t, file, "killed before it had saved")
+	}
+}
+
+// A crawl's reset may have used up the time the daemon was given for its end.
+func TestDaemonEndWithNoTimeLeftStillAsks(t *testing.T) {
+	d := newBootedDaemonWithConfig(t, DaemonConfig{ProcessConfig: goprocess.ManagerConfig{GracefulTimeout: 30 * time.Second}})
+	project := normalizePath(t.TempDir())
+	_, saved := startSavingServer(t, d, makeProcessID(project, "web"), project)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_ = d.Stop(ctx)
+	assert.FileExists(t, saved)
 }
 
 func TestForcedStopDoesNotWait(t *testing.T) {
