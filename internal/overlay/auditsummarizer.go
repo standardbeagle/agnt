@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/standardbeagle/agnt/internal/agentmsg"
 	"github.com/standardbeagle/agnt/internal/aichannel"
 	"github.com/standardbeagle/agnt/internal/debug"
 	"github.com/standardbeagle/agnt/internal/proxy"
@@ -72,23 +73,14 @@ func NewAuditSummarizer(config AuditSummarizerConfig) *AuditSummarizer {
 	}
 }
 
-// IsAvailable returns true if the AI channel is available.
+// IsAvailable returns true if the AI channel is available. A nil summarizer is
+// one that is not configured.
 func (s *AuditSummarizer) IsAvailable() bool {
-	return s.channel.IsAvailable()
+	return s != nil && s.channel.IsAvailable()
 }
 
-// AuditData represents the audit data to summarize.
-type AuditData struct {
-	AuditType string          `json:"auditType"`
-	Label     string          `json:"label"`
-	Summary   string          `json:"summary"`
-	Result    json.RawMessage `json:"result"`
-	// ProjectPath is the project root the audit JSON and SUMMARY.md are written
-	// under. It is supplied by the caller rather than resolved here so this
-	// package never derives a write destination from ambient process state.
-	// Empty means "do not persist"; the report is still returned.
-	ProjectPath string `json:"projectPath,omitempty"`
-}
+// AuditData is the audit a panel message carries.
+type AuditData = agentmsg.AuditData
 
 // SummarizeAudit generates a high-quality report from audit data.
 // It also saves the full audit data to .agnt/audit/ for later reference.

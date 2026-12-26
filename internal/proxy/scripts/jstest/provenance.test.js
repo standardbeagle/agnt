@@ -437,7 +437,7 @@ it.each([
 });
 
 it('lifts notes from every claim without changing cached responses', async () => {
-  const base = '../../../../cmd/agnt/testdata/style-edit/markup-theme-notes';
+  const base = '../../../../internal/agentmsg/testdata/style-edit/markup-theme-notes';
   const readFixture = ext => readFileSync(new URL(base + ext, import.meta.url), 'utf8');
   const {responses, markup} = JSON.parse(readFixture('.json'));
   const {api, doc} = boot('single', 'block', {...responses, hierarchy:responses.enclosing});

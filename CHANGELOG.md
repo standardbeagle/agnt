@@ -3,6 +3,10 @@
 ## [Unreleased]
 
 ### Added
+- **Live demos on the docs site.** Five sample apps run with agnt itself, built
+  for the browser, in the visitor's own tab: the design library beside the site
+  it was read from, chaos testing, error alerts, the design audit, and pointing
+  at an element to change it. Nothing to install and no server behind them.
 - **The design library shows elements of one kind that are not spaced alike.**
   The new Differences section compares the padding, margin and gap of every
   kind of element across the site, so a card with 20px where the others have

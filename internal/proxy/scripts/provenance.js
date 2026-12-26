@@ -449,7 +449,7 @@
 
   function tokensFor(el) { return bounded(lookupTokens(el)); }
 
-  // Keep wording in sync with overlay_format.go and testdata/style-edit/markup-*.
+  // Keep wording in sync with internal/agentmsg/format.go and testdata/style-edit/markup-*.
   function locations(claim) {
     return claim.items.map(item => item.path + (item.line ? ':' + item.line : '')).join(', ');
   }

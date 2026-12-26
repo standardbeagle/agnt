@@ -18,3 +18,8 @@
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# Live demo engine, written by the script in site/live
+/static/live/engine.bin
+/static/live/engine.json
+/static/live/wasm_exec.js

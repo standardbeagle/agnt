@@ -120,7 +120,7 @@ func selfPGID(pid int) int {
 	if gp := readPGID(pid); gp != 0 {
 		return gp
 	}
-	if gp, err := syscall.Getpgid(pid); err == nil {
+	if gp, err := getpgid(pid); err == nil {
 		return gp
 	}
 	return 0
@@ -200,7 +200,7 @@ func membersOfPGID(pgid int) []int {
 }
 
 func membersOfPGIDChecked(pgid int) ([]int, error) {
-	return membersOfPGIDWith(pgid, Scan, readPGID, syscall.Getpgid)
+	return membersOfPGIDWith(pgid, Scan, readPGID, getpgid)
 }
 
 func membersOfPGIDWith(pgid int, scanFn func() ([]ProcInfo, error), readFn func(int) int,
@@ -231,7 +231,7 @@ func membersOfPGIDWith(pgid int, scanFn func() ([]ProcInfo, error), readFn func(
 
 // readPGID extracts the pgid field from /proc/<pid>/stat. Returns 0 on
 // any error (missing file, unparseable, kernel thread) — the caller is
-// expected to fall back to syscall.Getpgid.
+// expected to fall back to getpgid.
 //
 // /proc/<pid>/stat layout (1-indexed):
 //

@@ -1261,9 +1261,9 @@ describe('E7b: In-place rule edits', () => {
     expect(t.attached[0].data).toMatchObject({ scope, source: { container: scope } });
   });
 
-  it('indicator style-rule-edit formatter matches cmd/agnt/testdata/style-edit/rule-edit.txt line for line', async () => {
-    const jsonPath = path.join(REPO_ROOT, 'cmd/agnt/testdata/style-edit/rule-edit.json');
-    const txtPath = path.join(REPO_ROOT, 'cmd/agnt/testdata/style-edit/rule-edit.txt');
+  it('indicator style-rule-edit formatter matches internal/agentmsg/testdata/style-edit/rule-edit.txt line for line', async () => {
+    const jsonPath = path.join(REPO_ROOT, 'internal/agentmsg/testdata/style-edit/rule-edit.json');
+    const txtPath = path.join(REPO_ROOT, 'internal/agentmsg/testdata/style-edit/rule-edit.txt');
     const fixture = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
     const expected = fs.readFileSync(txtPath, 'utf8').trimEnd();
 

@@ -24,7 +24,7 @@ func StopOnCancel(cmd *exec.Cmd, grace time.Duration) {
 // returns only once the group is gone, so a child that is still saving when its
 // parent shell has already exited keeps its grace too. Call it before Start.
 func StopGroupOnCancel(cmd *exec.Cmd, grace time.Duration) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.SysProcAttr = ownProcessGroup()
 	cmd.Cancel = func() error { return KillSessionPGID(cmd.Process.Pid, 0, grace, false) }
 	// Bounds Wait on a program outside the group that holds the output open.
 	cmd.WaitDelay = grace

@@ -38,7 +38,7 @@ including shorthand and priority. Redesign requests carry one line of
 snapshot limits with unchecked queries, omissions and the count of distinct
 unmapped rules cited for changed properties. Describe inline assets by type and size. Keep the payload in JSON.
 
-**Attach.** Inspect groups identical changes across elements into `style-edit` blocks. Shared rules and new rules have separate attachment types. Both `indicator.js` and `cmd/agnt/overlay_format.go` format the same attachments for the AI.
+**Attach.** Inspect groups identical changes across elements into `style-edit` blocks. Shared rules and new rules have separate attachment types. Both `indicator.js` and `internal/agentmsg/format.go` format the same attachments for the AI.
 
 **Scopes.** A per-element scope is one of the following.
 
@@ -83,7 +83,7 @@ The sweep in `jstest/inspect-queue.test.js` must cover every one of these for ea
   - An editor emits only values it produced on purpose.
   - A change that cannot be previewed on the page is refused with a notice and never queued.
   - A change whose rule cannot be named (a cross-origin sheet) is previewed and queued, and its `rule:` line says the rule could not be read.
-- **I4. Both formatters agree.** Give one instruction per change. Every new AI line goes into both formatters. Shared golden fixtures (`cmd/agnt/testdata/style-edit/*.json` with their expected text) are read by both the Go test in `cmd/agnt/overlay_format_test.go` and the indicator jsdom test, so the two outputs are compared line for line, not tested separately. Go fields are named per section.
+- **I4. Both formatters agree.** Give one instruction per change. Every new AI line goes into both formatters. Shared golden fixtures (`internal/agentmsg/testdata/style-edit/*.json` with their expected text) are read by both the Go test in `internal/agentmsg/format_test.go` and the indicator jsdom test, so the two outputs are compared line for line, not tested separately. Go fields are named per section.
 - **I5. Correctness over speed.** Nothing caches computed values across edits. Any cap is a refusal with a count, never a silent cut. The capped things are fonts listed, grid tracks overlaid, selection size and message size.
 - **I6. Editors read the value they edit faithfully.**
   1. They start from the most authored value available: the queued `current`, then agnt's own preview, then the inline style, then `authoredSource(...).value`.
@@ -191,7 +191,7 @@ Undo walks `subs` in reverse. Request steps store `requests`.
 
 **Narrow-only elements (§4)** live in `state.narrowOnly`, a map from `xpath+fingerprint` to `{fingerprint, xpath, changes: [...]}`. They are attached with the same block shape as a ledger, plus `narrowOnly: true` and `seenAt`.
 
-**Attachment JSON** is what `indicator.js` sends and `overlay_format.go` reads:
+**Attachment JSON** is what `indicator.js` sends and `internal/agentmsg/format.go` reads:
 - `style-edit`: `{type, elements: [{selector, tag, id, classes, text}], changes: [change entries above], narrowOnly?: bool}`. These element descriptions are written for the AI. `elementRef` (`{xpath, fingerprint}`) is used only in frame messages.
 - In a per-element change, print the authored value for the edited property and scope as the old value. A fallback base declaration or a different shorthand cannot supply that value. Label a computed fallback with "(computed)". When computed text differs, put it on a separate `now:` line with the recorded width and winning media condition when known. Only flag a hidden base when every whole-pixel interval has a proven media winner. Keep distinct observations separate during grouping.
 - A handle resize records CSS width or height and the computed `box-sizing` on the change. Content dimensions exclude padding and borders.

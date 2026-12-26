@@ -4162,7 +4162,7 @@
   }
 
   // formatStyleEditBlock formats a style-edit attachment identically to
-  // cmd/agnt/overlay_format.go's formatStyleEditAttachment (invariant I4).
+  // internal/agentmsg/format.go's formatStyleEditAttachment (invariant I4).
   function formatStyleEditBlock(data) {
     var d = data || {};
     var lines = [];
@@ -4291,7 +4291,7 @@
   }
 
   // formatStyleRuleEditBlock formats a style-rule-edit attachment identically
-  // to cmd/agnt/overlay_format.go's formatStyleRuleEditAttachment (invariant I4).
+  // to internal/agentmsg/format.go's formatStyleRuleEditAttachment (invariant I4).
   function formatStyleRuleEditBlock(data) {
     var d = data || {};
     var lines = [];

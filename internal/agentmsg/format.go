@@ -1,4 +1,6 @@
-package main
+// Package agentmsg writes the text an AI coding assistant receives for what a
+// person does in the browser: messages, sketches and design work.
+package agentmsg
 
 import (
 	"context"
@@ -16,11 +18,10 @@ import (
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/debug"
-	"github.com/standardbeagle/agnt/internal/overlay"
 	"github.com/standardbeagle/agnt/internal/provenance"
 )
 
-// formatProxyEventText dispatches a proxy event to the appropriate formatter
+// formatEventText dispatches a proxy event to the appropriate formatter
 // and returns the text to inject into the agent's PTY stdin. Returns empty
 // string for unknown event types.
 //
@@ -30,7 +31,7 @@ import (
 // injected content to clean UTF-8 text (see sanitizeInjectedText there). Keeping
 // the guard at the write boundary rather than in each formatter means a new
 // formatter or injection source cannot forget it.
-func formatProxyEventText(event ProxyEvent, summarizer *overlay.AuditSummarizer) string {
+func formatEventText(event Event, summarizer Summarizer) string {
 	switch event.Type {
 	case "panel_message":
 		return formatPanelMessageText(event, summarizer)
@@ -67,9 +68,9 @@ func formatProxyEventText(event ProxyEvent, summarizer *overlay.AuditSummarizer)
 
 // Keep the structured boundaries. Text and CSS can themselves contain
 // blank lines or strings resembling attachment headers.
-func formatProxyEventParts(event ProxyEvent, summarizer *overlay.AuditSummarizer) ([]string, error) {
+func FormatParts(event Event, summarizer Summarizer) ([]string, error) {
 	if event.Type != "panel_message" {
-		text := formatProxyEventText(event, summarizer)
+		text := formatEventText(event, summarizer)
 		if text == "" {
 			return nil, nil
 		}
@@ -78,7 +79,7 @@ func formatProxyEventParts(event ProxyEvent, summarizer *overlay.AuditSummarizer
 	return splitPanelBlocks(panelMessageBlocks(event, summarizer))
 }
 
-const panelMessageLimit = 64 * 1024
+const PanelMessageLimit = 64 * 1024
 
 func splitPanelBlocks(blocks []string) ([]string, error) {
 	if len(blocks) == 0 {
@@ -93,7 +94,7 @@ func splitPanelBlocks(blocks []string) ([]string, error) {
 				fmt.Fprintf(&part, "part %d of %d\n", len(parts)+1, total)
 			}
 			start := i
-			for i < len(blocks) && part.Len()+len(blocks[i]) <= panelMessageLimit {
+			for i < len(blocks) && part.Len()+len(blocks[i]) <= PanelMessageLimit {
 				part.WriteString(blocks[i])
 				i++
 			}
@@ -110,11 +111,11 @@ func splitPanelBlocks(blocks []string) ([]string, error) {
 }
 
 // formatPanelMessageText formats a panel_message event into text for the AI agent.
-func formatPanelMessageText(event ProxyEvent, summarizer *overlay.AuditSummarizer) string {
+func formatPanelMessageText(event Event, summarizer Summarizer) string {
 	return strings.Join(panelMessageBlocks(event, summarizer), "")
 }
 
-func panelMessageBlocks(event ProxyEvent, summarizer *overlay.AuditSummarizer) []string {
+func panelMessageBlocks(event Event, summarizer Summarizer) []string {
 	var data struct {
 		Prompt      *string `json:"prompt"`
 		Message     string  `json:"message"`
@@ -153,7 +154,7 @@ func processAttachments(attachments []struct {
 	Summary  string          `json:"summary"`
 	Area     *screenshotArea `json:"area"`
 	Data     json.RawMessage `json:"data"`
-}, userMessage string, summarizer *overlay.AuditSummarizer) ([]string, []attachmentInfo) {
+}, userMessage string, summarizer Summarizer) ([]string, []attachmentInfo) {
 	var auditReports []string
 	var nonAuditAttachments []attachmentInfo
 
@@ -197,7 +198,7 @@ func processAttachments(attachments []struct {
 }
 
 // processAuditAttachment processes a single audit attachment and returns a summary.
-func processAuditAttachment(data json.RawMessage, userMessage string, summarizer *overlay.AuditSummarizer) string {
+func processAuditAttachment(data json.RawMessage, userMessage string, summarizer Summarizer) string {
 	var auditData struct {
 		AuditType string          `json:"auditType"`
 		Label     string          `json:"label"`
@@ -224,7 +225,7 @@ func processAuditAttachment(data json.RawMessage, userMessage string, summarizer
 			projectRoot = ""
 		}
 
-		report, err := summarizer.SummarizeAudit(ctx, overlay.AuditData{
+		report, err := summarizer.SummarizeAudit(ctx, AuditData{
 			AuditType:   auditData.AuditType,
 			Label:       auditData.Label,
 			Summary:     auditData.Summary,
@@ -442,7 +443,7 @@ func formatElementMeta(b *strings.Builder, att attachmentInfo) {
 }
 
 // formatSketchText formats a sketch event into text for the AI agent.
-func formatSketchText(event ProxyEvent) string {
+func formatSketchText(event Event) string {
 	var data struct {
 		FilePath     string `json:"file_path"`
 		ElementCount int    `json:"element_count"`
@@ -478,7 +479,7 @@ func sketchPrototypeInstructions(sketchPath string) string {
 }
 
 // formatDesignStateText formats a design_state event into text for the AI agent.
-func formatDesignStateText(event ProxyEvent) string {
+func formatDesignStateText(event Event) string {
 	var data struct {
 		Selector     string `json:"selector"`
 		OriginalHTML string `json:"original_html"`
@@ -636,7 +637,7 @@ func formatDesignStateMessage(p designStatePrompt) string {
 		b.WriteString(">")
 	}
 	if p.Text != "" {
-		b.WriteString(fmt.Sprintf("\n- Content: %q", truncate(p.Text, 50)))
+		b.WriteString(fmt.Sprintf("\n- Content: %q", clip(p.Text, 50)))
 	}
 	if p.Slot != nil && p.Slot.ParentWidth > 0 {
 		b.WriteString(fmt.Sprintf("\n- Slot: parent %dx%dpx, display %s", p.Slot.ParentWidth, p.Slot.ParentHeight, p.Slot.Display))
@@ -651,12 +652,12 @@ func formatDesignStateMessage(p designStatePrompt) string {
 		}
 	}
 	if p.OriginalHTML != "" {
-		b.WriteString("\n\n**Current inner markup:**\n" + truncate(p.OriginalHTML, 1200))
+		b.WriteString("\n\n**Current inner markup:**\n" + clip(p.OriginalHTML, 1200))
 	}
 	if len(p.Exemplars) > 0 {
 		b.WriteString("\n\n**Same-kind components elsewhere on the page (the house style):**")
 		for _, ex := range p.Exemplars {
-			b.WriteString("\n" + truncate(ex, 400))
+			b.WriteString("\n" + clip(ex, 400))
 		}
 	}
 	b.WriteString(formatSchemeBlock(p.Scheme))
@@ -689,7 +690,7 @@ alternatives yourself and push them in ONE call:
 }
 
 // formatDesignRequestText formats a design_request event into text for the AI agent.
-func formatDesignRequestText(event ProxyEvent) string {
+func formatDesignRequestText(event Event) string {
 	var data struct {
 		Selector          string `json:"selector"`
 		XPath             string `json:"xpath"`
@@ -790,7 +791,7 @@ options (%s) and following the feedback above. Push them in ONE call:
 }
 
 // formatDesignChatText formats a design_chat event into text for the AI agent.
-func formatDesignChatText(event ProxyEvent) string {
+func formatDesignChatText(event Event) string {
 	var data struct {
 		Message        string `json:"message"`
 		Intent         string `json:"intent"`
@@ -908,7 +909,7 @@ func formatDesignShipMessage(intent, message, selector, currentHTML string, chan
 // direct-manipulation geometry edit) into a code-change request for the AI
 // agent. The contract is selector + computed before→after delta; the agent
 // owns source-finding and writes the real CSS/JSX diff.
-func formatDesignEditText(event ProxyEvent) string {
+func formatDesignEditText(event Event) string {
 	var data struct {
 		Selector       string            `json:"selector"`
 		XPath          string            `json:"xpath"`
@@ -1026,7 +1027,7 @@ Locate the source if needed:
 // agent to fix layout shifts found at a viewport width) into a fix request
 // for the AI agent. Mirrors formatDesignEditText's shape: what broke, at
 // what width, plus the tools to look closer.
-func formatResponsiveRequestText(event ProxyEvent) string {
+func formatResponsiveRequestText(event Event) string {
 	var data struct {
 		URL             string                   `json:"url"`
 		Width           int                      `json:"width"`
@@ -1803,7 +1804,7 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 func describeGroupedStyleElement(el *styleElement) string {
 	copyEl := *el
 	if copyEl.Text != "" {
-		copyEl.Text = overlay.TruncateRunes(strings.Join(strings.Fields(copyEl.Text), " "), 40, "…")
+		copyEl.Text = TruncateRunes(strings.Join(strings.Fields(copyEl.Text), " "), 40, "…")
 	}
 	tag := describeStyleElement(&copyEl)
 	if copyEl.Selector != "" {

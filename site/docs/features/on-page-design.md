@@ -4,6 +4,8 @@ title: On-page design
 description: Change type, colour, spacing, layout and size on your running app, for hover, focus and screen widths too, and send each change to your AI coding assistant with rule details when available.
 ---
 
+import LiveDemo from '@site/src/components/LiveDemo';
+
 # On-page design
 
 **Design on the real page.** agnt puts design tools on your
@@ -12,6 +14,12 @@ size, and see it live. When it looks right, send it. Your AI coding assistant
 gets the element and the old and new values. Inspect includes the stylesheet
 rule when it can read and identify it, and the original file and line when
 it can verify the mapping. Your assistant writes the changes into your source.
+
+<LiveDemo demo="point-and-tell" title="Try it on a sample page">
+
+Change something on a launch page and see the message your AI would get.
+
+</LiveDemo>
 
 Inspect previews quick style changes on the live page. For grid design, effects, motion, content or rearranging, work on a copy in [Redesign](#redesign-a-component). Your source changes only when you or your AI edit it.
 
