@@ -8,6 +8,7 @@ description: agnt wraps your AI coding tools, and gives them an augmented view o
 
 import DemoVideo from '@site/src/components/DemoVideo';
 import Link from '@docusaurus/Link';
+import {PastePrompt, InstallPrompt, RunPrompt} from '@site/src/components/AskYourAI';
 
 # agnt
 
@@ -38,6 +39,40 @@ defects, every fix verified live. 2:53, narrated.*
   <Link className="button button--secondary button--lg" to="/scenarios">What agnt catches</Link>
 </div>
 
+## Ask your AI if agnt would help
+
+Find out before you install anything. Paste this into the AI coding tool you
+already have open:
+
+<PastePrompt />
+
+Or ask from a terminal, in your project directory:
+
+<RunPrompt />
+
+Both follow [review.md](https://github.com/standardbeagle/agnt/blob/main/review.md),
+which tells your AI to read your code and change nothing. If you like the
+answer, have it set agnt up from
+[install.md](https://github.com/standardbeagle/agnt/blob/main/install.md):
+
+<InstallPrompt />
+
+## Start it yourself
+
+In your project directory:
+
+```bash
+npx @standardbeagle/agnt
+```
+
+agnt finds the AI coding tools on your PATH (Claude Code, Codex,
+opencode, Cursor Agent, Aider and others), asks which one to use if there are several,
+and starts it inside agnt's wrapper. When it recognises your project it writes
+a starter `.agnt.kdl` and starts your dev server and the proxy; otherwise it
+walks you through setup. Open your app through the proxy, and your AI sees
+what you see. [Getting started](/getting-started) covers installing
+it permanently and registering the MCP server by hand.
+
 ## The loop
 
 Every agnt session, and every [demo](/demos), runs the same five steps:
@@ -67,22 +102,6 @@ The demos are real recordings through the real agnt daemon and proxy. The
 numbers on screen are live measurements, and a take fails if a claimed proof
 does not hold. [What agnt catches](/scenarios) lists every scenario, the check
 that finds it and how the fix is verified.
-
-## Try it in one command
-
-In your project directory:
-
-```bash
-npx @standardbeagle/agnt
-```
-
-agnt finds the AI coding tools on your PATH (Claude Code, Codex,
-opencode, Cursor Agent, Aider and others), asks which one to use if there are several,
-and starts it inside agnt's wrapper. When it recognises your project it writes
-a starter `.agnt.kdl` and starts your dev server and the proxy; otherwise it
-walks you through setup. Open your app through the proxy, and your AI sees
-what you see. [Getting started](/getting-started) covers installing
-it permanently and registering the MCP server by hand.
 
 ## Everything agnt Does
 
