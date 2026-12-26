@@ -1,125 +1,179 @@
 WEBVTT
 
-00:00:02.400 --> 00:00:03.976
-Your AI coding assistant just
+00:00:02.400 --> 00:00:03.742
+This is a staging build,
 
-00:00:03.976 --> 00:00:05.334
-finished a staging build.
+00:00:03.742 --> 00:00:05.365
+which is the version you show
 
-00:00:05.334 --> 00:00:07.073
-Dana, your client at the agency,
+00:00:05.365 --> 00:00:06.875
+people before it goes live.
 
-00:00:07.073 --> 00:00:08.268
-needs to see it today.
+00:00:06.875 --> 00:00:08.329
+Your AI coding assistant's
 
-00:00:08.568 --> 00:00:09.652
-And nobody else should.
+00:00:08.329 --> 00:00:09.839
+just finished it, and Dana,
 
-00:00:10.204 --> 00:00:11.771
+00:00:09.839 --> 00:00:11.797
+your client, needs to see it today.
+
+00:00:12.097 --> 00:00:13.738
+Nobody else should, though. It's
+
+00:00:13.738 --> 00:00:15.584
+not ready for the rest of the world.
+
+00:00:16.144 --> 00:00:17.829
 agnt wraps your AI coding tools,
 
-00:00:11.771 --> 00:00:13.337
-and gives them an augmented view
+00:00:17.829 --> 00:00:19.252
+and gives them an augmented
 
-00:00:13.337 --> 00:00:14.806
-of the browser and your build.
+00:00:19.252 --> 00:00:20.305
+view of the browser.
 
-00:00:15.345 --> 00:00:16.569
-agnt shares the build
+00:00:20.852 --> 00:00:21.929
+So agnt puts that build
 
-00:00:16.569 --> 00:00:18.026
+00:00:21.929 --> 00:00:23.099
 at a web address you own,
 
-00:00:18.026 --> 00:00:19.891
-with Cloudflare Access in front.
+00:00:23.099 --> 00:00:24.972
+with Cloudflare Access standing in front
 
-00:00:19.891 --> 00:00:20.998
-Access lets in only
+00:00:24.972 --> 00:00:26.563
+of it. That's a service that's got
 
-00:00:20.998 --> 00:00:22.397
-the people on your list.
+00:00:26.563 --> 00:00:28.389
+your list of who's allowed in, and it's
 
-00:00:22.935 --> 00:00:24.492
-In the project's agnt config,
+00:00:28.389 --> 00:00:30.168
+a bit like having someone on the door.
 
-00:00:24.492 --> 00:00:26.102
-that's one block: the address,
+00:00:30.707 --> 00:00:31.847
+Over in your project,
 
-00:00:26.102 --> 00:00:28.249
-and the Access app that holds your list.
+00:00:31.847 --> 00:00:33.584
+it's one block in agnt's config.
 
-00:00:28.249 --> 00:00:30.289
-A Cloudflare tunnel does the plumbing.
+00:00:33.584 --> 00:00:35.537
+There's the address that you picked,
 
-00:00:30.859 --> 00:00:32.553
-Links get forwarded. It happens.
+00:00:35.537 --> 00:00:36.949
+and there's the Access app
 
-00:00:32.553 --> 00:00:33.876
-But anyone else who opens
+00:00:36.949 --> 00:00:38.740
+with your list on it. You do have
 
-00:00:33.876 --> 00:00:35.728
-this one is stopped at the sign-in.
+00:00:38.740 --> 00:00:40.856
+to set up the Cloudflare side yourself,
 
-00:00:36.293 --> 00:00:37.790
-And someone sneakier, who goes
+00:00:40.856 --> 00:00:41.996
+but that's only once.
 
-00:00:37.790 --> 00:00:39.636
-around Cloudflare with a forged pass,
+00:00:42.155 --> 00:00:43.582
+After that, agnt starts
 
-00:00:39.636 --> 00:00:41.383
-straight to agnt's end of the link?
+00:00:43.582 --> 00:00:44.760
+the tunnel for you.
 
-00:00:41.683 --> 00:00:43.881
-Refused, by agnt itself.
+00:00:45.336 --> 00:00:47.375
+Now, links get forwarded. It happens.
 
-00:00:44.733 --> 00:00:46.752
-This is what that stranger sees:
+00:00:47.375 --> 00:00:49.248
+So let's open that one as somebody
 
-00:00:46.752 --> 00:00:49.149
-Cloudflare's sign-in page. That's all.
+00:00:49.248 --> 00:00:50.460
+who isn't on the list.
 
-00:00:49.899 --> 00:00:50.819
-Dana gets straight
+00:00:50.760 --> 00:00:52.002
+And Cloudflare sends them
 
-00:00:50.819 --> 00:00:51.995
-in. For this recording,
+00:00:52.002 --> 00:00:53.343
+off to sign in, before they
 
-00:00:51.995 --> 00:00:53.375
-a service token on the list
+00:00:53.343 --> 00:00:54.585
+ever get to your machine.
 
-00:00:53.375 --> 00:00:54.909
-stands in for the sign-in code
+00:00:55.125 --> 00:00:57.406
+And what if you go around Cloudflare,
 
-00:00:54.909 --> 00:00:56.289
-Cloudflare would email her.
+00:00:57.406 --> 00:00:59.688
+straight to agnt's end of the tunnel,
 
-00:00:56.847 --> 00:00:58.743
-She sees your build over https,
+00:00:59.688 --> 00:01:01.230
+with a forged pass? Well,
 
-00:00:58.743 --> 00:01:00.334
-at the address you shared.
+00:01:01.230 --> 00:01:03.326
+agnt checks every pass for itself.
 
-00:01:00.892 --> 00:01:02.823
-Every request through the shared
+00:01:03.626 --> 00:01:05.453
+So that's a no as well.
 
-00:01:02.823 --> 00:01:04.512
-link has to pass that check,
+00:01:06.133 --> 00:01:07.963
+So this is all that a stranger gets
 
-00:01:04.512 --> 00:01:06.745
-agnt's live link to your AI included.
+00:01:07.963 --> 00:01:10.002
+to see. It's Cloudflare's sign-in page,
 
-00:01:06.745 --> 00:01:08.193
-Nobody outside your list
+00:01:10.002 --> 00:01:11.884
+and your build isn't anywhere on it.
 
-00:01:08.193 --> 00:01:09.279
-can reach your AI.
+00:01:12.635 --> 00:01:14.495
+But Dana goes straight in. Normally,
 
-00:01:09.822 --> 00:01:10.500
+00:01:14.495 --> 00:01:15.529
+she'd type in a code
+
+00:01:15.529 --> 00:01:17.079
+that Cloudflare emails to her.
+
+00:01:17.079 --> 00:01:19.145
+You can't really do that in a recording,
+
+00:01:19.145 --> 00:01:20.592
+so we've got a service token
+
+00:01:20.592 --> 00:01:22.659
+from the same list, standing in for her.
+
+00:01:23.226 --> 00:01:24.429
+And there's your build,
+
+00:01:24.429 --> 00:01:25.737
+over a secure connection,
+
+00:01:25.737 --> 00:01:27.201
+at the address you gave her.
+
+00:01:27.768 --> 00:01:29.038
+agnt checks every request
+
+00:01:29.038 --> 00:01:30.664
+that comes in through that link,
+
+00:01:30.664 --> 00:01:31.985
+and that includes the live
+
+00:01:31.985 --> 00:01:33.763
+connection to Claude. So a stranger
+
+00:01:33.763 --> 00:01:35.388
+can't use it to talk to your AI.
+
+00:01:35.388 --> 00:01:37.014
+But the people on your list can,
+
+00:01:37.264 --> 00:01:38.789
+so do choose them carefully.
+
+00:01:39.320 --> 00:01:40.068
 agnt.
 
-00:01:10.750 --> 00:01:12.461
+00:01:40.568 --> 00:01:42.395
 Share the build with the people you
 
-00:01:13.083 --> 00:01:13.831
+00:01:42.749 --> 00:01:43.497
 choose.
 

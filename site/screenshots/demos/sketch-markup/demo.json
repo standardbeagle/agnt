@@ -34,8 +34,8 @@
       "type": "coldopen",
       "from": "take",
       "push": 1.06,
-      "at": "mark:marked-1.2",
-      "dur": 2.4,
+      "at": "mark:marked-2.0",
+      "dur": 4.2,
       "text": "Mark it up. Like paper."
     },
     {
@@ -69,60 +69,68 @@
     "segments": [
       {
         "id": "n1",
-        "at": "hook",
-        "text": "Your AI coding assistant built this theatre's season page. Four things are wrong. <#0.2#> And pointing is so much faster than typing."
+        "text": "If somebody handed you this page on paper, you'd just get out a red pen. <#0.2#> But it's a website.",
+        "at": "hook"
+      },
+      {
+        "id": "n1b",
+        "text": "It's for a little theater, and your AI coding assistant built it. It's almost ready to go. There are just four things left to fix, and it'd probably take you longer to describe them than it would to fix them."
       },
       {
         "id": "n2",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. In its sketch mode, you mark up the page like a printout."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n2b",
+        "text": "So agnt gives you the pen. You open its sketch mode, you pick red, and you just write on the page, while it's running."
       },
       {
         "id": "n3",
-        "text": "A numbered pin on the typo. Another on the wrong price. Each gets a short note."
+        "text": "There's a typo in the title, and the price of the first play is wrong. So they each get a pin, and then you write down what they should say. It's season, with an O in it. And it's twenty-four dollars, not eighteen."
       },
       {
         "id": "n4",
-        "text": "Switch to green, and circle the button nobody notices."
+        "text": "You can switch colors, too. So in green, you circle the button for booking tickets. That's the one thing that a theater really needs people to find, and you can hardly see it."
       },
       {
         "id": "n5",
-        "text": "Blue, for an arrow: this notice belongs up here, under the title."
+        "text": "Then in blue, there's an arrow, for this notice. It says that one of the plays is nearly full, and it's all the way down here. It ought to be up there, under the title."
       },
       {
         "id": "n6",
-        "text": "Slipped? It happens. Undo takes back the last mark, and the eraser lifts off an older one."
+        "text": "Now, nobody draws perfectly, and you don't have to. If you slip, there's undo, for the last thing that you drew. And there's an eraser, for anything before that."
       },
       {
         "id": "n7",
-        "text": "Attach it, and send. There's nothing else to explain."
+        "text": "Then you attach it, and send it off. You don't even have to write a message, because you've already said it all."
       },
       {
         "id": "n8",
-        "text": "Claude gets your four corrections in words: the mark, your note, and the exact part of the page it touches."
+        "text": "And Claude gets all four of those, in words. For each one, agnt tells it what you drew, and what you wrote, and exactly which part of the page you were pointing at."
       },
       {
         "id": "n9",
-        "text": "It makes all four in the page source, and reloads."
+        "text": "So it goes into the code, and makes all four corrections. And your slips never got sent, so there's nothing asking it to fix those."
       },
       {
         "id": "n10",
         "beat": "fixed",
-        "text": "The title is spelled right. The price is twenty-four dollars. The button stands out. And the notice sits under the title.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "And there you go. It's a season now. The first play's twenty-four dollars. You really can't miss that button. And the notice is up at the top, where people are going to read it."
       },
       {
         "id": "n11a",
-        "text": "agnt. <#0.15#> Don't write the ticket. Mark it"
+        "text": "agnt. <#0.4#> Don't write the ticket. Mark it"
       },
       {
         "id": "n11",
         "at": "card-outro+0.05",
-        "text": "up.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "up."
       }
     ]
   },

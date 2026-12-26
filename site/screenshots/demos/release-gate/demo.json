@@ -36,7 +36,7 @@
       "id": "hook",
       "type": "coldopen",
       "from": "gate",
-      "at": "mark:beat:caught+0.4",
+      "at": "mark:beat:caught+9.4",
       "dur": 2.2,
       "text": "Fixed, says the check. Not yet, says the gate.",
       "push": 1.06
@@ -67,7 +67,7 @@
           "end"
         ]
       ],
-      "endAt": "mark:tagline+0.3"
+      "endAt": "mark:tagline+0.08"
     },
     {
       "id": "card-outro",
@@ -95,47 +95,68 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your coding assistant just built the class schedule for a yoga studio. It says it's ready. <#0.2#> Prove it. Before it ships, Claude runs agnt's release gate."
+        "text": "Your AI coding assistant's been busy with this one. It's the class schedule for a yoga studio, and it says it's finished. <#0.2#> Well, it would say that. So before anybody books a class on it, let's check."
       },
       {
         "id": "n1",
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n1b",
         "beat": "gate",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. The release gate runs one broad check, here the responsive audit at phone, tablet and desktop widths, then digs into only what failed."
+        "text": "And it's got what it calls a release gate. Claude asks for one broad check of the page, at the width of a phone, a tablet and a desktop. Then the gate goes back for a closer look at anything that failed."
       },
       {
         "id": "n2",
         "beat": "found",
-        "text": "It fails on two things, both only on a phone. agnt's responsive mode shows them: the new banner runs off the side of the screen, and the cookie notice covers a third of it."
+        "text": "And it does fail, <#0.15#> on two things, and you'd only ever see them on a phone. This banner runs right off the side of the screen. And the cookie notice covers up about a third of it."
       },
       {
         "id": "n3",
         "beat": "fix",
-        "text": "Claude fixes both, and runs verify change. It rechecks only what the gate recorded, nothing else. All of it comes back resolved. Done, right?"
+        "text": "So Claude fixes both of those. Then it runs a smaller check, called verify change, which only goes back over the problems that the gate wrote down."
+      },
+      {
+        "id": "n3b",
+        "beat": "verified",
+        "text": "And every one of them's been resolved. <#0.2#> So we're done, right?"
       },
       {
         "id": "n4",
         "beat": "caught",
-        "text": "Not so fast. The gate checks the whole page again. Claude's slimmer cookie bar keeps its message on one line, and on a phone or a tablet, that line runs off the screen. The narrow check was right. This is new, and only the broad pass sees it."
+        "text": "Well, not quite. Claude runs the big check again, and now there's something new. It made the cookie notice slimmer, but it put the message on one long line. And on a phone or a tablet, that line runs off the screen."
+      },
+      {
+        "id": "n4b",
+        "minimax": {
+          "emotion": "calm"
+        },
+        "text": "The smaller check wasn't wrong. It just never looked at that. So you really do want the big one, right before you ship."
       },
       {
         "id": "n5",
+        "beat": "wrap",
+        "text": "So Claude lets the message wrap, and it runs the gate one more time."
+      },
+      {
+        "id": "n5b",
         "beat": "clean",
-        "text": "One more edit lets the message wrap. The gate passes, at phone, tablet and desktop widths.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "And it passes. There's nothing left on its list, for the phone, the tablet, or the desktop."
       },
       {
         "id": "n6a",
-        "text": "agnt. <#0.15#> Give your AI"
+        "text": "agnt. <#0.4#> Check the fix. Then check"
       },
       {
         "id": "n6",
         "at": "card-outro+0.05",
-        "text": "eyes.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "everything."
       }
     ]
   }

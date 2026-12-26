@@ -20,7 +20,7 @@ sloppy cut ships.
   poster="/img/video-builder-poster.webp"
   label="Demo: on a release-notes page with a new team filter, Claude writes a demo spec (a browser segment, three narrated lines, a closing card) and agnt's demo engine records it through its own proxy. The strict pacing lint stops the render because the closing card runs 5 seconds. Claude shortens the card to 3 seconds and reassembles from the same takes and cached voice; the lint is clean and the finished narrated video plays." />
 
-*Narrated, 1:03. The app is a small release-notes page made for the film.*
+*Narrated, 1:20. The app is a small release-notes page made for the film.*
 
 **At a glance**
 
@@ -35,9 +35,9 @@ filter once.
 
 **The spec.** Claude writes `release-filter/demo.json`: one browser segment
 that drives the page, three narrated lines, a closing card, and
-`"lint": {"strict": true}`. It also writes the segment script, `tour.mjs`,
-which clicks the Design filter and checks that design changes are left on
-the page.
+`"lint": {"strict": true}`. The browser segment runs a short script, not shown
+on screen, that clicks the Design filter and checks that design changes are
+left on the page.
 
 **Record.** agnt's demo engine runs that spec for real while the video is
 recording. It starts its own proxy in front of the same app, records the
@@ -46,7 +46,8 @@ the engine's own output.
 
 **The lint stops it.** The draft's closing card runs 5 seconds, longer than
 the 3 second limit, and it is a still picture with no voice. The strict lint
-reports `outro-long` and `dead-air`, and no video is written.
+reports `outro-long` twice, for the long card and for the 3.6 seconds of picture
+after the last word, and no video is written.
 
 **Fix and reassemble.** Claude changes the card's `dur` from 5 to 3 and runs
 `--assemble-only`. That reuses the recorded takes and the cached voice, so
@@ -66,6 +67,6 @@ API are documented in
 
 <MadeWithAgnt demo="video-builder">
 
-The demo engine ran twice during this recording, once to capture the draft and once with `--assemble-only`, and every line of terminal output and the finished clip at the end came from those real runs. Nothing on screen is replayed. The waits while the engine recorded and assembled the video were cut out.
+The demo engine ran twice during this recording, once to capture the draft and once with `--assemble-only`, and every line of terminal output and the finished clip at the end came from those real runs. Nothing on screen is replayed. The waits while the engine recorded and assembled the video were cut out. Claude's side is scripted, with the film's plan and the shorter card prepared in advance.
 
 </MadeWithAgnt>

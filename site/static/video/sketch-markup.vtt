@@ -1,107 +1,191 @@
 WEBVTT
 
-00:00:00.400 --> 00:00:02.134
-Your AI coding assistant built
+00:00:00.400 --> 00:00:01.841
+If somebody handed you this page
 
-00:00:02.134 --> 00:00:03.695
-this theatre's season page.
+00:00:01.841 --> 00:00:03.597
+on paper, you'd just get out a red pen.
 
-00:00:03.695 --> 00:00:04.967
-Four things are wrong.
+00:00:03.897 --> 00:00:05.132
+But it's a website.
 
-00:00:05.267 --> 00:00:06.611
-And pointing is so much
+00:00:05.685 --> 00:00:06.971
+It's for a little theater,
 
-00:00:06.611 --> 00:00:07.721
-faster than typing.
+00:00:06.971 --> 00:00:08.355
+and your AI coding assistant
 
-00:00:08.354 --> 00:00:10.049
+00:00:08.355 --> 00:00:10.037
+built it. It's almost ready to go.
+
+00:00:10.037 --> 00:00:11.965
+There are just four things left to fix,
+
+00:00:11.965 --> 00:00:13.251
+and it'd probably take you
+
+00:00:13.251 --> 00:00:14.388
+longer to describe them
+
+00:00:14.388 --> 00:00:15.674
+than it would to fix them.
+
+00:00:16.226 --> 00:00:17.958
 agnt wraps your AI coding tools,
 
-00:00:10.049 --> 00:00:11.744
-and gives them an augmented view
+00:00:17.958 --> 00:00:19.420
+and gives them an augmented
 
-00:00:11.744 --> 00:00:13.597
-of the browser. In its sketch mode,
+00:00:19.420 --> 00:00:20.503
+view of the browser.
 
-00:00:13.597 --> 00:00:15.557
-you mark up the page like a printout.
+00:00:21.043 --> 00:00:22.412
+So agnt gives you the pen.
 
-00:00:16.086 --> 00:00:17.545
-A numbered pin on the typo.
+00:00:22.412 --> 00:00:24.464
+You open its sketch mode, you pick red,
 
-00:00:17.545 --> 00:00:19.004
-Another on the wrong price.
+00:00:24.464 --> 00:00:26.096
+and you just write on the page,
 
-00:00:19.004 --> 00:00:20.247
-Each gets a short note.
+00:00:26.096 --> 00:00:27.096
+while it's running.
 
-00:00:21.989 --> 00:00:23.653
-Switch to green, and circle
+00:00:28.797 --> 00:00:30.446
+There's a typo in the title,
 
-00:00:23.653 --> 00:00:25.256
-the button nobody notices.
+00:00:30.446 --> 00:00:32.273
+and the price of the first play
 
-00:00:26.731 --> 00:00:28.021
-Blue, for an arrow:
+00:00:32.273 --> 00:00:34.217
+is wrong. So they each get a pin,
 
-00:00:28.021 --> 00:00:29.922
-this notice belongs up here,
+00:00:34.217 --> 00:00:35.866
+and then you write down what
 
-00:00:29.922 --> 00:00:31.008
+00:00:35.866 --> 00:00:37.574
+they should say. It's season,
+
+00:00:37.574 --> 00:00:39.047
+with an O in it. And it's
+
+00:00:39.047 --> 00:00:41.050
+twenty-four dollars, not eighteen.
+
+00:00:41.604 --> 00:00:43.043
+You can switch colors, too.
+
+00:00:43.043 --> 00:00:44.269
+So in green, you circle
+
+00:00:44.269 --> 00:00:45.921
+the button for booking tickets.
+
+00:00:45.921 --> 00:00:47.786
+That's the one thing that a theater
+
+00:00:47.786 --> 00:00:49.278
+really needs people to find,
+
+00:00:49.278 --> 00:00:50.664
+and you can hardly see it.
+
+00:00:51.207 --> 00:00:52.943
+Then in blue, there's an arrow,
+
+00:00:52.943 --> 00:00:54.288
+for this notice. It says
+
+00:00:54.288 --> 00:00:56.360
+that one of the plays is nearly full,
+
+00:00:56.360 --> 00:00:58.097
+and it's all the way down here.
+
+00:00:58.097 --> 00:00:59.441
+It ought to be up there,
+
+00:00:59.441 --> 00:01:00.337
 under the title.
 
-00:00:32.032 --> 00:00:33.281
-Slipped? It happens.
+00:01:02.809 --> 00:01:04.462
+Now, nobody draws perfectly,
 
-00:00:33.281 --> 00:00:35.155
-Undo takes back the last mark,
+00:01:04.462 --> 00:01:05.938
+and you don't have to. If
 
-00:00:35.155 --> 00:00:37.528
-and the eraser lifts off an older one.
+00:01:05.938 --> 00:01:07.296
+you slip, there's undo,
 
-00:00:38.255 --> 00:00:39.784
-Attach it, and send.
+00:01:07.296 --> 00:01:09.245
+for the last thing that you drew.
 
-00:00:39.784 --> 00:00:42.230
-There's nothing else to explain.
+00:01:09.245 --> 00:01:10.544
+And there's an eraser,
 
-00:00:42.784 --> 00:00:43.931
-Claude gets your four
+00:01:10.544 --> 00:01:12.020
+for anything before that.
 
-00:00:43.931 --> 00:00:45.625
-corrections in words: the mark,
+00:01:12.557 --> 00:01:14.527
+Then you attach it, and send it off.
 
-00:00:45.625 --> 00:00:46.936
-your note, and the exact
+00:01:14.527 --> 00:01:16.660
+You don't even have to write a message,
 
-00:00:46.936 --> 00:00:48.466
-part of the page it touches.
+00:01:16.660 --> 00:01:18.575
+because you've already said it all.
 
-00:00:49.004 --> 00:00:50.875
-It makes all four in the page
+00:01:19.101 --> 00:01:21.002
+And Claude gets all four of those,
 
-00:00:50.875 --> 00:00:52.166
-source, and reloads.
+00:01:21.002 --> 00:01:22.902
+in words. For each one, agnt tells
 
-00:00:54.416 --> 00:00:55.870
-The title is spelled right.
+00:01:22.902 --> 00:01:24.971
+it what you drew, and what you wrote,
 
-00:00:55.870 --> 00:00:57.647
-The price is twenty-four dollars.
+00:01:24.971 --> 00:01:26.200
+and exactly which part
 
-00:00:57.647 --> 00:00:58.832
-The button stands out.
+00:01:26.200 --> 00:01:28.045
+of the page you were pointing at.
 
-00:00:58.832 --> 00:01:00.771
-And the notice sits under the title.
+00:01:28.598 --> 00:01:30.052
+So it goes into the code,
 
-00:01:01.625 --> 00:01:02.303
+00:01:30.052 --> 00:01:31.856
+and makes all four corrections.
+
+00:01:31.856 --> 00:01:33.601
+And your slips never got sent,
+
+00:01:33.601 --> 00:01:34.648
+so there's nothing
+
+00:01:34.648 --> 00:01:35.986
+asking it to fix those.
+
+00:01:37.377 --> 00:01:39.255
+And there you go. It's a season now.
+
+00:01:39.255 --> 00:01:41.185
+The first play's twenty-four dollars.
+
+00:01:41.185 --> 00:01:42.959
+You really can't miss that button.
+
+00:01:42.959 --> 00:01:44.628
+And the notice is up at the top,
+
+00:01:44.628 --> 00:01:46.402
+where people are going to read it.
+
+00:01:47.251 --> 00:01:47.964
 agnt.
 
-00:01:02.553 --> 00:01:04.485
+00:01:48.464 --> 00:01:50.395
 Don't write the ticket. Mark it
 
-00:01:04.816 --> 00:01:05.343
+00:01:50.750 --> 00:01:51.277
 up.
 

@@ -1,95 +1,167 @@
 WEBVTT
 
-00:00:00.400 --> 00:00:01.656
-Your AI coding assistant
+00:00:00.400 --> 00:00:01.742
+This is the launch page
 
-00:00:01.656 --> 00:00:03.226
-built these pricing cards from
+00:00:01.742 --> 00:00:03.142
+for a folding desk lamp.
 
-00:00:03.476 --> 00:00:05.860
-three boxes, drawn on the live page.
+00:00:03.142 --> 00:00:04.775
+And your AI coding assistant
 
-00:00:07.717 --> 00:00:09.464
+00:00:04.775 --> 00:00:06.117
+built these prices from
+
+00:00:06.367 --> 00:00:08.264
+three boxes, drawn on the page.
+
+00:00:08.817 --> 00:00:10.413
+Here's what was there before.
+
+00:00:10.413 --> 00:00:12.503
+It's a to-do, and it says it's waiting
+
+00:00:12.503 --> 00:00:14.429
+for the final numbers from finance.
+
+00:00:14.729 --> 00:00:15.546
+Aren't we all.
+
+00:00:16.081 --> 00:00:17.766
 agnt wraps your AI coding tools,
 
-00:00:09.464 --> 00:00:10.939
+00:00:17.766 --> 00:00:19.189
 and gives them an augmented
 
-00:00:10.939 --> 00:00:12.031
+00:00:19.189 --> 00:00:20.242
 view of the browser.
 
-00:00:12.031 --> 00:00:13.450
-Pricing was still a to-do,
+00:00:20.789 --> 00:00:22.093
+So you don't have to wait
 
-00:00:13.450 --> 00:00:15.307
-so in agnt's sketch mode, you draw
+00:00:22.093 --> 00:00:23.814
+to show Claude what you're after.
 
-00:00:15.307 --> 00:00:17.218
-the cards right on the running app.
+00:00:23.814 --> 00:00:25.275
+You open agnt's sketch mode,
 
-00:00:17.756 --> 00:00:19.138
-Each box snaps to the page
+00:00:25.275 --> 00:00:26.839
+and you draw three boxes where
 
-00:00:19.138 --> 00:00:20.308
-and to its neighbours,
+00:00:26.839 --> 00:00:28.456
+the prices should go. They snap
 
-00:00:20.308 --> 00:00:22.010
+00:00:28.456 --> 00:00:30.073
+to the page, and to each other,
+
+00:00:30.073 --> 00:00:31.742
 so you don't need a steady hand.
 
-00:00:22.010 --> 00:00:24.030
-Type a label, and it binds to its box.
+00:00:32.531 --> 00:00:34.731
+Then you type what goes in each one.
 
-00:00:25.747 --> 00:00:27.328
-Done attaches the sketch.
+00:00:34.731 --> 00:00:36.443
+There's the Fold One, at two
 
-00:00:27.328 --> 00:00:29.351
-One line, and send it to Claude.
+00:00:36.443 --> 00:00:38.521
+eighty-nine. There's the Fold Pro,
 
-00:00:29.885 --> 00:00:31.027
-Claude gets three equal
+00:00:38.521 --> 00:00:40.171
+which is the one that you'd
 
-00:00:31.027 --> 00:00:32.170
-boxes with your labels,
+00:00:40.171 --> 00:00:41.760
+really like people to buy.
 
-00:00:32.170 --> 00:00:33.510
-finds the to-do under them,
+00:00:41.760 --> 00:00:43.411
+And there's the Studio Kit,
 
-00:00:33.510 --> 00:00:35.497
-and pulls the features from the catalog.
+00:00:43.411 --> 00:00:44.633
+for six eighty-nine.
 
-00:00:36.032 --> 00:00:37.464
-It swaps the to-do for three
+00:00:46.336 --> 00:00:47.920
+And that's the design finished.
 
-00:00:37.464 --> 00:00:38.742
-cards in the page source.
+00:00:47.920 --> 00:00:49.044
+You attach the sketch,
 
-00:00:39.042 --> 00:00:39.975
-Watch the reload.
+00:00:49.044 --> 00:00:50.986
+you add a line about where the details
 
-00:00:42.645 --> 00:00:44.631
-agnt ghosts your sketch back over
+00:00:50.986 --> 00:00:52.877
+come from, and you send it to Claude.
 
-00:00:44.631 --> 00:00:46.557
-the page and measures every box.
+00:00:53.426 --> 00:00:55.514
+Claude can tell that it's a row of three
 
-00:00:46.557 --> 00:00:48.362
-Built here, within six pixels.
+00:00:55.514 --> 00:00:57.446
+equal boxes, and it knows what you've
 
-00:00:48.900 --> 00:00:49.707
-Your sketch,
+00:00:57.446 --> 00:00:59.169
+called them. It looks underneath,
 
-00:00:49.707 --> 00:00:50.717
-then the build.
+00:00:59.169 --> 00:01:00.475
+and finds that old to-do.
 
-00:00:50.717 --> 00:00:51.726
-One round trip.
+00:01:00.475 --> 00:01:02.041
+And then it goes to the shop's
 
-00:00:52.280 --> 00:00:52.993
+00:01:02.041 --> 00:01:03.555
+own catalog, to find out what
+
+00:01:03.555 --> 00:01:05.226
+you actually get with each lamp.
+
+00:01:05.766 --> 00:01:07.587
+So the to-do comes out, and three
+
+00:01:07.587 --> 00:01:09.629
+real cards go in. They use the styles
+
+00:01:09.629 --> 00:01:11.670
+that the page already has, so they'll
+
+00:01:11.670 --> 00:01:13.712
+look as if they've always been there.
+
+00:01:16.402 --> 00:01:17.577
+And when it reloads,
+
+00:01:17.577 --> 00:01:19.573
+agnt puts your sketch back on top,
+
+00:01:19.573 --> 00:01:21.276
+to check. It says built here,
+
+00:01:21.276 --> 00:01:23.391
+and it's measured every one of them.
+
+00:01:23.391 --> 00:01:25.211
+All three are within six pixels
+
+00:01:25.211 --> 00:01:26.797
+of the boxes that you drew.
+
+00:01:27.338 --> 00:01:29.285
+The Fold Pro's the one that stands out,
+
+00:01:29.285 --> 00:01:31.282
+like you asked, and those are the prices
+
+00:01:31.282 --> 00:01:32.980
+that you typed in. So now, all you
+
+00:01:32.980 --> 00:01:34.877
+need is for finance to agree with you.
+
+00:01:35.177 --> 00:01:36.227
+Good luck with that.
+
+00:01:36.765 --> 00:01:37.443
 agnt.
 
-00:00:53.243 --> 00:00:55.256
+00:01:37.943 --> 00:01:39.770
 Sketch it on your app. Get it
 
-00:00:55.583 --> 00:00:56.110
+00:01:40.116 --> 00:01:40.643
 built.
 

@@ -24,10 +24,13 @@ if (PASS.markup.length + PASS.system.length + PASS.jump.length !== EDITS.length)
   throw new Error(`audit passes cover ${PASS.markup.length + PASS.system.length + PASS.jump.length} of ${EDITS.length} beat edits`);
 }
 
+// cue(d, id)(f): wait until the line `id` is a fraction f of the way through.
+const cue = (d, id) => { const t = d.now(), ms = d.sayDurs[id] * 1000; return (f) => d.sleep(Math.max(0, t + ms * f - d.now())); };
 const LANE = 600;
 const appReady = () => !!document.querySelector('#finishes .swatch');
 const design = (d) => execJSON(d, `window.__devtool.audit.auditDesign().then(function(r){return {score:r.score,grade:r.grade,n:(r.stats.errors||0)+(r.stats.warnings||0),types:Object.keys(r.findingsByType||{}),by:Object.fromEntries(Object.entries(r.findingsByType||{}).map(function(e){return [e[0],e[1].length]}))}})`);
 const cls = (d) => execJSON(d, `(function(){var j=JSON.stringify(window.__devtool.auditPerformance({detailLevel:'full'}));var m=j.match(/"cls":\\{"value":([\\d.]+|null)/);return m&&m[1]!=='null'?parseFloat(m[1]):null})()`);
+const must = (ok, what, got) => { if (!ok) throw new Error(`${what}: ${JSON.stringify(got)}`); };
 const gradeTone = (g) => (g === 'A' || g === 'B' ? 'good' : g === 'C' ? 'warn' : 'bad');
 
 // Apply [file, old, new] edits to the working copy; '*' replaces the file
@@ -69,9 +72,10 @@ async function film(d) {
   const call = (s) => ({t: 'call', s});
 
   // ── Hook: load the page on camera. The banner lands late and shoves the page.
-  const vo1 = d.say('n1', {wait: false});
+  const vo1 = d.say('n1', {wait: false}), in1 = cue(d, 'n1');
+  const push = d.push('h1', {scale: 1.15, ms: 4600});
+  await in1(0.32);
   await d.agentExec('setTimeout(function(){location.reload()},30); "reloading"');
-  const push = d.push('h1', {scale: 1.15, ms: 2600});
   await d.sleep(500);
   await cf.waitForFunction(() => !!(window.__devtool && window.__devtool_core && window.__devtool_core.isConnected()), undefined, {timeout: 15000}).catch(() => {});
   d.cf().waitForFunction(appReady, undefined, {timeout: 15000}).catch(() => {});
@@ -83,7 +87,7 @@ async function film(d) {
   if (!(shift0 > 0.1)) throw new Error(`expected the meh page to shift on load (CLS ${shift0})`);
   await d.label('.hero', `layout shift on load · CLS ${shift0}`, {tone: 'bad'});
   await push;
-  await d.sleep(900);
+  await in1(0.86);
   await d.label('h1', 'should be: loads in place', {tone: 'warn', only: true});
   await vo1;
 
@@ -96,27 +100,32 @@ async function film(d) {
   // Name the product on screen as the voice does, for viewers with no context.
   await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
   // Let the agnt card hold before the grade stamp takes its place.
-  await d.sleep(3200);
-  await show({t: 'user', s: 'make the launch page look like ours'}, call('audit the design'));
+  await vo2;
+  const vo2b = d.say('n2b', {wait: false}), in2 = cue(d, 'n2b');
+  await show({t: 'user', s: 'make the launch page look like ours'});
+  await in2(0.38);
+  await show(call('audit the design'));
   const a0 = await design(d);
   // The payoff line says "F to A": hold the take to it.
   if (a0.grade !== 'F') throw new Error(`narration says the meh page grades F; the design audit says ${a0.grade} ${a0.score}`);
+  await in2(0.86);
   d.beat('audit');
   await show({t: 'err', s: `grade ${a0.grade} · ${a0.score}/100 · ${a0.n} findings`});
   for (const t of a0.types.slice(0, 5)) await show({t: 'out', s: `  ${t.replace(/-/g, ' ')} ×${a0.by[t]}`});
   await d.score('Design audit  {n}/100', a0.score, {tone: 'bad'});
-  await d.badge(`${a0.grade} · ${a0.score}/100`, `${a0.n} AI-design tells on a page that looks finished`, {tone: 'bad', mode: 'stamp', holdMs: 2600});
-  await vo2;
+  await d.badge(`${a0.grade} · ${a0.score}/100`, `${a0.n} AI-design tells on a page that looks finished`, {tone: 'bad', mode: 'stamp', holdMs: 1900});
+  await vo2b;
+  await d.sleep(700);
 
   // ── The tells, pinned to their elements.
   await cf.evaluate(() => window.scrollTo(0, 0));
-  const vo3 = d.say('n3', {wait: false});
+  const vo3 = d.say('n3', {wait: false}), in3 = cue(d, 'n3');
   await d.label('h1', 'gradient text', {tone: 'bad'});
-  await d.sleep(900);
+  await in3(0.14);
   await d.label('.cta-row .btn-primary', 'purple-to-pink gradient', {tone: 'bad', only: true, side: 'bottom'});
-  await d.sleep(900);
+  await in3(0.23);
   await d.label('.lede', 'low contrast', {tone: 'warn', only: true, side: 'bottom'});
-  await d.sleep(800);
+  await in3(0.37);
   await d.clearLabels();
   await cf.evaluate(() => document.querySelector('#features').scrollIntoView({block: 'center', behavior: 'smooth'}));
   await d.sleep(700);
@@ -125,7 +134,8 @@ async function film(d) {
 
   // ── Pass 1: the markup tells.
   await d.clearLabels();
-  const vo4 = d.say('n4', {wait: false});
+  const vo4 = d.say('n4', {wait: false}), in4 = cue(d, 'n4');
+  await in4(0.12);
   apply(PASS.markup);
   await show({t: 'note', s: ''}, call('Edit lumen/index.html'),
     {t: 'err', s: '- <h1 class="grad-text">'}, {t: 'ok', s: '+ <h1>'},
@@ -136,31 +146,44 @@ async function film(d) {
   const a1 = await design(d);
   if (!(a1.n < a0.n)) throw new Error(`pass 1 did not reduce the findings (${a0.n} → ${a1.n})`);
   if (['A', 'B'].includes(a1.grade)) throw new Error(`pass 1 already passes (${a1.grade}); the narration says it still fails`);
-  await show(call('audit the design again'), {t: 'warn', s: `${a0.n} → ${a1.n} findings · grade ${a1.grade}`});
+  must(a1.grade === 'F', 'narration says still an F', a1);
+  await in4(0.62);
+  await show(call('audit the design again'));
+  await in4(0.8);
+  await show({t: 'warn', s: `${a0.n} → ${a1.n} findings · grade ${a1.grade}`});
   await d.score('Design audit  {n}/100', a1.score, {tone: gradeTone(a1.grade)});
   d.beat('pass1');
   await vo4;
 
   // ── Pass 2: one design system.
   await cf.evaluate(() => window.scrollTo({top: 0, behavior: 'smooth'}));
-  const vo5 = d.say('n5', {wait: false});
+  const vo5 = d.say('n5', {wait: false}), in5 = cue(d, 'n5');
+  await in5(0.2);
   apply(PASS.system);
   await show({t: 'note', s: ''}, call('Edit lumen/styles.css'),
     {t: 'ok', s: '+ --ink-0 #0f0d0b  --bone #f2eadd  --brass #d9a65e'},
     {t: 'ok', s: '+ --t-12 … --t-76  (7-step type scale)'});
-  await d.sleep(600);
+  await in5(0.52);
   await reload(d, appReady);
   await d.sleep(900);
   await cf.evaluate(() => window.scrollTo(0, 0));
   const a2 = await design(d);
   if (a2.grade !== 'A') throw new Error(`pass 2 did not reach an A (${a2.grade} ${a2.score})`);
-  await show(call('audit the design again'), {t: 'ok', s: `${a1.n} → ${a2.n} findings · grade ${a2.grade} · ${a2.score}/100`});
+  await in5(0.8);
+  await show(call('audit the design again'));
+  await in5(0.9);
+  await show({t: 'ok', s: `${a1.n} → ${a2.n} findings · grade ${a2.grade} · ${a2.score}/100`});
   await d.score('Design audit  {n}/100', a2.score, {tone: 'good'});
   d.beat('pass2');
   await vo5;
 
   // ── Pass 3: the jump. Same reload, and nothing moves.
-  const vo6 = d.say('n6', {wait: false});
+  const vo6 = d.say('n6', {wait: false}), in6 = cue(d, 'n6');
+  await in6(0.08);
+  await show({t: 'note', s: ''}, call('audit the speed'));
+  await in6(0.2);
+  await show({t: 'err', s: `layout shift ${shift0}`});
+  await in6(0.62);
   apply(PASS.jump);
   await show({t: 'note', s: ''}, call('Edit lumen/index.html · app.js'),
     {t: 'ok', s: '+ <img … width="560" height="460">'},
@@ -170,7 +193,9 @@ async function film(d) {
   await d.sleep(1600);
   const shift1 = await cls(d);
   if (!(shift1 !== null && shift1 < 0.01)) throw new Error(`pass 3 left a layout shift (CLS ${shift1})`);
-  await show(call('audit the speed again'), {t: 'ok', s: `layout shift ${shift0} → ${shift1}`});
+  await show(call('audit the speed again'));
+  await in6(0.92);
+  await show({t: 'ok', s: `layout shift ${shift0} → ${shift1}`});
   d.beat('pass3');
   await vo6;
 
@@ -180,11 +205,11 @@ async function film(d) {
   await d.lane(0, {ms: 600});
   await showButton();
   await cf.evaluate(() => window.scrollTo(0, 0));
-  await d.sleep(300);
-  await d.wipe(before, {labels: [`Before · ${a0.grade} · CLS ${shift0}`, `After · ${a2.grade} · CLS ${shift1}`], to: 0.5, ms: 1300});
+  await d.sleep(150);
   d.beat('wipe');
   const vo7 = d.say('n7', {wait: false});
-  await d.sleep(1800);
+  await d.wipe(before, {labels: [`Before · ${a0.grade} · CLS ${shift0}`, `After · ${a2.grade} · CLS ${shift1}`], to: 0.5, ms: 1300});
+  await d.sleep(2300);
   await d.wipe(null, {ms: 1100});
   await vo7;
   // The tagline's first word lands on the last shot; the cut to the card is

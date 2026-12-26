@@ -1,140 +1,260 @@
 WEBVTT
 
-00:00:00.400 --> 00:00:01.895
-Your AI coding assistant built
+00:00:00.400 --> 00:00:01.857
+These reviews are brand new.
 
-00:00:01.895 --> 00:00:03.191
-all of this from sketches.
+00:00:01.857 --> 00:00:03.730
+Your AI coding assistant built them,
 
-00:00:03.491 --> 00:00:04.831
-Drawn right on the running app.
+00:00:03.730 --> 00:00:05.135
+from a sketch that you drew
 
-00:00:05.098 --> 00:00:06.722
+00:00:05.135 --> 00:00:06.384
+right there on the page.
+
+00:00:06.918 --> 00:00:08.512
+Here's the shop a little earlier.
+
+00:00:08.512 --> 00:00:10.395
+You can look at the lamps all you like,
+
+00:00:10.395 --> 00:00:11.506
+but there's no checkout
+
+00:00:11.506 --> 00:00:12.907
+behind that Pre-order button.
+
+00:00:12.907 --> 00:00:14.114
+There aren't any reviews.
+
+00:00:14.114 --> 00:00:15.370
+And the Shop menu could do
+
+00:00:15.370 --> 00:00:17.012
+with a button for comparing lamps.
+
+00:00:17.585 --> 00:00:19.209
 agnt wraps your AI coding tools,
 
-00:00:06.722 --> 00:00:08.093
+00:00:19.209 --> 00:00:20.580
 and gives them an augmented
 
-00:00:08.093 --> 00:00:09.108
+00:00:20.580 --> 00:00:21.595
 view of the browser.
 
-00:00:09.661 --> 00:00:11.477
-Pre-order has no checkout yet.
+00:00:22.148 --> 00:00:23.883
+So let's start with the checkout.
 
-00:00:11.477 --> 00:00:13.837
-In sketch mode, New page in this layout
+00:00:23.883 --> 00:00:25.777
+You open agnt's sketch mode, and you
 
-00:00:13.837 --> 00:00:16.258
-keeps the app's header, menu and footer,
+00:00:25.777 --> 00:00:27.565
+ask for a new page in this layout.
 
-00:00:16.258 --> 00:00:18.013
-and empties the content area.
+00:00:27.565 --> 00:00:29.405
+And it keeps the shop's own header,
 
-00:00:18.546 --> 00:00:19.494
-Draw the checkout
+00:00:29.405 --> 00:00:30.509
+and menu, and footer,
 
-00:00:19.494 --> 00:00:21.000
-in it: payment on the left,
+00:00:30.509 --> 00:00:32.613
+and clears everything out of the middle.
 
-00:00:22.114 --> 00:00:23.443
-then the order summary,
+00:00:33.156 --> 00:00:34.195
+That's only a preview,
 
-00:00:23.443 --> 00:00:25.060
-and its button on the right.
+00:00:34.195 --> 00:00:35.424
+so nothing's been deleted.
 
-00:00:25.060 --> 00:00:25.869
-Rough is fine.
+00:00:35.955 --> 00:00:37.967
+Then you draw your checkout in there.
 
-00:00:27.147 --> 00:00:29.411
-On the launch page, reviews belong
+00:00:37.967 --> 00:00:39.544
+The payment goes on the left,
 
-00:00:29.411 --> 00:00:31.609
-above the features. So make room:
+00:00:39.544 --> 00:00:41.230
+with the card number and so on.
 
-00:00:31.609 --> 00:00:33.540
-drag the features panel down,
+00:00:41.779 --> 00:00:43.989
+And the order summary goes on the right.
 
-00:00:33.540 --> 00:00:35.871
-and the live page opens real space.
+00:00:43.989 --> 00:00:45.315
+Say it's for a Fold Pro,
 
-00:00:36.425 --> 00:00:38.581
-Draw what goes there: a heading,
+00:00:45.315 --> 00:00:47.138
+at three eighty-nine, and there's
 
-00:00:38.581 --> 00:00:40.063
-and three quote cards.
+00:00:47.138 --> 00:00:49.237
+a button at the bottom, to pay for it.
 
-00:00:42.278 --> 00:00:44.392
-Each card gets its label: a quote,
+00:00:50.164 --> 00:00:51.808
+So that's one down. The reviews
 
-00:00:44.392 --> 00:00:46.880
-and who said it. Then attach the sketch.
+00:00:51.808 --> 00:00:53.451
+ought to go on the launch page,
 
-00:00:47.417 --> 00:00:49.685
-One more. Open the shop menu.
+00:00:53.451 --> 00:00:54.776
+right above the features,
 
-00:00:52.644 --> 00:00:53.918
-Sketch the button it's
+00:00:54.776 --> 00:00:56.473
+but there isn't any space there.
 
-00:00:53.918 --> 00:00:55.249
-missing: Compare lamps.
+00:00:57.030 --> 00:00:58.327
+So you pick Make room,
 
-00:00:55.549 --> 00:00:56.877
-Right where it should sit,
+00:00:58.327 --> 00:01:00.154
+and you drag the features down,
 
-00:00:56.877 --> 00:00:58.154
-beside the shipping note.
+00:01:00.154 --> 00:01:01.568
+and the page really does
 
-00:01:01.460 --> 00:01:03.134
-Send. Claude gets each sketch
+00:01:01.568 --> 00:01:02.747
+move out of the way.
 
-00:01:03.134 --> 00:01:05.271
-as a picture and a plain description:
+00:01:03.286 --> 00:01:05.129
+And now you've got a gap to draw
 
-00:01:05.271 --> 00:01:06.772
-a new page in this layout,
+00:01:05.129 --> 00:01:06.915
+in. It doesn't have to be neat,
 
-00:01:06.772 --> 00:01:07.927
-the section to move,
+00:01:06.915 --> 00:01:08.989
+because it's only there to show what
 
-00:01:07.927 --> 00:01:09.255
-and what fills the gap.
+00:01:08.989 --> 00:01:10.890
+goes where. So there's a heading,
 
-00:01:09.802 --> 00:01:10.896
-It builds the checkout
+00:01:10.890 --> 00:01:13.194
+and there are three cards, side by side.
 
-00:01:10.896 --> 00:01:12.090
-in the app's own layout,
+00:01:13.717 --> 00:01:15.243
+Each of those is for a quote,
 
-00:01:12.090 --> 00:01:13.880
-adds the reviews above the features,
+00:01:15.243 --> 00:01:16.769
+and you can write in who said
 
-00:01:13.880 --> 00:01:15.670
-and puts the new button in the menu.
+00:01:16.769 --> 00:01:18.348
+it. So there's Desk and Light,
 
-00:01:18.564 --> 00:01:19.536
-The reviews sit right
+00:01:18.348 --> 00:01:19.453
+there's Studio Notes,
 
-00:01:19.536 --> 00:01:20.461
-where you made room.
+00:01:19.453 --> 00:01:20.769
+and there's Bench Weekly.
 
-00:01:21.003 --> 00:01:22.733
-Pre-order opens the checkout,
+00:01:21.705 --> 00:01:23.773
+And the last one's a button that you'd
 
-00:01:22.733 --> 00:01:24.165
-in the app's own layout.
+00:01:23.773 --> 00:01:25.677
+only see when the Shop menu's open.
 
-00:01:24.701 --> 00:01:26.519
-And the Shop menu has its new
+00:01:25.677 --> 00:01:27.201
+So first, you open the menu.
 
-00:01:26.519 --> 00:01:27.898
-button, on every page.
+00:01:29.114 --> 00:01:30.476
+And it stays open for you,
 
-00:01:28.450 --> 00:01:29.047
+00:01:30.476 --> 00:01:32.309
+the whole time that you're drawing.
+
+00:01:32.309 --> 00:01:34.195
+So the button goes down here, across
+
+00:01:34.195 --> 00:01:35.976
+from the note about free shipping,
+
+00:01:35.976 --> 00:01:37.547
+and you call it Compare lamps.
+
+00:01:38.506 --> 00:01:40.493
+So that's three sketches, and they
+
+00:01:40.493 --> 00:01:42.597
+can all go to Claude in one message.
+
+00:01:43.140 --> 00:01:44.949
+Claude gets a picture of each one,
+
+00:01:44.949 --> 00:01:46.972
+and agnt describes it, in plain words.
+
+00:01:46.972 --> 00:01:48.994
+So it knows that one of them's a whole
+
+00:01:48.994 --> 00:01:50.910
+new page. It knows that the features
+
+00:01:50.910 --> 00:01:52.879
+have to move down, to fit the reviews
+
+00:01:52.879 --> 00:01:54.582
+in. And it knows that the button
+
+00:01:54.582 --> 00:01:56.391
+belongs at the bottom of the menu.
+
+00:01:56.920 --> 00:01:58.247
+Then it builds all three.
+
+00:01:58.247 --> 00:01:59.892
+The checkout gets its own page,
+
+00:01:59.892 --> 00:02:01.273
+with the header and footer
+
+00:02:01.273 --> 00:02:02.653
+that the shop already had.
+
+00:02:02.653 --> 00:02:04.617
+The reviews go in above the features,
+
+00:02:04.617 --> 00:02:06.315
+and the button goes in the menu.
+
+00:02:06.315 --> 00:02:08.279
+And Pre-order finally goes somewhere.
+
+00:02:10.639 --> 00:02:12.165
+So there are your reviews, right
+
+00:02:12.165 --> 00:02:14.025
+in the gap that you opened up for them.
+
+00:02:14.025 --> 00:02:15.694
+And luckily, they're all good ones.
+
+00:02:16.247 --> 00:02:17.501
+When you press Pre-order,
+
+00:02:17.501 --> 00:02:18.805
+you get a proper checkout,
+
+00:02:18.805 --> 00:02:20.259
+with the payment on the left,
+
+00:02:20.259 --> 00:02:21.613
+and the order on the right.
+
+00:02:21.613 --> 00:02:23.519
+And it still looks like the same shop.
+
+00:02:24.050 --> 00:02:25.711
+And there's Compare lamps,
+
+00:02:25.711 --> 00:02:26.798
+in the Shop menu.
+
+00:02:26.798 --> 00:02:28.715
+It's on this new page as well,
+
+00:02:28.715 --> 00:02:30.440
+because it's the same menu.
+
+00:02:30.997 --> 00:02:31.628
 agnt.
 
-00:01:29.297 --> 00:01:31.077
+00:02:32.128 --> 00:02:34.025
 Sketch it on your app. Get it
 
-00:01:31.416 --> 00:01:32.013
+00:02:34.350 --> 00:02:34.947
 built.
 

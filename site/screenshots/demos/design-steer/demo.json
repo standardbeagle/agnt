@@ -36,10 +36,11 @@
       "id": "hook",
       "type": "coldopen",
       "from": "steer",
-      "at": "mark:beat:wipe-1.3",
+      "at": "mark:beat:wipe",
       "dur": 2.2,
       "text": "Two sentences. Shipped.",
-      "textAt": "top", "push": 1.06
+      "textAt": "top",
+      "push": 1.06
     },
     {
       "id": "steer",
@@ -74,55 +75,56 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your AI coding assistant built this launch page for a desk lamp. The features section works. <#0.2#> It's also forgettable."
+        "text": "Your AI coding assistant built this page, for a desk lamp that folds. This part's about what the lamp can do, and there's nothing really wrong with it. <#0.2#> It's just that you'd scroll right past it."
       },
       {
         "id": "n1",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. In agnt's design mode, you click a section, and just say what you want."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n1a",
+        "text": "Now, you could write Claude a long message about it, and hope that it finds the right part of the page. Or you turn on agnt's design mode, and you click on the part you mean."
       },
       {
         "id": "n1b",
         "beat": "typing",
-        "text": "Make it editorial. Big brass numerals, heading on the left."
+        "text": "Then you just say what you want. You'd like it to feel more like a magazine, with big brass numbers, and the heading on the left."
       },
       {
         "id": "n2",
-        "text": "Your words reach Claude with the page's design rules attached: keep the palette and the type, change the layout."
+        "text": "That goes to Claude, and the rules of your page go along with it. So it knows to keep the colors and the type that you've already got, and that the layout's the part it can play with."
       },
       {
         "id": "n3",
-        "beat": "r1a",
-        "text": "Two options land in the live page. Nice. But both are taller than the section they replace, which would shove the rest of the page down. agnt's fit guard flags it."
+        "text": "And here are two ideas, right there in your page. They look good, too. But they're both taller than what was there before, so everything underneath gets pushed down. And agnt's measured that, so it doesn't catch you out later."
       },
       {
         "id": "n4",
-        "text": "Not quite? <#0.15#> Say so."
+        "text": "That's fine, because you can just say so. You like the heading where it is, but you want all three across, and the same height as before."
       },
       {
         "id": "n5",
         "beat": "r2",
-        "text": "Heading on the left, all three across, big brass numerals. And it fits its slot.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "And there it is. The heading's on the left, you've got all three across, with those big brass numbers. And this time, <#0.15#> it fits."
       },
       {
         "id": "n6",
-        "beat": "ship",
-        "text": "Ship it. Claude writes it into the source file."
+        "text": "So that's the one, and you press Ship this. Claude takes exactly what you're looking at, and writes it into the source file."
       },
       {
         "id": "n7",
-        "beat": "verified",
-        "text": "agnt reloads the page and checks the shipped section against the preview. It matches."
+        "text": "Then agnt reloads the page, and checks what's been built against the one you picked. <#0.3#> And it matches."
       },
       {
         "id": "n8",
         "beat": "wipe",
-        "text": "Two sentences, from plain to editorial, inside the design system.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "So that's two sentences from you. And the part that you'd have scrolled right past is now worth stopping for, and it still looks like it belongs on the page."
       },
       {
         "id": "n9a",
@@ -131,10 +133,10 @@
       {
         "id": "n9",
         "at": "card-outro+0.05",
-        "text": "Ship it.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "Ship it."
       }
     ]
   }

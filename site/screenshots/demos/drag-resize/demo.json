@@ -42,7 +42,8 @@
     {
       "id": "drag",
       "type": "browser",
-      "script": "./segments/drag.mjs"
+      "script": "./segments/drag.mjs",
+      "endAt": "mark:tagline+0.08"
     },
     {
       "id": "card-outro",
@@ -70,66 +71,67 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your AI coding assistant built this game lobby on a desktop. <#0.2#> Will it work on a phone?"
+        "text": "Your AI coding assistant built this lobby, for an online arcade. You can see which of your friends are around, and pick a game. And it looks great on a big desktop screen, because that's where it was built. <#0.2#> But will it work on a phone?"
       },
       {
         "id": "n1",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. In agnt's responsive mode, don't guess. Grab the page's edge, and pull."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n1b",
+        "text": "You could go and find a phone. Or you could open up agnt's responsive mode, grab hold of the edge of the page, and just pull."
       },
       {
         "id": "n2",
-        "text": "It measures the live page as you drag. The hatched spill is what a phone can't show. And that's a lot of spill."
+        "text": "agnt measures the page the whole time that you're dragging. And you see that striped area? That's everything that a phone couldn't show you. Which is, well, most of the page."
       },
       {
         "id": "n3",
         "beat": "settled",
-        "text": "At 375 pixels, a phone, the page is still <#0.15#> 1140 wide. Six numbered causes, each with the pixels it costs."
+        "text": "So this is about as wide as a phone, at three hundred and seventy-five pixels. But the page still wants eleven hundred and forty. And agnt's found six causes, and worked out how much each of them is adding."
       },
       {
         "id": "n4",
         "beat": "preview",
-        "text": "Each one comes with its fix. Preview it, and the spill shrinks by exactly that much."
+        "text": "It's got a suggestion for each one, too, and you can try it out before anybody touches the code. So you turn this one on, and the page gets narrower, by just as much as agnt said it would."
       },
       {
         "id": "n5",
         "beat": "send",
-        "text": "One click hands the whole report to Claude."
+        "text": "But there are six of them, and that sounds like a job for Claude. So it's one click, and it gets the whole report."
       },
       {
         "id": "n6",
-        "text": "It reads widths and selectors, not a screenshot, and adds two breakpoints to the stylesheet."
+        "text": "It doesn't have to guess from a screenshot. It gets the widths, and the exact parts of the page that are causing the trouble. So it lets the games wrap onto new rows, and it lets the leaderboard shrink. And it adds two breakpoints, which are the widths where the layout changes shape."
       },
       {
         "id": "n7",
         "beat": "recheck",
-        "text": "Recheck, at the same 375 pixels."
+        "text": "Then you check it again, at the same width as before."
       },
       {
         "id": "n8",
         "beat": "fixed",
-        "text": "Zero sideways scroll, checked against the 765 you sent.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "And there's no sideways scrolling left at all. It was seven hundred and sixty-five pixels, and now it's <#0.15#> zero."
       },
       {
         "id": "n9",
-        "text": "Drag again. It fits all the way.",
-        "minimax": {
-          "emotion": "happy"
-        }
+        "text": "And you can always drag it again, just to be sure. It fits all the way out, and all the way back."
       },
       {
         "id": "n10a",
-        "text": "Drag until it breaks. <#0.4#> Recheck until it"
+        "text": "agnt. <#0.4#> Drag until it breaks. Recheck until it"
       },
       {
         "id": "n10",
         "at": "card-outro+0.05",
-        "text": "fits.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "fits."
       }
     ]
   }

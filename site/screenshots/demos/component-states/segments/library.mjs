@@ -34,11 +34,16 @@ async function film(d) {
   await d.stage();
   const cf = d.cf();
   await cf.waitForSelector('#compare', {timeout: 15000});
-  // From the top of the grid, or as far down as the ghost rows need to be in view.
+  // 'start': from the top of the grid, or as far down as the ghost rows need to be in view.
   const toGrid = (block = 'start') => d.cf().evaluate((b) => {
-    document.querySelector('#compare').scrollIntoView({block: b});
-    const ghosts = [...document.querySelectorAll('#compare tbody tr')].filter((r) => /ghost/.test(r.querySelector('th').textContent));
-    const over = ghosts.length ? ghosts.at(-1).getBoundingClientRect().bottom + 24 - innerHeight : 0;
+    // Clear of the page's sticky header, which would cover the first rows.
+    const bar = document.querySelector('#matrix > header').getBoundingClientRect().height;
+    scrollBy(0, document.querySelector('#compare').getBoundingClientRect().top - bar - 4);
+    // The ghost row, and the other ghost when it is the next one down.
+    const trs = [...document.querySelectorAll('#compare tbody tr')], ghostly = (r) => !!r && /ghost/.test(r.querySelector('th').textContent);
+    const i = trs.findIndex((r) => /^btn--ghost/.test(r.querySelector('th').textContent.trim()));
+    const low = ghostly(trs[i + 1]) ? trs[i + 1] : trs[i];
+    const over = low ? low.getBoundingClientRect().bottom + 24 - innerHeight : 0;
     if (b === 'start' && over > 0) scrollBy(0, over);
   }, block);
   const cell = (row, col) => cf.locator(`#compare tbody tr:nth-child(${row}) td:nth-child(${col + 1})`);
@@ -63,7 +68,7 @@ async function film(d) {
   await d.sleep(400);
   d.mark('lib-start');
   const vo4 = d.say('n4', {wait: false});
-  await d.sleep(d.sayDurs.n4 * 1000 * 0.42);
+  await d.sleep(d.sayDurs.n4 * 1000 * 0.3);
   // The button's normal look and its hover, lit; the cells the frame cuts are dimmed.
   const span = async (a, b) => { const p = await d.box(a), q = await d.box(b); return {x: p.x, y: p.y, width: q.x + q.width - p.x, height: q.y + q.height - p.y}; };
   await d.label(await span(cell(ghost, 1), cell(ghost, 2)), '', {spot: true});
@@ -74,7 +79,7 @@ async function film(d) {
   await d.unhud();
   await d.unfocus({ms: 300});
   await d.lane(0, {ms: 400});
-  await toGrid();
+  await toGrid('whole');
 
   // ── The Matrix, close enough to read: down the variants, across the
   // states, then the whole of it.
@@ -88,9 +93,9 @@ async function film(d) {
   const s = Math.min(0.95, (d.pane().height - 24) / (last.y + last.height - top.y));
   await d._applyCam({s, tx: (d.viewport.width - top.width * s) / 2 - top.x * s, ty: 12 - top.y * s}, 600);
   d.beat('grid');
-  await by(0.2);
+  await by(0.16);
   await d.label(await span('#compare tbody tr:first-child th', '#compare tbody tr:last-child th'), '7 variants', {tone: 'info', spot: true, only: true, side: 'right'});
-  await by(0.45);
+  await by(0.42);
   await d.label(await span('#compare thead th:nth-child(2)', '#compare thead th:last-child'), '6 core states', {tone: 'info', spot: true, only: true, side: 'bottom'});
   await by(0.72);
   await d.clearLabels();
@@ -110,16 +115,16 @@ async function film(d) {
     await d.sleep(ms);
   };
   let lit = 0;
-  const light = async (i, text, tone, line, close = ':scope > div:last-child', scale = 2.8) => {
+  const light = async (i, text, tone, line, close = ':scope > div:last-child', scale = 2.8, when = 0) => {
     // Zoom out under the dimming, then clear it: nothing beside the close-up flashes at the edge.
     if (lit++) await d.unfocus({ms: 350});
     await d.clearLabels();
     await cards.nth(i).evaluate((el) => el.scrollIntoView({block: 'center'}));
     await d.sleep(150);
-    const vo = d.say(line, {wait: false});
+    const vo = d.say(line, {wait: false}), t0 = d.now();
     await d.label(cards.nth(i), '', {spot: true, only: true});
     await d.sleep(350);
-    await d.label(cards.nth(i), tone === 'warn' ? '' : text, {tone, side: 'bottom'});
+    await d.label(cards.nth(i), '', {tone, side: 'bottom'}); // the verdict comes with its words, below
     d.sfx(tone === 'bad' ? 'thud' : 'pop');
     // The whole card first, then the side that shows it: the pictures for the
     // two failures, the question itself for the third.
@@ -131,6 +136,7 @@ async function film(d) {
     await d.label(close ? cards.nth(i).locator(close) : cards.nth(i), '', {spot: true, only: true});
     if (close) await d.focus(near, {ms: 700, pad: 10, scale});
     else await d.frame([near], {ms: 700, pad: 24, max: scale});
+    await d.sleep(Math.max(0, t0 + d.sayDurs[line] * 1000 * when - d.now()));
     if (tone === 'warn') {
       await d.label(cards.nth(i).locator('code').first(), '', {tone});
       await d.label(cards.nth(i), text, {tone, side: 'top'});
@@ -139,9 +145,9 @@ async function film(d) {
     await vo;
   };
   // The hook is the hover, so its finding comes first.
-  await light(1, `${contrast.measured} · needs ${contrast.required}`, 'bad', 'n6a');
-  await light(0, 'no focus ring · 7 of 7', 'bad', 'n6b');
-  await light(2, 'no link button was tested inside a .card', 'warn', 'n6c', null, 1.9);
+  await light(1, `${contrast.measured} · needs ${contrast.required}`, 'bad', 'n6a', undefined, undefined, 0.5);
+  await light(0, 'no focus ring · 7 of 7', 'bad', 'n6b', undefined, undefined, 0.66);
+  await light(2, 'no link button was tested inside a .card', 'warn', 'n6c', null, 1.9, 0.38);
 
   // ── Claude edits the lines the findings name.
   await d.unfocus({ms: 350});
@@ -174,11 +180,11 @@ async function film(d) {
   await d.label(where(1), '', {tone: 'info', only: true});
   await spotBoth();
   await d.label(where(0), '', {tone: 'info'});
-  await when(0.56);                                 // "darker hover text"
+  await when(0.55);                                 // "darker hover text"
   await d.label(where(1), '', {tone: 'good', only: true});
   await spotBoth();
   await show({t: 'del', s: '.btn--ghost:hover { color: #b8c2d0 }'}, {t: 'add', s: '.btn--ghost:hover { color: var(--ink) }'});
-  await when(0.72);                                // "a focus ring"
+  await when(0.77);                                // "a focus ring"
   await d.label(where(0), '', {tone: 'good', only: true});
   await spotBoth();
   await show({t: 'note', s: 'keyboard focus'}, call('Edit ' + at(focus)), {t: 'del', s: '.btn:focus { outline: none }'}, {t: 'add', s: '.btn:focus-visible {'}, {t: 'add', s: '  outline: 2px solid var(--brand) }'});
@@ -231,7 +237,7 @@ async function film(d) {
   await fit({x: r0.x, y: r0.y, width: r0.width * 0.62, height: rn.y + rn.height - r0.y}, {max: 1.4, ms: 500, y: 90});
   await show({t: 'ok', s: `${rc.recheck.states_re_rendered} states rendered again`}, {t: 'ok', s: `in ${secs} seconds`},
     {t: 'ok', s: 'keyboard focus resolved'}, {t: 'ok', s: 'hover contrast resolved'}, {t: 'warn', s: `${s1.findings.length} for you to review`});
-  await d.sleep(d.sayDurs.n8a * 1000 * 0.62);
+  await d.sleep(d.sayDurs.n8a * 1000 * 0.52);
   await d.unhud();
   await d.lane(0, {ms: 400});
   await d.frame([d.cf().locator('.mx-review').first(), d.cf().locator('.mx-review').last()], {ms: 600, pad: 28, max: 2.2});
@@ -244,7 +250,7 @@ async function film(d) {
   const vo8 = d.say('n8', {wait: false}), t8 = d.now();   // over the dissolve, so the cut is not silent
   await d.compare(before, after, {labels: [`Before · ${cm.previous_measured}, no focus ring`, `After · ${cm.current_measured}, focus ring`], subject, pad: 0, crop: true, columns: ['Hover', 'Keyboard focus']});
   await d.compareLight(0);
-  await d.sleep(Math.max(0, t8 + d.sayDurs.n8 * 1000 * 0.6 - d.now()));
+  await d.sleep(Math.max(0, t8 + d.sayDurs.n8 * 1000 * 0.58 - d.now()));
   await d.compareLight(1);
   await vo8;
   await d.compareLight(null);

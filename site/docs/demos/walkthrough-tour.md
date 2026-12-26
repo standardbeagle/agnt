@@ -1,7 +1,7 @@
 ---
 id: walkthrough-tour
 title: "Your AI shows its work"
-description: Your AI coding assistant gives you a live tour of what it built, right in the page, with agnt's walkthrough tool, then shares the same tour as a link with agnt's publish tool and reads the viewer's feedback back.
+description: Your AI coding assistant gives you a live tour of what it built, right in the page, with agnt's walkthrough tool, then shares a shorter version as a link with agnt's publish tool and reads the viewer's feedback back.
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
@@ -12,22 +12,22 @@ import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 When your AI coding assistant finishes a feature, the fastest review is to
 watch it work. agnt's walkthrough tool lets the AI give you that tour inside
 the live page: a step list, each part highlighted as it is explained, and a
-labelled gesture where you need to act. agnt's publish tool then turns the
-same tour into a share link for people outside your dev setup, and their
-feedback comes back to the AI.
+labelled gesture where you need to act. agnt's publish tool then makes a
+share link for people outside your dev setup: a shorter tour, over a snapshot
+of the page. Their feedback comes back to the AI.
 
 <DemoVideo
   src="/video/walkthrough-tour.webm"
   poster="/img/walkthrough-tour-poster.webp"
-  label="Demo: on a coffee shop's new order-ahead page, the AI starts a five-step walkthrough; a timer step highlights the menu, a click step shows a labelled gesture on Add and waits for the click, a wait step moves on when checkout opens, two timer steps finish, and a replay button stays in the page. The AI publishes the tour as a share link over a snapshot of the page; a viewer takes it, sends feedback, and the AI reads the feedback back." />
+  label="Demo: on a coffee shop's new order-ahead page, the AI starts a five-step walkthrough; a timer step highlights the menu, a click step shows a labelled gesture on Add and waits for the click, a wait step moves on when checkout opens, two timer steps finish, and a replay button stays in the page. The AI publishes a shorter, three-step tour as a share link over a snapshot of the page; the shop's owner takes it, sends feedback, and the AI reads the feedback back." />
 
-*Narrated, 1:05. The app is a small order page made for the film.*
+*Narrated, 1:50. The app is a small order page made for the film.*
 
 **At a glance**
 
 - **Situation:** Your AI just built "order ahead" for a coffee shop, and you want to see it work before you read the code.
 - **agnt features:** the [`walkthrough`](/features/walkthroughs) tool (step list, highlights, gestures with labels, timer / click / app-condition advances, replay launcher) and the [`publish`](/features/walkthroughs) tool (share link, viewer feedback).
-- **Result:** One tour, run live in your browser and then shared as a link; the viewer's feedback reaches the AI.
+- **Result:** A five-step tour, live in your browser, and a three-step version the shop's owner can open from a link. The owner's feedback reaches the AI.
 
 ## What happens
 
@@ -50,17 +50,21 @@ on the highlight, so it moves on only when the app's checkout view opens.
 run on timers. When the tour ends, the overlay leaves a replay button in the
 page, so anyone at that browser can run it again.
 
-**Publish.** Claude calls `publish create` with the tour and a static
-snapshot of the menu as the share's page. agnt returns the share link once
-(the token is never stored in plain text).
+**Publish.** The shop's owner doesn't have your dev setup, so Claude calls
+`publish create` with a three-step tour and a static snapshot of the menu as
+the share's page. The tour is shorter because a snapshot isn't the real app: it
+has no checkout to open. agnt returns the share link once (the token is never
+stored in plain text). The server behind these links is off until you switch it
+on with [`AGNT_PUBLIC_ADDR`](/features/walkthroughs).
 
-**The viewer (share link).** The link is served by the daemon's token-gated
+**The owner's view (share link).** The link is served by the daemon's token-gated
 public plane: the snapshot, the same walkthrough player and agnt's feedback
-widget, and nothing from the dev control surface. The viewer takes the tour,
-clicks Add when the gesture asks, and sends feedback.
+widget, and nothing from the dev control surface. The owner takes the tour,
+clicks Add when the gesture asks, and sends feedback: they love it, and they'd
+like to save their usual order.
 
 **The feedback comes back.** Claude reads it with `publish feedback`: the
-message, and the step the viewer was on.
+message, and the step the owner was on when they wrote it.
 
 <MadeWithAgnt demo="walkthrough-tour">
 
