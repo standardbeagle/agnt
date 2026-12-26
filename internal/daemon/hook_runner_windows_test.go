@@ -28,7 +28,7 @@ func TestHookTimeout_KillsChildProcessesWindows(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
-	configureHookProcessGroup(c)
+	configureHookProcessGroup(c, 0)
 	require.NoError(t, c.Start())
 
 	var childPID int

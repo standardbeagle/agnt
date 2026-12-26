@@ -771,7 +771,7 @@ func (c *daemonConnector) Connect() error {
 	// First clean up any zombie daemons, but not a daemon that is still
 	// stopping: one that closed its socket and whose process is alive is
 	// waited for (up to DaemonStopBound) before anything is killed.
-	daemonclient.CleanupZombieDaemonsAfterStop(socketPath, daemonclient.DaemonStopBound)
+	daemonclient.CleanupZombieDaemonsAfterStop(socketPath, daemonclient.DaemonStopBound())
 
 	// Use auto-start client to ensure daemon is running
 	config := daemonclient.AutoStartConfig{

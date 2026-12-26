@@ -560,8 +560,7 @@ func (d *Daemon) SetOnShutdown(fn func()) {
 }
 
 func (d *Daemon) StopAllResources(ctx context.Context) {
-	// Use a reasonable timeout for cleanup
-	cleanupCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	cleanupCtx, cancel := d.stopContext(ctx)
 	defer cancel()
 
 	// Nothing may start a process back up behind the stop.
@@ -722,7 +721,7 @@ func (d *Daemon) stopProjectAutomationSessions(ctx context.Context, projectPath 
 // Per-proxy overlay bindings are released when their own proxy is stopped; the
 // other projects' proxies keep theirs.
 func (d *Daemon) StopProjectResources(ctx context.Context, projectPath string) {
-	cleanupCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	cleanupCtx, cancel := d.stopContext(ctx)
 	defer cancel()
 
 	// Nothing may start a process back up behind the stop. Pending launches

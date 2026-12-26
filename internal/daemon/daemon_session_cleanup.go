@@ -777,8 +777,7 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 		}
 	}
 
-	// Use a reasonable timeout for cleanup
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := d.stopContext(context.Background())
 	defer cancel()
 
 	// Check if any other sessions remain for this project

@@ -270,8 +270,8 @@ func notifyLaunchCapture(ctx context.Context, proc *goprocess.ManagedProcess) {
 }
 
 // stopCancelledLaunch stops a process whose deferred launch was cancelled
-// after it had already started. Runs on the daemon context because the
-// launch context is, by definition, already done. proc is the exact lifetime
+// after it had already started. Takes no context: the launch
+// context is, by definition, already done, and the daemon's may be too. proc is the exact lifetime
 // the launch started: if the id has since been taken by another lifetime,
 // that one is left alone, as is its auto-restart registration.
 func (d *Daemon) stopCancelledLaunch(proc *goprocess.ManagedProcess, name string) {
@@ -284,9 +284,7 @@ func (d *Daemon) stopCancelledLaunch(proc *goprocess.ManagedProcess, name string
 	if d.autoRestarter != nil {
 		d.autoRestarter.Unregister(processID)
 	}
-	stopCtx, cancel := context.WithTimeout(d.ctx, 5*time.Second)
-	defer cancel()
-	if err := d.stopManaged(stopCtx, proc); err != nil {
+	if err := d.stopManaged(context.Background(), proc); err != nil {
 		d.recordStartupEntry(processID, name, "warning", "stop_failed",
 			fmt.Sprintf("PROC RUN %s was cancelled while launching and could not be stopped: %v", name, err), 0)
 		return
