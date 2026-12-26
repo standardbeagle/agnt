@@ -113,9 +113,51 @@ func (ps *ProxyServer) serveDesignLibrary(w http.ResponseWriter, r *http.Request
 		w.Header().Set("Content-Type", "image/png")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'")
 		w.Write(data)
+	case strings.HasPrefix(r.URL.Path, designlib.SnapPath), strings.HasPrefix(r.URL.Path, designlib.LivePath):
+		if !licensed {
+			designLibProRefusal(w)
+			return
+		}
+		serveDesignDifference(w, r, src.Name, st)
 	default:
 		http.Error(w, "agnt design library: no such path", http.StatusNotFound)
 	}
+}
+
+// serveDesignDifference serves one spacing difference: its saved copy, which
+// is app markup under a policy that runs no script, or the page that shows it
+// on the running app.
+func serveDesignDifference(w http.ResponseWriter, r *http.Request, name string, st *designlib.Store) {
+	const gone = "agnt design library: this difference is not in the library any more"
+	sum := st.Summary()
+	if fp, ok := strings.CutPrefix(r.URL.Path, designlib.LivePath); ok {
+		nonce := designlib.NewNonce()
+		page, err := designlib.RenderLive(sum, fp, name, nonce, func(path string) string {
+			return contentFrameSrc(path, frameIDForPath(path))
+		})
+		if err != nil {
+			http.Error(w, gone, http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Content-Security-Policy", designlib.LiveCSP(nonce))
+		w.Write(page)
+		return
+	}
+	fp := strings.TrimPrefix(r.URL.Path, designlib.SnapPath)
+	g, v, _ := sum.FindDifference(fp)
+	if g == nil {
+		http.Error(w, gone, http.StatusNotFound)
+		return
+	}
+	sn, err := st.Snapshot(fp)
+	if err != nil {
+		http.Error(w, "agnt design library: "+err.Error(), http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", designlib.SnapshotCSP)
+	w.Write(designlib.RenderSnapshot(sn, g.Prop, v.Changes, r.URL.Query().Has("merged")))
 }
 
 // withoutNullOrigin drops the "Origin: null" a browser sends with a form post

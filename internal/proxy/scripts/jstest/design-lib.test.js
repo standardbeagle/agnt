@@ -424,3 +424,82 @@ describe('design-lib extract', () => {
     expect(win.__devtool_designlib.familyAt('#nothing-here', families)).toBeNull();
   });
 });
+
+describe('design-lib spacing', () => {
+  const html = (body, css) => `<!doctype html><html class="theme"><head><style>${css}</style></head><body>${body}</body></html>`;
+  function load(body, css) {
+    rt = loadModules(['frames', 'utils', 'page-dom', 'design-lib'], { html: html(body, css), url: 'http://127.0.0.1:4321/shop/',
+      before: (win) => { for (const l of ['log', 'warn', 'error']) win.console[l] = () => {}; } });
+    return rt.window.__devtool_designlib;
+  }
+  const find = (obs, key) => obs.boxes.filter((b) => b.k.includes(key));
+
+  it('records an element under its classes, and an unclassed one inside its parent class', () => {
+    const lib = load('<div class="card is-open"><h2>A</h2><p>x</p></div><div class="card card--wide"><h2>B</h2><p>y</p></div>',
+      '.card{padding:24px} .card--wide{padding:32px} h2{margin:0 0 12px}');
+    const obs = lib.extract({ ignoreLayout: true });
+    const cards = find(obs, '.card');
+    expect(cards.map((b) => b.v[0]).sort()).toEqual(['24px', '32px']);
+    expect(cards.find((b) => b.v[0] === '32px').m).toEqual(['card--wide']);
+    expect(obs.boxes.some((b) => b.k.some((k) => /is-open/.test(k)))).toBe(false);
+    expect(find(obs, '.card h2')[0].v[6]).toBe('12px');
+    expect(find(obs, '.card h2')[0].v[8]).toBe('-'); // not a grid: no gap
+  });
+
+  it('names a utility-only element without the spacing it is compared by', () => {
+    const lib = load('<div class="rounded flex p-4">a</div><div class="flex rounded p-5">b</div>', '.p-4{padding:16px}.p-5{padding:20px}');
+    const boxes = find(lib.extract({ ignoreLayout: true }), 'div.flex.rounded');
+    expect(boxes.map((b) => b.v[0]).sort()).toEqual(['16px', '20px']);
+  });
+
+  it('takes a utility-like class for a kind only when its rule sets spacing', () => {
+    const body = '<div class="grid events">a</div>';
+    let obs = load(body, '.grid{display:grid;gap:24px}').extract({ ignoreLayout: true });
+    expect(obs.boxes[0].k).toEqual(['.grid', '.events']);
+    rt.close();
+    obs = load(body, '.grid{display:grid} .events{gap:20px}').extract({ ignoreLayout: true });
+    expect(obs.boxes[0].k).toEqual(['.events']);
+  });
+
+  it('copies an element as inert markup with the rules that style it', () => {
+    const lib = load(
+      `<section class="list" onclick="x()"><div class="card" onmouseover="y()"><script>z()</script><img src="a.png" onerror="w()">
+       <a href="javascript:q()">Go</a><input type="password" value="hunter2"><iframe src="/in"></iframe></div></section><p class="other">no</p>`,
+      '.list .card{padding:20px;background:url(img/b.png)} .other{color:red}');
+    const snap = lib.snapshot('.card');
+    expect(snap.html).not.toMatch(/<script|<iframe|onclick|onmouseover|onerror|javascript:|hunter2/);
+    expect(snap.html).toMatch(/^<section class="list" data-agnt-shell=""><div class="card" data-agnt-snap="">/);
+    expect(snap.html).toContain('src="/shop/a.png"');
+    expect(snap.css).toContain('.list .card');
+    expect(snap.css).toContain('/shop/img/b.png');
+    expect(snap.css).not.toContain('.other');
+    expect(snap.tag).toBe('<div class="card">');
+    expect(snap.rules).toEqual([{ sel: '.list .card', css: expect.stringContaining('padding: 20px') }]);
+    expect(snap.root.class).toBe('theme');
+    expect(lib.snapshot('.gone')).toBe(null);
+  });
+
+  it('keeps no field values and no page data from attributes', () => {
+    const lib = load(
+      `<div data-page='{"csrf":"TOK123"}' class="app"><div class="card" data-state="open" data-user="SECRET1" wire:snapshot="SECRET2" x-data="SECRET3">
+       <input type="text" value="SECRET4"><input value="SECRET5"><textarea>SECRET6</textarea><input type="submit" value="Send">
+       <user-chip token="SECRET7" style="padding:4px">Ana</user-chip><svg viewBox="0 0 4 4" data-id="SECRET8"><path d="M0 0h4"></path></svg></div></div>`,
+      '.card{padding:20px} .card[data-state=open]{color:red}');
+    const snap = lib.snapshot('.card');
+    expect(JSON.stringify(snap)).not.toMatch(/SECRET|TOK123/);
+    expect(snap.tag).toBe('<div class="card" data-state="open">');
+    expect(snap.html).toContain('value="Send"');
+    expect(snap.html).toContain('d="M0 0h4"');
+    expect(lib.snapshot('input').tag).toBe('<input type="text">');
+  });
+
+  it('keeps long classes, styles and sources that a rule selects by', () => {
+    const long = Array.from({ length: 20 }, (_, i) => 'utility-' + i).join(' '), style = 'color: red; '.repeat(8).trim();
+    const lib = load(`<div class="card ${long}" style="${style}"><img src="/${'a'.repeat(80)}.svg"></div>`,
+      '.card{padding:20px} [class*="col-"]{float:left} [style*="display:none"]{display:none} img[src$=".svg"]{width:9px}');
+    const snap = lib.snapshot('.card');
+    expect(snap.tag).toContain(`class="card ${long}"`);
+    expect(snap.tag).toContain('style=');
+    expect(snap.html).toContain('a.svg"');
+  });
+});

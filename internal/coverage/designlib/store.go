@@ -128,6 +128,8 @@ type file struct {
 	// so their variant previews keep displaying at natural 1x size.
 	ShotSize map[string][2]int `json:"shot_size,omitempty"`
 	Crawl    *Crawl            `json:"crawl,omitempty"`
+	// Snapshots are the saved copies behind Differences, by fp.
+	Snapshots map[string]snapshotMeta `json:"snapshots,omitempty"`
 	// Evicted counts routes dropped to keep within MaxPages or
 	// MaxFileBytes; EvictedRoutes names the most recent (up to 20).
 	Evicted       int      `json:"evicted,omitempty"`
@@ -156,6 +158,7 @@ type Store struct {
 	pinned    map[string]int
 	// noShots: the running crawl keeps no screenshots.
 	noShots bool
+	pruned  []string // routes this crawl's walk found gone, see PruneGone
 	// kept is the graph of an earlier crawl that EndCrawl put back.
 	kept *StateGraph
 }
@@ -265,7 +268,7 @@ func (s *Store) BeginCrawl(start []string, noShots bool) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.data.Gen++
-	s.noShots = noShots
+	s.noShots, s.pruned = noShots, nil
 	s.previous = s.data.StateGraph
 	s.data.StateGraph = nil
 	s.gcShotsLocked()
@@ -279,6 +282,43 @@ func (s *Store) BeginCrawl(start []string, noShots bool) int {
 	}
 	s.rev++
 	return s.data.Gen
+}
+
+// PruneGone forgets the routes a finished walk of the whole app no longer
+// found, so what follows the walk does not go back to them. EndCrawl reports
+// them.
+func (s *Store) PruneGone(c Crawl) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pruned = s.pruneLocked(c)
+	s.rev++
+}
+
+// pruneLocked answers every route removed since the crawl began.
+func (s *Store) pruneLocked(c Crawl) []string {
+	gone := s.pruned
+	// Only a whole-app crawl (from "/") that finished can tell a route is
+	// gone; a route that failed this time keeps its last good reading.
+	whole := len(c.Start) == 1 && c.Start[0] == "/"
+	// A capped list cannot tell us which other routes were skipped.
+	if c.Stopped != "done" || !whole || c.UnvisitedCount > len(c.Unvisited) {
+		return gone
+	}
+	keep := map[string]bool{}
+	for _, r := range c.FailedRoutes {
+		keep[r] = true
+	}
+	for _, r := range c.Unvisited {
+		keep[r] = true
+	}
+	for r, p := range s.data.Pages {
+		if p.Gen < s.data.Gen && !keep[r] {
+			delete(s.data.Pages, r)
+			gone = append(gone, r)
+		}
+	}
+	sort.Strings(gone)
+	return gone
 }
 
 // EndCrawl records a crawl. A crawl that finished ("done") has read every
@@ -298,26 +338,8 @@ func (s *Store) EndCrawl(c Crawl) {
 	if c.Start == nil && s.data.Crawl != nil {
 		c.Start = s.data.Crawl.Start
 	}
-	// Only a whole-app crawl (from "/") that finished can tell a route is
-	// gone; a route that failed this time keeps its last good reading.
+	c.Pruned = s.pruneLocked(c)
 	whole := len(c.Start) == 1 && c.Start[0] == "/"
-	// A capped list cannot tell us which other routes were skipped.
-	if c.Stopped == "done" && whole && c.UnvisitedCount <= len(c.Unvisited) {
-		keep := map[string]bool{}
-		for _, r := range c.FailedRoutes {
-			keep[r] = true
-		}
-		for _, r := range c.Unvisited {
-			keep[r] = true
-		}
-		for r, p := range s.data.Pages {
-			if p.Gen < s.data.Gen && !keep[r] {
-				delete(s.data.Pages, r)
-				c.Pruned = append(c.Pruned, r)
-			}
-		}
-		sort.Strings(c.Pruned)
-	}
 	nothingLeft := c.Stopped == "done" && whole && c.Failed == 0 && c.UnvisitedCount == 0 && c.StatesSkipped == NoEligibleStates
 	if s.data.StateGraph == nil && s.published != nil && !nothingLeft {
 		s.previous = nil
@@ -675,8 +697,10 @@ func (s *Store) Clear() error {
 	s.previous = nil
 	s.data = file{Version: schemaVersion, Pages: map[string]*Page{}, Shots: map[string]int{}}
 	s.rev++
-	if err := os.RemoveAll(filepath.Join(s.dir, "shots")); err != nil {
-		return err
+	for _, d := range []string{"shots", "snapshots"} {
+		if err := os.RemoveAll(filepath.Join(s.dir, d)); err != nil {
+			return err
+		}
 	}
 	if err := os.Remove(filepath.Join(s.dir, "library.json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -723,11 +747,13 @@ func (s *Store) Summary() *Summary {
 		shotGen[fp] = g
 	}
 	shotSize := maps.Clone(s.data.ShotSize)
+	snapshots := maps.Clone(s.data.Snapshots)
 	graph := s.data.StateGraph
 	exclusive := s.data.Exclusive
 	s.mu.Unlock()
 	sum := Summarize(pages, shots)
 	sum.Graph = graph
+	sum.attachSnapshots(snapshots)
 	sum.Exclusive = exclusive
 	for ci := range sum.Components {
 		for vi := range sum.Components[ci].Variants {

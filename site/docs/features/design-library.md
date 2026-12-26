@@ -56,6 +56,31 @@ design_library {action: "summary", section: "outliers"}
 design_library {action: "summary", section: "components", name: "button"}
 ```
 
+## Compare spacing across the site
+
+A card with 20px of padding looks fine until you see it beside the other
+cards, which all have 24px. **Differences** puts them beside each other. For
+every kind of element, it shows the usual padding, margin or gap and every
+place that does something else.
+
+- **Drawn from the real HTML and CSS.** Each element is a saved copy, not a
+  picture. Switch it between **As it is** and **Merged**. The spacing in
+  question is tinted.
+- **The rule behind it.** The line that makes the difference is marked, with
+  what to change, such as "Remove padding: 20px from .price-card".
+- **Open on the live page.** The running app opens with those elements outlined.
+  Preview the merge there, then edit your CSS. The page tells you when your own
+  code matches.
+
+A difference can be deliberate. Elements with a size class of their own, such
+as `btn--large`, are left out. When no value is common enough to be the usual
+one, the versions are listed for you to pick from. The library compares pages in
+a window 1280px wide, so spacing that differs only on phones is not covered.
+
+```text
+design_library {action: "summary", section: "differences"}
+```
+
 ## Check component states
 
 Opt into isolated renders on a crawl. For a shorter first pass, add

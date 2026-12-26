@@ -1,0 +1,16 @@
+[
+{"id":"card-1px","route":"/lessons","class":"lesson-card-feature","what":"one card's padding","got":"23px","want":"24px"},
+{"id":"gap-off-grid","route":"/lessons","class":"lesson-grid","what":"gap between cards","got":"26px","want":"24px"},
+{"id":"card-step","route":"/pricing","class":"price-card","what":"card padding","got":"20px","want":"24px"},
+{"id":"section-1px","route":"/pricing","class":"price-section","what":"space below a section","got":"63px","want":"64px"},
+{"id":"card-off-grid","route":"/teachers","class":"teacher-card","what":"card padding","got":"22px","want":"24px"},
+{"id":"section-step","route":"/teachers","class":"teacher-section","what":"space below a section","got":"48px","want":"64px"},
+{"id":"gap-step","route":"/events","class":"event-grid","what":"gap between cards","got":"20px","want":"24px"},
+{"id":"heading-step","route":"/events","class":"event-section","what":"space below a heading","got":"12px","want":"16px"},
+{"id":"nudged-card","route":"/events","class":"event-card-late","what":"one card pushed down","got":"4px","want":"0px"},
+{"id":"one-side","route":"/about","class":"about-card","what":"card bottom padding","got":"32px","want":"24px"},
+{"id":"icon-gap","route":"/about","class":"about-dot","what":"space right of an icon","got":"4px","want":"8px"},
+{"id":"page-gutter","route":"/contact","class":"contact-page","what":"page side padding","got":"32px","want":"48px"},
+{"id":"button-off-grid","route":"/contact","class":"contact-btn","what":"button side padding","got":"18px","want":"20px"},
+{"id":"field-off-grid","route":"/contact","class":"contact-field","what":"space between form fields","got":"14px","want":"16px"}
+]
