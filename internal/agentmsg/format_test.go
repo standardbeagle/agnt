@@ -1,28 +1,24 @@
-package main
+package agentmsg
 
 import (
 	"encoding/json"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
-	"github.com/standardbeagle/agnt/internal/overlay"
 	"github.com/standardbeagle/agnt/internal/provenance"
 )
 
-// Tests for formatProxyEventText and all sub-formatters.
+// Tests for formatEventText and all sub-formatters.
 // These cover the proxy→overlay leg (formatting for PTY injection).
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
-func makeEvent(eventType, proxyID string, data interface{}) ProxyEvent {
+func makeEvent(eventType, proxyID string, data interface{}) Event {
 	b, _ := json.Marshal(data)
-	return ProxyEvent{
+	return Event{
 		Type:    eventType,
 		ProxyID: proxyID,
 		Data:    json.RawMessage(b),
@@ -43,68 +39,68 @@ func assertNotContains(t *testing.T, s, substr string) {
 	}
 }
 
-// ── formatProxyEventText dispatcher ─────────────────────────────────────────
+// ── formatEventText dispatcher ─────────────────────────────────────────
 
-func TestFormatProxyEventText_UnknownTypeReturnsEmpty(t *testing.T) {
+func TestFormatEventText_UnknownTypeReturnsEmpty(t *testing.T) {
 	event := makeEvent("unknown_type", "proxy-1", map[string]interface{}{})
-	result := formatProxyEventText(event, nil)
+	result := formatEventText(event, nil)
 	if result != "" {
 		t.Errorf("expected empty for unknown type, got %q", result)
 	}
 }
 
-func TestFormatProxyEventText_PanelMessageDispatches(t *testing.T) {
+func TestFormatEventText_PanelMessageDispatches(t *testing.T) {
 	event := makeEvent("panel_message", "proxy-1", map[string]interface{}{
 		"message": "hello",
 		"url":     "http://localhost:3000",
 	})
-	result := formatProxyEventText(event, nil)
+	result := formatEventText(event, nil)
 	assertContains(t, result, "from agnt browser: hello")
 }
 
-func TestFormatProxyEventText_SketchDispatches(t *testing.T) {
+func TestFormatEventText_SketchDispatches(t *testing.T) {
 	event := makeEvent("sketch", "proxy-1", map[string]interface{}{
 		"description":   "Login wireframe",
 		"file_path":     "/tmp/sketch.png",
 		"element_count": 4,
 	})
-	result := formatProxyEventText(event, nil)
+	result := formatEventText(event, nil)
 	assertContains(t, result, "Login wireframe")
 }
 
-func TestFormatProxyEventText_DesignStateDispatches(t *testing.T) {
+func TestFormatEventText_DesignStateDispatches(t *testing.T) {
 	event := makeEvent("design_state", "proxy-1", map[string]interface{}{
 		"selector": ".hero-btn",
 		"metadata": map[string]interface{}{"tag": "button"},
 	})
-	result := formatProxyEventText(event, nil)
+	result := formatEventText(event, nil)
 	assertContains(t, result, ".hero-btn")
 	assertContains(t, result, "Design Mode")
 }
 
-func TestFormatProxyEventText_DesignRequestDispatches(t *testing.T) {
+func TestFormatEventText_DesignRequestDispatches(t *testing.T) {
 	event := makeEvent("design_request", "proxy-1", map[string]interface{}{
 		"selector":           ".card",
 		"alternatives_count": 2,
 		"current_html":       "<div class=\"card\">Content</div>",
 	})
-	result := formatProxyEventText(event, nil)
+	result := formatEventText(event, nil)
 	assertContains(t, result, ".card")
 	assertContains(t, result, "More Premium Alternatives")
 }
 
-func TestFormatProxyEventText_DesignChatDispatches(t *testing.T) {
+func TestFormatEventText_DesignChatDispatches(t *testing.T) {
 	event := makeEvent("design_chat", "proxy-1", map[string]interface{}{
 		"message":      "Make it bolder",
 		"selector":     ".title",
 		"current_html": "<h1 class=\"title\">Title</h1>",
 	})
-	result := formatProxyEventText(event, nil)
+	result := formatEventText(event, nil)
 	assertContains(t, result, "Make it bolder")
 	assertContains(t, result, "Refinement")
 }
 
-func TestFormatProxyEventText_DesignEditDispatches(t *testing.T) {
+func TestFormatEventText_DesignEditDispatches(t *testing.T) {
 	event := makeEvent("design_edit", "proxy-1", map[string]interface{}{
 		"selector":        ".hero",
 		"xpath":           "//*[@id=\"hero\"]",
@@ -114,7 +110,7 @@ func TestFormatProxyEventText_DesignEditDispatches(t *testing.T) {
 		"computed_after":  map[string]string{"width": "320px", "height": "200px", "boxSizing": "border-box"},
 		"metadata":        map[string]interface{}{"tag": "section", "id": "hero"},
 	})
-	result := formatProxyEventText(event, nil)
+	result := formatEventText(event, nil)
 	assertContains(t, result, ".hero")
 	assertContains(t, result, "Geometry Edit")
 	assertContains(t, result, "width: 320px")
@@ -534,7 +530,7 @@ func TestFormatSketchText_PrototypeBeforeBuild(t *testing.T) {
 }
 
 func TestFormatSketchText_InvalidJSON(t *testing.T) {
-	event := ProxyEvent{Type: "sketch", ProxyID: "p1", Data: json.RawMessage(`{invalid}`)}
+	event := Event{Type: "sketch", ProxyID: "p1", Data: json.RawMessage(`{invalid}`)}
 	result := formatSketchText(event)
 	if result != "" {
 		t.Errorf("expected empty for invalid JSON, got %q", result)
@@ -737,16 +733,16 @@ func TestFormatDesignChatText_CurrentHTMLTruncated(t *testing.T) {
 }
 
 func TestFormatDesignChatText_InvalidJSON(t *testing.T) {
-	event := ProxyEvent{Type: "design_chat", ProxyID: "p1", Data: json.RawMessage(`{bad}`)}
+	event := Event{Type: "design_chat", ProxyID: "p1", Data: json.RawMessage(`{bad}`)}
 	result := formatDesignChatText(event)
 	if result != "" {
 		t.Errorf("expected empty for invalid JSON, got %q", result)
 	}
 }
 
-// ── panel_message end-to-end through formatProxyEventText ───────────────────
+// ── panel_message end-to-end through formatEventText ───────────────────
 
-func TestFormatProxyEventText_PanelMessageWithAllAttachmentTypes(t *testing.T) {
+func TestFormatEventText_PanelMessageWithAllAttachmentTypes(t *testing.T) {
 	event := makeEvent("panel_message", "angel-d057:web:localhost-6112", map[string]interface{}{
 		"message": "Review this layout",
 		"url":     "http://localhost:30168/",
@@ -768,7 +764,7 @@ func TestFormatProxyEventText_PanelMessageWithAllAttachmentTypes(t *testing.T) {
 			},
 		},
 	})
-	result := formatProxyEventText(event, nil)
+	result := formatEventText(event, nil)
 
 	assertContains(t, result, "from agnt browser: Review this layout")
 	assertContains(t, result, "proxy: angel-d057:web:localhost-6112")
@@ -782,92 +778,21 @@ func TestFormatProxyEventText_PanelMessageWithAllAttachmentTypes(t *testing.T) {
 
 // Browser and HTTP errors reach the AI as the daemon's incident digest. The
 // overlay formatting them too is what delivered every error twice.
-func TestFormatProxyEventText_ErrorsAreTheDigestsJob(t *testing.T) {
+func TestFormatEventText_ErrorsAreTheDigestsJob(t *testing.T) {
 	for typ, data := range map[string]map[string]interface{}{
 		"browser_error": {"message": "TypeError: boom"},
 		"http_error":    {"method": "POST", "url": "/api/x", "status_code": 500},
 	} {
-		if got := formatProxyEventText(makeEvent(typ, "dev", data), nil); got != "" {
+		if got := formatEventText(makeEvent(typ, "dev", data), nil); got != "" {
 			t.Errorf("%s was formatted for the AI by the overlay: %q", typ, got)
 		}
 	}
 }
 
-// TestSanitizeInjectedText verifies the injection-boundary guard: injected
-// browser/summarizer bodies must reach the agent's stdin as clean UTF-8 text,
-// never as raw bytes that corrupt the input parser or drive the terminal.
-func TestSanitizeInjectedText(t *testing.T) {
-	tests := []struct {
-		name   string
-		in     string
-		expect string
-	}{
-		{"clean passthrough", "from agnt browser: fix the header\nproxy: app:dev", "from agnt browser: fix the header\nproxy: app:dev"},
-		{"empty", "", ""},
-		{"keeps newline and tab", "a\n\tb", "a\n\tb"},
-		{"strips ESC", "hi\x1b[31mthere", "hi[31mthere"},
-		{"strips NUL and Ctrl-C", "a\x00b\x03c", "abc"},
-		{"strips carriage return", "line\rother", "lineother"},
-		{"invalid utf8 becomes replacement char, not raw bytes", "ok\xff\xfebye", "ok�bye"},
-		{"emoji and unicode preserved", "⚠️ Grade C — fix .subtitle", "⚠️ Grade C — fix .subtitle"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := sanitizeInjectedText(tt.in)
-			if got != tt.expect {
-				t.Errorf("sanitizeInjectedText(%q) = %q, want %q", tt.in, got, tt.expect)
-			}
-			// Invariant: output is always valid UTF-8 and control-free (bar \n\t).
-			for _, r := range got {
-				if isStrippableControl(r) {
-					t.Errorf("output %q retained control rune %U", got, r)
-				}
-			}
-		})
-	}
-}
-
-// capturePtmx records everything written to the agent's PTY stdin.
-type capturePtmx struct{ buf []byte }
-
-func (c *capturePtmx) Write(b []byte) (int, error) {
-	c.buf = append(c.buf, b...)
-	return len(b), nil
-}
-
-// TestTypeText_SanitizesAtBoundary proves the guard lives at the write boundary,
-// not in any one formatter: content handed to typeText — from ANY injection
-// path — reaches the PTY as clean, valid UTF-8 with no dangerous control bytes.
-func TestTypeText_SanitizesAtBoundary(t *testing.T) {
-	ptmx := &capturePtmx{}
-	o := newOverlay("", ptmx)
-
-	// A body carrying invalid UTF-8 and embedded control bytes, as a garbled
-	// summarizer subprocess or raw dev-server output would produce.
-	o.typeText(TypeMessage{
-		Text:    "from agnt browser: \x1b]0;evil\x07go\x00\xff\xfehere\nproxy: app:dev",
-		Enter:   false, // avoid the Enter goroutine; we only assert on the body write
-		Instant: true,
-	})
-
-	got := string(ptmx.buf)
-	if !utf8.ValidString(got) {
-		t.Fatalf("typeText wrote invalid UTF-8 to the agent: %q", got)
-	}
-	for _, r := range got {
-		if isStrippableControl(r) {
-			t.Errorf("typeText leaked control rune %U into agent stdin: %q", r, got)
-		}
-	}
-	// Legible structure must survive.
-	assertContains(t, got, "from agnt browser:")
-	assertContains(t, got, "proxy: app:dev")
-}
-
 // The agent reads the measured headline and the root causes first; the
 // per-element finding list follows, capped so a 96-finding flood cannot
 // bury the request.
-func TestFormatProxyEventText_ResponsiveRequestLeadsWithCauses(t *testing.T) {
+func TestFormatEventText_ResponsiveRequestLeadsWithCauses(t *testing.T) {
 	shifts := make([]map[string]interface{}, 0, 40)
 	for i := 0; i < 40; i++ {
 		shifts = append(shifts, map[string]interface{}{"severity": "critical", "type": "overflow", "selector": "td", "message": "forces horizontal scroll +500px"})
@@ -882,7 +807,7 @@ func TestFormatProxyEventText_ResponsiveRequestLeadsWithCauses(t *testing.T) {
 		},
 		"shifts": shifts,
 	})
-	result := formatProxyEventText(event, nil)
+	result := formatEventText(event, nil)
 	assertContains(t, result, "**Measured:** page 957px in a 375px viewport")
 	assertContains(t, result, "1. `table` — min-width 640px (forces +289px); fix: min-width: 0")
 	assertContains(t, result, "2. `.layout` — fixed 220px column (aside)")
@@ -895,7 +820,7 @@ func TestFormatProxyEventText_ResponsiveRequestLeadsWithCauses(t *testing.T) {
 // Reconciled savings add up to the headline in the text the agent reads, and
 // a fix the user previewed in the browser is reported with its measured
 // result, labelled as a temporary stylesheet.
-func TestFormatProxyEventText_ResponsiveRequestReconcilesAndReportsPreview(t *testing.T) {
+func TestFormatEventText_ResponsiveRequestReconcilesAndReportsPreview(t *testing.T) {
 	event := makeEvent("responsive_request", "proxy-1", map[string]interface{}{
 		"url": "http://localhost:3000/", "width": 375, "overflow": 582,
 		"reconciled": true, "residual_px": 50,
@@ -907,7 +832,7 @@ func TestFormatProxyEventText_ResponsiveRequestReconcilesAndReportsPreview(t *te
 		"tried":            []map[string]interface{}{{"n": 1, "selector": "table", "relax": "min-width: 0 !important;"}},
 		"preview_overflow": 268,
 	})
-	got := formatProxyEventText(event, nil)
+	got := formatEventText(event, nil)
 	assertContains(t, got, "1. `table` — min-width 640px (fixing it saves 314px)")
 	assertContains(t, got, "Fix order: 314 + 213 + 5 + 50 unexplained = 582px sideways scroll.")
 	assertContains(t, got, "**Previewed in the browser:** #1 `table { min-width: 0 !important; }` left +268px sideways scroll")
@@ -915,7 +840,7 @@ func TestFormatProxyEventText_ResponsiveRequestReconcilesAndReportsPreview(t *te
 	fits := makeEvent("responsive_request", "proxy-1", map[string]interface{}{
 		"width": 375, "tried": []map[string]interface{}{{"n": 1, "selector": "table", "relax": "min-width: 0"}}, "preview_overflow": 0,
 	})
-	assertContains(t, formatProxyEventText(fits, nil), "made the page fit")
+	assertContains(t, formatEventText(fits, nil), "made the page fit")
 }
 
 func TestFormatSchemeBlock_LeadsWithAccent(t *testing.T) {
@@ -1331,7 +1256,7 @@ func TestFormatStyleRuleEdit_Golden(t *testing.T) {
 			},
 		},
 	})
-	full := formatProxyEventText(event, nil)
+	full := formatEventText(event, nil)
 	assertContains(t, full, want)
 }
 
@@ -1396,31 +1321,18 @@ func TestFormatPanelParts(t *testing.T) {
 		}})
 	}
 	event := makeEvent("panel_message", "dev", map[string]any{"message": "Apply\nformatted context", "prompt": "Apply", "attachments": attachments})
-	parts, err := formatProxyEventParts(event, nil)
+	parts, err := FormatParts(event, nil)
 	if err != nil || len(parts) != 3 {
 		t.Fatalf("parts=%d err=%v", len(parts), err)
 	}
 	for i, part := range parts {
-		if len(part) > panelMessageLimit || !strings.HasPrefix(part, fmt.Sprintf("part %d of 3\n", i+1)) ||
+		if len(part) > PanelMessageLimit || !strings.HasPrefix(part, fmt.Sprintf("part %d of 3\n", i+1)) ||
 			strings.Count(part, text) != 1 || !strings.Contains(part, "style-edit: "+attachments[i]["selector"].(string)) ||
 			strings.Contains(part, "formatted context") {
 			t.Fatalf("bad part %d (%d bytes)", i, len(part))
 		}
 	}
-	a := newTestAIOverlay(4)
-	if err := a.processProxyEvent(event); err != nil {
-		t.Fatal(err)
-	}
-	queued := drainAI(a)
-	if len(queued) != len(parts) {
-		t.Fatal("lost a message part")
-	}
-	for i, m := range queued {
-		if m.text != parts[i] || !m.protected {
-			t.Fatalf("wrong queued part %d", i)
-		}
-	}
-	exact := strings.Repeat("x", panelMessageLimit)
+	exact := strings.Repeat("x", PanelMessageLimit)
 	if parts, err := splitPanelBlocks([]string{exact}); err != nil || len(parts) != 1 || parts[0] != exact {
 		t.Fatal("exact fit")
 	}
@@ -1428,45 +1340,6 @@ func TestFormatPanelParts(t *testing.T) {
 		if parts, err := splitPanelBlocks([]string{"small", last}); err == nil || !strings.Contains(err.Error(), "64 KB") || parts != nil {
 			t.Fatal("oversized block must refuse the whole send")
 		}
-	}
-}
-
-func TestFormatPanelBatchDoesNotRejoinParts(t *testing.T) {
-	b := &overlay.AlertBatch{}
-	for _, text := range []string{"part 1 of 2", "part 2 of 2"} {
-		b.Matches = append(b.Matches, &overlay.AlertMatch{Protected: true, Pattern: &overlay.AlertPattern{ID: "user:panel_message"}, RenderedText: text})
-	}
-	b.Matches = append(b.Matches, &overlay.AlertMatch{RenderedText: "later"})
-	for _, paused := range []bool{false, true} {
-		var got []string
-		deliverAlertText(b, paused, func(text string, count int) { got = append(got, text) })
-		want := "part 1 of 2|part 2 of 2"
-		if !paused {
-			want += "|later\n"
-		}
-		if strings.Join(got, "|") != want {
-			t.Fatalf("paused=%v got %q", paused, got)
-		}
-	}
-}
-
-func TestFormatOversizedPanelRefusal(t *testing.T) {
-	event := makeEvent("panel_message", "dev", map[string]any{"message": strings.Repeat("x", panelMessageLimit+1)})
-	body, err := json.Marshal(event)
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := newTestAIOverlay(1)
-	o := &Overlay{}
-	for _, handler := range []http.HandlerFunc{o.handleEvent, a.handleEvent} {
-		response := httptest.NewRecorder()
-		handler(response, httptest.NewRequest("POST", "/event", strings.NewReader(string(body))))
-		if response.Code != 413 || response.Header().Get("Agnt-Panel-Error") != "block-size" || !strings.Contains(response.Body.String(), "64 KB") {
-			t.Fatalf("unexpected refusal %v", response)
-		}
-	}
-	if len(drainAI(a)) > 0 {
-		t.Fatal("queued oversized message")
 	}
 }
 
