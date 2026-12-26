@@ -1,110 +1,182 @@
 WEBVTT
 
-00:00:02.200 --> 00:00:03.739
-Your coding assistant built
+00:00:02.200 --> 00:00:03.862
+Your AI coding assistant built
 
-00:00:03.739 --> 00:00:05.621
-this front desk for a vet clinic,
+00:00:03.862 --> 00:00:05.856
+this, for the front desk at a vet's.
 
-00:00:05.621 --> 00:00:06.875
-and it looks finished.
+00:00:05.856 --> 00:00:07.849
+There's a form for new appointments,
 
-00:00:06.875 --> 00:00:08.927
-So click Phone, under Owner details.
+00:00:07.849 --> 00:00:10.065
+and another one for the owner's details,
 
-00:00:10.491 --> 00:00:11.053
+00:00:10.065 --> 00:00:11.505
+and it all looks finished.
+
+00:00:11.505 --> 00:00:13.222
+So let's put in a phone number.
+
+00:00:13.360 --> 00:00:15.663
+You click Phone, under Owner details.
+
+00:00:17.225 --> 00:00:17.752
 Huh.
 
-00:00:11.353 --> 00:00:13.064
-The cursor lands in the other form.
+00:00:18.152 --> 00:00:19.880
+The cursor's gone into the other form.
 
-00:00:14.763 --> 00:00:16.482
+00:00:19.880 --> 00:00:21.244
+So you'd be typing the owner's
+
+00:00:21.244 --> 00:00:22.835
+number into somebody's appointment.
+
+00:00:24.518 --> 00:00:26.279
 agnt wraps your AI coding tools,
 
-00:00:16.482 --> 00:00:18.201
-and gives them an augmented view
+00:00:26.279 --> 00:00:27.764
+and gives them an augmented
 
-00:00:18.201 --> 00:00:20.188
-of the browser and your build output.
+00:00:27.764 --> 00:00:28.865
+view of the browser.
 
-00:00:20.188 --> 00:00:22.337
-Claude runs agnt's page structure audit.
+00:00:29.406 --> 00:00:30.657
+A screenshot won't help
 
-00:00:22.890 --> 00:00:24.768
-And there it is. Both forms use
+00:00:30.657 --> 00:00:32.072
+you with this one, because
 
-00:00:24.768 --> 00:00:26.828
-the same ID for their phone field,
+00:00:32.072 --> 00:00:33.214
+nothing looks broken.
 
-00:00:26.828 --> 00:00:28.827
-so the label finds the first one.
+00:00:33.214 --> 00:00:34.629
+So Claude runs agnt's page
 
-00:00:29.364 --> 00:00:31.118
-It gets heavier. All three hundred
+00:00:34.629 --> 00:00:36.152
+structure audit, which reads
 
-00:00:31.118 --> 00:00:33.182
-twenty patients are in the page at once,
+00:00:36.152 --> 00:00:37.839
+how the page is actually built.
 
-00:00:33.182 --> 00:00:34.523
-though you only see a few.
+00:00:38.398 --> 00:00:40.300
+It's an F. And there's your mystery
 
-00:00:35.086 --> 00:00:37.230
-agnt's CSS audit reads the styling:
+00:00:40.300 --> 00:00:42.148
+solved. Both forms use the same ID
 
-00:00:37.230 --> 00:00:39.006
-over a thousand styles pasted
+00:00:42.148 --> 00:00:44.050
+for their phone field, so the label
 
-00:00:39.006 --> 00:00:40.414
-straight onto elements,
+00:00:44.050 --> 00:00:46.007
+just goes to the first one it finds.
 
-00:00:40.414 --> 00:00:42.803
-colors typed in by hand, and twenty-two
+00:00:46.565 --> 00:00:48.566
+The page is carrying a lot around, too.
 
-00:00:42.803 --> 00:00:44.518
-rules forced with important.
+00:00:48.566 --> 00:00:49.746
+There are three hundred
 
-00:00:44.518 --> 00:00:46.294
-Nobody wants to inherit that.
+00:00:49.746 --> 00:00:51.439
+and twenty patients in this list,
 
-00:00:46.853 --> 00:00:48.986
-Claude gives every field its own ID,
+00:00:51.439 --> 00:00:52.516
+and every one of them
 
-00:00:48.986 --> 00:00:51.177
-shows one page of patients at a time,
+00:00:52.516 --> 00:00:53.644
+is loaded in the page,
 
-00:00:51.177 --> 00:00:52.362
-and moves the styles
+00:00:53.644 --> 00:00:55.440
+even though you can only see a few.
 
-00:00:52.362 --> 00:00:54.613
-into one stylesheet with named colors.
+00:00:55.996 --> 00:00:57.731
+Then Claude runs the CSS audit,
 
-00:00:55.978 --> 00:00:57.232
-Both audits go from F
+00:00:57.731 --> 00:00:59.243
+which looks at the styling,
 
-00:00:57.232 --> 00:00:59.023
-to A. The forms look the same,
+00:00:59.243 --> 00:01:00.586
+and that's an F as well.
 
-00:00:59.023 --> 00:01:01.172
-and the label finds the right field.
+00:01:00.586 --> 00:01:02.433
+There are over a thousand styles,
 
-00:01:01.734 --> 00:01:03.752
-agnt also points out that newer CSS
+00:01:02.433 --> 00:01:04.336
+pasted straight onto the elements.
 
-00:01:03.752 --> 00:01:05.712
-could replace seven of these rules
+00:01:04.336 --> 00:01:06.240
+There are colors typed in by hand.
 
-00:01:05.712 --> 00:01:07.960
-with one. That's advice, not a verdict.
+00:01:06.240 --> 00:01:07.751
+And twenty-two of the rules
 
-00:01:07.960 --> 00:01:09.459
-It never lowers the score.
+00:01:07.751 --> 00:01:09.654
+are forced through with important.
 
-00:01:11.454 --> 00:01:12.167
+00:01:10.020 --> 00:01:11.627
+You wouldn't want to inherit that.
+
+00:01:12.156 --> 00:01:13.467
+So Claude tidies it up.
+
+00:01:13.467 --> 00:01:15.405
+Every field gets an ID of its own.
+
+00:01:15.405 --> 00:01:17.627
+The list shows you one page of patients
+
+00:01:17.627 --> 00:01:19.166
+at a time. And all of those
+
+00:01:19.166 --> 00:01:20.990
+styles move into one stylesheet,
+
+00:01:20.990 --> 00:01:22.586
+where the colors have names.
+
+00:01:23.949 --> 00:01:25.853
+The two forms look exactly the same
+
+00:01:25.853 --> 00:01:27.594
+as they did, which is the point.
+
+00:01:27.594 --> 00:01:28.899
+But both of those audits
+
+00:01:28.899 --> 00:01:29.933
+have gone from an F
+
+00:01:30.183 --> 00:01:32.230
+to an A. And when you click Phone,
+
+00:01:32.530 --> 00:01:34.172
+you get the right phone field.
+
+00:01:34.707 --> 00:01:36.091
+And there's one more thing.
+
+00:01:36.091 --> 00:01:37.681
+agnt's spotted seven rules here
+
+00:01:37.681 --> 00:01:39.629
+that newer CSS could replace with just
+
+00:01:39.629 --> 00:01:41.269
+one. That's only advice, though.
+
+00:01:41.269 --> 00:01:42.654
+It doesn't touch the score,
+
+00:01:42.654 --> 00:01:44.243
+so you can take it or leave it.
+
+00:01:46.215 --> 00:01:46.963
 agnt.
 
-00:01:12.417 --> 00:01:13.501
-Give your AI
+00:01:47.463 --> 00:01:49.696
+Looks the same. Easier to
 
-00:01:14.050 --> 00:01:14.681
-eyes.
+00:01:50.050 --> 00:01:50.681
+change.
 

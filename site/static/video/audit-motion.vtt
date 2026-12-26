@@ -1,110 +1,149 @@
 WEBVTT
 
-00:00:02.201 --> 00:00:03.700
-Your coding assistant built
+00:00:02.201 --> 00:00:03.451
+Your AI coding assistant
 
-00:00:03.700 --> 00:00:05.310
-this player for sleep sounds.
+00:00:03.451 --> 00:00:04.962
+built this player, for sounds
 
-00:00:05.310 --> 00:00:07.476
-It's paused, and nothing seems to move.
+00:00:04.962 --> 00:00:06.316
+that help you fall asleep.
 
-00:00:07.776 --> 00:00:08.710
-Seems to.
+00:00:06.316 --> 00:00:07.462
+It's paused right now,
 
-00:00:09.248 --> 00:00:11.862
-Underneath, Chrome is redoing the page
+00:00:07.462 --> 00:00:08.556
+and nothing's moving.
 
-00:00:11.862 --> 00:00:14.407
-layout on every frame, over and over.
+00:00:08.956 --> 00:00:10.563
+At least, that's how it looks.
 
-00:00:16.036 --> 00:00:17.759
+00:00:11.120 --> 00:00:12.702
+But underneath, Chrome's working
+
+00:00:12.702 --> 00:00:14.333
+out the layout of the page again,
+
+00:00:14.333 --> 00:00:15.421
+on every single frame.
+
+00:00:15.421 --> 00:00:16.558
+And it'll keep on doing
+
+00:00:16.558 --> 00:00:18.288
+that for as long as the tab's open.
+
+00:00:19.894 --> 00:00:21.579
 agnt wraps your AI coding tools,
 
-00:00:17.759 --> 00:00:19.482
-and gives them an augmented view
+00:00:21.579 --> 00:00:23.002
+and gives them an augmented
 
-00:00:19.482 --> 00:00:21.474
-of the browser and your build output.
+00:00:23.002 --> 00:00:24.055
+view of the browser.
 
-00:00:21.474 --> 00:00:23.358
-Claude runs agnt's animation audit,
+00:00:24.601 --> 00:00:26.217
+That's a lot of work, for an app
 
-00:00:23.358 --> 00:00:24.865
-which checks every animation
+00:00:26.217 --> 00:00:27.782
+that's meant to help you sleep.
 
-00:00:24.865 --> 00:00:25.619
-still running.
+00:00:27.782 --> 00:00:29.701
+So Claude runs agnt's animation audit,
 
-00:00:26.143 --> 00:00:27.508
-Two of them never stop.
+00:00:29.701 --> 00:00:31.317
+which asks the browser for every
 
-00:00:27.508 --> 00:00:28.992
-The glow behind the cover
+00:00:31.317 --> 00:00:32.883
+animation that's still running.
 
-00:00:28.992 --> 00:00:30.594
-fades too little to notice.
+00:00:33.413 --> 00:00:34.538
+It's an F, and there
 
-00:00:30.594 --> 00:00:32.849
-And the progress bar drifts by a hair,
+00:00:34.538 --> 00:00:35.888
+are two that never stop.
 
-00:00:32.849 --> 00:00:34.332
-which forces a new layout
+00:00:35.888 --> 00:00:37.857
+The glow behind the cover is fading
 
-00:00:34.332 --> 00:00:36.113
-on every frame. All that work,
+00:00:37.857 --> 00:00:39.938
+by so little that you'd never notice.
 
-00:00:36.113 --> 00:00:37.537
-for nothing you can see.
+00:00:39.938 --> 00:00:41.738
+And the progress bar's drifting,
 
-00:00:38.092 --> 00:00:39.531
-agnt also names what makes
+00:00:41.738 --> 00:00:43.369
+by about a hair, which forces
 
-00:00:39.531 --> 00:00:40.693
-each frame cost more:
+00:00:43.369 --> 00:00:44.888
+that new layout every time.
 
-00:00:40.693 --> 00:00:42.796
-a grain texture over the whole window,
+00:00:45.041 --> 00:00:46.104
+So that's all that work,
 
-00:00:42.796 --> 00:00:44.401
-and a blur behind this panel.
+00:00:46.104 --> 00:00:47.565
+for something you can't even see.
 
-00:00:44.972 --> 00:00:46.668
-Claude lets the glow move only while
+00:00:48.097 --> 00:00:50.104
+agnt's also found two things that make
 
-00:00:46.668 --> 00:00:48.457
-sound is playing, keeps the bar still,
+00:00:50.104 --> 00:00:52.004
+every one of those frames cost more.
 
-00:00:48.457 --> 00:00:50.200
-paints the grain into the background,
+00:00:52.004 --> 00:00:53.272
+There's a grainy texture
 
-00:00:50.200 --> 00:00:51.095
-and drops the blur.
+00:00:53.272 --> 00:00:54.750
+drawn over the whole window,
 
-00:00:52.543 --> 00:00:54.088
-Paused again, the audit
+00:00:54.750 --> 00:00:56.704
+and there's a blur behind this panel.
 
-00:00:54.088 --> 00:00:55.968
-goes from F to A. And Chrome
+00:00:57.241 --> 00:00:59.296
+So Claude changes that. The glow only
 
-00:00:55.968 --> 00:00:57.647
-has almost nothing to do.
+00:00:59.296 --> 00:01:01.185
+moves while there's sound playing.
 
-00:00:57.647 --> 00:00:59.595
-As it should, in a sleep app.
+00:01:01.185 --> 00:01:02.796
+The progress bar stays still.
 
-00:01:00.131 --> 00:01:02.221
-Press play, and the motion comes back,
+00:01:02.796 --> 00:01:04.018
+The grain gets painted
 
-00:01:02.221 --> 00:01:04.036
-still with almost no layout work.
+00:01:04.018 --> 00:01:06.185
+into the background, and the blur goes.
 
-00:01:05.648 --> 00:01:06.361
+00:01:07.654 --> 00:01:10.310
+Now it's paused again, and this time
+
+00:01:10.310 --> 00:01:12.744
+it really means it. That F is now
+
+00:01:12.994 --> 00:01:14.241
+an A, and Chrome's got
+
+00:01:14.241 --> 00:01:15.431
+almost nothing to do.
+
+00:01:15.431 --> 00:01:17.642
+Which is more like it, for a sleep app.
+
+00:01:18.196 --> 00:01:19.456
+And when you press play,
+
+00:01:19.456 --> 00:01:21.241
+the motion comes back, and there's
+
+00:01:21.241 --> 00:01:22.763
+still hardly any layout work.
+
+00:01:24.368 --> 00:01:24.999
 agnt.
 
-00:01:06.611 --> 00:01:07.730
-Give your AI
+00:01:25.499 --> 00:01:27.327
+When it's paused, let it
 
-00:01:08.216 --> 00:01:08.929
-eyes.
+00:01:27.650 --> 00:01:28.247
+rest.
 

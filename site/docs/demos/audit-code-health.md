@@ -19,7 +19,7 @@ and CSS audits read them from the live page.
   poster="/img/audit-code-health-poster.webp"
   label="Demo: on a vet clinic's front desk, clicking the Phone label under Owner details puts the cursor in the New appointment form. agnt's DOM audit finds the duplicate ID, 320 patients in one list and fields nested too deep; its CSS audit finds over a thousand inline styles and 22 important overrides. Claude fixes the source, both audits go from F to A, and the label works." />
 
-*Narrated, 1:17. The app is a small front desk made for the film.*
+*Narrated, 1:53. The app is a small front desk made for the film.*
 
 **At a glance**
 
@@ -29,7 +29,7 @@ and CSS audits read them from the live page.
 
 ## What happens
 
-**The click (0:00).** A real click on **Phone** under Owner details. The cursor
+**The click (0:14).** A real click on **Phone** under Owner details. The cursor
 lands in New appointment.
 
 **The structure.** Claude runs `auditDOMComplexity()`. Both forms use

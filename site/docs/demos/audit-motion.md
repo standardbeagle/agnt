@@ -19,7 +19,7 @@ animation that is still running.
   poster="/img/audit-motion-poster.webp"
   label="Demo: a sleep-sounds player is paused and looks still, while Chrome redoes the page layout on every frame. agnt's animation audit finds a glow and a progress bar that never stop animating, a grain texture over the whole window and a blur behind the panel. Claude fixes them; paused, the audit goes from F to A and Chrome does almost no layouts. Pressing play brings the motion back." />
 
-*Narrated, 1:11. The app is a small sleep-sounds player made for the film.*
+*Narrated, 1:31. The app is a small sleep-sounds player made for the film.*
 
 **At a glance**
 

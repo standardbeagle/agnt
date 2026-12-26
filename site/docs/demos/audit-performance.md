@@ -19,7 +19,7 @@ loaded in the browser and says what held it up.
   poster="/img/audit-performance-poster.webp"
   label="Demo: a bike shop page loads over a slow line: a blank screen, then one photo crawling in. agnt's performance audit reports an LCP over four seconds, three render-blocking scripts and four oversized photos. Claude defers the scripts and swaps in photos that fit; on the same line the picture appears in under a second and the grade goes from F to A." />
 
-*Narrated, 1:06. The app is a small shop page made for the film.*
+*Narrated, 1:34. The app is a small shop page made for the film.*
 
 **At a glance**
 
@@ -29,7 +29,7 @@ loaded in the browser and says what held it up.
 
 ## What happens
 
-**The load (0:00).** The finished page, then the same page loading: blank
+**The load (0:09).** The finished page, then the same page loading: blank
 while three scripts arrive, then one photo filling in from the top.
 
 **The audit.** Claude runs `auditPerformance()`. The main picture's time is LCP,

@@ -18,7 +18,7 @@ tablet and desktop width, and measures text that is cut off.
   poster="/img/audit-text-and-widths-poster.webp"
   label="Demo: a ferry booking page looks finished in English on a laptop. agnt's responsive risk check names a timetable that can't go under 720 pixels and two buttons too small for a thumb; the responsive audit shows the prices off the screen on a phone; in German, the text check measures how much of two labels is hidden. After Claude's fix both languages are clean at all three widths." />
 
-*Narrated, 1:14. The app is a small ferry booking page made for the film.*
+*Narrated, 1:39. The app is a small ferry booking page made for the film.*
 
 **At a glance**
 

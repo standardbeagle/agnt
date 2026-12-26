@@ -63,10 +63,10 @@ findings, and the same audit checks the page again.
 | [Boxes with no names](./audit-accessibility.md) | A screen reader can't name the fields on a clinic's booking form, and keyboard focus barely shows. Ten problems go to none | 1:44 |
 | [A customer typed that button](./audit-security.md) | A customer types a Refund button into a delivery note, and your order desk draws a real one. Claude shuts it out | 2:13 |
 | [Great page. Called "Home".](./audit-seo.md) | Share this event page and the link has no summary or picture. Claude fills in the missing tags, and the preview appears | 1:34 |
-| [Fast for everyone, not just you](./audit-performance.md) | Three scripts and oversized photos hold up the main picture. On the same slow connection, it goes from over four seconds to under one | 1:06 |
-| [Looks the same. Easier to change.](./audit-code-health.md) | Click a phone label and the cursor lands in the wrong form. Claude fixes the shared ID, plus over a thousand pasted-in styles | 1:17 |
-| [Find it before your customers do](./audit-text-and-widths.md) | A booking page is fine in English on a laptop. On a phone the timetable spills over; in German the words are cut off | 1:14 |
-| [When it's paused, let it rest](./audit-motion.md) | The player is paused, yet Chrome redoes its layout on every frame. Stop two endless animations and it's nearly idle | 1:11 |
+| [Fast for everyone, not just you](./audit-performance.md) | Three scripts and oversized photos hold up the main picture. On the same slow connection, it goes from over four seconds to under one | 1:34 |
+| [Looks the same. Easier to change.](./audit-code-health.md) | Click a phone label and the cursor lands in the wrong form. Claude fixes the shared ID, plus over a thousand pasted-in styles | 1:53 |
+| [Find it before your customers do](./audit-text-and-widths.md) | A booking page is fine in English on a laptop. On a phone the timetable spills over; in German the words are cut off | 1:39 |
+| [When it's paused, let it rest](./audit-motion.md) | The player is paused, yet Chrome redoes its layout on every frame. Stop two endless animations and it's nearly idle | 1:31 |
 
 ## Responsive
 
