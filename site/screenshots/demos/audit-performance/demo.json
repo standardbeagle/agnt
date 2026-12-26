@@ -74,60 +74,68 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your coding assistant built this page for a bike shop. It looks great. <#0.2#> On your connection. On a slow one: a blank screen, and then one photo crawls in."
+        "text": "Your AI coding assistant built this page, for a shop that sells bikes. And it looks great. <#0.2#> On your connection, anyway."
+      },
+      {
+        "id": "n1b",
+        "text": "But here's what a customer gets, on a slow one. There's nothing at all, and then there's one photo, crawling in from the top."
       },
       {
         "id": "n2",
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n2b",
         "beat": "audit",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. Claude runs agnt's performance audit."
+        "text": "Would you wait for that? Plenty of people wouldn't. So Claude runs agnt's performance audit, to find out what's holding it up."
       },
       {
         "id": "n3",
         "beat": "lcp",
-        "text": "The main picture takes over four seconds to show up. Google counts that as poor. So would anyone waiting."
+        "text": "It gets an F. The main picture takes over four seconds to show up. Google calls that poor, and anybody who's waiting for it would probably agree."
       },
       {
         "id": "n4",
         "beat": "scripts",
-        "text": "agnt says why. Three scripts have to load before the page can draw anything. And two of them come from other companies."
+        "text": "And agnt can tell you why. There are three scripts that have to load before the page can draw anything at all. Two of them come from other companies, and one of those is only there for this little chat button."
       },
       {
         "id": "n5",
         "beat": "photos",
-        "text": "And the photos are enormous. The big one is almost six megabytes, <#0.2#> four times wider than its space."
+        "text": "Then there are the photos, and they're enormous. This one's almost six megabytes, and it's about four times wider than the space it sits in. Nobody's ever going to see all of those pixels."
       },
       {
         "id": "n6",
         "beat": "fix",
-        "text": "Claude lets the page draw first and run the scripts after, and swaps in photos that fit."
+        "text": "So Claude changes the order. The page gets to draw first, and the scripts run after that. Then it swaps in photos that fit the space, so there's a lot less to download."
       },
       {
         "id": "n7",
         "beat": "after",
-        "text": "Same slow connection, same audit. The picture is there in under a second, and the grade goes from F to A.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "Now it's the same slow connection, and the same audit. And the picture's there in under a second. So that F is now <#0.15#> an A."
       },
       {
         "id": "n8",
         "beat": "widget",
-        "text": "The chat button is still slow to arrive. That's fine. It just doesn't hold up the page any more.",
         "minimax": {
           "emotion": "calm"
-        }
+        },
+        "text": "The chat button's still slow to turn up, by the way. Claude can't make another company's script any faster. But it doesn't hold up the rest of the page any more."
       },
       {
         "id": "n9a",
-        "text": "agnt. <#0.15#> Give your AI"
+        "text": "agnt. <#0.4#> Fast for everyone, not"
       },
       {
         "id": "n9",
         "at": "card-outro+0.05",
-        "text": "eyes.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "just you."
       }
     ]
   }

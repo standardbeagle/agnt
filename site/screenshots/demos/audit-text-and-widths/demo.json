@@ -73,57 +73,65 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your coding assistant built this booking page for a ferry line. On your laptop, in English, it looks finished. <#0.2#> That's two big ifs."
+        "text": "Your AI coding assistant built this booking page, for a ferry line. On your laptop, in English, it looks finished. <#0.2#> But not everybody's on a laptop, and not everybody reads English."
       },
       {
         "id": "n2",
         "beat": "agnt",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. So Claude asks agnt what could break."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n2b",
+        "text": "So you ask what could break, and Claude gets agnt to take a look."
       },
       {
         "id": "n3",
         "beat": "risk",
-        "text": "agnt's responsive risk check finds two weak spots. The timetable won't go narrower than seven hundred twenty pixels, wider than any phone. And these buttons are too small for a thumb."
+        "text": "First, there's the responsive risk check, which looks for trouble before it happens. It's found that this timetable can't go any narrower than seven hundred and twenty pixels, and that's nearly twice as wide as a phone. And these little plus and minus buttons are too small for a thumb."
       },
       {
         "id": "n4",
         "beat": "phone",
-        "text": "The responsive audit proves it. It loads the page at phone, tablet and desktop width. And on the phone, the prices are off the screen. The prices!"
+        "text": "So then it loads the page at three widths, for a phone, a tablet and a desktop. The tablet and the desktop are fine. But on the phone, the prices have gone right off the side of the screen. <#0.2#> The prices! On a page that sells tickets."
       },
       {
         "id": "n5",
         "beat": "german",
-        "text": "Now the same page in German. The words are longer, and two of them are <#0.2#> cut off."
+        "text": "And here's the same page in German. German words can get pretty long, and two of these are <#0.2#> cut off."
       },
       {
         "id": "n5b",
         "beat": "clipped",
-        "text": "agnt's text check measures how much is hidden, even on the Book button."
+        "text": "agnt's text check measures how much of each one you can't see. And one of them's the Book button, which is the one that you really need people to read."
       },
       {
         "id": "n6",
         "beat": "fix",
-        "text": "Claude stacks the timetable on narrow screens, makes the small buttons thumb-sized, and gives long words room."
+        "text": "So Claude fixes all of it. On a narrow screen, the timetable stacks up, so that every price fits. The small buttons get big enough for a thumb. And the long words get the room they need."
+      },
+      {
+        "id": "n6b",
+        "text": "Then agnt checks it all again, in both languages, at all three widths."
       },
       {
         "id": "n7",
         "beat": "after",
-        "text": "Then agnt checks both languages at all three widths. Nothing is cut off, and nothing runs off the screen.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "And the prices are back on the screen, where they should be. You can read the whole Book button. And there's nothing cut off, or running off the side, in either language."
       },
       {
         "id": "n8a",
-        "text": "agnt. <#0.15#> Give your AI"
+        "text": "agnt. <#0.4#> Find it before your"
       },
       {
         "id": "n8",
         "at": "card-outro+0.05",
-        "text": "eyes.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "customers do."
       }
     ]
   }

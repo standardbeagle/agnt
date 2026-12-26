@@ -73,60 +73,64 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your coding assistant built this player for sleep sounds. It's paused, and nothing seems to move. <#0.2#> Seems to."
+        "text": "Your AI coding assistant built this player, for sounds that help you fall asleep. It's paused right now, and nothing's moving. <#0.3#> At least, that's how it looks."
       },
       {
         "id": "n1b",
         "beat": "busy",
-        "text": "Underneath, Chrome is redoing the page layout on every frame, over and over."
+        "text": "But underneath, Chrome's working out the layout of the page again, on every single frame. And it'll keep on doing that for as long as the tab's open."
       },
       {
         "id": "n2",
         "beat": "agnt",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. Claude runs agnt's animation audit, which checks every animation still running."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n2b",
+        "text": "That's a lot of work, for an app that's meant to help you sleep. So Claude runs agnt's animation audit, which asks the browser for every animation that's still running."
       },
       {
         "id": "n3",
         "beat": "pumps",
-        "text": "Two of them never stop. The glow behind the cover fades too little to notice. And the progress bar drifts by a hair, which forces a new layout on every frame. All that work, for nothing you can see."
+        "text": "It's an F, and there are two that never stop. The glow behind the cover is fading by so little that you'd never notice. And the progress bar's drifting, by about a hair, which forces that new layout every time. So that's all that work, for something you can't even see."
       },
       {
         "id": "n4",
         "beat": "cost",
-        "text": "agnt also names what makes each frame cost more: a grain texture over the whole window, and a blur behind this panel."
+        "text": "agnt's also found two things that make every one of those frames cost more. There's a grainy texture drawn over the whole window, and there's a blur behind this panel."
       },
       {
         "id": "n5",
         "beat": "fix",
-        "text": "Claude lets the glow move only while sound is playing, keeps the bar still, paints the grain into the background, and drops the blur."
+        "text": "So Claude changes that. The glow only moves while there's sound playing. The progress bar stays still. The grain gets painted into the background, and the blur goes."
       },
       {
         "id": "n6",
         "beat": "after",
-        "text": "Paused again, the audit goes from F to A. And Chrome has almost nothing to do. As it should, in a sleep app.",
         "minimax": {
           "emotion": "calm"
-        }
+        },
+        "text": "Now it's paused again, and this time it really means it. That F is now <#0.15#> an A, and Chrome's got almost nothing to do. Which is more like it, for a sleep app."
       },
       {
         "id": "n7",
         "beat": "play",
-        "text": "Press play, and the motion comes back, still with almost no layout work.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "And when you press play, the motion comes back, and there's still hardly any layout work."
       },
       {
         "id": "n8a",
-        "text": "agnt. <#0.15#> Give your AI"
+        "text": "agnt. <#0.4#> When it's paused, let it"
       },
       {
         "id": "n8",
         "at": "card-outro+0.05",
-        "text": "eyes.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "rest."
       }
     ]
   }

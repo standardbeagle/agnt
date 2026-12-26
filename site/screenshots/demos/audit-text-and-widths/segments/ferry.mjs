@@ -65,7 +65,7 @@ async function film(d) {
   const t0 = await text(d);
   must(t0.length === 0, 'narration says the English page looks finished', t0);
   const vo1 = d.say('n1', {wait: false});
-  await d.push('#trip', {scale: 1.07, ms: 3600});
+  await d.push('#trip', {scale: 1.07, ms: 9000});
   await vo1;
 
   await d.unfocus({ms: 500, wait: false});
@@ -73,9 +73,11 @@ async function film(d) {
   d.beat('agnt');
   const vo2 = d.say('n2', {wait: false});
   await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
+  await vo2;
+  const vo2b = d.say('n2b', {wait: false});
   await show({t: 'user', s: 'what could break on this page?'});
   const r0 = await risk(d);
-  await vo2;
+  await vo2b;
 
   // ── Predicted, at desktop width, with nothing broken yet.
   const min = r0.find((x) => x.type === 'min-width-too-large' && x.selector === '#times');
@@ -85,10 +87,10 @@ async function film(d) {
   d.beat('risk');
   const vo3 = d.say('n3', {wait: false});
   await show(call('look for what will break'));
-  await d.sleep(1500);
+  await d.sleep(5300);
   await show({t: 'err', s: `#times  min-width ${min.details.minWidth}`}, {t: 'out', s: `  too wide at ${min.details.breakpointsAffected.join(', ')}`});
   await d.label('#times', `can't go under ${min.details.minWidth}`, {tone: 'warn'});
-  await d.sleep(3600);
+  await d.sleep(5800);
   await show({t: 'warn', s: `${taps.length} touch targets too small`}, {t: 'out', s: `  ${taps[0].details.width} wide, 44px recommended`});
   await d.label('.step', `${taps[0].details.width} buttons`, {tone: 'warn'});
   await vo3;
@@ -106,7 +108,10 @@ async function film(d) {
   must(price > PHONE, 'narration says the prices are off the screen', price);
   d.beat('phone');
   const vo4 = d.say('n4', {wait: false});
-  await show(...a0.map((v) => (v.width === PHONE ? {t: 'err', s: `${v.name} ${v.width}  +${wide.details.overflow} px off the side`} : {t: 'ok', s: `${v.name} ${v.width}  fits`})));
+  await d.sleep(4000);
+  await show(...a0.filter((v) => v.width !== PHONE).map((v) => ({t: 'ok', s: `${v.name} ${v.width}  fits`})));
+  await d.sleep(2600);
+  await show({t: 'err', s: `${phone0.name} ${PHONE}  +${wide.details.overflow} px off the side`});
   await label(d, '.table', `the timetable runs ${wide.details.overflow} px off the side`, {tone: 'bad'});
   await vo4;
 
@@ -129,6 +134,7 @@ async function film(d) {
   const vo5b = d.say('n5b', {wait: false});
   await show(gap, call('check for cut-off text'), ...cut.flatMap((x) => [{t: 'err', s: x.text}, {t: 'out', s: `  ${x.details.hiddenContent} hidden`}]));
   await d.label('.what', `${cut.find((x) => x !== book).details.hiddenContent} hidden`, {tone: 'bad'});
+  await d.sleep(3000);
   await d.label('#book', `${book.details.hiddenContent} hidden`, {tone: 'bad', side: 'bottom'});
   await vo5b;
 
@@ -141,15 +147,19 @@ async function film(d) {
   for (const [from, to] of FIX) { must(s.split(from).length === 2, 'edit must match once', from); s = s.replace(from, () => to); }
   fs.writeFileSync(p, s);
   log.length = 0;
-  await show(call('Edit halden/styles.css'), {t: 'err', s: '- table { min-width: 720px }'}, {t: 'ok', s: '+ @container: stacked rows'});
-  await d.sleep(1500);
+  await show(call('Edit halden/styles.css'));
+  await d.sleep(2500);
+  await show({t: 'err', s: '- table { min-width: 720px }'}, {t: 'ok', s: '+ @container: stacked rows'});
+  await d.sleep(2900);
   await show({t: 'ok', s: '+ .step button { 44px × 44px }'});
-  await d.sleep(1100);
+  await d.sleep(2000);
   await show({t: 'err', s: '- #book { width: 150px; nowrap }'}, {t: 'ok', s: '+ #book { width: 100% }'}, {t: 'ok', s: '+ overflow-wrap: anywhere'});
   await d.agentExec('setTimeout(function(){location.reload()},30); "reloading"');
   await d.sleep(500);
   await d.waitFor(inLang, 'de', {timeout: 15000});
   await vo6;
+  const vo6b = d.say('n6b', {wait: false});
+  await show(gap, call('audit every width · text'));
 
   // ── Both languages, all three widths.
   const t2 = await text(d);
@@ -169,15 +179,17 @@ async function film(d) {
   await phoneView(d, 'de');
   const left = await d.cf().evaluate(() => { const r = document.querySelector('#times td:last-child').getBoundingClientRect(); return {right: r.right, sw: document.documentElement.scrollWidth}; });
   must(left.right <= PHONE && left.sw <= PHONE, 'the prices are on the phone screen', left);
+  await vo6b;
   d.beat('after');
   const vo7 = d.say('n7', {wait: false});
-  await show(gap, call('audit every width · text'), {t: 'ok', s: `Deutsch  ${de.map((v) => v.width).join(' · ')}  clean`}, {t: 'ok', s: `English  ${en.map((v) => v.width).join(' · ')}  clean`});
   await label(d, '#times', 'prices back on screen', {tone: 'good'});
   await d.sleep(2600);
   await d.clearLabels();
   await d.cf().evaluate(() => document.getElementById('book').scrollIntoView({block: 'center', behavior: 'smooth'}));
   await d.sleep(800);
   await label(d, '#book', 'the whole label fits', {tone: 'good'});
+  await d.sleep(1500);
+  await show({t: 'ok', s: `Deutsch  ${de.map((v) => v.width).join(' · ')}  clean`}, {t: 'ok', s: `English  ${en.map((v) => v.width).join(' · ')}  clean`});
   await vo7;
 
   await d.clearLabels();

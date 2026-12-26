@@ -53,7 +53,7 @@ async function film(d) {
   const gap = {t: 'note', s: ''};
 
   const vo1 = d.say('n1', {wait: false});
-  await d.push('#player', {scale: 1.06, ms: 3000});
+  await d.push('#player', {scale: 1.06, ms: 5600});
   const l0 = await layouts(d);
   console.log('  layouts/s, paused, before:', l0);
   must(l0 >= 12, 'narration says the layout is redone over and over', l0);
@@ -65,31 +65,37 @@ async function film(d) {
   await d.sleep(300);
 
   await d.clearLabels();
+  await d.unpill(); // the badge takes its place
   await d.unfocus({ms: 500, wait: false});
   await d.lane(LANE, {fit: 'scale'});
   d.beat('agnt');
   const vo2 = d.say('n2', {wait: false});
   await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
+  await vo2;
+  const vo2b = d.say('n2b', {wait: false});
   await show({t: 'user', s: 'it is paused. why so busy?'});
-  await d.sleep(4200);
+  await d.sleep(3300);
   const a0 = await audit(d);
   console.log('  before:', JSON.stringify(a0));
   await show(call('audit the animations'));
-  await d.sleep(700);
   must(a0.grade === 'F' && a0.running === 2, 'narration says F and two animations', a0);
-  await show({t: 'err', s: `grade ${a0.grade} · ${a0.score}/100 · ${a0.issues} issues`});
-  await vo2;
+  await vo2b;
 
   const inf = a0.by['infinite-animation'] || [];
   const lay = a0.by['layout-property-animation'] || [];
   must(inf.length === 2 && ['#glow', '#fill'].every((s) => inf.some((f) => f.selector === s)) && lay.length === 1 && lay[0].selector === '#fill' && /"width"/.test(lay[0].message), 'two endless animations, one of them on width', a0.by);
   d.beat('pumps');
   const vo3 = d.say('n3', {wait: false});
-  await show({t: 'err', s: `${inf.length} infinite animations`}, {t: 'out', s: '  #glow  breathe'});
+  await show({t: 'err', s: `grade ${a0.grade} · ${a0.score}/100 · ${a0.issues} issues`});
+  await d.sleep(900);
+  await show({t: 'err', s: `${inf.length} infinite animations`});
+  await d.sleep(1300);
+  await show({t: 'out', s: '  #glow  breathe'});
   await d.label('#cover', 'always fading, a little', {tone: 'bad'});
-  await d.sleep(3600);
+  await d.sleep(3900);
   await show({t: 'out', s: '  #fill  drift'}, {t: 'err', s: 'animates width: new layout'});
   await d.label('#bar', 'a new layout every frame', {tone: 'bad'});
+  await d.score('Layouts a second: {n}', l0, {tone: 'bad'});
   await vo3;
 
   const over = a0.by['viewport-overlay-amplifier'] || [];
@@ -98,8 +104,10 @@ async function film(d) {
   d.beat('cost');
   await d.clearLabels();
   const vo4 = d.say('n4', {wait: false});
-  await show({t: 'err', s: 'redrawn on every frame'}, {t: 'out', s: '  #grain  over the whole window'});
-  await d.sleep(2600);
+  await show({t: 'err', s: 'redrawn on every frame'});
+  await d.sleep(3900);
+  await show({t: 'out', s: '  #grain  over the whole window'});
+  await d.sleep(2300);
   await show({t: 'out', s: '  #panel  blur(14px)'});
   await d.label('#panel', 'blur(14px) behind it', {tone: 'bad'});
   await vo4;
@@ -115,11 +123,15 @@ async function film(d) {
     fs.writeFileSync(p, s.replace(from, () => to));
   }
   log.length = 0;
-  await show(call('Edit undertow/styles.css'), {t: 'ok', s: '+ .playing #glow { animation … }'});
-  await d.sleep(1900);
+  await show(call('Edit undertow/styles.css'));
+  await d.sleep(1300);
+  await show({t: 'ok', s: '+ .playing #glow { animation … }'});
+  await d.sleep(2200);
   await show({t: 'err', s: '- #fill { animation: drift }'}, {t: 'ok', s: '+ #fill { scaleX(.29) }'});
-  await d.sleep(1200);
-  await show({t: 'err', s: '- #grain { position: fixed }'}, {t: 'err', s: '- backdrop-filter: blur(14px)'}, {t: 'ok', s: '+ honors reduced motion'});
+  await d.sleep(1500);
+  await show({t: 'err', s: '- #grain { position: fixed }'});
+  await d.sleep(1700);
+  await show({t: 'err', s: '- backdrop-filter: blur(14px)'}, {t: 'ok', s: '+ honors reduced motion'});
   await vo5;
   await d.agentExec('setTimeout(function(){location.reload()},30); "reloading"');
   await d.sleep(500);
@@ -130,8 +142,9 @@ async function film(d) {
   must(a1.grade === 'A' && a1.running === 0 && a1.issues === 0, 'narration says A', a1);
   d.beat('after');
   const vo6 = d.say('n6', {wait: false});
-  await show(gap, call('audit the animations again'), {t: 'ok', s: `grade ${a0.grade} ${a0.score} → ${a1.grade} ${a1.score}`}, {t: 'ok', s: `animations running ${a0.running} → ${a1.running}`});
-  await d.sleep(700);
+  await show(gap, call('audit the animations again'));
+  await d.sleep(2700); // the A lands with the voice
+  await show({t: 'ok', s: `grade ${a0.grade} ${a0.score} → ${a1.grade} ${a1.score}`}, {t: 'ok', s: `animations running ${a0.running} → ${a1.running}`});
   const l1 = await layouts(d);
   console.log('  layouts/s, paused, after:', l1);
   must(l1 <= 4, 'narration says almost nothing to do', l1);

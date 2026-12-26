@@ -51,7 +51,7 @@ async function film(d) {
 
   // ── It looks finished. One real click says otherwise.
   const vo1 = d.say('n1', {wait: false});
-  const push = d.push('#owner', {scale: 1.1, ms: 3600});
+  const push = d.push('#owner', {scale: 1.1, ms: 6800});
   await push;
   await d.frame(['#new', '#owner'], {pad: 30, ms: 900});
   await vo1;
@@ -71,21 +71,23 @@ async function film(d) {
   await d.clearLabels();
   await d.unfocus({ms: 500, wait: false});
   await d.lane(LANE, {fit: 'scale'});
-  d.beat('dom');
   const vo2 = d.say('n2', {wait: false});
   await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
-  await show({t: 'user', s: 'clicking Phone goes wrong'});
-  await d.sleep(3400);
-  await show(call('audit the page structure'));
-  await d.sleep(600);
-  must(d0.grade === 'F', 'narration says F', d0);
-  await show({t: 'err', s: `grade ${d0.grade} · ${d0.score}/100 · ${d0.issues} issues`});
   await vo2;
+  d.beat('dom');
+  const vo2b = d.say('n2b', {wait: false});
+  await show({t: 'user', s: 'clicking Phone goes wrong'});
+  await d.sleep(3800);
+  await show(call('audit the page structure'));
+  must(d0.grade === 'F', 'narration says F', d0);
+  await vo2b;
 
   const phone = d0.ids.find((x) => x.id === 'phone');
   must(phone && phone.count === 2, 'narration says both forms share the phone ID', d0.ids);
   d.beat('ids');
   const vo3 = d.say('n3', {wait: false});
+  await show({t: 'err', s: `grade ${d0.grade} · ${d0.score}/100 · ${d0.issues} issues`});
+  await d.sleep(2300);
   await show(...d0.ids.map((x) => ({t: 'err', s: `duplicate ID "${x.id}"  ×${x.count}`})));
   await d.label('#new input:nth-of-type(3)', 'id="phone"', {tone: 'bad'});
   await d.label('#owner input:nth-of-type(3)', 'id="phone" again', {tone: 'bad'});
@@ -95,6 +97,7 @@ async function film(d) {
   d.beat('list');
   await d.clearLabels();
   const vo4 = d.say('n4', {wait: false});
+  await d.sleep(2300);
   await show({t: 'err', s: `large list: ${d0.list} items`}, {t: 'out', s: `  ${d0.elements} elements in the page`}, {t: 'warn', s: `${d0.deep} elements nested too deep (${d0.depth})`});
   await d.label('#list', `${d0.list} rows in the page`, {tone: 'bad'});
   d.cf().evaluate(() => document.getElementById('patients').scrollTo({top: 3200, behavior: 'smooth'})).catch(() => {});
@@ -107,13 +110,15 @@ async function film(d) {
   await d.unpill();
   const vo5 = d.say('n5', {wait: false});
   log.length = 0;
-  await show(call('audit the CSS'), {t: 'err', s: `grade ${c0.grade} · ${c0.score}/100`});
-  await d.sleep(1300);
+  await show(call('audit the CSS'));
+  await d.sleep(3400);
+  await show({t: 'err', s: `grade ${c0.grade} · ${c0.score}/100`});
+  await d.sleep(1200);
   await show({t: 'err', s: `${c0.inline} inline styles`}, {t: 'out', s: `  ${c0.patterns} repeated, should be classes`});
   await d.label('#patients', `${c0.inline} inline styles on this page`, {tone: 'bad'});
-  await d.sleep(1900);
+  await d.sleep(2900);
   await show({t: 'warn', s: `${c0.colors} hardcoded colors`});
-  await d.sleep(1300);
+  await d.sleep(1700);
   await show({t: 'warn', s: `${c0.important} !important`}, {t: 'warn', s: `z-index ${c0.z.map((x) => x.value).join(', ')}`});
   await vo5;
 
@@ -123,10 +128,12 @@ async function film(d) {
   const vo6 = d.say('n6', {wait: false});
   for (const f of fs.readdirSync(FIXED)) fs.copyFileSync(path.join(FIXED, f), path.join(WORK, f));
   log.length = 0;
-  await show(call('Edit front-desk (3 files)'), {t: 'err', s: '- id="phone"  ×2'}, {t: 'ok', s: '+ id="new-phone"'}, {t: 'ok', s: '+ id="owner-phone"'});
-  await d.sleep(1700);
+  await show(call('Edit front-desk (3 files)'));
+  await d.sleep(1500);
+  await show({t: 'err', s: '- id="phone"  ×2'}, {t: 'ok', s: '+ id="new-phone"'}, {t: 'ok', s: '+ id="owner-phone"'});
+  await d.sleep(2100);
   await show({t: 'err', s: '- every patient in one list'}, {t: 'ok', s: '+ 7 at a time, Back and Next'});
-  await d.sleep(1700);
+  await d.sleep(2700);
   await show({t: 'err', s: '- style="color: #33416f; …"'}, {t: 'ok', s: '+ color: var(--muted)'});
   await vo6;
   await d.agentExec('setTimeout(function(){location.reload()},30); "reloading"');
@@ -140,9 +147,11 @@ async function film(d) {
   must(d1.grade === 'A' && d1.issues === 0 && c1.grade === 'A' && c1.inline === 0 && c1.important === 0, 'narration says both reach A', {d1, c1});
   d.beat('after');
   const vo7 = d.say('n7', {wait: false});
-  await show(gap, call('reload · both audits'), {t: 'ok', s: `structure ${d0.grade} ${d0.score} → ${d1.grade} ${d1.score}`}, {t: 'ok', s: `  ${d0.elements} → ${d1.elements} elements`},
+  await show(gap, call('reload · both audits'));
+  await d.sleep(4900); // the grades land with the voice
+  await show({t: 'ok', s: `structure ${d0.grade} ${d0.score} → ${d1.grade} ${d1.score}`}, {t: 'ok', s: `  ${d0.elements} → ${d1.elements} elements`},
     {t: 'ok', s: `styling ${c0.grade} ${c0.score} → ${c1.grade} ${c1.score}`}, {t: 'ok', s: `  ${c0.inline} → ${c1.inline} inline styles`});
-  await d.sleep(2200);
+  await d.sleep(1900);
   await d.click(labelFor);
   must(await focused(d) === 'owner', 'narration says the label finds the right field', await focused(d));
   await d.label('#owner input:nth-of-type(3)', 'the right field', {tone: 'good'});
@@ -154,6 +163,7 @@ async function film(d) {
   d.beat('advice');
   await d.clearLabels();
   const vo8 = d.say('n8', {wait: false});
+  await d.sleep(1500);
   await show(gap, {t: 'note', s: 'advice, not scored'}, {t: 'out', s: `  ${tip.n} :nth-child() rules`}, {t: 'out', s: `  → ${tip.feature.split(" / ")[0]}`});
   await d.label('.week', `${tip.n} rules, one per day`, {tone: 'info'});
   await vo8;

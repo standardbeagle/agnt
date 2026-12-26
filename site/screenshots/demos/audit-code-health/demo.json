@@ -73,65 +73,69 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your coding assistant built this front desk for a vet clinic, and it looks finished. So click Phone, under Owner details."
+        "text": "Your AI coding assistant built this, for the front desk at a vet's. There's a form for new appointments, and another one for the owner's details, and it all looks finished. So let's put in a phone number. You click Phone, under Owner details."
       },
       {
         "id": "n1b",
         "beat": "wrong",
-        "text": "Huh. <#0.2#> The cursor lands in the other form."
+        "text": "Huh. <#0.3#> The cursor's gone into the other form. So you'd be typing the owner's number into somebody's appointment."
       },
       {
         "id": "n2",
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n2b",
         "beat": "dom",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. Claude runs agnt's page structure audit."
+        "text": "A screenshot won't help you with this one, because nothing looks broken. So Claude runs agnt's page structure audit, which reads how the page is actually built."
       },
       {
         "id": "n3",
         "beat": "ids",
-        "text": "And there it is. Both forms use the same ID for their phone field, so the label finds the first one."
+        "text": "It's an F. And there's your mystery solved. Both forms use the same ID for their phone field, so the label just goes to the first one it finds."
       },
       {
         "id": "n4",
         "beat": "list",
-        "text": "It gets heavier. All three hundred twenty patients are in the page at once, though you only see a few."
+        "text": "The page is carrying a lot around, too. There are three hundred and twenty patients in this list, and every one of them is loaded in the page, even though you can only see a few."
       },
       {
         "id": "n5",
         "beat": "css",
-        "text": "agnt's CSS audit reads the styling: over a thousand styles pasted straight onto elements, colors typed in by hand, and twenty-two rules forced with important. Nobody wants to inherit that."
+        "text": "Then Claude runs the CSS audit, which looks at the styling, and that's an F as well. There are over a thousand styles, pasted straight onto the elements. There are colors typed in by hand. And twenty-two of the rules are forced through with important. <#0.2#> You wouldn't want to inherit that."
       },
       {
         "id": "n6",
         "beat": "fix",
-        "text": "Claude gives every field its own ID, shows one page of patients at a time, and moves the styles into one stylesheet with named colors."
+        "text": "So Claude tidies it up. Every field gets an ID of its own. The list shows you one page of patients at a time. And all of those styles move into one stylesheet, where the colors have names."
       },
       {
         "id": "n7",
         "beat": "after",
-        "text": "Both audits go from F to A. The forms look the same, and the label finds the right field.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "The two forms look exactly the same as they did, which is the point. But both of those audits have gone from an F <#0.15#> to an A. And when you click Phone, <#0.2#> you get the right phone field."
       },
       {
         "id": "n8",
         "beat": "advice",
-        "text": "agnt also points out that newer CSS could replace seven of these rules with one. That's advice, not a verdict. It never lowers the score.",
         "minimax": {
           "emotion": "calm"
-        }
+        },
+        "text": "And there's one more thing. agnt's spotted seven rules here that newer CSS could replace with just one. That's only advice, though. It doesn't touch the score, so you can take it or leave it."
       },
       {
         "id": "n9a",
-        "text": "agnt. <#0.15#> Give your AI"
+        "text": "agnt. <#0.4#> Looks the same. Easier to"
       },
       {
         "id": "n9",
         "at": "card-outro+0.05",
-        "text": "eyes.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "change."
       }
     ]
   }

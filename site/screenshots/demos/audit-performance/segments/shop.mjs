@@ -71,10 +71,12 @@ async function film(d) {
 
   // ── The finished page on motion, then the same page loading.
   const vo1 = d.say('n1', {wait: false});
-  const push = d.push('#hero', {scale: 1.07, ms: 3600});
-  await d.sleep(3700);
+  const push = d.push('#hero', {scale: 1.07, ms: 6400});
   await push;
+  await vo1;
+  const vo1b = d.say('n1b', {wait: false});
   await d.unfocus({ms: 300});
+  await d.sleep(900); // the blank page comes as the voice names it
   await reload(d, async () => {
     await d.waitFor(() => !!document.getElementById('hero'), undefined, {timeout: 12000});
     await d.sleep(500);
@@ -86,23 +88,25 @@ async function film(d) {
   must(a0.fcp.value > 1200, 'narration says a blank screen first', a0.fcp);
   must(a0.grade === 'F', 'narration says F', a0.grade);
   await d.label('#hero', `blank for ${secs(a0.fcp.value)} · photo after ${secs(a0.lcp.value)}`, {tone: 'bad'});
-  await vo1;
+  await vo1b;
 
   // ── agnt, and the audit through the AI's own call.
   await d.clearLabels();
   await d.lane(LANE, {fit: 'scale'});
-  d.beat('audit');
   const vo2 = d.say('n2', {wait: false});
   await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
-  await show({t: 'user', s: 'customers say the shop is slow'});
-  await d.sleep(3600);
-  await show(call('audit the speed'));
-  await d.sleep(700);
-  await show({t: 'err', s: `grade ${a0.grade} · ${a0.score}/100`});
   await vo2;
+  d.beat('audit');
+  const vo2b = d.say('n2b', {wait: false});
+  await show({t: 'user', s: 'customers say the shop is slow'});
+  await d.sleep(2900);
+  await show(call('audit the speed'));
+  await vo2b;
 
   d.beat('lcp');
   const vo3 = d.say('n3', {wait: false});
+  await show({t: 'err', s: `grade ${a0.grade} · ${a0.score}/100`});
+  await d.sleep(1500);
   await show({t: 'err', s: `LCP ${secs(a0.lcp.value)} · ${a0.lcp.rating}`}, {t: 'out', s: `  main picture; good is ${secs(a0.lcp.target)}`});
   await d.score('Main picture after  {n} ms', a0.lcp.value, {tone: 'bad'});
   await d.label('#hero', `LCP ${secs(a0.lcp.value)}`, {tone: 'bad'});
@@ -113,10 +117,11 @@ async function film(d) {
   d.beat('scripts');
   await d.clearLabels();
   const vo4 = d.say('n4', {wait: false});
+  await d.sleep(1300);
   await show(gap, {t: 'err', s: `${a0.scripts.length} render-blocking scripts`});
   const timeOf = (dom) => a0.third.find((t) => t.domain === dom);
   for (const s of a0.scripts) {
-    await d.sleep(550);
+    await d.sleep(1900);
     const t = timeOf(s.domain);
     await show({t: 'out', s: `  ${s.isExternal ? s.domain + "/" : ""}${s.src.split('/').pop()}${t ? ` ${t.totalTime} ms` : ''}`});
     if (s.domain === 'chat.localhost') await d.label('#chat', 'one blocking script, for this button', {tone: 'warn'});
@@ -132,7 +137,9 @@ async function film(d) {
   d.beat('photos');
   await d.clearLabels();
   const vo5 = d.say('n5', {wait: false});
+  await d.sleep(900);
   await show(gap, {t: 'err', s: `${a0.images.length} unoptimized images`}, ...a0.images.map((i) => ({t: 'out', s: `  ${i.selector}  ${i.size}  ${i.dimensions}`})));
+  await d.sleep(1300);
   await d.label('#hero', `${hero.size} · ${hero.dimensions} in a ${heroW} px space`, {tone: 'bad'});
   await vo5;
 
@@ -143,7 +150,11 @@ async function film(d) {
   const vo6 = d.say('n6', {wait: false});
   edit(FIX);
   log.length = 0;
-  await show(call('Edit hollin/index.html'), {t: 'ok', s: '+ <script defer src=…>  ×3'}, {t: 'err', s: '- hero.png'}, {t: 'ok', s: '+ hero-960.webp'},
+  await show(call('Edit hollin/index.html'));
+  await d.sleep(2600);
+  await show({t: 'ok', s: '+ <script defer src=…>  ×3'});
+  await d.sleep(2600);
+  await show({t: 'err', s: '- hero.png'}, {t: 'ok', s: '+ hero-960.webp'},
     {t: 'err', s: '- trail.png · city.png · cargo.png'}, {t: 'ok', s: '+ 400 px .webp, loading="lazy"  ×3'});
   await vo6;
   await show(gap, call('audit the speed again'));
@@ -154,10 +165,13 @@ async function film(d) {
   must(a1.grade === 'A' && !a1.scripts.length && !a1.images.length, 'narration says A', a1);
   d.beat('after');
   const vo7 = d.say('n7', {wait: false});
-  await show({t: 'ok', s: `grade ${a1.grade} · ${a1.score}/100`}, {t: 'ok', s: `LCP ${secs(a0.lcp.value)} → ${secs(a1.lcp.value)}`},
+  await d.sleep(2700);
+  await show({t: 'ok', s: `LCP ${secs(a0.lcp.value)} → ${secs(a1.lcp.value)}`},
     {t: 'ok', s: `blocking scripts ${a0.scripts.length} → ${a1.scripts.length}`}, {t: 'ok', s: `oversized images ${a0.images.length} → ${a1.images.length}`});
   await d.score('Main picture after  {n} ms', a1.lcp.value, {tone: 'good'});
   await d.label('#hero', `LCP ${secs(a1.lcp.value)} · was ${secs(a0.lcp.value)}`, {tone: 'good'});
+  await d.sleep(1300);
+  await show({t: 'ok', s: `grade ${a0.grade} ${a0.score} → ${a1.grade} ${a1.score}`});
   await vo7;
 
   // ── What did not get faster.
