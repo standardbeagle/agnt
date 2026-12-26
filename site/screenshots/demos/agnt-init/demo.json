@@ -92,59 +92,75 @@
     "segments": [
       {
         "id": "n0",
-        "text": "An API, a worker and a web page, in plain folders. And how they fit together? <#0.2#> That lives in your head."
+        "text": "This project has an API, a worker and a web page, each in its own folder. And how do they all fit together? <#0.2#> Right now, only you know that."
       },
       {
         "id": "n1",
         "beat": "init",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. Run agnt init, and your AI sets up the project for you."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. And when you run agnt init, your AI reads through the project, and works out the setup for you."
       },
       {
         "id": "n2",
         "beat": "scripts",
-        "text": "It writes one file. Three scripts, each with its command and port. And the worker and the web page know to wait for the API. Nice touch."
+        "text": "What you get is one file. There are three scripts in it, each with the command that starts it."
+      },
+      {
+        "id": "n2b",
+        "text": "And it's noticed that the worker and the web page both need the API, so they'll wait until it's ready. That's the bit everybody forgets."
       },
       {
         "id": "n3",
         "beat": "extras",
-        "text": "A hook loads sample data when the API starts. If the worker crashes, it restarts by itself. And agnt's proxy sits in front of the web page."
+        "text": "There's a hook that loads some sample data when the API starts."
+      },
+      {
+        "id": "n3b",
+        "text": "If the worker crashes, it comes back by itself."
+      },
+      {
+        "id": "n3c",
+        "text": "And agnt's proxy sits in front of the web page, so your AI can see that too."
       },
       {
         "id": "n4",
         "beat": "approve",
-        "text": "Now, your AI wrote this file. So agnt runs nothing from it yet. <#0.2#> You read it first.",
         "minimax": {
           "emotion": "calm"
-        }
+        },
+        "text": "But your AI wrote this file, and you haven't read it yet. <#0.2#> So agnt won't run any of it."
       },
       {
         "id": "n4b",
-        "text": "Then you approve it, with agnt allow."
+        "text": "Once you're happy with it, you type agnt allow, and that's your approval."
       },
       {
         "id": "n5",
         "beat": "run",
-        "text": "And one command starts it all, in order. First the API. Then the worker, the web page and its proxy.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "Now one command starts the whole thing, in the right order. The API goes first, and once it's ready, the worker and the web page follow, with the proxy in front."
       },
       {
         "id": "n6",
         "beat": "ask",
-        "text": "Later, you ask for a mail catcher. Claude adds it to the file. <#0.2#> And it doesn't run."
+        "text": "Later on, you ask Claude for a mail catcher. It writes one, and adds it to the file, and <#0.2#> it doesn't run."
       },
       {
         "id": "n6b",
-        "text": "That's on purpose. Open a new session, and agnt says the file changed. It starts nothing until you approve it again."
+        "text": "That's on purpose. Open a new session, and agnt says the file has changed, and it won't start anything until you've approved it again."
       },
       {
         "id": "n7",
-        "text": "So you check what changed, line by line, and approve it. Now the mail catcher starts with everything else."
+        "text": "So you take a look at exactly what changed, and if you're fine with it, you allow it. And this time, the mail catcher starts up with everything else."
       },
       {
         "id": "n8",
-        "text": "For a quick change, use agnt's own editor. Saving there keeps your approval, and applies the change live. Only the worker restarts."
+        "text": "For a small change, there's a quicker way. agnt has its own editor, and since that's you typing, saving there keeps your approval."
+      },
+      {
+        "id": "n8b",
+        "text": "The change goes live right away, too. Only the worker restarts, and everything else keeps running."
       },
       {
         "id": "n9a",
@@ -153,10 +169,10 @@
       {
         "id": "n9",
         "at": "card-outro+0.05",
-        "text": "decide.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "decide."
       }
     ]
   },

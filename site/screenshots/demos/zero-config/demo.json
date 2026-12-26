@@ -87,60 +87,64 @@
     "segments": [
       {
         "id": "n0",
-        "text": "This is an ordinary npm project. It has a dev script, and no agnt config at all. So type <#0.2#> one word."
+        "text": "This is about as ordinary as an npm project gets. It has a dev script, and there's no agnt config anywhere. So let's see how far you get <#0.2#> with one word."
       },
       {
         "id": "n1",
         "beat": "run",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output."
+        "text": "That word is agnt. It wraps your AI coding tools, and gives them an augmented view of the browser and your build output."
       },
       {
         "id": "n2",
         "beat": "up",
-        "text": "It found the AI tool, ran npm run dev, and put a proxy in front. Same terminal, no setup.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "It found Claude on your machine, ran npm run dev, and put its proxy in front of the app."
+      },
+      {
+        "id": "n2b",
+        "text": "It even wrote its own config file, so there's nothing for you to set up."
       },
       {
         "id": "n3",
         "beat": "build",
-        "text": "Now break the build. A bracket goes missing, and Vite prints a wall of stack trace. Lovely."
+        "text": "So let's break something. A bracket goes missing from cart dot T S, and Vite answers with a wall of stack trace. You know the kind."
       },
       {
         "id": "n4",
         "beat": "build-told",
-        "text": "Your AI gets a few lines: expected a bracket, in cart dot T S, line ten. That's enough to fix it."
+        "text": "Your AI doesn't get the wall, though. It gets a few lines, saying a bracket was expected in cart dot T S, on line ten. And that's all it needs to fix it."
       },
       {
         "id": "n5",
         "beat": "server",
-        "text": "Next, the live server. Place an order, and the page only says something went wrong."
+        "text": "Now, a harder one. You place an order, and all the page will tell you is that something went wrong. <#0.15#> Thanks, page."
       },
       {
         "id": "n6",
         "beat": "server-told",
-        "text": "agnt's proxy saw the 500, and sends the real cause: a TypeError, reading zip from something undefined. Your AI gets to work."
+        "text": "But agnt's proxy saw the 500 come back, and it saw why. The server tried to read a zip code from an address that wasn't there. So that goes to your AI, and it gets to work."
       },
       {
         "id": "n7",
         "beat": "browser",
-        "text": "While it's busy, the page breaks too. Five clicks on Apply <#0.15#> throw the same error five times."
+        "text": "And while it's busy, you find another one. You click Apply, and nothing happens, so of course you click it again. Five clicks, and the same error five times."
       },
       {
         "id": "n8",
         "beat": "browser-told",
-        "text": "agnt doesn't nag. It waits for your AI to finish, then sends one message. Repeats are counted, not resent."
+        "text": "Now, agnt could interrupt your AI five times. Instead, it waits until your AI is free, and then sends one message, saying it happened five times."
       },
       {
         "id": "n9",
         "beat": "audit",
-        "text": "And errors aren't everything. In agnt's panel, one press runs a Full Page Audit."
+        "text": "Errors aren't the whole story, either. Open agnt's panel, right there on the page, and you can run a Full Page Audit."
       },
       {
         "id": "n10",
         "beat": "grade",
-        "text": "Here's the grade. Press send, and your AI has the score, and where to start."
+        "text": "And there's your grade. Press send, and your AI gets the score, along with what to look at first."
       },
       {
         "id": "n11a",
@@ -149,10 +153,10 @@
       {
         "id": "n11",
         "at": "card-outro+0.05",
-        "text": "everything.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "everything."
       }
     ]
   },

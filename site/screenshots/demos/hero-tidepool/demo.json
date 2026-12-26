@@ -65,76 +65,92 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your AI coding assistant just built this personal finance app. Pretty, isn't it?"
+        "text": "Your AI coding assistant just built you this personal finance app, and at first glance, it all looks fine."
       },
       {
         "id": "n1",
-        "text": "But the cash-flow card says you saved <#0.2#> zero dollars this year."
+        "text": "Then you get to the cash-flow card, and it says that this year, you saved <#0.2#> zero dollars."
       },
       {
         "id": "n1b",
-        "text": "It should say twenty-seven thousand. The server failed once, and the page showed zero instead of an error. That's a nasty little lie."
+        "text": "It should say twenty-seven thousand."
+      },
+      {
+        "id": "n1c",
+        "text": "The server failed, just the once, and instead of showing you an error, the page showed you a zero. That's a nasty little lie to tell somebody about their money."
       },
       {
         "id": "n2",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. It caught the real server error, and filed it in its incident inbox."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output."
+      },
+      {
+        "id": "n2b",
+        "text": "So agnt saw the real server error go by. And when you ask about that zero, Claude can read it in agnt's incident inbox, even though the page never said a word."
       },
       {
         "id": "n3",
-        "text": "agnt can also simulate the hard edge cases, like this flaky network. Zero again, and agnt flags the swallowed error."
+        "text": "But how do you fix something that only fails once in a while? Well, agnt's proxy sits between the page and the server, so it can fail that request on purpose, every single time."
+      },
+      {
+        "id": "n3b",
+        "text": "And there's the zero again. Only this time, agnt points out that the page hid the failure."
       },
       {
         "id": "n4",
-        "text": "Claude adds a retry and an honest error state. Same failing network, and now the page says so."
+        "text": "So Claude has the page try again a couple of times, and if that doesn't work, it says so, instead of making up a number."
       },
       {
         "id": "n4b",
         "beat": "reported",
-        "text": "agnt sees the failure reported, and marks it verified."
+        "text": "The network's still broken, but now the page owns up to it. And once agnt sees that, it marks the failure verified."
       },
       {
         "id": "n5",
-        "text": "Then the real flaky server. One failure, and the retry lands. agnt isn't convinced: a retry isn't a fix. <#0.2#> A fresh load works too, so now it's verified.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "Now back to the real server, with its one bad moment. The first try fails, the retry gets through, and there's your twenty-seven thousand."
+      },
+      {
+        "id": "n5b",
+        "text": "agnt still isn't convinced, because one lucky retry isn't a fix. <#0.2#> So it waits for a fresh load, and when that works too, it's verified."
       },
       {
         "id": "n6",
-        "text": "It works, but it looks like a bank site from 2014. <#0.2#> agnt's design audit scores the look: contrast, type and spacing."
+        "text": "So the numbers are right. It does look like a bank's website from 2014, though, and agnt's design audit agrees. It checks the contrast, the type and the spacing, and it has notes."
       },
       {
         "id": "n7",
-        "text": "Claude restyles it in tide tones, with fluid charts. Re-audit, and the grade climbs.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "So Claude gives the app a whole new look, with ocean colors and much better charts. And when agnt audits it again, the grade climbs."
       },
       {
         "id": "n8",
-        "text": "The goals panel is still empty. agnt's sketch mode lets you draw on the live page: three circles for three goals."
+        "text": "That leaves the goals panel, which is still empty. You could describe what you want in there, or you could turn on agnt's sketch mode, and draw it right on the live page. Three goals, so three circles."
       },
       {
         "id": "n8b",
-        "text": "Attach the sketch, add a note, and send it to Claude."
+        "text": "Then you attach the sketch, add a quick note, and send it to Claude."
       },
       {
         "id": "n9",
-        "text": "Claude reads the sketch off the live page and builds the section."
+        "text": "Claude can tell where each circle sits on the page, so it knows what you drew, and exactly where you want it."
       },
       {
         "id": "n10",
-        "text": "Three circles in. Three live goal rings out, in the same slots.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "And there they are. Three circles went in, and three live goals came out, in the same spots."
       },
       {
         "id": "n11",
-        "text": "Same app, same data. Now it tells the truth, and looks the part.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "It's the same app, with the same data. Only now it tells you the truth, and it's a whole lot nicer to look at."
       },
       {
         "id": "n12a",
@@ -143,10 +159,10 @@
       {
         "id": "n12",
         "at": "card-outro+0.05",
-        "text": "eyes.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "eyes."
       }
     ]
   }

@@ -40,6 +40,13 @@ export async function setup(d) {
   // answers one real 500. The take opens on what the page does with it.
   await fetch(`${up}/__fault?path=/api/cashflow&count=1`, {method: 'POST'});
   await reload(d, () => /^\$0\.00$/.test(((document.querySelector('#cf-net') || {}).textContent || '').trim()));
+  // agnt's error card would give the problem away before the voice gets to it.
+  await d.page.evaluate(() => {
+    const st = document.createElement('style');
+    st.id = 'film-hide-cards';
+    st.textContent = '#__devtool-agentloop{visibility:hidden}';
+    window.__devtoolGetMountRoot().appendChild(st);
+  });
   await d.sleep(250);
   const before = await d.snapshot();
   return {before, up};
@@ -64,7 +71,7 @@ export default async function run(d) {
     await vo0;
     const vo1 = d.say('n1', {wait: false});
     const push = d.push('#cf-net', {scale: 2.1, ms: 2500});
-    await d.sleep(1500);
+    await d.sleep(2400);
     await d.label('#cf-net', 'saved this year?', {tone: 'bad'});
     await push;
     await vo1;
@@ -72,10 +79,11 @@ export default async function run(d) {
     // ── What the viewer is looking at, and what should have happened ──
     const vo1b = d.say('n1b', {wait: false});
     await d.unfocus({ms: 650});
-    await d.label('#cf-net', '$0.00 · no error shown', {tone: 'bad', only: true});
-    await d.sleep(1800);
-    await d.label('#cf-net', 'should be: $27,532, or an error', {tone: 'warn', only: true});
+    await d.label('#cf-net', 'should be: $27,532', {tone: 'warn', only: true});
     await vo1b;
+    const vo1c = d.say('n1c', {wait: false});
+    await d.label('#cf-net', '$0.00 · no error shown', {tone: 'bad', only: true});
+    await vo1c;
     await d.clearLabels();
 
     // ── BEAT 1: the real 500, from agnt's incident inbox ──
@@ -84,7 +92,10 @@ export default async function run(d) {
     await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
     const c500 = await waitFor(async () => (await cards(d)).find((c) => /500/.test(c.title + ' ' + c.detail) && !c.fixed), 9000);
     if (!c500) throw new Error('no http 500 card after the real fault: ' + JSON.stringify(await cards(d)));
-    await d.sleep(2600);
+    await vo2;
+    const vo2b = d.say('n2b', {wait: false});
+    await d.page.evaluate(() => window.__devtoolGetMountRoot().querySelector('#film-hide-cards')?.remove());
+    await d.sleep(2400); // the card alone, then the question
     await d.lane(LANE, {ms: 750});
     await fresh({t: 'user', s: 'why does cash flow say $0.00?'}, call('read agnt’s alerts'));
     let inc = [];
@@ -95,7 +106,7 @@ export default async function run(d) {
     await show({t: 'err', s: 'http_5xx · ' + fitWords(head.replace(/^http_5xx\s*·?\s*/, ''), 60)});
     if (body) await show({t: 'note', s: '  ' + fitWords(body, 80)});
     await show({t: 'note', s: 'the page showed $0.00, no error'});
-    await vo2;
+    await vo2b;
 
     // ── BEAT 2: reproduce with chaos → swallowed → fix → verified ──
     const vo3 = d.say('n3', {wait: false});
@@ -104,6 +115,8 @@ export default async function run(d) {
     await chaos('ADD-RULE', {chaos_rule: {id: 'fail-cashflow', type: 'http_error', enabled: true, url_pattern: '/api/cashflow',
       error_codes: [500], error_message: 'chaos: injected failure', probability: 1.0}});
     await chaos('ENABLE');
+    await vo3;
+    const vo3b = d.say('n3b', {wait: false});
     await reload(d, () => /^\$0\.00$/.test(((document.querySelector('#cf-net') || {}).textContent || '').trim()));
     await d.label('#cf-net', '$0.00 again', {tone: 'bad'});
     const swal = await waitFor(async () => (await cards(d)).find((c) => /swallow/i.test(c.kind + ' ' + c.title)), 9000);
@@ -114,7 +127,7 @@ export default async function run(d) {
     await show(call('read agnt’s alerts'), {t: 'err', s: 'the page hid the error'},
       {t: 'note', s: '  ' + sw[0].summary.split('\n')[0].replace(/^chaos injected /, 'injected ').replace(/ — possible.*$/, '')});
     await d.score('Swallowed errors  {n}', sw.length, {tone: 'bad'});
-    await vo3;
+    await vo3b;
 
     const vo4 = d.say('n4', {wait: false});
     await d.clearLabels();
@@ -154,7 +167,11 @@ export default async function run(d) {
     // agnt says "succeeded on retry" and waits for a success on a new load.
     const retried = await waitFor(async () => (await cards(d)).find((c) => c.fp === c500.fp && (c.kind === 'retried' || c.fixed)), 25000);
     if (!retried || retried.fixed) throw new Error('the retry alone should leave the 500 card unverified: ' + JSON.stringify(retried));
-    await show({t: 'note', s: 'agnt: succeeded on retry · no change observed'}, call('reload the page'));
+    await vo5;
+    const vo5b = d.say('n5b', {wait: false});
+    await show({t: 'note', s: 'agnt: succeeded on retry · no change observed'});
+    await d.sleep(4000); // the card must still be unconvinced while the voice says so
+    await show(call('reload the page'));
     await d.clearLabels();
     await reload(d, () => /\$27,532/.test((document.querySelector('#cf-net') || {}).textContent || ''));
     await d.label('#cf-net', 'fresh load: 200', {tone: 'good'});
@@ -163,7 +180,7 @@ export default async function run(d) {
     console.log('  http card verified after', Date.now() - tF, 'ms');
     if (!fixed) throw new Error('http 500 card never turned Verified fixed: ' + JSON.stringify(await cards(d)));
     await show({t: 'ok', s: `verified · GET /api/cashflow → ${fixed.fixedStatus || 200} (was 500)`});
-    await vo5;
+    await vo5b;
     await d.clearLabels();
     await d.unpill();
 

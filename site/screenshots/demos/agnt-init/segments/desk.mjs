@@ -117,22 +117,25 @@ export default async function run(d) {
   d.beat('scripts');
   const vo2 = d.say('n2', {wait: false});
   await spot(d, '^    (api|worker|web) \\{', '^        (run|ports)');
-  await d.sleep(3300);
+  await vo2;
+  const vo2b = d.say('n2b', {wait: false});
   await spot(d, 'depends-on "api"', 'url-matchers "API');
   await d.label('#hit', 'ready when it prints its URL', {tone: 'info', only: true});
-  await vo2;
+  await vo2b;
 
   d.beat('extras');
   const vo3 = d.say('n3', {wait: false});
   await spot(d, 'on-start');
   await d.label('#hit', 'hook: loads sample data', {tone: 'info', only: true});
-  await d.sleep(3000);
+  await vo3;
+  const vo3b = d.say('n3b', {wait: false});
   await spot(d, 'auto-restart');
   await d.label('#hit', 'restarts by itself', {tone: 'info', only: true});
-  await d.sleep(2500);
+  await vo3b;
+  const vo3c = d.say('n3c', {wait: false});
   await spot(d, '^proxies', 'script "web"', 'listen-port');
   await d.label('#file div:nth-last-child(6)', 'agnt\'s proxy, on a fixed port', {tone: 'info', only: true});
-  await vo3;
+  await vo3c;
   await d.clearLabels();
   await spot(d);
 
@@ -233,8 +236,10 @@ export default async function run(d) {
   if (!live.approved) throw new Error('the editor did not keep the approval');
   for (const n of ['api', 'web', 'mail']) if (live[n]?.pid !== four[n].pid) throw new Error(`${n} was restarted too`);
   console.log(`  live edit: worker pid ${four.worker.pid} -> ${live.worker.pid}; the others kept theirs`);
-  await d.label('#r-worker', '', {tone: 'good', only: true});
   await vo8;
+  const vo8b = d.say('n8b', {wait: false});
+  await d.label('#r-worker', '', {tone: 'good', only: true});
+  await vo8b;
   await d.clearLabels();
 
   const vo9 = d.say('n9a', {wait: false, breathMs: 0}).then((r) => { d.mark('tagline'); return r; });

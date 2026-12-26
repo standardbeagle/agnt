@@ -43,6 +43,9 @@ export default async function run(d) {
   const vo2 = sayOver(d, 'n2');
   for (const id of ['#r-ai', '#r-dev', '#r-proxy']) { await d.label(id, '', {tone: 'good'}); await d.sleep(850); }
   await vo2;
+  const vo2b = sayOver(d, 'n2b');
+  await d.label('#r-kdl', '', {tone: 'good', only: true});
+  await vo2b;
   await d.clearLabels();
   // Nothing about approval reached the AI: agnt wrote this file itself.
   const told = (await state()).ai.filter((x) => x.msg);
