@@ -37,7 +37,7 @@ type Snapshot struct {
 	Border  [4]float64     `json:"border"`
 	Margin  [4]float64     `json:"margin"`
 	Padding [4]float64     `json:"padding"`
-	Notes   []string       `json:"notes,omitempty"` // "css": a stylesheet could not be read; "cut": the element is too large; "rules": its CSS is
+	Notes   []string       `json:"notes,omitempty"` // "css": a stylesheet could not be read; "cut": the element is too large; "rules": its CSS is; "fonts": its inline fonts are
 }
 
 // SnapshotRule is an authored rule that matches the element.
@@ -256,6 +256,8 @@ func copyNote(notes []string) string {
 			out = append(out, "the element is large, so the copy stops part-way")
 		case "rules":
 			out = append(out, "its stylesheets are large, so some rules are missing and the copy may look different")
+		case "fonts":
+			out = append(out, "its fonts are large and were left out, so text may look different")
 		case "old":
 			out = append(out, "this copy is from an earlier crawl")
 		}
@@ -392,8 +394,9 @@ func RenderSnapshot(sn *Snapshot, prop string, changes []SpacingChange, merged b
 	fmt.Fprintf(&c, "html{overflow:hidden!important;pointer-events:none;margin:0!important;padding:0!important;height:100vh!important;display:flex!important;flex-direction:column!important;%s!important;align-items:flex-start!important}", anchor)
 	fmt.Fprintf(&c, "body{flex:none!important;display:%s!important;align-items:flex-start!important;position:relative!important;box-sizing:content-box!important;width:fit-content!important;min-width:0!important;max-width:none!important;height:auto!important;min-height:0!important;padding:0!important;border:0!important;margin:%spx %dpx %dpx %spx!important}", bodyDisplay, num(snapPad-dy), snapPad, snapPad, num(snapPad-dx))
 	fmt.Fprintf(&c, "[data-agnt-shell]{display:contents!important}")
-	fmt.Fprintf(&c, snapSel+"{%s%sbox-sizing:border-box!important;flex:none!important;min-width:0!important;max-width:none!important;float:none!important;position:relative!important;inset:auto!important;transform:none!important;opacity:1!important;margin:%spx %spx %spx %spx!important;%s}",
+	element := fmt.Sprintf("{%s%sbox-sizing:border-box!important;flex:none!important;min-width:0!important;max-width:none!important;float:none!important;position:relative!important;inset:auto!important;transform:none!important;opacity:1!important;margin:%spx %spx %spx %spx!important;%s}",
 		height, width, num(margin[0]), num(margin[1]), num(margin[2]), num(margin[3]), apply.String())
+	c.WriteString(snapSel + element)
 	band := func(inset, width [4]float64, colour string) {
 		for i := range width {
 			width[i] = max(width[i], 0)
@@ -418,9 +421,10 @@ func RenderSnapshot(sn *Snapshot, prop string, changes []SpacingChange, merged b
 	}
 
 	var b bytes.Buffer
+	// The first layer's !important wins over any the app has in a layer.
 	css := strings.ReplaceAll(sn.CSS, "</", `<\/`)
-	fmt.Fprintf(&b, `<!DOCTYPE html><html%s><head><meta charset="utf-8"><title>Saved copy</title><style>%s</style><style>%s</style></head><body%s>%s%s</body></html>`,
-		sn.Root.markup(), css, c.String(), sn.Body.markup(), sn.HTML, overlay)
+	fmt.Fprintf(&b, `<!DOCTYPE html><html%s><head><meta charset="utf-8"><title>Saved copy</title><style>%s</style><style>%s</style><style>%s</style></head><body%s>%s%s</body></html>`,
+		sn.Root.markup(), "@layer agnt{[data-agnt-snap]"+element+"}", css, c.String(), sn.Body.markup(), sn.HTML, overlay)
 	return b.Bytes()
 }
 
@@ -517,8 +521,8 @@ func setsProp(decl, prop, got string) (sets, maybe bool) {
 }
 
 // mergeAdvice says what to change. It names a rule to remove only when that
-// one rule is the cause and is about these elements; otherwise it gives the
-// value to set.
+// one rule is the cause and, as far as the crawl saw, styles only this kind of
+// element; otherwise it gives the value to set.
 func mergeAdvice(v SpacingVersion, prop string, compared bool) string {
 	target := v.Instead
 	if v.Sides != "" && v.Sides != "all sides" {
@@ -571,10 +575,10 @@ func mergeAdvice(v SpacingVersion, prop string, compared bool) string {
 		return set
 	case spacingUtilRe.MatchString(name):
 		return "Take the class " + name[1:] + " off this element"
-	case strings.Contains(sel, ","):
-		return set + ". The rule that sets it, " + sel + ", is shared, so change it for this element only"
-	case contains(v.elsewhere, name):
-		return set + ". The rule that sets it, " + sel + ", also styles other kinds of element"
+	case !contains(v.own, sel):
+		return set + ". It is set by " + sel + ", which may style other elements too"
+	case strings.Contains(body, "auto"): // auto is not compared, and has to stay
+		return set + " in " + sel
 	}
 	return "Remove " + strings.TrimSuffix(strings.TrimSuffix(body, " }"), ";") + " from " + sel
 }

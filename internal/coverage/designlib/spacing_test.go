@@ -181,7 +181,7 @@ func TestRenderSnapshot_MergedAndContained(t *testing.T) {
 	if !strings.Contains(asIs, "padding-top:20px!important") || !strings.Contains(merged, "padding-top:24px!important") {
 		t.Errorf("as it is:\n%s\nmerged:\n%s", asIs, merged)
 	}
-	if strings.Count(asIs, "</style>") != 2 {
+	if strings.Count(asIs, "</style>") != 3 {
 		t.Errorf("the app's CSS closed its style element:\n%s", asIs)
 	}
 	for _, want := range []string{"default-src 'none'", "sandbox allow-same-origin;"} {
@@ -234,25 +234,30 @@ func TestSpacingDifferences_NoElementHasEverySide(t *testing.T) {
 func TestMergeAdvice_NamesARuleOnlyWhenRemovingItIsRight(t *testing.T) {
 	pad := []SpacingChange{{"padding-top", "20px", "24px"}, {"padding-right", "20px", "24px"}, {"padding-bottom", "20px", "24px"}, {"padding-left", "20px", "24px"}}
 	bottom := []SpacingChange{{"margin-bottom", "20px", "24px"}}
+	own := []string{".price-card", ".x", ".m-card", ".event-section h2"}
 	line := func(op, s string) DiffLine { return DiffLine{op, s} }
 	for name, c := range map[string]struct {
-		changes   []SpacingChange
-		css       []DiffLine
-		elsewhere []string
-		want      string
+		changes []SpacingChange
+		css     []DiffLine
+		own     []string
+		want    string
 	}{
-		"its own rule":       {pad, []DiffLine{line("+", ".price-card { padding: 20px; }")}, nil, "Remove padding: 20px from .price-card"},
-		"a utility":          {pad, []DiffLine{line("+", ".p-5 { padding: 20px; }")}, nil, "Take the class p-5 off this element"},
-		"another utility":    {pad, []DiffLine{line("-", ".p-6 { padding: 24px; }"), line("+", `.md\\:p-5 { padding: 20px; }`)}, nil, "Use the class p-6 here instead of md:p-5"},
-		"a shared rule":      {pad, []DiffLine{line("+", ".promo, .hero { padding: 20px; }")}, nil, "Set it to 24px. The rule that sets it, .promo, .hero, is shared, so change it for this element only"},
-		"a class elsewhere":  {pad, []DiffLine{line("+", ".promo { padding: 20px; }")}, []string{".promo"}, "Set it to 24px. The rule that sets it, .promo, also styles other kinds of element"},
-		"about another side": {bottom, []DiffLine{line("+", ".x { margin-top: 0px; }")}, nil, "Set it to 24px (bottom)"},
-		"another value":      {bottom, []DiffLine{line("+", ".x { margin: 0px; }")}, nil, "Set it to 24px (bottom)"},
-		"one side of it":     {pad, []DiffLine{line("+", ".x { padding-top: 20px; }")}, nil, "Set it to 24px"},
-		"a variable":         {bottom, []DiffLine{line("+", ".x { margin-block: var(--s); }")}, nil, "Remove margin-block: var(--s) from .x"},
-		"a class like one":   {pad, []DiffLine{line("+", ".m-card { padding: 20px; }")}, nil, "Remove padding: 20px from .m-card"},
+		"its own rule":             {pad, []DiffLine{line("+", ".price-card { padding: 20px; }")}, own, "Remove padding: 20px from .price-card"},
+		"a heading in its section": {bottom, []DiffLine{line("+", ".event-section h2 { margin-bottom: 20px; }")}, own, "Remove margin-bottom: 20px from .event-section h2"},
+		"a utility":                {pad, []DiffLine{line("+", ".p-5 { padding: 20px; }")}, own, "Take the class p-5 off this element"},
+		"a shared rule":            {pad, []DiffLine{line("+", ".promo, .hero { padding: 20px; }")}, own, "Set it to 24px. It is set by .promo, .hero, which may style other elements too"},
+		"a class elsewhere":        {pad, []DiffLine{line("+", ".promo { padding: 20px; }")}, own, "Set it to 24px. It is set by .promo, which may style other elements too"},
+		"a tag":                    {bottom, []DiffLine{line("+", "article { margin-bottom: 20px; }")}, own, "Set it to 24px (bottom). It is set by article, which may style other elements too"},
+		"any child":                {bottom, []DiffLine{line("+", ".stack > * { margin-bottom: 20px; }")}, own, "Set it to 24px (bottom). It is set by .stack > *, which may style other elements too"},
+		"centred":                  {bottom, []DiffLine{line("+", ".x { margin: 0px auto 20px; }")}, own, "Set it to 24px (bottom) in .x"},
+		"about another side":       {bottom, []DiffLine{line("+", ".x { margin-top: 0px; }")}, own, "Set it to 24px (bottom)"},
+		"another value":            {bottom, []DiffLine{line("+", ".x { margin: 0px; }")}, own, "Set it to 24px (bottom)"},
+		"one side of it":           {pad, []DiffLine{line("+", ".x { padding-top: 20px; }")}, own, "Set it to 24px"},
+		"a variable":               {bottom, []DiffLine{line("+", ".x { margin-block: var(--s); }")}, own, "Remove margin-block: var(--s) from .x"},
+		"a class like a utility":   {pad, []DiffLine{line("+", ".m-card { padding: 20px; }")}, own, "Remove padding: 20px from .m-card"},
+		"another utility":          {pad, []DiffLine{line("-", ".p-6 { padding: 24px; }"), line("+", `.md\:p-5 { padding: 20px; }`)}, own, "Use the class p-6 here instead of md:p-5"},
 	} {
-		v := SpacingVersion{Changes: c.changes, CSS: c.css, elsewhere: c.elsewhere}
+		v := SpacingVersion{Changes: c.changes, CSS: c.css, own: c.own}
 		v.Value, v.Instead, v.Sides = describeChanges(c.changes)
 		if got := mergeAdvice(v, "", true); got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
@@ -306,13 +311,14 @@ func TestPruneGone_BeforeChoosingCopies(t *testing.T) {
 func TestRenderView_SaysWhenSpacingWasNotCompared(t *testing.T) {
 	old := Page{Route: "/a", Path: "/a", Obs: PageObs{V: 1, URL: "/a"}}
 	fresh := Page{Route: "/b", Path: "/b", Obs: PageObs{V: 1, URL: "/b", Boxes: []Box{box(".card", pad24, "#a", 6)}}}
+	plain := Page{Route: "/c", Path: "/c", Obs: PageObs{V: 1, URL: "/c", BoxesRead: true}} // no classes at all
 	for _, c := range []struct {
 		pages []Page
 		want  string
 	}{
 		{[]Page{old}, "Not compared yet"},
 		{[]Page{old, fresh}, "Spacing was read on 1 of 2 pages"},
-		{[]Page{fresh}, "No differences: every kind"},
+		{[]Page{fresh, plain}, "No differences: every kind"},
 	} {
 		html, err := RenderView(Summarize(c.pages, nil), "app", "n")
 		if err != nil {

@@ -326,7 +326,7 @@ func Summarize(pages []Page, shots map[string]bool) *Summary {
 	s.Components = components(pages, shots)
 	s.Differences, s.VariedKinds = spacingDifferences(pages)
 	for i := range pages {
-		if len(pages[i].Obs.Boxes) > 0 {
+		if pages[i].Obs.BoxesRead || len(pages[i].Obs.Boxes) > 0 {
 			s.SpacingPages++
 		}
 	}

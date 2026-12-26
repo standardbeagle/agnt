@@ -81,7 +81,7 @@ type SpacingVersion struct {
 	Fix           string     `json:"fix,omitempty"`
 	Partial       string     `json:"copy_note,omitempty"`
 	scale, height int
-	elsewhere     []string // Classes that other kinds of element have too
+	own           []string // selectors that name only this kind of element
 }
 
 // SpacingGroup is one kind of element whose padding, margin or gap is not the
@@ -205,21 +205,24 @@ func spacingDifferences(pages []Page) (groups []SpacingGroup, varied int) {
 				boxes = append(boxes, b)
 			}
 		}
+		// The selectors whose every element, on all pages, is of this kind too.
+		var own []string
+		for c, all := range kinds {
+			mine := true
+			for _, b := range all {
+				mine = mine && contains(b.Keys, k)
+			}
+			if mine {
+				own = append(own, c)
+			}
+		}
 		for _, g := range boxGroups {
 			out, many := compareKind(k, g.prop, g.from, g.to, boxes, said)
 			varied += many
 			for _, o := range out {
 				o.NamedVariants = left
 				for vi := range o.Versions {
-					v := &o.Versions[vi]
-					for _, c := range v.Classes {
-						for _, b := range kinds[c] {
-							if !contains(b.Keys, k) {
-								v.elsewhere = append(v.elsewhere, c)
-								break
-							}
-						}
-					}
+					o.Versions[vi].own = own
 				}
 				groups = append(groups, o)
 			}

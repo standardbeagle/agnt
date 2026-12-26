@@ -492,4 +492,14 @@ describe('design-lib spacing', () => {
     expect(snap.html).toContain('d="M0 0h4"');
     expect(lib.snapshot('input').tag).toBe('<input type="text">');
   });
+
+  it('keeps long classes, styles and sources that a rule selects by', () => {
+    const long = Array.from({ length: 20 }, (_, i) => 'utility-' + i).join(' '), style = 'color: red; '.repeat(8).trim();
+    const lib = load(`<div class="card ${long}" style="${style}"><img src="/${'a'.repeat(80)}.svg"></div>`,
+      '.card{padding:20px} [class*="col-"]{float:left} [style*="display:none"]{display:none} img[src$=".svg"]{width:9px}');
+    const snap = lib.snapshot('.card');
+    expect(snap.tag).toContain(`class="card ${long}"`);
+    expect(snap.tag).toContain('style=');
+    expect(snap.html).toContain('a.svg"');
+  });
 });

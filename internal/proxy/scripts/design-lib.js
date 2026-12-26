@@ -629,7 +629,7 @@
         css += list(sheet.cssRules, sheet.href || docURL);
       } catch (e) { notes.push('css'); } // another origin's sheet
     });
-    if (css.length > SNAP_CSS) css = css.replace(/@font-face\s*\{[^}]*\}\n?/g, function(f) { return f.length > 2048 ? '' : f; }); // inline fonts first
+    if (css.length > SNAP_CSS) css = css.replace(/@font-face\s*\{[^}]*\}\n?/g, function(f) { if (f.length > 2048) { notes.push('fonts'); return ''; } return f; }); // inline fonts first
     if (css.length > SNAP_CSS) { notes.push('rules'); css = css.slice(0, css.lastIndexOf('}\n', SNAP_CSS) + 2); }
     return css;
   }
@@ -653,9 +653,8 @@
   function copiesAttribute(el, name, value) {
     // A field's value is what was typed, or what a framework mirrors there.
     if (name === 'value') return /^(?:meter|progress|li)$/.test(el.localName) || (el.localName === 'input' && /^(?:submit|reset|button)$/i.test(el.type));
-    if (styledBy[name]) return value.length <= 64;
-    if (el.namespaceURI && el.namespaceURI.indexOf('svg') >= 0) return !/^(?:data-|aria-|x-|v-|ng-)/.test(name) && (name.indexOf(':') < 0 || /^x(?:link:href|ml:space)$/.test(name));
-    return SHOWS.test(name);
+    if (SHOWS.test(name) || (styledBy[name] && value.length <= 64)) return true;
+    return !!el.namespaceURI && el.namespaceURI.indexOf('svg') >= 0 && !/^(?:data-|aria-|x-|v-|ng-)/.test(name) && (name.indexOf(':') < 0 || /^x(?:link:href|ml:space)$/.test(name));
   }
 
   // copyOf clones an element as inert markup: no scripts, handlers, frames,
@@ -701,6 +700,8 @@
     var copy = copyOf(el, true, state);
     copy.setAttribute('data-agnt-snap', '');
     var opening = copy.cloneNode(false).outerHTML.replace(/ data-agnt-snap=""/, '').replace(/<\/[\w-]+>$/, '');
+    // So that the merged spacing can be drawn over it.
+    if (copy.hasAttribute('style')) copy.setAttribute('style', copy.getAttribute('style').replace(/\s*!\s*important/gi, ''));
     var ups = [];
     for (var up = el.parentElement; up && up.localName !== 'body' && up.localName !== 'html'; up = up.parentElement) {
       var shell = copyOf(up, false);
@@ -1008,7 +1009,7 @@
         vars: vars,
         components: components,
         boxes: boxesOut,
-        boxes_total: boxesTotal,
+        boxes_read: true, boxes_total: boxesTotal,
         links: links
       };
     }

@@ -133,6 +133,7 @@ type PageObs struct {
 	Links      []string                       `json:"links,omitempty"`
 	Boxes      []Box                          `json:"boxes,omitempty"`       // spacing by kind of element
 	BoxesTotal int                            `json:"boxes_total,omitempty"` // kept or not
+	BoxesRead  bool                           `json:"boxes_read,omitempty"`  // spacing was read, even if no element had a kind
 }
 
 var (

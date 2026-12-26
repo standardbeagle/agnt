@@ -1103,13 +1103,7 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 			_ = st.Checkpoint()
 		}
 	})
-	walk := designlib.Crawl{Start: start, Stopped: res.Stopped, Unvisited: res.Unvisited, UnvisitedCount: res.UnvisitedCount}
-	for _, vis := range res.Visits {
-		if vis.Error != "" {
-			walk.FailedRoutes = append(walk.FailedRoutes, vis.Route)
-		}
-	}
-	st.PruneGone(walk)
+	pruneAfterWalk(ctx, st, start, res)
 	switch {
 	case shots:
 		c.setPhase("comparing spacing")
@@ -1148,6 +1142,22 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 		return
 	}
 	finish(res, "")
+}
+
+// pruneAfterWalk forgets the routes a finished walk no longer found. A walk
+// interrupted on its last queued page, which the first page always is, also
+// says "done", so ctx has to be asked too.
+func pruneAfterWalk(ctx context.Context, st *designlib.Store, start []string, res crawl.Result) {
+	if ctx.Err() != nil {
+		return
+	}
+	walk := designlib.Crawl{Start: start, Stopped: res.Stopped, Unvisited: res.Unvisited, UnvisitedCount: res.UnvisitedCount}
+	for _, vis := range res.Visits {
+		if vis.Error != "" {
+			walk.FailedRoutes = append(walk.FailedRoutes, vis.Route)
+		}
+	}
+	st.PruneGone(walk)
 }
 
 func (c *designCrawlState) visitedCount() int {
