@@ -169,7 +169,7 @@ func TestManagerCheck(t *testing.T) {
 			t.Fatalf("within term: %v", err)
 		}
 		// Same file, later clock: past expiry plus the grace period.
-		now = func() time.Time { return fixed.Add(24*time.Hour + GracePeriod + time.Hour) }
+		now = func() time.Time { return fixed.Add(24*time.Hour + testGrace + time.Hour) }
 		defer func() { now = func() time.Time { return fixed } }()
 		var ge *GateError
 		if _, err := m.Check(CapWholeSite); !errors.As(err, &ge) || ge.State != StateExpired {

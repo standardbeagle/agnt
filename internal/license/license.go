@@ -9,10 +9,6 @@ import (
 	"github.com/hyperboloide/lk"
 )
 
-// GracePeriod is how long Pro features keep working past Expiry before they
-// hard-block. Warnings surface throughout the window.
-const GracePeriod = 14 * 24 * time.Hour
-
 // State is the serving state of a stored license.
 type State int
 
@@ -23,10 +19,10 @@ const (
 	StateInvalid
 	// StateValid means the license is signed and within its paid term.
 	StateValid
-	// StateGrace means past Expiry but within GracePeriod — Pro still serves,
-	// with a warning.
+	// StateGrace means past Expiry but within the license's grace
+	// (Payload.ServesUntil) — Pro still serves, with a warning.
 	StateGrace
-	// StateExpired means past Expiry + GracePeriod — Pro blocks.
+	// StateExpired means past Expiry and any grace — Pro blocks.
 	StateExpired
 )
 
@@ -81,6 +77,9 @@ func ValidateKey(blob string) (*Payload, string, error) {
 		if err != nil {
 			return nil, "", errors.Join(ErrInvalidLicense, err)
 		}
+		if err := payload.checkGrace(); err != nil {
+			return nil, "", errors.Join(ErrInvalidLicense, err)
+		}
 		if k.capped() {
 			if err := checkOnlineCap(k, payload); err != nil {
 				return nil, "", errors.Join(ErrInvalidLicense, err)
@@ -129,7 +128,7 @@ func Evaluate(p *Payload, now time.Time) Status {
 	if p == nil {
 		return Status{State: StateMissing}
 	}
-	graceEnd := p.Expiry.Add(GracePeriod)
+	graceEnd := p.ServesUntil()
 	switch {
 	case now.Before(p.Expiry):
 		return Status{State: StateValid, Payload: p, DaysLeft: daysBetween(now, p.Expiry)}
