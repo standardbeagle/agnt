@@ -13,6 +13,9 @@ page and the build output. Follow the one route that fits them.
   run on the user's machine, so the user reads the file and runs it.
 - Do not open tunnels or bind the proxy to anything but this machine.
 
+If the dev server is already running, ask the user to stop it first: agnt starts
+its own copy, and two copies can fight over one port.
+
 agnt needs Node.js 18 or later when it is run with `npx`. It works on macOS,
 Linux and Windows.
 
