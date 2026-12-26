@@ -7,20 +7,21 @@ description: Install agnt, run it in your project, open your app through the pro
 
 agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. This guide gets you from install to your first check on a live page.
 
-import {PastePrompt, RunPrompt} from '@site/src/components/AskYourAI';
+import {PastePrompt, InstallPrompt, RunPrompt} from '@site/src/components/AskYourAI';
 
 ## 1. Ask the AI you already have open
 
-Paste this into your AI coding tool, in the project you're working on. It reads
-your code and tells you where agnt would help. The prompt tells it to change
-nothing.
+Paste this into your AI coding tool, in the project you're working on:
 
 <PastePrompt />
 
+It follows [review.md](https://github.com/standardbeagle/agnt/blob/main/review.md), which tells it to read your code and change nothing. If you like the answer, have it set agnt up from [install.md](https://github.com/standardbeagle/agnt/blob/main/install.md):
+
+<InstallPrompt />
+
 ## 2. Or ask from a terminal
 
-The same question as a single command. Pick your tool, then run the command in
-your project directory:
+The same question as one command, in your project directory:
 
 <RunPrompt />
 

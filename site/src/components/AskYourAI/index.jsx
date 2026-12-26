@@ -1,10 +1,10 @@
 import React, {useEffect, useId, useRef, useState} from 'react';
-import {PASTE, TOOLS, commandFor} from './prompt.mjs';
+import {REVIEW, INSTALL, TOOLS, commandFor} from './prompt.mjs';
 import styles from './styles.module.css';
 
 // A block of text with a copy button that is always in view: copying it is the
 // one thing the reader is here to do.
-function CopyBox({text, button, short}) {
+function CopyBox({text, button}) {
   const pre = useRef(null);
   const [note, setNote] = useState('');
   useEffect(() => setNote(''), [text]);
@@ -19,7 +19,7 @@ function CopyBox({text, button, short}) {
   };
   return (
     <div className={styles.box}>
-      <pre ref={pre} tabIndex={0} className={short ? styles.short : undefined}>{text}</pre>
+      <pre ref={pre}>{text}</pre>
       <div className={styles.bar}>
         <button type="button" className="button button--primary" onClick={copy}>{button}</button>
         <span role="status">{note}</span>
@@ -31,7 +31,11 @@ function CopyBox({text, button, short}) {
 // The two ways to have your AI look at your project before you install anything:
 // paste the prompt where you already work, or run it once from a terminal.
 export function PastePrompt() {
-  return <CopyBox text={PASTE} button="Copy the prompt" />;
+  return <CopyBox text={REVIEW} button="Copy the prompt" />;
+}
+
+export function InstallPrompt() {
+  return <CopyBox text={INSTALL} button="Copy the setup prompt" />;
 }
 
 export function RunPrompt() {
@@ -50,7 +54,7 @@ export function RunPrompt() {
           ))}
         </select>
       </div>
-      <CopyBox text={commandFor(tool)} button="Copy the command" short />
+      <CopyBox text={commandFor(tool)} button="Copy the command" />
     </div>
   );
 }

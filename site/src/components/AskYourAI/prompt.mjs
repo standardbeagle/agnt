@@ -1,34 +1,24 @@
-// The one prompt behind "Ask your AI" on the site, in README.md and in the npm
-// and PyPI READMEs. scripts/ask-your-ai.test.mjs keeps the copies the same.
+// The prompts behind "Ask your AI" on the site, in README.md and in the npm and
+// PyPI READMEs. They stay short: the instructions are in review.md and install.md
+// at the root of the repo, so they can improve without a new release.
 //
-// Pasted, it has one sentence per line. In a command it is one line inside double
-// quotes in bash, zsh, PowerShell or cmd.exe, so it stays in ASCII, without
-// quotes, backticks, $, %, ! or backslashes.
-const LINES = [
-  'Read this project and tell me where agnt would improve it. Do not install, change or start anything.',
-  'agnt is an open source dev tool that shows you the live page in my browser, through a local proxy, plus the build output.',
-  'It finds buttons that are covered, panels in the wrong place and sideways scrolling on phones; catches browser, API and build errors with their cause; audits accessibility, speed, security, SEO and design; makes chosen requests fail or crawl to show what the page does; and lets me draw or redesign on the page to show you what I want.',
-  'Its README is at https://github.com/standardbeagle/agnt if you can open it. It only sees pages opened through its proxy, and it does not replace a test suite.',
-  'First work out how this app starts and which pages matter most.',
-  'Then give me the 3 to 5 places agnt would help most, best first.',
-  'For each one, name the page and file, say what could go wrong there that reading the code cannot settle, and say which agnt check would settle it.',
-  'Keep what you saw in the code apart from what you are guessing.',
-  'If agnt would not help this project, say so and stop.',
-  'End with how to try it: in a new terminal in this folder I run npx -y @standardbeagle/agnt, open the proxy link it shows, and ask for the first check on your list.',
-  'If you run inside an editor, point me to Connect through MCP in the agnt README instead.',
-];
+// A command puts the prompt inside double quotes in bash, zsh, PowerShell or
+// cmd.exe, so it stays in ASCII, without quotes, backticks, $, %, ! or backslashes.
+const DOCS = 'https://raw.githubusercontent.com/standardbeagle/agnt/main';
 
-export const PASTE = LINES.join('\n');
-export const PROMPT = LINES.join(' ');
+export const REVIEW = `Read ${DOCS}/review.md and tell me where agnt would improve this project.`;
+export const INSTALL = `Read ${DOCS}/install.md and set up agnt in this project.`;
 
 // One-shot commands, checked on 2026-12-26 against each tool's own docs or --help.
+// A one-shot run cannot ask before it opens a link, so Claude Code and Copilot
+// get permission for that and nothing else.
 export const TOOLS = [
-  {id: 'claude', name: 'Claude Code', command: 'claude -p'},
+  {id: 'claude', name: 'Claude Code', command: 'claude -p', run: 'claude --allowedTools WebFetch -p'},
   {id: 'codex', name: 'Codex', command: 'codex exec'},
   {id: 'opencode', name: 'opencode', command: 'opencode run'},
-  {id: 'copilot', name: 'GitHub Copilot CLI', command: 'copilot -p'},
+  {id: 'copilot', name: 'GitHub Copilot CLI', command: 'copilot -p', run: 'copilot --allow-url=raw.githubusercontent.com -p'},
   // agy -p prints nothing once it needs a permission; -i opens a session that can ask.
   {id: 'agy', name: 'Antigravity', command: 'agy -i'},
 ];
 
-export const commandFor = (tool) => `${tool.command} "${PROMPT}"`;
+export const commandFor = (tool) => `${tool.run ?? tool.command} "${REVIEW}"`;

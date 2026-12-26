@@ -8,7 +8,7 @@ description: agnt wraps your AI coding tools, and gives them an augmented view o
 
 import DemoVideo from '@site/src/components/DemoVideo';
 import Link from '@docusaurus/Link';
-import {PastePrompt, RunPrompt} from '@site/src/components/AskYourAI';
+import {PastePrompt, InstallPrompt, RunPrompt} from '@site/src/components/AskYourAI';
 
 # agnt
 
@@ -41,15 +41,21 @@ defects, every fix verified live. 2:53, narrated.*
 
 ## Ask your AI if agnt would help
 
-Find out what agnt would do for your project before you install anything. Paste
-this into the AI coding tool you already have open. It reads your code and
-tells you where agnt would help. The prompt tells it to change nothing.
+Find out before you install anything. Paste this into the AI coding tool you
+already have open:
 
 <PastePrompt />
 
 Or ask from a terminal, in your project directory:
 
 <RunPrompt />
+
+Both follow [review.md](https://github.com/standardbeagle/agnt/blob/main/review.md),
+which tells your AI to read your code and change nothing. If you like the
+answer, have it set agnt up from
+[install.md](https://github.com/standardbeagle/agnt/blob/main/install.md):
+
+<InstallPrompt />
 
 ## Start it yourself
 

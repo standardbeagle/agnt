@@ -11,12 +11,6 @@
   overflow-wrap: anywhere;
 }
 
-/* The command repeats the prompt, so show its start and let the rest scroll. */
-.box .short {
-  max-height: 7.5rem;
-  overflow-y: auto;
-}
-
 .bar {
   display: flex;
   flex-wrap: wrap;
