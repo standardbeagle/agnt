@@ -296,7 +296,7 @@ func (d *Daemon) hubHandleSessionHostKill(conn *hubpkg.Connection, cmd *hubproto
 	// coding agent). Gate on liveness so a reused pgid is never signalled.
 	if s.Status() == sessionhost.StatusRunning && s.SessionPGID > 1 {
 		debug.Log("daemon", "SESSION-HOST KILL: reaping pgid %d for session %s", s.SessionPGID, id)
-		if err := platform.KillSessionPGID(s.SessionPGID, os.Getpid(), sessionPGIDGracePeriod, false); err != nil {
+		if err := platform.KillSessionPGID(s.SessionPGID, os.Getpid(), d.stopGrace(), false); err != nil {
 			debug.Warn("daemon", "SESSION-HOST KILL: killpg(%d) failed: %v", s.SessionPGID, err)
 		}
 	}
