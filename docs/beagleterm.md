@@ -45,6 +45,26 @@ If you installed BeagleTerm's own agent hooks (`beaglectl hooks install claude`)
 - **No silent failures.** The first failure of each kind (`open`, `activity`, `notify`, `mailbox`, `pane`, `queue`) is shown once through the overlay and recorded in the self-error log (`agnt hook log`). Later failures of the same kind are not repeated.
 - **Untrusted text.** A delivered batch can carry page text from a publicly tunnelled proxy, labelled `untrusted` (AGENTS.md § Exposure posture). A `mailbox` recipient receives that label along with the text. Treat a mailbox fed from a public proxy as visitor-authored input.
 
+## Status and resume messages
+
+A program can tell its terminal what it is doing (OSC 7501) and which command brings it back (OSC 7577). `agnt run` stands between the agent and the terminal, so it treats the two differently. This does not need `beaglectl`; it works in any terminal that reads the sequences.
+
+| Message | What `agnt run` does |
+|---|---|
+| Status (OSC 7501) | Passes the agent's reports and queries to the terminal, and the terminal's answer to the agent, unchanged. |
+| Resume (OSC 7577) | Keeps the agent's report to itself and sends one of its own: `agnt run <agnt's flags> -- <the agent's command>`. Resuming it brings the agent back inside agnt. |
+
+For resume messages agnt is a terminal of its own:
+
+- The terminal hands agnt a secret in `OSC7577_TOKEN`. agnt takes it out of its environment at once, so no program it starts inherits it. The agent gets a different one, made for this session. Reports not signed with that are dropped.
+- The arguments agnt adds to the agent's command (its prompt, a session MCP server) are left out of the report, because the next `agnt run` adds them again. Claude Code gets the prompt through `--append-system-prompt-file` when the terminal supports resuming: a report is made from Claude's command line and cannot hold a text of that length.
+- agnt withdraws the command when the agent does, when the agent ends by itself and when you quit. After a SIGTERM, a SIGHUP or a lost terminal it stays, since that is when you want it.
+- A command that does not fit in a report (8192 bytes, 64 arguments) is not offered.
+- The agent has to report. Claude Code does so through BeagleTerm's plugin for it.
+- Nothing is sent when agnt's output is not a terminal, or in the first-run setup.
+
+**Windows:** agnt sends no resume messages there, and the agent gets no token. ConPTY stands between the agent and agnt and may swallow sequences it does not know. Status messages are not filtered by agnt, but arrive only if ConPTY lets them through; neither has been tested on Windows.
+
 ## Verified against a live BeagleTerm
 
 The unit tests (`internal/beagleterm`, `cmd/agnt/beagleterm_test.go`) pin the exact `beaglectl` argv. On 2026-12-04 each call was also run by hand with `beaglectl` 0.1.0 from inside a BeagleTerm terminal, and each exited 0:
