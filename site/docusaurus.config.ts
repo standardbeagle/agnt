@@ -148,6 +148,7 @@ const config: Config = {
           position: 'left',
           label: 'Guides & Use Cases',
         },
+        {to: '/live-demos', label: 'Live demos', position: 'left'},
         {
           href: 'https://github.com/standardbeagle/agnt',
           label: 'GitHub',

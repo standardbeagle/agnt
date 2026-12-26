@@ -4,12 +4,20 @@ title: Design library
 description: Inspect colors, typography, spacing and component states in your running app. Review likely drift and export reusable guidance to DESIGN.md.
 ---
 
+import LiveDemo from '@site/src/components/LiveDemo';
+
 # Design library
 
 A button might use the right brand color at rest and become hard to read
 on hover. The design library shows the styles Chrome observed, where the app
 uses them and how they change under interaction. It can also write a
 `DESIGN.md` for your AI assistant.
+
+<LiveDemo demo="design-library" title="See it on a sample site">
+
+agnt reads a small music school site in your browser and finds the 14 spacing slips in it.
+
+</LiveDemo>
 
 ## Build the library
 
