@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -65,7 +66,12 @@ func runEventCommand(ctx context.Context, argv []string, line digestLine, timeou
 		"AGNT_EVENT_MESSAGE="+line.Message,
 		"AGNT_EVENT_SESSION="+line.SessionCode,
 	)
-	if err := c.Run(); err != nil {
+	err := c.Run()
+	// It has succeeded; something it started holds its output open.
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil
+	}
+	if err != nil {
 		if ctx.Err() != nil {
 			return fmt.Errorf("%s: timed out after %s", expanded[0], timeout)
 		}

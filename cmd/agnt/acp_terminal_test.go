@@ -146,3 +146,13 @@ func TestAcpSessionEndWaitsForReleasedTerminals(t *testing.T) {
 		}
 	}
 }
+
+// An agent works on while its commands stop. It must not start another then:
+// nobody would stop that one.
+func TestAcpNoNewTerminalOnceTheSessionEnds(t *testing.T) {
+	c := newACPClient(true)
+	c.releaseAllTerminals()
+	if _, err := c.CreateTerminal(context.Background(), acp.CreateTerminalRequest{Command: "sh"}); err == nil {
+		t.Fatal("a command was started after the session's end")
+	}
+}

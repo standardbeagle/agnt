@@ -46,6 +46,7 @@ type acpClient struct {
 	terminals map[string]*acpTerminal
 	termSeq   int
 	released  map[*acpTerminal]struct{} // released, their commands still stopping
+	closing   bool                      // the session is ending: start no more
 	stopGrace time.Duration             // between SIGTERM and SIGKILL
 }
 
