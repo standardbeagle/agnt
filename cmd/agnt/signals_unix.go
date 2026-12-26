@@ -14,11 +14,13 @@ import (
 	"golang.org/x/term"
 
 	"github.com/standardbeagle/agnt/internal/debug"
+	"github.com/standardbeagle/agnt/internal/platform"
 )
 
 // reapSessionPGID terminates the setup child's process group before the coding
 // phase spawns, so backgrounded jobs (npm run dev &, etc.) can't hold ports the
-// coding child needs. SIGTERM, a brief grace window, then SIGKILL to survivors.
+// coding child needs. SIGTERM, up to the configured grace, then SIGKILL to
+// survivors; it returns as soon as the group is empty.
 // A non-positive pgid is a no-op (the child had no usable group). The setup
 // child has its own session/pgid via creack/pty's Setsid, so the negative-PID
 // signal never reaches agnt itself.
@@ -26,9 +28,35 @@ func reapSessionPGID(pgid int) {
 	if pgid <= 1 {
 		return
 	}
-	_ = syscall.Kill(-pgid, syscall.SIGTERM)
-	time.Sleep(300 * time.Millisecond)
-	_ = syscall.Kill(-pgid, syscall.SIGKILL)
+	if err := platform.KillSessionPGID(pgid, 0, configuredStopGrace(), false); err != nil {
+		debug.Warn("run", "stopping the session group %d: %v", pgid, err)
+	}
+}
+
+// stopUnownedChild stops a PTY child that nothing will run: its whole group, or
+// the child alone when it has no known group. It returns once the child is
+// reaped.
+func stopUnownedChild(c *exec.Cmd, pgid int) {
+	if c.Process == nil {
+		return
+	}
+	// Reaped meanwhile: an unreaped child still counts as a member of its group.
+	reaped := make(chan struct{})
+	go func() {
+		defer close(reaped)
+		_ = c.Wait()
+	}()
+	if pgid > 1 {
+		reapSessionPGID(pgid)
+	} else {
+		_ = c.Process.Signal(syscall.SIGTERM)
+		select {
+		case <-reaped:
+		case <-time.After(configuredStopGrace()):
+			_ = c.Process.Kill()
+		}
+	}
+	<-reaped
 }
 
 // childExitGrace is how long each step of awaitChildExit's escalation waits
@@ -55,12 +83,12 @@ const outputDrainGrace = 500 * time.Millisecond
 // has already forwarded one SIGINT to the child's process group; an agent
 // that ignores or merely debounces that signal would otherwise leave agnt
 // unkillable short of SIGKILL, since further signals to agnt are absorbed by
-// the already-cancelled context. So escalate, one grace period per step:
-// SIGTERM to the group, SIGKILL to the group, and finally close the PTY
+// the already-cancelled context. So escalate, waiting grace per step, and
+// termGrace after the SIGTERM: SIGTERM to the group, SIGKILL to the group, and finally close the PTY
 // master so the output copy ends even when something outside the group still
 // holds the slave open. Mirrors the Windows path, which kills and waits 2s.
 // Kept here (not run.go) for that file's line budget.
-func awaitChildExit(ctx context.Context, done, childExited <-chan struct{}, c *exec.Cmd, ptmx *os.File, grace time.Duration) {
+func awaitChildExit(ctx context.Context, done, childExited <-chan struct{}, c *exec.Cmd, ptmx *os.File, grace, termGrace time.Duration) {
 	select {
 	case <-done:
 		return
@@ -76,7 +104,7 @@ func awaitChildExit(ctx context.Context, done, childExited <-chan struct{}, c *e
 		return
 	case <-ctx.Done():
 	}
-	exited := func() bool {
+	exited := func(grace time.Duration) bool {
 		select {
 		case <-done:
 			return true
@@ -84,14 +112,16 @@ func awaitChildExit(ctx context.Context, done, childExited <-chan struct{}, c *e
 			return false
 		}
 	}
-	if exited() {
+	if exited(grace) {
 		return
 	}
-	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGKILL} {
-		signalChildGroup(c, sig)
-		if exited() {
-			return
-		}
+	signalChildGroup(c, syscall.SIGTERM)
+	if exited(termGrace) {
+		return
+	}
+	signalChildGroup(c, syscall.SIGKILL)
+	if exited(grace) {
+		return
 	}
 	_ = ptmx.Close()
 	<-done
@@ -108,7 +138,7 @@ func awaitSessionEnd(ctx context.Context, rt *pipelineRuntime, c *exec.Cmd, ptmx
 		waitErr = c.Wait()
 		close(childExited)
 	}()
-	awaitChildExit(ctx, rt.Done(), childExited, c, ptmx, childExitGrace)
+	awaitChildExit(ctx, rt.Done(), childExited, c, ptmx, childExitGrace, configuredStopGrace())
 	rt.Stop()
 	<-childExited
 	return waitErr

@@ -7,6 +7,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/standardbeagle/agnt/internal/daemonclient"
 	"github.com/standardbeagle/agnt/internal/debug"
+	"github.com/standardbeagle/agnt/internal/progresume"
 	"github.com/standardbeagle/agnt/internal/proxy/scripts"
 	"golang.org/x/term"
 )
@@ -101,6 +102,8 @@ func initDebug() {
 }
 
 func main() {
+	// Before anything can start a program: none of agnt's children may have it.
+	progresume.TakeToken()
 	if err := rootCmd.Execute(); err != nil {
 		os.Exit(1)
 	}

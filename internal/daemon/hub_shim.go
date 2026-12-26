@@ -282,9 +282,7 @@ func (d *Daemon) shimRunOneShot(ctx context.Context, req *protocol.ShimExecReque
 		// daemonclient.Client gave up while the command still runs — stop and
 		// deregister so the managed copy can't outlive the request (see
 		// the doc comment for the double-run hazard).
-		stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
-		stopErr := d.stopManaged(stopCtx, proc)
-		stopCancel()
+		stopErr := d.stopManaged(context.Background(), proc)
 		if stopErr != nil && !proc.IsDone() {
 			// It stays registered, so it can still be seen and stopped.
 			d.removeOnceDone(proc)

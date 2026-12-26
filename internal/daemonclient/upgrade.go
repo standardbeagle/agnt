@@ -120,7 +120,7 @@ func (u *DaemonUpgrader) Upgrade(ctx context.Context) error {
 			// its own time, as after step 3.
 			ctx = context.WithoutCancel(ctx)
 			u.log("No daemon answers; waiting for one that may still be stopping...")
-			WaitForStoppingDaemon(ctx, u.config.SocketPath, DaemonStopBound)
+			WaitForStoppingDaemon(ctx, u.config.SocketPath, DaemonStopBound())
 			u.log("Starting new daemon...")
 			return u.startNewDaemon(ctx)
 		}
@@ -171,9 +171,9 @@ func (u *DaemonUpgrader) Upgrade(ctx context.Context) error {
 		client.Close()
 		return err
 	}
-	// The daemon's own stop is bounded at 20s (its shutdown context); a short
+	// The daemon's own stop has DaemonShutdownBudget; a short
 	// GracefulTimeout must not give up on a daemon that is stopping properly.
-	bound := max(u.config.GracefulTimeout, DaemonStopBound)
+	bound := max(u.config.GracefulTimeout, DaemonStopBound())
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bound+u.config.Timeout)
 	defer cancel()
 

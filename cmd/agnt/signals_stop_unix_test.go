@@ -88,7 +88,7 @@ func TestAwaitChildExitEscalatesPastIgnoredSignals(t *testing.T) {
 
 	returned := make(chan struct{})
 	go func() {
-		awaitChildExit(ctx, done, nil, c, ptmx, 100*time.Millisecond)
+		awaitChildExit(ctx, done, nil, c, ptmx, 100*time.Millisecond, 100*time.Millisecond)
 		close(returned)
 	}()
 	select {
@@ -112,7 +112,7 @@ func TestAwaitChildExitEscalatesPastIgnoredSignals(t *testing.T) {
 func TestAwaitChildExitReturnsOnNormalExit(t *testing.T) {
 	done := make(chan struct{})
 	close(done)
-	awaitChildExit(context.Background(), done, nil, nil, nil, time.Hour)
+	awaitChildExit(context.Background(), done, nil, nil, nil, time.Hour, time.Hour)
 }
 
 // TestAwaitChildExitEndsWhenAJobOutlivesTheAgent: the agent exits while a
@@ -164,7 +164,7 @@ func TestAwaitChildExitEndsWhenAJobOutlivesTheAgent(t *testing.T) {
 
 	returned := make(chan struct{})
 	go func() {
-		awaitChildExit(context.Background(), done, childExited, c, ptmx, time.Hour)
+		awaitChildExit(context.Background(), done, childExited, c, ptmx, time.Hour, time.Hour)
 		close(returned)
 	}()
 

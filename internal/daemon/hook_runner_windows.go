@@ -19,9 +19,10 @@ import (
 // The tree is found from the process snapshot's parent links at kill time
 // rather than with a job object: a job with KILL_ON_JOB_CLOSE would also reap
 // children a hook backgrounds on purpose when the hook finishes normally,
-// which the Unix path does not do. WaitDelay bounds how long Wait hangs on a
+// which the Unix path does not do. Windows has no SIGTERM to ask with first,
+// so the grace is not used. WaitDelay bounds how long Wait hangs on a
 // descendant that still holds an inherited handle.
-func configureHookProcessGroup(c *exec.Cmd) {
+func configureHookProcessGroup(c *exec.Cmd, _ time.Duration) {
 	c.Cancel = func() error {
 		return killHookTree(c.Process.Pid)
 	}

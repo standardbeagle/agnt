@@ -845,13 +845,8 @@ func (d *Daemon) restartProcess(ctx context.Context, proc *goprocess.ManagedProc
 		// Mark this stop as daemon-initiated so the health.OutageClassifier
 		// treats the upcoming outage as a Rebuild rather than a Crash.
 		d.healthTracker.MarkDaemonInitiatedStop(processID)
-		stopCtx := ctx
-		if state == goprocess.StateRunning {
-			var cancel context.CancelFunc
-			stopCtx, cancel = context.WithTimeout(ctx, 5*time.Second)
-			defer cancel()
-		}
-		if err := d.stopManaged(stopCtx, proc); err != nil {
+		// A restart is never a kill: not even for a caller that has gone.
+		if err := d.stopManaged(context.WithoutCancel(ctx), proc); err != nil {
 			debug.Warn("daemon", "error stopping process %s: %v", processID, err)
 			d.recordStartupEntry(processID, "", "warning", "stop_failed",
 				fmt.Sprintf("restart: failed to stop process: %v", err), 0)

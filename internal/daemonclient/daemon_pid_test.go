@@ -65,7 +65,7 @@ func TestUpgraderWaitsForTheOldProcessAfterItsSocketCloses(t *testing.T) {
 	}
 
 	returned := make(chan error, 1)
-	go func() { returned <- WaitForDaemonExit(context.Background(), sock, DaemonPID(sock), DaemonStopBound) }()
+	go func() { returned <- WaitForDaemonExit(context.Background(), sock, DaemonPID(sock), DaemonStopBound()) }()
 
 	select {
 	case err := <-returned:

@@ -12,6 +12,7 @@ import (
 
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/outbox"
+	"github.com/standardbeagle/agnt/internal/progresume"
 	"github.com/standardbeagle/agnt/internal/scope"
 	"github.com/standardbeagle/agnt/internal/shims"
 )
@@ -242,7 +243,9 @@ func (d *Daemon) launchEnviron(projectPath, processID string, env []string) []st
 	own := append(append([]string(nil), env...), secrets...)
 	caught := append(d.outboxEnv(projectPath, processID, own), d.mocksEnv(projectPath, processID, own)...)
 	base := append(os.Environ(), caught...)
-	return shims.DropFromEnv(append(append(base, own...), launchMarkerEnv+"="+d.launchMarker(processID)))
+	// A program in the background has no terminal to report to, and a client
+	// may have sent its own whole environment.
+	return progresume.DropToken(shims.DropFromEnv(append(append(base, own...), launchMarkerEnv+"="+d.launchMarker(processID))))
 }
 
 // outboxRestartNote names the running scripts that still have the addresses

@@ -7,11 +7,32 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/config"
 )
 
-// DaemonStopBound is how long a stopping daemon may take to exit: its graceful
-// stop is bounded at 20s (runDaemonStart's shutdown context), plus slack.
-const DaemonStopBound = 30 * time.Second
+// DaemonShutdownBudget bounds a daemon's own stop. The first grace goes to the
+// managed programs, which all get SIGTERM together; every later step
+// (scheduler, tunnels, browsers, proxies, state flush, goroutine wait) shares
+// the rest, so the budget is well above the grace.
+func DaemonShutdownBudget(grace time.Duration) time.Duration {
+	if grace <= 0 {
+		grace = config.DefaultGracefulTimeout
+	}
+	return grace + 15*time.Second
+}
+
+// DaemonStopBound is how long a client waits for a stopping daemon to exit: its
+// DaemonShutdownBudget under the configured graceful-timeout, plus slack. A
+// client that waited less would start the next daemon while programs of the old
+// one are still saving, and that start kills the old daemon.
+func DaemonStopBound() time.Duration {
+	grace := config.DefaultGracefulTimeout
+	if cfg, err := config.LoadGlobalConfig(); err == nil {
+		grace = cfg.Settings.GracefulTimeout
+	}
+	return DaemonShutdownBudget(grace) + 10*time.Second
+}
 
 // DaemonPID returns the pid the daemon on socketPath recorded in its pid file
 // (<socket>.pid, written by go-cli-server's socket manager on every platform),

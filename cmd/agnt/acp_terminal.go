@@ -4,17 +4,21 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unicode/utf8"
 
 	acp "github.com/coder/acp-go-sdk"
 
 	"github.com/standardbeagle/agnt/internal/daemonclient"
+	"github.com/standardbeagle/agnt/internal/debug"
+	"github.com/standardbeagle/agnt/internal/platform"
 	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/standardbeagle/agnt/internal/shims"
 )
@@ -31,6 +35,9 @@ type acpTerminal struct {
 	cmd   *exec.Cmd
 	limit int
 	done  chan struct{} // closed when the process exits
+
+	stopOnce sync.Once
+	stopped  chan struct{} // set by the first stop; closed when the group is gone
 
 	mu        sync.Mutex
 	buf       []byte
@@ -70,13 +77,24 @@ func (t *acpTerminal) snapshot() (output string, truncated bool, exit *acp.Termi
 	return output, truncated, exit
 }
 
-// kill SIGKILLs the process group (the leader's pgid == its pid because the
-// command was started with Setpgid). No-op if not yet started.
-func (t *acpTerminal) kill() {
-	if t.cmd == nil || t.cmd.Process == nil {
-		return
-	}
-	_ = syscall.Kill(-t.cmd.Process.Pid, syscall.SIGKILL)
+// stop asks the terminal's process group to stop (the leader's pgid == its pid
+// because the command was started with Setpgid): SIGTERM, grace, SIGKILL. It
+// does not wait, since the agent is waiting for an answer; the channel it
+// returns closes once the group is gone. Only the first call signals.
+func (t *acpTerminal) stop(grace time.Duration) <-chan struct{} {
+	t.stopOnce.Do(func() {
+		t.stopped = make(chan struct{})
+		go func() {
+			defer close(t.stopped)
+			if t.cmd == nil || t.cmd.Process == nil {
+				return
+			}
+			if err := platform.KillSessionPGID(t.cmd.Process.Pid, 0, grace, false); err != nil {
+				debug.Warn("acp", "stopping a terminal's command: %v", err)
+			}
+		}()
+	})
+	return t.stopped
 }
 
 // terminalExitInfo derives an ACP exit code / signal from a finished process.
@@ -135,6 +153,13 @@ func (c *acpClient) CreateTerminal(_ context.Context, params acp.CreateTerminalR
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	t.cmd = cmd
 
+	// Under termMu, so that releaseAllTerminals sees the command or keeps it
+	// from starting: the agent works on while its other commands stop.
+	c.termMu.Lock()
+	defer c.termMu.Unlock()
+	if c.closing {
+		return acp.CreateTerminalResponse{}, errors.New("the session is ending")
+	}
 	if err := cmd.Start(); err != nil {
 		return acp.CreateTerminalResponse{}, fmt.Errorf("start terminal %q: %w", params.Command, err)
 	}
@@ -149,11 +174,9 @@ func (c *acpClient) CreateTerminal(_ context.Context, params acp.CreateTerminalR
 		close(t.done)
 	}()
 
-	c.termMu.Lock()
 	c.termSeq++
 	id := fmt.Sprintf("term-%d", c.termSeq)
 	c.terminals[id] = t
-	c.termMu.Unlock()
 
 	return acp.CreateTerminalResponse{TerminalId: id}, nil
 }
@@ -253,42 +276,57 @@ func (c *acpClient) WaitForTerminalExit(ctx context.Context, params acp.WaitForT
 	return acp.WaitForTerminalExitResponse{ExitCode: ec, Signal: sig}, nil
 }
 
-// KillTerminal force-kills the process group but keeps the terminal so its
-// output remains queryable.
+// KillTerminal stops the process group but keeps the terminal so its output
+// remains queryable. WaitForTerminalExit says when it has ended.
 func (c *acpClient) KillTerminal(_ context.Context, params acp.KillTerminalRequest) (acp.KillTerminalResponse, error) {
 	t, err := c.getTerminal(params.TerminalId)
 	if err != nil {
 		return acp.KillTerminalResponse{}, err
 	}
-	t.kill()
+	t.stop(c.stopGrace)
 	return acp.KillTerminalResponse{}, nil
 }
 
-// ReleaseTerminal kills the process (if still running) and frees the terminal.
+// ReleaseTerminal stops the process (if still running) and frees the terminal.
 func (c *acpClient) ReleaseTerminal(_ context.Context, params acp.ReleaseTerminalRequest) (acp.ReleaseTerminalResponse, error) {
 	c.termMu.Lock()
 	t, ok := c.terminals[params.TerminalId]
 	if ok {
 		delete(c.terminals, params.TerminalId)
+		c.released[t] = struct{}{}
 	}
 	c.termMu.Unlock()
 	if ok {
-		t.kill()
+		stopped := t.stop(c.stopGrace)
+		go func() {
+			<-stopped
+			c.termMu.Lock()
+			delete(c.released, t)
+			c.termMu.Unlock()
+		}()
 	}
 	return acp.ReleaseTerminalResponse{}, nil
 }
 
-// releaseAllTerminals kills and clears every live terminal. Called on session
-// teardown so no agent-spawned command is orphaned.
+// releaseAllTerminals stops and clears every live terminal, and returns once
+// their commands are gone, those of terminals released before included. Called
+// on session teardown so no agent-spawned command is orphaned.
 func (c *acpClient) releaseAllTerminals() {
 	c.termMu.Lock()
+	c.closing = true
 	terms := make([]*acpTerminal, 0, len(c.terminals))
 	for id, t := range c.terminals {
 		terms = append(terms, t)
 		delete(c.terminals, id)
 	}
+	for t := range c.released {
+		terms = append(terms, t)
+	}
 	c.termMu.Unlock()
 	for _, t := range terms {
-		t.kill()
+		t.stop(c.stopGrace)
+	}
+	for _, t := range terms {
+		<-t.stop(c.stopGrace)
 	}
 }

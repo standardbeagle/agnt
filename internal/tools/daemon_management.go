@@ -240,7 +240,7 @@ func (dt *DaemonTools) stopDaemon(ctx context.Context, socketPath string) error 
 		return err
 	}
 	dt.resetClientLocked()
-	return waitForDaemonExit(ctx, socketPath, pid, daemonclient.DaemonStopBound)
+	return waitForDaemonExit(ctx, socketPath, pid, daemonclient.DaemonStopBound())
 }
 
 func handleDaemonRestart(ctx context.Context, dt *DaemonTools) (*mcp.CallToolResult, DaemonOutput, error) {
@@ -256,7 +256,7 @@ func handleDaemonRestart(ctx context.Context, dt *DaemonTools) (*mcp.CallToolRes
 		}
 	} else {
 		dt.clientMu.Lock() // as in stopDaemon
-		daemonclient.WaitForStoppingDaemon(ctx, socketPath, daemonclient.DaemonStopBound)
+		daemonclient.WaitForStoppingDaemon(ctx, socketPath, daemonclient.DaemonStopBound())
 		dt.clientMu.Unlock()
 		if err := ctx.Err(); err != nil {
 			return fail[DaemonOutput](fmt.Sprintf("restart cancelled, no daemon started: %v", err))

@@ -613,7 +613,7 @@ func (d *Daemon) startScriptWithRetry(
 
 	// Stop the failed process. One that did not end keeps its registration: a
 	// second copy beside it would leave the first with nothing tracking it.
-	if err := d.stopManaged(ctx, proc); err != nil {
+	if err := d.stopManaged(context.WithoutCancel(ctx), proc); err != nil {
 		debug.Log("startup-resilience", "stop of EADDRINUSE process %s failed during recovery: %v", processID, err)
 		if !proc.IsDone() {
 			d.recordStartupEntry(processID, stripProcessPrefix(processID), "warning", "stop_failed",
@@ -717,7 +717,7 @@ func (d *Daemon) startScriptWithRetry(
 		// leaves it running and registered under this id, cut off from every
 		// owner. Stop it the way the first attempt's recovery does.
 		if proc.State() == process.StateRunning || proc.State() == process.StateStarting {
-			if err := d.stopManaged(ctx, proc); err != nil {
+			if err := d.stopManaged(context.WithoutCancel(ctx), proc); err != nil {
 				debug.Log("startup-resilience", "stop of failed EADDRINUSE retry %s failed: %v", processID, err)
 				d.recordStartupEntry(processID, stripProcessPrefix(processID), "warning", "stop_failed",
 					fmt.Sprintf("EADDRINUSE retry failed and the process could not be stopped: %v", err), retryErr.Port)
