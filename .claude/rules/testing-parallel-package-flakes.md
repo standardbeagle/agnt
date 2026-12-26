@@ -16,4 +16,4 @@ A `cmd/agnt`-only red under the full gate, on a task that never touched `cmd/agn
 
 ## No pre-commit hook
 
-There is no pre-commit hook (removed 2026-12-17 by the operator: tests run where they are needed). Run focused tests while working; CI runs on every push. The full gate is **batched before a deploy** (fleet install, release): one runner run over everything since the last deploy, as AGENTS.md § Build and test lists. Do not re-gate per commit or after every rebase.
+There is no pre-commit hook (removed 2026-12-17 by the operator: tests run where they are needed). Run focused tests while working; a push runs quick.yml, and the full suite runs once, at the merge. The full gate is **batched before a deploy** (fleet install, release): one runner run over everything since the last deploy, as AGENTS.md § Build and test lists. Do not re-gate per commit or after every rebase.
