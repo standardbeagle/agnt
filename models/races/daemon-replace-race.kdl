@@ -17,7 +17,7 @@
 // The socket is no evidence the other way round either. Any connected client (an MCP server's reconnect)
 // may start the next daemon as soon as the old one is gone, so the socket can answer again before the
 // restart looks at it. A restart that also waited for a silent socket gave up on a daemon that had stopped:
-// unprotected/daemon-replace-race-silent-socket.kdl. The restart gives up only when the old process outlives
+// variant `silent-socket`. The restart gives up only when the old process outlives
 // the bound (DaemonStopBound).
 //
 // Checked by statewalk and TLC only, never driven: the actors are three separate processes, and the step
@@ -114,3 +114,18 @@ machine "Restart" {
 invariant "old-stops-itself" "count(Old, Killed) == 0"
 invariant "no-orphaned-work" "count(Work, Orphaned) == 0"
 invariant "gave-up-on-a-live-daemon" "r is GaveUp => od is Hung"
+
+variant "unprotected" expect="no-orphaned-work old-stops-itself" description="the restart waits only for the socket to stop answering (the first `daemon restart` and upgrader; the MCP tool's restart did not wait even for that)" {
+    change "Restart.seesGone" {
+        description "nothing answers on the socket"
+    }
+    change "Restart.seesGone" "requires" from="od in (Exited, Killed)" to="od in (Stopping, Exited, Killed)"
+}
+
+variant "silent-socket" expect="gave-up-on-a-live-daemon" description="the restart waits for the old process to exit AND for the socket to be silent" {
+    change "Restart.seesGone" {
+        description "the old process has exited and nothing answers on the socket"
+    }
+    change "Restart.seesGone" "requires" from="od in (Exited, Killed)" to="od in (Exited, Killed) and n is None"
+    change "Restart.giveUp" "requires" from="od is Hung" to="od is Hung or n is Answering"
+}

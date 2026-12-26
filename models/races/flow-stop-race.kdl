@@ -69,3 +69,16 @@ machine "Recording" {
 }
 
 invariant "no-call-is-lost-in-silence" "stop is Returned => (recording is WithCall or recording is Counted)"
+
+variant "unprotected" expect="no-call-is-lost-in-silence" description="the stop does not wait for open requests or count them" {
+    change "Call.record" "requires" from="stop is Recording or stop is Waiting" to="stop is Recording"
+    remove "Stop.Waiting"
+    change "Stop.ask" "move" from="Recording" to="Returned"
+    remove "Stop.allEnded"
+    remove "Stop.graceOver"
+    change "Recording.Without" {
+        terminal #true
+    }
+    remove "Recording.Counted"
+    change "no-call-is-lost-in-silence" from="stop is Returned => (recording is WithCall or recording is Counted)" to="stop is Returned => recording is WithCall"
+}

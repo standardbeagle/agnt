@@ -78,3 +78,13 @@ machine "Work" {
 }
 
 invariant "served-work-survives" "count(Work, Killed) == 0"
+
+variant "unprotected" expect="served-work-survives" description="no admission gate. A client accepted between the idle decision and the listener closing is served, and its process is killed by the shutdown" {
+    change "Daemon.decide" "requires" from="c1 in (Away, Refused) and w is None" to="c1 is Away and w is None"
+    remove "Client.Refused"
+    change "Client.run" {
+        description "the RUN is handled: it starts the process"
+    }
+    change "Client.run" "requires" from="d is Serving" to="d in (Serving, Exiting)"
+    remove "Client.refused"
+}

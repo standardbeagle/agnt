@@ -43,8 +43,8 @@ tier "models" {
   tlc "models/tla/DaemonProtocol.tla" "--config" "models/tla/DaemonProtocol_shared-stop.cfg" "--workers" "2" "-deadlock" "--expect-violation"
 
   // The race models (models/races/, models/README.md "Race models"): the daemon's concurrency
-  // protections, one atomic step per action. Each is checked and model-checked here; the tier
-  // "models-races-unprotected" checks that each one's unprotected variant breaks, and "models-races"
+  // protections, one atomic step per action. Each is checked and model-checked here (which ignores the
+  // model's variants); the tier "models-races-unprotected" checks that each variant breaks, and "models-races"
   // drives them through the real code.
   statewalk "check" "models/races/proc-restart-race.kdl"
   statewalk "check" "models/races/autorestart-stop-race.kdl"
@@ -83,9 +83,10 @@ tier "models" {
   statewalk "run" "models/mocks.kdl" "models/out/gen/mocks/transitions.feature" "models/out/gen/mocks/pairs.feature" "models/out/gen/mocks/refusals.feature" "--refusals" "--driver" "env AGNT_BIN=$PWD/models/out/bin/agnt models/out/bin/statewalk-driver"
 }
 
-// Each race model's unprotected variant (models/races/unprotected/) must break its invariants under
-// statewalk check and under TLC: the protection it leaves out is what keeps the model safe. statewalk
-// nodes have no --expect-violation, so a script judges it and writes the JUnit.
+// Each race model's variants (`variant "NAME"` in its file, or a whole model under
+// models/races/unprotected/) must break their invariants under statewalk check and under TLC: the
+// protection one leaves out is what keeps the model safe. statewalk nodes have no --expect-violation,
+// so a script judges it and writes the JUnit.
 tier "models-races-unprotected" {
   run "models/races/expect-violations.sh" "{reports}"
   reports "junit"

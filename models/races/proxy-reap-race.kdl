@@ -11,7 +11,7 @@
 // returns). Session: taking the gate (session.register.begin -> .locked), the registration (it answers).
 //
 // Safety: a session never registers while a proxy of its project is condemned (`claimed-is-kept`).
-// unprotected/proxy-reap-race.kdl leaves the gate out of the reap, as it was.
+// variant `unprotected` leaves the gate out of the reap, as it was.
 //
 // Driven by internal/daemon/statewalk_race_driver_test.go (`go test -tags statewalk`), in process.
 model "proxy-reap-race"
@@ -83,3 +83,44 @@ machine "Join" {
 }
 
 invariant "claimed-is-kept" "r is Condemned => not (j is Registered)"
+
+variant "unprotected" expect="claimed-is-kept" description="the reap as it was, without the project's gate. SESSION REGISTER held the gate, but nothing on the other side waited for it" {
+    remove "Gate"
+    change "Reap.Due" {
+        observe "the grace is over"
+    }
+    remove "Reap.Locked"
+    remove "Reap.lock"
+    change "Reap.seesSession" {
+        description #null
+    }
+    remove "Reap.seesSession" "move" from="Locked"
+    remove "Reap.seesSession" "effect" instance="gate" from="Held"
+    add "Reap.seesSession" {
+        move from="Due" to="Done"
+    }
+    change "Reap.seesNone" {
+        description #null
+    }
+    remove "Reap.seesNone" "move" from="Locked"
+    add "Reap.seesNone" {
+        move from="Due" to="Condemned"
+    }
+    change "Reap.stop" {
+        description #null
+    }
+    remove "Reap.stop" "effect" instance="gate" from="Held"
+    change "Join.Asked" {
+        observe "SESSION REGISTER asked"
+    }
+    remove "Join.Locked"
+    remove "Join.lock"
+    change "Join.register" {
+        description #null
+    }
+    remove "Join.register" "move" from="Locked"
+    remove "Join.register" "effect" instance="gate" from="Held"
+    add "Join.register" {
+        move from="Asked" to="Registered"
+    }
+}
