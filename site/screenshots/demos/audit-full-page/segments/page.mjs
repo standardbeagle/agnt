@@ -52,7 +52,7 @@ async function film(d) {
   const root = d.page;
 
   const vo1 = d.say('n1', {wait: false});
-  const push = d.push('.hero', {scale: 1.12, ms: 5200});
+  const push = d.push('.hero', {scale: 1.12, ms: 9000});
   await vo1;
   await push;
   d.unfocus({ms: 900, wait: false});
@@ -60,16 +60,18 @@ async function film(d) {
   // agnt, and the button.
   const vo2 = d.say('n2', {wait: false});
   await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'top', holdMs: 3600, sfx: false});
-  await d.sleep(2600);
+  await vo2;
+  const vo2b = d.say('n2b', {wait: false});
+  await d.sleep(1200);
   await root.evaluate(() => window.__devtool_indicator.togglePanel(true));
-  await d.sleep(1300);
+  await d.sleep(2000);
   await d.click(root.getByRole('button', {name: 'Tools'}).first(), {frame: 'chrome'});
   await d.sleep(350);
   await d.click(root.locator('#__devtool-audit-btn'), {frame: 'chrome'});
   await d.sleep(300);
   await liftPointer(d);
   d.beat('menu');
-  await vo2;
+  await vo2b;
   const vo3 = d.say('n3', {wait: false});
   // The pointer visits single audits while the voice names them.
   await d.sleep(1300);
@@ -89,8 +91,8 @@ async function film(d) {
   await vo3;
   d.beat('grade');
   const vo4 = d.say('n4', {wait: false});
-  await d.badge(`Grade ${panel.r.grade} · ${panel.r.overall}/100`, 'eight audits, one press', {mode: 'stamp', at: 'top', tone: 'warn', holdMs: 2600});
-  await d.sleep(1900);
+  await d.badge(`Grade ${panel.r.grade} · ${panel.r.overall}/100`, 'eight audits, one press', {mode: 'stamp', at: 'top', tone: 'warn', holdMs: 3200});
+  await d.sleep(3400);
   await d.click(root.locator('.__devtool-send'), {frame: 'chrome'});
   let msg;
   for (let i = 0; i < 60 && !msg; i++) {
@@ -126,28 +128,35 @@ async function film(d) {
   await show({t: 'note', s: ''}, {t: 'call', s: 'Edit index.html, styles.css'});
   await d.focus('.words', {scale: 1.5, ms: 700});
   await d.label('.lede', 'too pale to read', {tone: 'bad', side: 'right'});
+  await d.sleep(3000);
   await d.label('input[name=day]', 'no label', {tone: 'bad'});
   applyEdits(WORK, FIXES.accessibility);
+  await d.sleep(4200); // the problem first, then the fix
   await show({t: 'ok', s: '+ labels, contrast, alt text'});
   await vo6;
   await d.clearLabels();
   const vo7 = d.say('n7', {wait: false});
   applyEdits(WORK, FIXES.security);
-  await show({t: 'err', s: "- const API_KEY = '…'"}, {t: 'ok', s: '+ key stays on the server'});
   await d.focus('.side', {scale: 1.5, ms: 700});
   await d.label('#slot-weather', 'API key sent from the browser', {tone: 'bad'});
-  await d.sleep(2300);
+  await d.sleep(4600);
+  await show({t: 'err', s: "- const API_KEY = '…'"}, {t: 'ok', s: '+ key stays on the server'});
+  await vo7;
   await d.clearLabels();
+  const vo7b = d.say('n7b', {wait: false});
   await d.focus('.words', {scale: 1.5, ms: 700});
   await d.label('.words h2', 'not marked as the main heading', {tone: 'bad'});
   applyEdits(WORK, FIXES.seo);
+  await d.sleep(4400);
   await show({t: 'ok', s: '+ title, description, headings'});
-  await vo7;
+  await vo7b;
   await d.clearLabels();
   const vo8 = d.say('n8', {wait: false});
   await d.unfocus({ms: 600, wait: false});
   applyEdits(WORK, FIXES.api);
   applyEdits(WORK, FIXES.performance);
+  await show({t: 'err', s: '10 requests, one after another'});
+  await d.sleep(3400);
   await show({t: 'ok', s: '+ 3 requests, started together'});
   await d.sleep(300);
   await reload(d, ready);
@@ -158,14 +167,16 @@ async function film(d) {
   // The same audit.
   const vo9 = d.say('n9', {wait: false});
   await show({t: 'note', s: ''}, {t: 'call', s: 'audit the whole page'});
+  await d.sleep(2600);
   const a1 = await audit(d);
   console.log('  after:', JSON.stringify(a1));
   if (a1.grade !== 'A') throw new Error('the voice says A; measured ' + a1.summary);
   for (const k of order) if (a1.scores[k] < a0.scores[k]) throw new Error(`${k} got worse: ${a0.scores[k]} → ${a1.scores[k]}`);
   for (const k of order.filter((x) => a1.scores[x] > a0.scores[x])) await show({t: 'ok', s: `${String(a0.scores[k]).padStart(3)} → ${a1.scores[k]}  ${NAMES[k]}`});
+  await d.sleep(1000); // the A lands with the voice
   d.beat('after');
   await d.score('Full page  {n}/100', a1.overall, {tone: 'good'});
-  await d.badge(`${a0.grade} → ${a1.grade}`, `${a0.overall} → ${a1.overall}, same page, same audit`, {mode: 'stamp', at: 'top', tone: 'good', holdMs: 3000});
+  await d.badge(`${a0.grade} → ${a1.grade}`, `${a0.overall} → ${a1.overall}, same page, same audit`, {mode: 'stamp', at: 'top', tone: 'good', holdMs: 2200});
   await vo9;
 
   await d.unhud();

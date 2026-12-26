@@ -74,60 +74,72 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your coding assistant built this clinic's booking form. It looks clear, doesn't it? <#0.2#> But for a patient using a screen reader, these boxes have no names."
+        "text": "Your AI coding assistant built this booking form, for a clinic. And it looks clear enough, doesn't it? You put in your name, your date of birth, and why you're coming in."
+      },
+      {
+        "id": "n1b",
+        "text": "But say you can't see the screen, and you've got a screen reader telling you what's on it. When you get to these boxes, it's got nothing to call them."
       },
       {
         "id": "n2",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. So Claude runs its accessibility audit on the running page."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n2b",
+        "text": "So Claude runs agnt's accessibility audit, on the page while it's running. It tests it against WCAG, which is the standard for pages that everyone can use."
       },
       {
         "id": "n3",
-        "text": "It tests the page against WCAG rules. And the grade is <#0.2#> F. Ten problems, each tied to its element.",
-        "beat": "grade"
+        "beat": "grade",
+        "text": "And it comes back <#0.2#> with an F. It's found ten problems, and it tells Claude exactly which part of the page each one's on."
       },
       {
         "id": "n4",
-        "text": "Three fields with no label. Two arrow buttons with no name. A photo with no description."
+        "text": "There are those three boxes, with no labels. There are two arrow buttons, and neither of them's got a name. And there's a photo of the doctor, with no description."
       },
       {
         "id": "n5",
-        "text": "And four pieces of text too pale to read. One of them is the button that books the visit. The one button that matters."
+        "text": "And the text's too pale to read easily, in four different places. One of them's the button that books the visit, which is kind of the whole point of the page."
       },
       {
         "id": "n6",
-        "text": "Claude fixes the source: real labels, named buttons, a description, and darker colours.",
-        "beat": "fix"
+        "beat": "fix",
+        "text": "So Claude goes into the code, and fixes them. The boxes get real labels, the buttons get names, the photo gets a description, and the pale text gets darker."
       },
       {
         "id": "n7",
-        "text": "Then the part almost everyone forgets: the keyboard. Press Tab, and the ring that shows where you are is too faint.",
         "beat": "tab",
         "minimax": {
           "emotion": "calm"
-        }
+        },
+        "text": "Now, here's the part that almost everybody forgets. Some people don't use a mouse at all. They get around with the Tab key, and there's a ring that shows them where they are. But this one's so faint, you could easily lose it."
       },
       {
         "id": "n8",
-        "text": "Claude makes the ring dark, so it's easy to follow."
+        "text": "agnt's got a deeper check that measures the ring, and sure enough, it's too faint. So Claude makes it dark, and now you can follow it."
       },
       {
         "id": "n9",
-        "text": "Same page, same audits. Every problem they found is gone, and the F <#0.15#> is an A.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "Then it runs both of those audits again, and every problem they found is gone. That F <#0.15#> is an A."
+      },
+      {
+        "id": "n9b",
+        "text": "An audit can't catch everything, so it's still worth testing with real people. But this is a much better place to start."
       },
       {
         "id": "n10a",
-        "text": "agnt. <#0.15#> Build it for"
+        "text": "agnt. <#0.4#> Build it for"
       },
       {
         "id": "n10",
         "at": "card-outro+0.05",
-        "text": "everyone.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "everyone."
       }
     ]
   }

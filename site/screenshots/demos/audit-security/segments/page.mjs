@@ -123,13 +123,14 @@ async function film(d) {
 
   // The customer's side: a real POST, stored with no checks.
   const vo1 = d.say('n1', {wait: false});
-  d.push('.order-card', {scale: 1.06, ms: 3800});
-  await d.sleep(2600);
+  d.push('.order-card', {scale: 1.06, ms: 5200});
+  await d.sleep(5400);
   await d.focus('#note-text', {scale: 1.5, ms: 1000});
   await vo1;
   const vo1b = d.say('n1b', {wait: false});
-  await d.type('#note-text', PAYLOAD, {delay: 34});
-  await d.sleep(250);
+  await d.sleep(900);
+  await d.type('#note-text', PAYLOAD, {delay: 70});
+  await d.sleep(700);
   await d.click('#send', {ms: 350});
   await d.cf().waitForFunction(() => document.getElementById('status').className === 'ok', undefined, {timeout: 5000});
   if (readNotes().at(-1).text !== PAYLOAD) throw new Error('the server did not store the note as typed: ' + JSON.stringify(readNotes().at(-1)));
@@ -143,7 +144,7 @@ async function film(d) {
   d.beat('typed');
   const vo2 = d.say('n2', {wait: false});
   await d.label('#note-body button', 'a working button, from the note', {tone: 'bad'});
-  await d.sleep(2300);
+  await d.sleep(6000);
   await d.label('#note-body', 'should be: plain text', {tone: 'warn', only: true});
   await vo2;
 
@@ -152,14 +153,15 @@ async function film(d) {
   const vo3 = d.say('n3', {wait: false});
   await d.lane(LANE, {fit: 'scale'});
   await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
-  await d.sleep(3300);
+  await vo3;
+  const vo3b = d.say('n3b', {wait: false});
   await show({t: 'user', s: 'is this page safe to launch?'}, {t: 'call', s: 'audit the security'});
   const a0 = await audit(d);
   console.log('  before:', JSON.stringify(a0));
   const has = (a, t) => a.issues.some((x) => x.type === t);
   if (a0.grade !== 'F' || a0.stats.critical !== 2) throw new Error(`the voice says F with two critical; measured ${a0.grade}, ${a0.stats.critical}`);
   for (const t of ['exposed-secret', 'eval-usage', 'insecure-storage', 'postmessage-no-origin', 'xss-vector', 'clickjacking']) if (!has(a0, t)) throw new Error('missing finding: ' + t);
-  await vo3;
+  await vo3b;
 
   d.beat('grade');
   const vo4 = d.say('n4', {wait: false});
@@ -171,14 +173,14 @@ async function film(d) {
   const vo5 = d.say('n5', {wait: false});
   await show({t: 'note', s: ''}, {t: 'call', s: 'Read app.js'}, {t: 'err', s: "api_key: 'copperline-demo-…'"});
   await d.label('#pay', NAME['exposed-secret'], {tone: 'bad'});
-  await d.sleep(3300);
+  await d.sleep(4500);
   await show({t: 'err', s: 'discount: eval(formula)'});
   await d.label('td:last-child', NAME['eval-usage'], {tone: 'bad', only: true});
   await vo5;
   const vo6 = d.say('n6', {wait: false});
   await show({t: 'err', s: "localStorage 'session_token'"});
   await d.label('.who', NAME['insecure-storage'], {tone: 'bad', only: true});
-  await d.sleep(2500);
+  await d.sleep(3400);
   await show({t: 'err', s: "on 'message': any origin"});
   await d.label('#pay p', NAME['postmessage-no-origin'], {tone: 'bad', only: true});
   await vo6;
@@ -193,22 +195,29 @@ async function film(d) {
   d.beat('fix');
   const vo7 = d.say('n7', {wait: false});
   applyEdits(WORK, FIX);
-  await show({t: 'note', s: ''}, {t: 'call', s: 'Edit app.js'}, {t: 'ok', s: '+ payments go to /api/charge'});
-  await d.sleep(1500);
+  await show({t: 'note', s: ''}, {t: 'call', s: 'Edit app.js'});
+  await d.sleep(2300);
+  await show({t: 'ok', s: '+ payments go to /api/charge'});
+  await d.sleep(1900);
   await show({t: 'ok', s: '+ price × percent, no eval'});
   await d.sleep(1500);
-  await show({t: 'ok', s: '+ check event.origin'}, {t: 'ok', s: '+ token cookie, not storage'});
-  await d.sleep(1300);
+  await show({t: 'ok', s: '+ check event.origin'});
+  await d.sleep(2000);
+  await show({t: 'ok', s: '+ token cookie, not storage'});
+  await d.sleep(2200);
   await show({t: 'ok', s: '+ notes as textContent'});
   await vo7;
 
   // Validation: the layers agnt's audit doesn't check, added by Claude.
   const vo7b = d.say('n7b', {wait: false});
   applyEdits(WORK, VALIDATE);
+  await d.focus('#note', {scale: 1.4, ms: 900});
+  await d.sleep(5000);
   await show({t: 'call', s: 'Edit order.js'}, {t: 'ok', s: '+ refuse < and > before sending'});
-  await d.sleep(1600);
+  await d.sleep(1200);
   await show({t: 'call', s: 'Edit server/notes.mjs'}, {t: 'ok', s: '+ reject < and > with a 400'});
   await vo7b;
+  await d.unfocus({ms: 0});
 
   // Layer 1, the form: the same payload, and no request leaves the page.
   await d.clearLabels();
@@ -225,7 +234,7 @@ async function film(d) {
   if (posts.length !== sent) throw new Error('the form sent the note anyway');
   if (!/</.test(said)) throw new Error('the form says nothing about markup: ' + said);
   await d.label('#note-text', 'form check: refused, nothing sent', {tone: 'good'});
-  await d.sleep(1500);
+  await d.sleep(3400);
 
   // Layer 2, the API: a request that skips the form.
   const before = readNotes().length;
@@ -254,9 +263,12 @@ async function film(d) {
   if (await buttons() !== 0 || !shown.includes(PAYLOAD)) throw new Error('the stored note is not shown as text: ' + shown);
   d.beat('after');
   const vo8 = d.say('n8', {wait: false});
-  await show({t: 'note', s: ''}, {t: 'call', s: 'reload, audit again'}, {t: 'ok', s: `${a0.score} → ${a1.score}/100`});
   await d.focus('#note', {scale: 1.35, ms: 700});
   await d.label('#note-body', 'stored before the fix: shown as text', {tone: 'good'});
+  await d.sleep(3000);
+  await show({t: 'note', s: ''}, {t: 'call', s: 'reload, audit again'});
+  await d.sleep(4600); // the A lands with the voice
+  await show({t: 'ok', s: `${a0.score} → ${a1.score}/100`});
   await d.score('Security  {n}/100', a1.score, {tone: 'good'});
   await d.badge(`${a0.grade} → ${a1.grade}`, `${a0.score} → ${a1.score}, same page, same audit`, {mode: 'stamp', at: 'bottom', tone: 'good', holdMs: 3000});
   await vo8;

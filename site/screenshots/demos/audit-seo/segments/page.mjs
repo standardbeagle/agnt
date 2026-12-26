@@ -64,7 +64,7 @@ async function film(d) {
   const show = async (...ls) => { log.push(...ls); await d.hud(log, {title: 'Claude · via agnt', pos: 'lane', maxLines: 17}); };
 
   const vo1 = d.say('n1', {wait: false});
-  await d.push('.hero', {scale: 1.1, ms: 4300, wait: true});
+  await d.push('.hero', {scale: 1.1, ms: 7600, wait: true});
   d.unfocus({ms: 500, wait: false});
   await d.sleep(500);
   await open(d, '/preview', '#search');
@@ -72,7 +72,7 @@ async function film(d) {
   d.beat('home');
   const vo2 = d.say('n2', {wait: false});
   await d.label('#search', 'title: Home · no description', {tone: 'bad'});
-  await d.sleep(3300);
+  await d.sleep(6000);
   await d.label('#share', 'no picture, no title', {tone: 'bad'});
   await vo2;
 
@@ -81,7 +81,8 @@ async function film(d) {
   await open(d, '/', '.cards');
   await d.lane(LANE, {fit: 'scale'});
   await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
-  await d.sleep(3000);
+  await vo3;
+  const vo3b = d.say('n3b', {wait: false});
   await show({t: 'user', s: 'can people find this page?'}, {t: 'call', s: 'audit the page for search'});
   const a0 = await audit(d);
   console.log('  before:', JSON.stringify(a0));
@@ -90,13 +91,14 @@ async function film(d) {
   for (const [t, c] of [['missing-description', 1], ['missing-og-tags', 1], ['missing-h1', 1], ['missing-alt', 3], ['generic-link-text', 3], ['uncrawlable-links', 1]]) {
     if (n(a0, t) !== c) throw new Error(`the voice needs ${c} × ${t}; the audit has ${n(a0, t)}`);
   }
-  await vo3;
+  await vo3b;
 
   d.beat('grade');
   const vo4 = d.say('n4', {wait: false});
   await show({t: 'err', s: `grade ${a0.grade} · ${a0.score}/100`});
   for (const x of a0.issues) { await show({t: 'warn', s: x.type + (x.count > 1 ? ` ×${x.count}` : '')}); await d.sleep(220); }
   await d.score('SEO / Meta  {n}/100', a0.score, {tone: 'bad'});
+  await d.sleep(3000);
   await d.label('.big', 'not marked as a heading', {tone: 'bad'});
   await vo4;
 
@@ -104,9 +106,9 @@ async function film(d) {
   await d.label('.hero img', 'no description', {tone: 'bad', only: true});
   await d.label('article:nth-child(1) img', 'no description', {tone: 'bad'});
   await d.label('article:nth-child(2) img', 'no description', {tone: 'bad'});
-  await d.sleep(1900);
+  await d.sleep(2300);
   for (const i of [1, 2, 3]) await d.label(`article:nth-child(${i}) a`, '“Read more”', {tone: 'warn', only: i === 1});
-  await d.sleep(2100);
+  await d.sleep(4300);
   await d.label('.cta', 'not a real link', {tone: 'bad', only: true});
   await vo5;
 
@@ -117,7 +119,7 @@ async function film(d) {
   if (!/Saturn/.test(words) || !/Friday 9 October/.test(words)) throw new Error('the report does not carry the page text: ' + words.slice(0, 200));
   await show({t: 'note', s: ''}, {t: 'out', s: '“…' + words.slice(words.indexOf('Open night'), words.indexOf('Open night') + 40).trim() + '…”'});
   await d.label('.hero p', 'the page’s own words', {tone: 'good'});
-  await d.sleep(2300);
+  await d.sleep(5400);
   applyEdits(WORK, TAGS);
   await show({t: 'call', s: 'Edit index.html'}, {t: 'ok', s: '+ <title>See Saturn at open night…'}, {t: 'ok', s: '+ description, link preview tags'});
   await vo6;
@@ -125,6 +127,7 @@ async function film(d) {
   const vo7 = d.say('n7', {wait: false});
   applyEdits(WORK, BODY);
   await show({t: 'ok', s: '+ <h1>, alt text ×3'}, {t: 'ok', s: '+ links that say where they go'});
+  await d.sleep(2200);
   await open(d, '/', '.cards');
   await d.label('h1', 'main heading', {tone: 'good'});
   await d.label('article:nth-child(1) a', 'See inside the dome', {tone: 'good'});
@@ -136,9 +139,11 @@ async function film(d) {
   if (a1.grade !== 'A') throw new Error('the voice says A; measured ' + JSON.stringify(a1));
   d.beat('after');
   const vo8 = d.say('n8', {wait: false});
-  await show({t: 'note', s: ''}, {t: 'call', s: 'reload, audit again'}, {t: 'ok', s: `${a0.score} → ${a1.score}/100`});
+  await show({t: 'note', s: ''}, {t: 'call', s: 'reload, audit again'});
+  await d.sleep(2700); // the A lands with the voice
+  await show({t: 'ok', s: `${a0.score} → ${a1.score}/100`});
   await d.score('SEO / Meta  {n}/100', a1.score, {tone: 'good'});
-  await d.badge(`${a0.grade} → ${a1.grade}`, `${a0.score} → ${a1.score}, same page, same audit`, {mode: 'stamp', at: 'bottom', tone: 'good', holdMs: 2400});
+  await d.badge(`${a0.grade} → ${a1.grade}`, `${a0.score} → ${a1.score}, same page, same audit`, {mode: 'stamp', at: 'bottom', tone: 'good', holdMs: 1700});
   await vo8;
 
   await d.unhud();
@@ -149,13 +154,13 @@ async function film(d) {
   if (!/Saturn/.test(p.t) || !p.img) throw new Error('the preview did not change: ' + JSON.stringify(p));
   d.beat('preview');
   const vo9 = d.say('n9', {wait: false});
-  await d.sleep(700);
+  await d.sleep(2300);
   await d.label('#search', 'title and summary', {tone: 'good'});
-  await d.sleep(900);
+  await d.sleep(1700);
   await d.label('#share', 'title and picture', {tone: 'good'});
   await d.sleep(2600);
   await d.clearLabels();
-  d.push('#search', {scale: 1.15, ms: 4200});
+  d.push('#search', {scale: 1.15, ms: 6000});
   await vo9;
 
   await d.hideCursor();

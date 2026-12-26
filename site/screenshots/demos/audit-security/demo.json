@@ -74,78 +74,82 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your coding assistant built an order desk for a coffee roaster. Here, a cafe adds a note to its order."
+        "text": "Your AI coding assistant built this, for a coffee roaster. It's where the cafes send in their orders, and they can add a note for the delivery."
       },
       {
         "id": "n1b",
-        "text": "This customer <#0.2#> types a button into the note, and sends it."
+        "text": "But this customer's up to something. After the note, they type in the code for a button. <#0.3#> And they send it."
       },
       {
         "id": "n2",
-        "text": "And on the desk, it's a working Refund button. Ouch. The page draws whatever it's given.",
-        "beat": "typed"
+        "beat": "typed",
+        "text": "And over on the roaster's side, there it is. It's a real button, offering a refund of two hundred and seventy pounds. The page just drew whatever the customer typed."
       },
       {
         "id": "n3",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. Claude runs its security audit on the page."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n3b",
+        "text": "So Claude runs agnt's security audit on the page. It reads the page itself, the scripts behind it, and what's been saved in the browser."
       },
       {
         "id": "n4",
-        "text": "It reads the page, its scripts and its storage. Grade F, with two critical problems.",
-        "beat": "grade"
+        "beat": "grade",
+        "text": "And it's an F. Two of these are critical, so let's go through what it found."
       },
       {
         "id": "n5",
-        "text": "A payment key, in code that every visitor downloads. A discount formula, run as code."
+        "text": "There's a payment key sitting in the code, and everybody who opens the page downloads that. And a discount is typed in as a formula, which the page then runs as code."
       },
       {
         "id": "n6",
-        "text": "A sign-in token in browser storage. A card reader that trusts any website."
+        "text": "The sign-in token's saved where any script on the page can read it. And nothing checks who the card reader's messages come from, so another website could pretend to be it."
       },
       {
         "id": "n6b",
-        "text": "And the note is drawn as HTML. That one has a name: stored cross-site scripting."
+        "text": "And then there's our note. The page draws it as HTML, instead of showing it as text. That's a famous one. It's called stored cross-site scripting."
       },
       {
         "id": "n7",
-        "text": "Claude moves the key to the server, does the sum without eval, checks the sender, and shows notes as plain text.",
-        "beat": "fix"
+        "beat": "fix",
+        "text": "So Claude fixes them, one by one. The payment key moves to the server. The discount's just a sum now. The page checks who's sending it messages, the token goes where scripts can't read it, and notes are only ever shown as text."
       },
       {
         "id": "n7b",
-        "text": "agnt doesn't check validation, so Claude adds it: the form refuses markup, and the API rejects it."
+        "text": "Now, agnt looks at what the page does with a note. It doesn't check what people are allowed to type. So Claude adds that as well, <#0.2#> once in the form, and once on the server."
       },
       {
         "id": "n8b",
-        "text": "Same button again. The form stops it before sending. And a request that skips the form <#0.15#> gets a 400.",
-        "beat": "layers"
+        "beat": "layers",
+        "text": "So let's try that same button again. This time, the form won't send it. And if somebody goes around the form, and sends it straight to the server, <#0.15#> the server turns it down too."
       },
       {
         "id": "n8",
-        "text": "On the desk, the stored button is plain text. Same audit: F to A.",
         "beat": "after",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "And on the roaster's page, that first note's still there, but now it's only text. So Claude runs the same audit again, and the F is now <#0.15#> an A."
       },
       {
         "id": "n9",
-        "text": "One warning is left, about framing. And let's be honest: it's a page check, not a full security test.",
         "minimax": {
           "emotion": "calm"
-        }
+        },
+        "text": "There's one warning left, about other sites putting this page inside theirs, and that belongs in the server's settings. And to be fair, this is a check of the page. It's not a full security test."
       },
       {
         "id": "n10a",
-        "text": "agnt. <#0.15#> Find it before"
+        "text": "agnt. <#0.4#> Find it before"
       },
       {
         "id": "n10",
         "at": "card-outro+0.05",
-        "text": "they do.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "they do."
       }
     ]
   }

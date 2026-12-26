@@ -74,62 +74,66 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your coding assistant built this page for an observatory's open night. It looks great. To you. <#0.2#> Now look at what its tags give a search engine."
+        "text": "Your AI coding assistant built this page, for an open night at an observatory. And it looks great. <#0.2#> To you, anyway. But a search engine doesn't look at it like you do. It goes by the tags behind the page."
       },
       {
         "id": "n2",
-        "text": "The title is just Home. There's no description. And when someone shares the link, there's no picture. Would you click that?",
-        "beat": "home"
+        "beat": "home",
+        "text": "So here's roughly what they'd give you in a search. The title's just, <#0.1#> Home. There's no description. And if you share the link with a friend, you don't even get a picture. Would you click on that?"
       },
       {
         "id": "n3",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. Claude runs its search audit on the page."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n3b",
+        "text": "So Claude runs agnt's search audit on the page, to find out what's missing."
       },
       {
         "id": "n4",
-        "text": "The grade is F. The tags for search and link previews are missing, and nothing is marked as the main heading.",
-        "beat": "grade"
+        "beat": "grade",
+        "text": "And it's an F. The description's missing, and so are the tags for when somebody shares the link. And nothing on the page is marked as the main heading."
       },
       {
         "id": "n5",
-        "text": "Three pictures have no description. Three links only say, read more. And the ticket button isn't a real link, so a search engine can't follow it."
+        "text": "None of these three pictures has a description. There are three links, and all they say is, read more. <#0.2#> More of what? And the ticket button isn't a real link at all, so a search engine can't follow it."
       },
       {
         "id": "n6",
-        "text": "The audit also gives Claude the words on the page. So the new title and description say what's really on.",
-        "beat": "fix"
+        "beat": "fix",
+        "text": "And what's nice is, the audit gives Claude the words that are already on the page, so it doesn't have to make anything up. The new title and description say what's on, and when, and what it costs."
       },
       {
         "id": "n7",
-        "text": "Then a main heading, picture descriptions, and links that say where they go."
+        "text": "Then it marks the main heading, describes the pictures, and rewrites those links, so they tell you where they go."
       },
       {
         "id": "n8",
-        "text": "Same page, same audit: <#0.15#> F to A.",
         "beat": "after",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "So it's the same page, and the same audit, and that F is now <#0.15#> an A."
       },
       {
         "id": "n9",
-        "text": "Here's the preview again: a clear title, a summary, and a picture. That can't promise a top spot. Nothing can. But people can see what they're clicking.",
         "beat": "preview",
         "minimax": {
           "emotion": "calm"
-        }
+        },
+        "text": "And here's that preview again. Now you get a proper title, a short summary, and a picture. That won't put you at the top of the results. Nobody can promise you that. But now people can see what they're clicking on."
       },
       {
         "id": "n10a",
-        "text": "agnt. <#0.15#> Help people"
+        "text": "agnt. <#0.4#> Help people"
       },
       {
         "id": "n10",
         "at": "card-outro+0.05",
-        "text": "find it.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "find it."
       }
     ]
   }

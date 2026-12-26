@@ -52,8 +52,11 @@ async function film(d) {
 
   // What a screen reader gets for each box: no name.
   const vo1 = d.say('n1', {wait: false});
-  const push = d.push('.panel', {scale: 1.14, ms: 4200});
+  const push = d.push('.panel', {scale: 1.14, ms: 8000});
   await push;
+  await vo1;
+  const vo1b = d.say('n1b', {wait: false});
+  await d.sleep(4600);
   for (const s of ['#name', '#dob', '#reason']) {
     const n = await nameOf(d, s);
     if (n) throw new Error(`${s} has the name "${n}"`);
@@ -62,21 +65,22 @@ async function film(d) {
     await d.sleep(350);
   }
   d.beat('noname');
-  await vo1;
+  await vo1b;
 
   await d.clearLabels();
   d.unfocus({ms: 600, wait: false});
   const vo2 = d.say('n2', {wait: false});
   await d.lane(LANE, {fit: 'scale'});
   await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
-  await d.sleep(3200);
+  await vo2;
+  const vo2b = d.say('n2b', {wait: false});
   await show({t: 'user', s: 'can everyone book a visit?'}, {t: 'call', s: 'audit the accessibility'});
   const a0 = await audit(d);
   console.log('  before:', JSON.stringify(a0));
   if (a0.mode !== 'axe-core') throw new Error('audit fell back to ' + a0.mode);
   if (a0.grade !== 'F' || a0.total !== 10) throw new Error(`the voice says F and ten problems; measured ${a0.grade}, ${a0.total}`);
   want(a0, 'label', 2); want(a0, 'select-name', 1); want(a0, 'button-name', 2); want(a0, 'image-alt', 1); want(a0, 'color-contrast', 4);
-  await vo2;
+  await vo2b;
 
   d.beat('grade');
   const vo3 = d.say('n3', {wait: false});
@@ -91,14 +95,14 @@ async function film(d) {
   await d.label('#reason', 'no label', {tone: 'bad'});
   await d.sleep(1500);
   await d.label('.actions', '2 buttons, no names', {tone: 'bad', only: true});
-  await d.sleep(2100);
+  await d.sleep(2700);
   await d.label('#doctor', 'no description', {tone: 'bad', only: true});
   await vo4;
   const vo5 = d.say('n5', {wait: false});
   await d.label('section > .hint', '', {tone: 'warn', only: true});
   await d.label('#policy', '', {tone: 'warn'});
   await d.label('aside .hint', '', {tone: 'warn'});
-  await d.sleep(1300);
+  await d.sleep(2600);
   await d.label('#book', 'too pale, in four places', {tone: 'bad'});
   await vo5;
 
@@ -106,9 +110,15 @@ async function film(d) {
   d.beat('fix');
   const vo6 = d.say('n6', {wait: false});
   applyEdits(WORK, FIX);
-  await show({t: 'note', s: ''}, {t: 'call', s: 'Edit index.html, styles.css'},
-    {t: 'ok', s: '+ <label for="name">  ×3'}, {t: 'ok', s: '+ aria-label="Next day"'}, {t: 'ok', s: '+ alt text'}, {t: 'ok', s: '+ darker text and button'});
+  await show({t: 'note', s: ''}, {t: 'call', s: 'Edit index.html, styles.css'});
+  await d.sleep(2300);
+  await show({t: 'ok', s: '+ <label for="name">  ×3'});
+  await d.sleep(1300);
+  await show({t: 'ok', s: '+ aria-label="Next day"'});
   await d.sleep(1100);
+  await show({t: 'ok', s: '+ alt text'});
+  await d.sleep(1200);
+  await show({t: 'ok', s: '+ darker text and button'});
   await reload(d, ready);
   for (const s of ['#name', '#next', '#doctor']) {
     const n = await nameOf(d, s);
@@ -121,16 +131,20 @@ async function film(d) {
   d.beat('tab');
   const vo7 = d.say('n7', {wait: false});
   await d.focus('form', {scale: 1.35, ms: 600});
+  await d.sleep(3800);
   await d.cf().locator('#name').focus();
-  for (let i = 0; i < 4; i++) { await d.sleep(800); await d.page.keyboard.press('Tab'); }
+  for (let i = 0; i < 4; i++) { await d.sleep(1100); await d.page.keyboard.press('Tab'); }
   await d.sleep(500);
   const r0 = await ring(d);          // focuses each control in turn to measure its ring
   await d.cf().locator('#next').focus();
   console.log('  ring before:', JSON.stringify(r0));
   if (!(r0.n > 0)) throw new Error('the deeper check did not flag the focus ring');
-  await show({t: 'note', s: ''}, {t: 'call', s: 'audit it in depth'}, {t: 'err', s: `focus ring too faint ×${r0.n}`}, {t: 'out', s: (r0.first.match(/[\d.]+:1 \(min [\d.]+:1\)/) || [''])[0]});
   await vo7;
   const vo8 = d.say('n8', {wait: false});
+  await show({t: 'note', s: ''}, {t: 'call', s: 'audit it in depth'});
+  await d.sleep(2200);
+  await show({t: 'err', s: `focus ring too faint ×${r0.n}`}, {t: 'out', s: (r0.first.match(/[\d.]+:1 \(min [\d.]+:1\)/) || [''])[0]});
+  await d.sleep(1900);
   applyEdits(WORK, FIX_RING);
   await show({t: 'ok', s: '+ dark focus ring'});
   await reload(d, ready);
@@ -146,16 +160,21 @@ async function film(d) {
   const r1 = await ring(d);
   console.log('  after:', JSON.stringify(a1), JSON.stringify(r1));
   if (a1.grade !== 'A' || a1.total !== 0 || r1.n !== 0) throw new Error(`after the fix: ${a1.grade}, ${a1.total} problems, ${r1.n} faint rings`);
-  await show({t: 'note', s: ''}, {t: 'call', s: 'run both audits again'}, {t: 'ok', s: `problems ${a0.total} → ${a1.total}`}, {t: 'ok', s: `faint rings ${r0.n} → ${r1.n}`});
+  await show({t: 'note', s: ''}, {t: 'call', s: 'run both audits again'});
+  await d.sleep(1600);
+  await show({t: 'ok', s: `problems ${a0.total} → ${a1.total}`}, {t: 'ok', s: `faint rings ${r0.n} → ${r1.n}`});
+  await d.sleep(1200); // the A lands with the voice
   d.beat('after');
   await d.score('Accessibility  {n}/100', a1.score, {tone: 'good'});
   await d.badge(`${a0.grade} → ${a1.grade}`, `${a0.score} → ${a1.score}, same page, same audit`, {mode: 'stamp', at: 'bottom', tone: 'good', holdMs: 3000});
   await vo9;
-
+  const vo9b = d.say('n9b', {wait: false});
+  await d.sleep(2200);
   await d.unhud();
   await d.unpill();
   await d.lane(0, {ms: 600});
   await d.hideCursor();
+  await vo9b;
   const vo10 = d.say('n10a', {wait: false, breathMs: 0});
   await d.push('.panel', {scale: 1.08, ms: 2000});
   await vo10;

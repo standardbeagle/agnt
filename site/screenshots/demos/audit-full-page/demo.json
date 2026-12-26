@@ -1,46 +1,140 @@
 {
   "name": "audit-full-page",
-  "viewport": {"width": 1920, "height": 1080},
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
   "uiZoom": 1.5,
   "fps": 30,
   "captionBand": 100,
   "quietIndicator": true,
-  "lint": {"strict": true},
-  "env": {"PROXY_ID": "demo-audit-full", "PROXY_PORT": 18511, "UPSTREAM_PORT": 18510, "PORT": "18510"},
+  "lint": {
+    "strict": true
+  },
+  "env": {
+    "PROXY_ID": "demo-audit-full",
+    "PROXY_PORT": 18511,
+    "UPSTREAM_PORT": 18510,
+    "PORT": "18510"
+  },
   "setup": {
     "upstream": "./upstream.mjs",
     "waitFor": "http://127.0.0.1:18510/",
-    "proxy": {"id": "demo-audit-full", "target": "http://127.0.0.1:18510", "port": 18511}
+    "proxy": {
+      "id": "demo-audit-full",
+      "target": "http://127.0.0.1:18510",
+      "port": 18511
+    }
   },
-  "brand": {"image": "../../assets/sb-logo-light.png", "position": "band", "width": 150, "opacity": 0.6},
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
   "segments": [
-    {"id": "hook", "type": "coldopen", "from": "page", "at": "mark:beat:after-0.3", "dur": 2.2, "text": "Eight audits. One button.", "push": 1.06},
-    {"id": "page", "type": "browser", "script": "./segments/page.mjs", "endAt": "mark:tagline+0.08"},
     {
-      "id": "card-outro", "type": "card", "dur": 3,
+      "id": "hook",
+      "type": "coldopen",
+      "from": "page",
+      "at": "mark:beat:after-0.3",
+      "dur": 2.2,
+      "text": "Eight audits. One button.",
+      "push": 1.06
+    },
+    {
+      "id": "page",
+      "type": "browser",
+      "script": "./segments/page.mjs",
+      "endAt": "mark:tagline+0.08"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
       "kicker": "agnt · Full Page Audit",
       "title": "Know what to fix first.",
       "chip": "Whole page · C → A",
       "sub": "Eight audits of your live page, scored and sorted, sent to your AI from one button.",
-      "cta": {"cmd": "npx @standardbeagle/agnt", "url": "github.com/standardbeagle/agnt"}
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
     }
   ],
   "narration": {
     "provider": "minimax",
     "voice": "English_captivating_female1",
-    "minimax": {"model": "speech-2.8-hd", "speed": 1.15, "pitch": -1, "timbre": -10},
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
     "segments": [
-      {"id": "n1", "text": "Your coding assistant built this bike hire page. It looks ready to launch. <#0.3#> Is it?"},
-      {"id": "n2", "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. In its panel, open the Audit menu."},
-      {"id": "n3", "beat": "menu", "text": "Full Page Audit runs eight checks on the live page: security, accessibility, speed, API calls, loading, search, page structure, and CSS."},
-      {"id": "n4", "beat": "grade", "text": "The page gets <#0.2#> a C. So, no. Press send, and the grade goes to Claude, with the area to fix first."},
-      {"id": "n5", "beat": "report", "text": "Claude runs the same audit to read the full report: eight scores, worst first."},
-      {"id": "n6", "beat": "fix", "text": "So it starts with accessibility: labels on the form, and text people can read."},
-      {"id": "n7", "text": "Then security. And this one stings: an API key was sitting in the page for anyone to copy. Then a real title and description for search."},
-      {"id": "n8", "text": "And ten requests, one after another, become three at the same time."},
-      {"id": "n9", "text": "Same page, same eight audits. The C is now <#0.15#> an A.", "minimax": {"emotion": "happy"}},
-      {"id": "n10a", "text": "agnt. <#0.15#> Your AI knows what to fix"},
-      {"id": "n10", "at": "card-outro+0.05", "text": "first.", "minimax": {"vol": 1.4}}
+      {
+        "id": "n1",
+        "text": "Your AI coding assistant built this page, for a shop that hires out bikes. You pick a day and a time, and it shows you what's in the yard. It looks ready to launch. <#0.3#> But is it?"
+      },
+      {
+        "id": "n2",
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n2b",
+        "text": "So let's find out. You open agnt's panel, right there on the page, and you go to the Audit menu."
+      },
+      {
+        "id": "n3",
+        "beat": "menu",
+        "text": "Each of these checks a different part of the page, like its security, or whether everyone can use it, or how fast it is. And this one, Full Page Audit, runs all eight of them at once."
+      },
+      {
+        "id": "n4",
+        "beat": "grade",
+        "text": "And the page gets <#0.2#> a C. So no, it's not ready yet. You press send, and the grade goes to Claude, along with the area that needs the most work."
+      },
+      {
+        "id": "n5",
+        "beat": "report",
+        "text": "Claude runs the same audit, so it can read the whole report. That's eight scores, with the worst one at the top."
+      },
+      {
+        "id": "n6",
+        "beat": "fix",
+        "text": "So that's where it starts, with accessibility. This text's so pale, it's hard to read. And the boxes in the form don't have labels, so a screen reader can't tell you what they're for. Claude sorts those out."
+      },
+      {
+        "id": "n7",
+        "text": "Then there's security, and this one stings. There's an API key right there in the page, where anyone could copy it. So Claude moves that to the server."
+      },
+      {
+        "id": "n7b",
+        "text": "For search, the page was just called Home, and nothing on it was marked as the main heading. So it gets a proper title, a description, and a real heading."
+      },
+      {
+        "id": "n8",
+        "text": "And when the page loads, it makes ten requests, one after another. Claude gets that down to three, and they all go at the same time."
+      },
+      {
+        "id": "n9",
+        "minimax": {
+          "emotion": "happy"
+        },
+        "text": "Then it's the same page, and the same eight audits. And that C is now <#0.15#> an A."
+      },
+      {
+        "id": "n10a",
+        "text": "agnt. <#0.4#> Your AI knows what to fix"
+      },
+      {
+        "id": "n10",
+        "at": "card-outro+0.05",
+        "minimax": {
+          "vol": 1.4
+        },
+        "text": "first."
+      }
     ]
   }
 }
