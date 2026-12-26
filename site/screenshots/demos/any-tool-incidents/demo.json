@@ -73,41 +73,48 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your coding tool built this seed catalog. It runs in a terminal, with no MCP connection. So when the page breaks, <#0.2#> it has no idea."
+        "text": "Your coding tool built this seed catalog. But it's a simple one. It runs in a terminal, and it doesn't have MCP, which is how most AI tools plug into other things. So when the page breaks, <#0.2#> it has no idea."
       },
       {
         "id": "n1",
-        "beat": "watch",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. For a tool like this, one command is enough: agnt incidents watch runs the tool once for every browser error, with the error as its input."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. And for a tool like this, all it takes is one command."
+      },
+      {
+        "id": "n1b",
+        "text": "It's called agnt incidents watch. Every time there's an error in the browser, it runs your tool once, and hands it the error."
       },
       {
         "id": "n2",
-        "beat": "break",
-        "text": "So, a shopper pastes something odd into the search box. They always do. The search crashes, and the list just stops updating."
+        "text": "So along comes a shopper, and pastes something odd into the search box, because sooner or later, somebody always does."
+      },
+      {
+        "id": "n2b",
+        "text": "And the search crashes. The list just stops updating."
       },
       {
         "id": "n3",
-        "beat": "digest",
-        "text": "Within a second, the error reaches the coding tool: what broke, in which file, on which line.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "Within a second, that error has reached your coding tool. It knows what broke, which file it's in, and which line."
       },
       {
         "id": "n4",
-        "beat": "shell",
-        "text": "But look closer. That error text is whatever the shopper typed, including this shell command. <#0.2#> agnt passes it as plain text, never through a shell. Nothing ran.",
         "minimax": {
           "emotion": "calm"
-        }
+        },
+        "text": "But take a closer look. That error has whatever the shopper typed in it, and what they typed includes a shell command. If anything ever ran that, you'd have a stranger running commands on your machine."
+      },
+      {
+        "id": "n4b",
+        "text": "But agnt only ever passes it along as plain text. This command would have made a file called owned, and there's no such file. <#0.15#> So nothing ran."
       },
       {
         "id": "n5",
-        "beat": "fix",
-        "text": "The tool treats the search text as text, not a pattern. Same search after a reload: no crash, and no new error.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "So your tool fixes the search, to treat whatever people type as text, and not as a pattern. Then it's the same search again, after a reload, and there's no crash, and no new error."
       },
       {
         "id": "n6a",
@@ -116,10 +123,10 @@
       {
         "id": "n6",
         "at": "card-outro+0.05",
-        "text": "eyes.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "eyes."
       }
     ]
   }

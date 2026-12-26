@@ -61,47 +61,53 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your AI coding assistant is adding a member discount to this checkout page."
+        "text": "Your AI coding assistant is adding a member discount to this checkout page. It's ten percent off, so it should be a nice, easy job."
       },
       {
         "id": "n1",
-        "text": "It saves the edit. And the page in your browser <#0.2#> doesn't change."
+        "text": "It writes the code, and it saves the file. And the page in your browser <#0.2#> doesn't change at all."
       },
       {
         "id": "n1b",
-        "beat": "stale",
-        "text": "The new code never built. The page won't tell you, and Claude never reads the build terminal. You'd both keep testing a stale page. We've all lost an hour to that. That red card is agnt."
+        "text": "That's because you're still looking at the old build. The new code never compiled."
+      },
+      {
+        "id": "n1c",
+        "text": "There ought to be a discount, right here, of thirteen dollars and twenty cents."
+      },
+      {
+        "id": "n1d",
+        "text": "And nothing's going to tell you that. The page won't, and Claude doesn't read the terminal where the build runs. So you'd both sit there, testing a stale page. We've all lost an hour to that one."
       },
       {
         "id": "n2",
-        "beat": "card",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. It read Vite's output, and saw the build fail."
+        "text": "But see this card? It says the build failed, and it comes from agnt. agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output."
+      },
+      {
+        "id": "n2b",
+        "text": "This page is built by Vite, and agnt reads everything that Vite prints. So it saw the build fail."
       },
       {
         "id": "n3",
-        "beat": "pushed",
-        "text": "Nobody pastes a log. agnt drops it in Claude's incident inbox: a missing bracket in cart dot T S, line nine."
+        "text": "And you don't have to paste a log. agnt puts the failure in Claude's incident inbox. There's a bracket missing, in cart dot T S, on line nine."
       },
       {
         "id": "n4",
-        "beat": "diff",
-        "text": "One <#0.15#> character."
+        "text": "So the whole fix is <#0.15#> one character."
       },
       {
         "id": "n5",
-        "beat": "verified",
-        "text": "Vite rebuilds cleanly, and agnt retires the incident. The same card turns verified, by the clean build.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "Vite builds it again, and this time it's clean. So agnt clears the problem from Claude's inbox, and the same card now says verified, because agnt saw that clean build."
       },
       {
         "id": "n6",
-        "beat": "live",
-        "text": "Reload, and the discount is live.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "Reload the page, and there's your discount."
       },
       {
         "id": "n7a",
@@ -110,10 +116,10 @@
       {
         "id": "n7",
         "at": "card-outro+0.3",
-        "text": "breaks.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "breaks."
       }
     ]
   },

@@ -79,6 +79,13 @@ export default async function run(d) {
   const st = d.prep;
   const cf = d.cf();
   try {
+    await d.page.evaluate(() => {
+      // agnt's own card stays off camera until the voice names it.
+      const s = document.createElement('style');
+      s.id = 'film-hide-cards';
+      s.textContent = '#__devtool-agentloop{visibility:hidden}';
+      window.__devtoolGetMountRoot().appendChild(s);
+    });
     // 0s — context first (this video is often seen alone), on a slow drift.
     const vo0 = d.say('n0', {wait: false});
     await d.push('.charts', {scale: 1.1, ms: 2600});
@@ -87,11 +94,13 @@ export default async function run(d) {
     // agnt, named in plain words, then its chaos mode breaks the network.
     const vo1 = d.say('n1', {wait: false});
     await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
-    await d.sleep(3000);
+    await vo1;
+    const vo1b = d.say('n1b', {wait: false});
+    await d.sleep(4500); // the voice: "agnt can make any of them fail"
     await st.chaos('ADD-RULE', {chaos_rule: RULE});
     await st.chaos('ENABLE');
-    await d.badge('chaos mode', 'HTTP 500 on every /api/telemetry request', {tone: 'bad', mode: 'stamp', at: 'bottom', holdMs: 2800});
-    await vo1;
+    await d.badge('chaos mode', 'HTTP 500 on every /api/telemetry request', {tone: 'bad', mode: 'stamp', at: 'bottom', holdMs: 4200});
+    await vo1b;
 
     // The lie: every telemetry call fails, the pill says LIVE and the stamp
     // keeps ticking. What the viewer sees, then what it should say.
@@ -100,9 +109,10 @@ export default async function run(d) {
     const vo1c = d.say('n1c', {wait: false});
     await d.focus('.top-right', {scale: 1.8, ms: 1700});
     await d.label('#live', 'still says LIVE · data frozen', {tone: 'bad'});
-    await d.sleep(1300);
-    await d.label('#live', 'should say: reconnecting', {tone: 'warn', only: true});
     await vo1c;
+    const vo1d = d.say('n1d', {wait: false});
+    await d.label('#live', 'should say: reconnecting', {tone: 'warn', only: true});
+    await vo1d;
     await d.clearLabels();
     await d.unfocus({ms: 700});
     const c0 = await waitAsync(async () => (await cards(d)).find((c) => c.kind === 'swallowed'), 8000);
@@ -111,8 +121,10 @@ export default async function run(d) {
     st.before = await d.snapshot();
 
     // agnt's own card: what failed, and that the page said nothing.
+    await d.page.evaluate(() => window.__devtoolGetMountRoot().querySelector('#film-hide-cards')?.remove());
     d.beat('card');
     const vo2 = d.say('n2', {wait: false});
+    await d.moveTo(420, 620, {ms: 300}); // off the card's text
     await camAll(d, CARD, {scale: 1.4, ms: 650});
     await vo2;
     await camReset(d, {ms: 450});
@@ -157,8 +169,10 @@ export default async function run(d) {
       {t: 'ok', s: '+ if (!r.ok) throw new Error(`HTTP ${r.status} …`)'},
       {t: 'ok', s: '+ console.error(`telemetry fetch failed …`)'},
       {t: 'ok', s: "+ setLink('stale'); retry in 1, 2, 4, 8 s"},
-      {t: 'err', s: '- "updated" stamped on failure too'},
-      {t: 'call', s: 'reload the page'});
+      {t: 'err', s: '- "updated" stamped on failure too'});
+    await vo4;
+    const vo4b = d.say('n4b', {wait: false});
+    await show(d, {t: 'call', s: 'reload the page'});
     await d.agentExec('location.reload()');
     await d.moveTo(760, 620, {ms: 400});
     await d.sleep(300);
@@ -169,7 +183,7 @@ export default async function run(d) {
     // fixed page.
     const drained = await incidentsRead(st.code);
     console.log('  drained at reload:', (drained.incidents || []).map((x) => x.source + ' ×' + (x.count || 1)).join(', '));
-    await vo4;
+    await vo4b;
 
     // Same chaos, honest page; the same card verifies.
     const stale = await waitAsync(async () => /RECONNECTING/.test(await pill(d)), 6000);
@@ -196,28 +210,26 @@ export default async function run(d) {
     await d.lane(0, {ms: 600});
     const box = union([await d.box('#t-renew'), await d.box('#t-lat'), await d.box('.top-right')]);
     await d.compare(st.before, null, {labels: ['BEFORE · 500s · "LIVE"', 'AFTER · same 500s · "RECONNECTING"'], subject: box, pad: 28});
+    d.beat('compare');
+    await d.say('n6');
+    await d.uncompare();
+    await d.focus('.top-right', {scale: 1.7, ms: 350});
     // Chaos off; the page's own backoff retry recovers (RECOVERED holds 2.4s,
-    // then LIVE). The compare stays up at least 2.2s; a page-side observer
-    // records the recovery even if it lands underneath it.
+    // then LIVE), on camera. A page-side observer records it.
     await cf.evaluate(() => {
       window.__sawRecovered = false;
       new MutationObserver(() => { if (/RECOVERED/.test(document.getElementById('live').textContent)) window.__sawRecovered = true; })
         .observe(document.getElementById('live'), {childList: true, characterData: true, subtree: true});
     });
+    const vo6b = d.say('n6b', {wait: false});
+    await d.sleep(1200); // the voice: "switch the chaos off"
     await st.chaos('CLEAR');
-    d.beat('compare');
-    const vo6 = d.say('n6', {wait: false});
-    await d.sleep(2200);
     const rec = await waitAsync(() => cf.evaluate(() => window.__sawRecovered), 12000, 80);
     if (!rec) throw new Error('the page never said RECOVERED after chaos off: ' + await pill(d));
-    console.log('  pill at uncompare:', await pill(d));
-    await d.uncompare();
-    await d.focus('.top-right', {scale: 1.7, ms: 350});
+    console.log('  pill at recovery:', await pill(d));
     d.beat('recovered');
-    await vo6;
-    const vo7 = d.say('n7', {wait: false});
-    await d.sleep(900);
-    await vo7;
+    await vo6b;
+    await d.say('n7');
     // The tagline's first words land on the last shot; the cut to the card is
     // the pause before "do."
     const vo8 = d.say('n8a', {wait: false, breathMs: 0});

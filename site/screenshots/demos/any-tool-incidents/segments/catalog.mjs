@@ -137,30 +137,38 @@ async function film(d, st) {
 
   // ── Context on motion: the catalog the tool built.
   const vo0 = d.say('n0', {wait: false});
-  await d.push('#catalog', {scale: 1.07, ms: 3400});
+  await d.push('#catalog', {scale: 1.09, ms: 7000});
   await vo0;
 
   // ── The one command: agnt runs the tool once per browser error.
-  await d.unfocus({ms: 500, wait: false});
-  await d.lane(LANE, {fit: 'scale'});
+  await d.unfocus({ms: 900, wait: false});
   d.beat('watch');
   const vo1 = d.say('n1', {wait: false});
   await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3200, sfx: false});
-  await d.sleep(2600);
+  await vo1;
+  const vo1b = d.say('n1b', {wait: false});
+  await d.lane(LANE, {fit: 'scale'});
   await show({t: 'call', s: 'agnt incidents watch -- my-coding-tool ask "{message}"'},
     {t: 'out', s: 'session registered · waiting for browser errors'});
-  await vo1;
+  await vo1b;
 
   // ── The shopper's paste breaks the search.
   d.beat('break');
+  // agnt's own card waits until the voice says the search crashed.
+  await d.page.evaluate(() => {
+    const s = document.createElement('style');
+    s.id = 'film-hide-cards';
+    s.textContent = '#__devtool-agentloop{visibility:hidden}';
+    window.__devtoolGetMountRoot().appendChild(s);
+  });
   const vo2 = d.say('n2', {wait: false});
   await d.click('#q');
+  await d.sleep(1700); // the voice: "pastes something odd"
   const tPaste = Date.now();
   await cf.fill('#q', QUERY);
   await d.sleep(400);
   const count = await cf.textContent('#count');
   if (!/^6 of 6 seeds$/.test(count.trim())) throw new Error('narration says the list stops updating; count reads ' + JSON.stringify(count));
-  await d.label('#list', 'search crashed · the list stopped updating', {tone: 'bad'});
   // The digest reaches the tool: agnt ran it with the error as its input.
   const got = await waitFor(() => toolInputs()[0], 12000);
   const latency = Date.now() - tPaste;
@@ -176,6 +184,10 @@ async function film(d, st) {
   if (!loc) throw new Error('narration says the file and line arrive; digest is ' + got.text);
   if (!st.tool.includes('edited app.js')) throw new Error('the tool did not apply its fix: ' + st.tool.join(' | '));
   await vo2;
+  const vo2b = d.say('n2b', {wait: false});
+  await d.page.evaluate(() => window.__devtoolGetMountRoot().querySelector('#film-hide-cards')?.remove());
+  await d.label('#list', 'search crashed · the list stopped updating', {tone: 'bad'});
+  await vo2b;
 
   // ── What the tool received: the real digest text, as one argument.
   d.beat('digest');
@@ -186,14 +198,17 @@ async function film(d, st) {
   // ── The pasted command arrived as text; nothing ran it.
   await d.clearLabels();
   d.beat('shell');
-  const vo4 = d.say('n4', {wait: false});
-  await d.term('the same terminal', {height: 300});
+  await d.say('n4');
+  const vo4b = d.say('n4b', {wait: false});
+  await d.term('the same terminal', {height: 380});
+  await d.sleep(4000); // the voice: "a file called owned"
   await d.termLine('$ ls owned', {tone: 'prompt', keep: 5});
   const ls = await execP('ls', [MARKER], {cwd: demoDir}).then(() => null, (e) => (e.stderr || '').trim());
   if (ls === null || fs.existsSync(path.join(demoDir, MARKER))) throw new Error(`${MARKER} exists: the pasted command ran`);
+  await d.sleep(900);
   await d.termLine(ls, {tone: 'bad', id: 'ai-none', keep: 5});
   await d.termMark('ai-none', 'plain text · no shell · nothing ran', {tone: 'good'});
-  await vo4;
+  await vo4b;
 
   // ── The tool's fix, then the same search.
   d.beat('fix');
@@ -203,6 +218,8 @@ async function film(d, st) {
   await show(...fixLines);
   await d.sleep(600);
   const before = toolInputs().length;
+  // The old error is dealt with: dismiss its card, so a new one would show.
+  await d.page.evaluate(() => { const a = window.__devtool_agentloop; if (a) a.cards().forEach((c) => a.dismiss(c.fp)); });
   await d.agentExec('setTimeout(function(){location.reload()},30); "reloading"');
   await d.sleep(450);
   await cf.waitForFunction(ready, undefined, {timeout: 15000});

@@ -158,7 +158,9 @@ async function take(d) {
   const vo3 = d.say('n3', {wait: false});
   // Pick at camera 1, with the whole form in view.
   await d.unfocus({ms: 500});
-  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'top', holdMs: 2400, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'top', holdMs: 3400, sfx: false});
+  await vo3;
+  const vo3b = d.say('n3b', {wait: false});
   await d.page.evaluate(() => { window.__devtool.indicator.togglePanel(true); window.__devtool.indicator.switchTab && window.__devtool.indicator.switchTab('compose'); });
   await d.sleep(350);
   await chromeClick(d.page.locator('.__devtool-compose-bar .__devtool-tool-btn', {hasText: 'Element'}), {after: 250});
@@ -181,7 +183,7 @@ async function take(d) {
   }
   const chip = d.page.locator('.__devtool-chip').last();
   await panelZoom(d, 1.6);
-  await vo3;
+  await vo3b;
 
   // --- the breadcrumb on the chip ---------------------------------------------------
   d.beat('crumb');
@@ -200,10 +202,11 @@ async function take(d) {
   // The popup's text is small on video: its marked parent again, read from it.
   await d.sleep(1500);
   const marked = crumb.split(' › ').find((s) => /containing block/.test(s));
-  await d.badge(marked, 'from the breadcrumb on the chip · the parent that matters', {mode: 'stamp', at: 'top', holdMs: 4200, sfx: false});
-  await d.sleep(2600);
+  await d.badge(marked, 'from the breadcrumb on the chip · the parent that matters', {mode: 'stamp', at: 'top', holdMs: 6500, sfx: false});
+  await vo4;
 
   // --- send it --------------------------------------------------------------------
+  const vo4b = d.say('n4b', {wait: false});
   await d.click('#__devtool-message', {frame: 'chrome', ms: 400});
   for (const w of REPORT.split(/(?<= )/)) { await d.page.keyboard.insertText(w); await d.sleep(110); }
   await d.sleep(250);
@@ -211,7 +214,7 @@ async function take(d) {
   await panelZoom(d, 1, 300);
   await d.page.evaluate(() => window.__devtool.indicator.togglePanel(false));
   await d.hideCursor();
-  await vo4;
+  await vo4b;
   await d.lane(LANE, {fit: 'scale'});
   let msg = null;
   for (let i = 0; i < 40 && !msg; i++) {
@@ -240,6 +243,7 @@ async function take(d) {
     await d.sleep(500);
   }
   await vo5;
+  await d.say('n5b');
 
   // --- the cause, and the fix ----------------------------------------------------
   const vo6 = d.say('n6', {wait: false});
@@ -248,7 +252,8 @@ async function take(d) {
   if (!ln) throw new Error('the panel animation line is not in styles.css');
   await show({t: 'call', s: 'Grep styles.css  .panel · transform'}, {t: 'out', s: `styles.css:${ln}  animation: rise … both`},
     {t: 'note', s: 'holds translateY(0) forever: still a transform'});
-  await d.sleep(6800);
+  await vo6;
+  const vo6b = d.say('n6b', {wait: false});
   edit('styles.css', BAD, GOOD);
   await show({t: 'call', s: `Edit styles.css:${ln}`}, {t: 'ok', s: '+ animation: rise … backwards'});
   await d.sleep(800);
@@ -264,14 +269,15 @@ async function take(d) {
   await d.lane(0, {ms: 500});
   await d.unhud();
   await d.focus('.fields', {scale: 1.25, ms: 600});
-  await vo6;
+  await vo6b;
+  const vo7 = d.say('n7', {wait: false});
   await d.click('#retention-help', {ms: 500, after: 400});
   const g1 = await gap(d);
   console.log('  tooltip offset after:', JSON.stringify(g1));
   if (!g1.open || Math.abs(g1.dx) > 1 || Math.abs(g1.dy) > 1) throw new Error('the voice says the tooltip sits beside its icon: ' + JSON.stringify(g1));
   await d.label('#retention-tip', 'beside its icon', {tone: 'good'});
   d.beat('fixed');
-  await d.say('n7');
+  await vo7;
 
   // --- the other direction: a row, and its children ---------------------------------
   await d.clearLabels();
@@ -285,7 +291,7 @@ async function take(d) {
   d.beat('spill');
   const voC1 = d.say('c1', {wait: false});
   await d.label('#invite .link', `${s1.pastCard}px past its card`, {tone: 'bad'});
-  await d.sleep(2100);
+  await d.sleep(4200);
   await d.clearLabels();
   await d.page.evaluate(() => { window.__devtool.indicator.togglePanel(true); window.__devtool.indicator.switchTab && window.__devtool.indicator.switchTab('compose'); });
   await d.sleep(450);

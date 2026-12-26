@@ -108,6 +108,13 @@ export default async function run(d) {
   const st = d.prep;
   const cf = d.cf();
   try {
+    await d.page.evaluate(() => {
+      // agnt's own card stays off camera until the voice names it.
+      const s = document.createElement('style');
+      s.id = 'film-hide-cards';
+      s.textContent = '#__devtool-agentloop{visibility:hidden}';
+      window.__devtoolGetMountRoot().appendChild(s);
+    });
     // 0s — context first (this video is often seen alone), on a slow drift.
     const vo0 = d.say('n0', {wait: false});
     await d.push('#customer-form', {scale: 1.18, ms: 3000});
@@ -126,9 +133,10 @@ export default async function run(d) {
     d.beat('banner');
     const vo1b = d.say('n1b', {wait: false});
     await d.label('#banner', 'all the user gets', {tone: 'bad'});
-    await d.sleep(1700);
-    await d.label('#banner', 'should be: Customer created', {tone: 'warn', only: true});
     await vo1b;
+    const vo1c = d.say('n1c', {wait: false});
+    await d.label('#banner', 'should be: Customer created', {tone: 'warn', only: true});
+    await vo1c;
     await d.clearLabels();
     await d.moveTo(1000, 700, {ms: 400});
 
@@ -136,12 +144,14 @@ export default async function run(d) {
     const fail = await waitFor(() => st.mon.find((l) => l.startsWith('[http:500]')), 5000);
     if (!fail) throw new Error('monitor never showed the 500: ' + st.mon.join(' | '));
     await waitAsync(async () => (await cards(d)).length > 0, 6000);
+    await d.page.evaluate(() => window.__devtoolGetMountRoot().querySelector('#film-hide-cards')?.remove());
     d.beat('card');
     const vo2 = d.say('n2', {wait: false});
     await d.unfocus({ms: 500, wait: false});
     // Name the product on screen as the voice does, for viewers with no context.
-    await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
-    await d.sleep(3200);
+    await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'top', holdMs: 3400, sfx: false});
+    await vo2;
+    const vo2b = d.say('n2b', {wait: false});
     await d.lane(LANE, {ms: 600});
     await show(d, {t: 'note', s: 'idle · nothing reported'});
     await d.term('agnt monitor --proxy ' + d.env.PROXY_ID, {height: TERM_H});
@@ -153,7 +163,7 @@ export default async function run(d) {
     if (!c0.length) throw new Error('no incident card on the page');
     console.log('  card:', JSON.stringify(c0));
     await camAll(d, CARD, {scale: 1.35, ms: 650});
-    await vo2;
+    await vo2b;
     await camReset(d, {ms: 500});
 
     // The push: a quiet session is told, then pulls.
@@ -250,7 +260,10 @@ export default async function run(d) {
     // The tagline's first words land on the last shot; the cut to the card is
     // the pause before "assistant."
     const vo8 = d.say('n8a', {wait: false, breathMs: 0});
-    await camAll(d, CARD, {scale: 1.22, pad: 24, ms: 2400});
+    // The verified card folds itself away after 10 s, so the closing shot is
+    // the form and what the customer sees now.
+    await camReset(d, {ms: 500});
+    await d.focus('#customer-form', {scale: 1.15, ms: 1800, wait: false});
     await vo8;
     d.mark('tagline'); // endAt cuts here: a hesitation, not a pause
   } finally {

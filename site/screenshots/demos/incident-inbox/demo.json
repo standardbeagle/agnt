@@ -61,49 +61,50 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your AI coding assistant built this sign-up form. It passed every test."
+        "text": "Your AI coding assistant built this sign-up form, and it passed every test."
       },
       {
         "id": "n1",
-        "text": "Then a real customer <#0.15#> leaves the optional website blank."
+        "text": "And then along comes a real customer, who leaves the website blank. And that's fine, <#0.15#> because it's optional."
       },
       {
         "id": "n1b",
-        "beat": "banner",
-        "text": "\"Something went wrong.\" Thanks, that helps. It's all they get. And usually, it's all you get, too."
+        "text": "But this is what they get. <#0.2#> Something went wrong. Well, thanks, that helps. And most of the time, that's all you'd ever hear about it, too."
+      },
+      {
+        "id": "n1c",
+        "text": "It should've just said, customer created."
       },
       {
         "id": "n2",
-        "beat": "card",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. It saw the real response: a five hundred, with the file and line."
+        "text": "But this time, agnt was watching. It wraps your AI coding tools, and gives them an augmented view of the browser and your build output."
+      },
+      {
+        "id": "n2b",
+        "text": "So it saw what the server really said. It was a five hundred error, and it came with the file, and the line number."
       },
       {
         "id": "n3",
-        "beat": "pushed",
-        "text": "Nobody pastes a log. agnt drops it in Claude's incident inbox, and Claude pulls it. The card says received."
+        "text": "And nobody has to paste a log anywhere. agnt drops the error in Claude's incident inbox, and Claude goes and picks it up. You can see that on the card, where it says received."
       },
       {
         "id": "n4",
-        "beat": "line4",
-        "text": "TypeError, line four. Website is optional; the code assumes it's there."
+        "text": "It's a TypeError, on line four. The website's optional on the form, but the code behind it assumes there's always going to be one."
       },
       {
         "id": "n5",
-        "beat": "diff",
-        "text": "One <#0.15#> line."
+        "text": "And it only takes one line to fix that."
       },
       {
         "id": "n6",
-        "beat": "retry",
-        "text": "Reload. Same draft, same click."
+        "text": "So Claude reloads the page. It's the same draft, with the website still blank, and the same button."
       },
       {
         "id": "n7",
-        "beat": "verified",
-        "text": "Two oh one, on the same card. Verified fixed.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "And this time, it goes through. The server says two oh one, created, and the same card now says verified fixed."
       },
       {
         "id": "n8a",
@@ -112,10 +113,10 @@
       {
         "id": "n8",
         "at": "card-outro+0.05",
-        "text": "broke.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "broke."
       }
     ]
   },

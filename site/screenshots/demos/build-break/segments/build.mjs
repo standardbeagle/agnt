@@ -113,6 +113,13 @@ export async function setup(d) {
 export default async function run(d) {
   const st = d.prep;
   try {
+    await d.page.evaluate(() => {
+      // agnt's own card stays off camera until the voice names it.
+      const s = document.createElement('style');
+      s.id = 'film-hide-cards';
+      s.textContent = '#__devtool-agentloop{visibility:hidden}';
+      window.__devtoolGetMountRoot().appendChild(s);
+    });
     // 0s: context first, on a slow drift.
     const vo0 = d.say('n0', {wait: false});
     await d.push('#summary-panel', {scale: 1.15, ms: 3200});
@@ -122,6 +129,7 @@ export default async function run(d) {
     const vo1 = d.say('n1', {wait: false});
     await d.unfocus({ms: 500, wait: false});
     await d.lane(LANE, {ms: 600});
+    await d.moveTo(1150, 880, {ms: 500}); // off the prices
     const src = fs.readFileSync(cartFile, 'utf8');
     if (!src.includes(GOOD)) throw new Error('cart.ts is not the pre-edit source');
     fs.writeFileSync(cartFile, src.replace(GOOD, EDITED));
@@ -138,9 +146,11 @@ export default async function run(d) {
     d.beat('stale');
     const vo1b = d.say('n1b', {wait: false});
     await d.label('#summary', 'the page: still the old build', {tone: 'bad'});
-    await d.sleep(2600);
-    await d.label('#summary', 'should be: Member discount −$13.20', {tone: 'warn', only: true});
     await vo1b;
+    const vo1c = d.say('n1c', {wait: false});
+    await d.label('#summary', 'should be: Member discount −$13.20', {tone: 'warn', only: true});
+    await vo1c;
+    await d.say('n1d');
     await d.clearLabels();
 
     // agnt read the build output: Vite's failure, then agnt's own card.
@@ -149,10 +159,12 @@ export default async function run(d) {
     const card0 = await waitAsync(() => buildCard(d), 12000);
     if (!card0) throw new Error('no build-failure card on the page: ' + JSON.stringify(await cards(d)));
     console.log('  card:', JSON.stringify(card0));
+    await d.page.evaluate(() => window.__devtoolGetMountRoot().querySelector('#film-hide-cards')?.remove());
     d.beat('card');
     const vo2 = d.say('n2', {wait: false});
-    await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
-    await d.sleep(3000);
+    await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'top', holdMs: 3400, sfx: false});
+    await vo2;
+    const vo2b = d.say('n2b', {wait: false});
     await d.term('agnt monitor --types process', {height: TERM_H});
     await d.termLine('$ agnt monitor --types process', {tone: 'prompt'});
     const header = st.out.find((l) => /Transform failed/.test(l));
@@ -163,7 +175,7 @@ export default async function run(d) {
     await d.moveTo(760, 140, {ms: 500});
     await d.sleep(300);
     await camAll(d, CARD, {scale: 1.35, ms: 650});
-    await vo2;
+    await vo2b;
     await camReset(d, {ms: 500});
 
     // The push: the quiet session is told, then pulls.
