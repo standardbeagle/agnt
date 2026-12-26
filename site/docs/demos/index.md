@@ -74,8 +74,8 @@ Fine on your screen, broken on someone else's. Drag the page narrower, or check 
 
 | Demo | What it covers | Length |
 |------|----------------|--------|
-| [Drag until it breaks](./drag-resize.md) | Pull a game lobby down to phone width and 765px hangs off the side. Preview each fix, and Claude's edit takes the spill to zero | 1:10 |
-| [Every width, measured live](./resize-components.md) | "It's responsive," says your AI. 5 of 6 preset widths break. After the fix, agnt checks both sides of every new breakpoint | 1:08 |
+| [Drag until it breaks](./drag-resize.md) | Pull a game lobby down to phone width and 765px hangs off the side. Preview each fix, and Claude's edit takes the spill to zero | 1:45 |
+| [Every width, measured live](./resize-components.md) | "It's responsive," says your AI. 5 of 6 preset widths break. After the fix, agnt checks both sides of every new breakpoint | 1:50 |
 
 ## Design
 
@@ -83,15 +83,15 @@ Plan a page, change the look, or adjust what's already there, in the browser.
 
 | Demo | What it covers | Length |
 |------|----------------|--------|
-| [Draw the plan. Get the page.](./wireframe-board.md) | The page doesn't exist yet. Lay it out for phone, tablet and desktop, and Claude builds the same layout at all three | 1:15 |
-| [Design it where it lives.](./board-on-page.md) | Plan a new page inside your running app, at its real width. Claude builds it with components you already have | 1:14 |
-| [Design it with your AI, in the browser.](./hifi-design.md) | Grey boxes become a ferry timetable you'd book from: your photo, a working link, then your brand's look from Claude | 1:08 |
+| [Draw the plan. Get the page.](./wireframe-board.md) | The page doesn't exist yet. Lay it out for phone, tablet and desktop, and Claude builds the same layout at all three | 1:46 |
+| [Design it where it lives.](./board-on-page.md) | Plan a new page inside your running app, at its real width. Claude builds it with components you already have | 1:52 |
+| [Design it with your AI, in the browser.](./hifi-design.md) | Grey boxes become a ferry timetable you'd book from: your photo, a working link, then your brand's look from Claude | 1:52 |
 | [Design one card. Change them all.](./redesign-component.md) | You can picture the card, but words won't get it to your AI. Redesign one copy by hand; all six cards change in the source | 2:37 |
-| [Every look a component can take](./component-states.md) | Hover text that all but vanishes, buttons with no keyboard focus. agnt draws all 137 component states, and Claude fixes both | 1:43 |
-| [Score: zero](./design-audit.md) | A purple launch page looks AI-made and jumps as it loads. Three rounds of fixes take it from F to A | 1:05 |
-| [Say it. See it. Ship it.](./design-steer.md) | A features section works but is forgettable. Describe a better one, choose from versions on the live page, and ship the one that fits | 1:20 |
-| [It refused the purple](./design-defaults.md) | Your AI offers a purple gradient. agnt rejects colours and fonts your site never uses before they reach the page | 1:16 |
-| [Drag it on the page. Get it in the source.](./direct-edit.md) | A headline too heavy, a photo too small. Fix both by hand on the live page, and Claude writes them into your stylesheet | 1:20 |
+| [Every look a component can take](./component-states.md) | Hover text that all but vanishes, buttons with no keyboard focus. agnt draws all 137 component states, and Claude fixes both | 2:17 |
+| [Score: zero](./design-audit.md) | A purple launch page looks AI-made and jumps as it loads. Three rounds of fixes take it from F to A | 1:40 |
+| [Say it. See it. Ship it.](./design-steer.md) | A features section works but is forgettable. Describe a better one, choose from versions on the live page, and ship the one that fits | 1:41 |
+| [It refused the purple](./design-defaults.md) | Your AI offers a purple gradient. agnt rejects colours and fonts your site never uses before they reach the page | 1:44 |
+| [Drag it on the page. Get it in the source.](./direct-edit.md) | A headline too heavy, a photo too small. Fix both by hand on the live page, and Claude writes them into your stylesheet | 1:54 |
 
 ## Sketch
 
@@ -99,12 +99,12 @@ Draw on your running app instead of describing it.
 
 | Demo | What it covers | Length |
 |------|----------------|--------|
-| [Draw it, don't describe it](./live-sketch.md) | Three circles scribbled on an empty panel come back as working savings goals, within 3px of where you drew them | 0:57 |
-| [Sketch it on your app. Get it built.](./sketch-build.md) | Pricing is still a TODO. Draw three boxes over it and get three pricing cards, each the size you drew | 0:59 |
-| [Don't write the ticket. Mark it up.](./sketch-markup.md) | A typo, a wrong price, a weak button, a misplaced notice. Mark all four on the page and Claude fixes them | 1:08 |
-| [Not where you drew it? Send it back.](./sketch-revise.md) | You drew two panels side by side; Claude stacked them. Add a note to the same sketch, and the next build matches | 1:04 |
-| [New page, new room, new button](./boards.md) | Three jobs, drawn in place: a checkout in your app's own layout, a gap opened for reviews, and a button in an open menu | 1:34 |
-| [From the ticket to the release](./feature-flow.md) | Sketch a request, share the working build on its ticket, and your teammate's comments go straight to Claude, right up to release | 2:26 |
+| [Draw it, don't describe it](./live-sketch.md) | Three circles scribbled on an empty panel come back as working savings goals, within 3px of where you drew them | 1:38 |
+| [Sketch it on your app. Get it built.](./sketch-build.md) | Pricing is still a TODO. Draw three boxes over it and get three pricing cards, each the size you drew | 1:43 |
+| [Don't write the ticket. Mark it up.](./sketch-markup.md) | A typo, a wrong price, a weak button, a misplaced notice. Mark all four on the page and Claude fixes them | 1:54 |
+| [Not where you drew it? Send it back.](./sketch-revise.md) | You drew two panels side by side; Claude stacked them. Add a note to the same sketch, and the next build matches | 1:49 |
+| [New page, new room, new button](./boards.md) | Three jobs, drawn in place: a checkout in your app's own layout, a gap opened for reviews, and a button in an open menu | 2:37 |
+| [From the ticket to the release](./feature-flow.md) | Sketch a request, share the working build on its ticket, and your teammate's comments go straight to Claude, right up to release | 3:23 |
 
 ## Sign-in and sharing
 
@@ -112,10 +112,10 @@ Show a build to someone else, or test it as someone else.
 
 | Demo | What it covers | Length |
 |------|----------------|--------|
-| [Your AI shows its work](./walkthrough-tour.md) | Claude walks you through the coffee order it built, waiting for your clicks. Share the tour, and viewers' comments come back to Claude | 1:05 |
-| [It broke on your phone.](./phone-tunnel.md) | Booking works on a laptop and fails on a phone. Open a temporary public link; Claude gets the error, fixes it and closes the link | 1:17 |
-| [Play every part. Stay in your flow.](./dev-oidc-personas.md) | Testing an approval means signing in as three people. Let agnt play the other two while your half-typed note stays put | 1:18 |
-| [Share the build with the people you choose](./cloudflare-access.md) | Show a client your staging build and nobody else. A stranger with the same link is stopped, and so is a forged pass | 1:16 |
+| [Your AI shows its work](./walkthrough-tour.md) | Claude walks you through the coffee order it built, waiting for your clicks. Share the tour, and viewers' comments come back to Claude | 1:50 |
+| [It broke on your phone.](./phone-tunnel.md) | Booking works on a laptop and fails on a phone. Open a temporary public link; Claude gets the error, fixes it and closes the link | 1:50 |
+| [Play every part. Stay in your flow.](./dev-oidc-personas.md) | Testing an approval means signing in as three people. Let agnt play the other two while your half-typed note stays put | 1:45 |
+| [Share the build with the people you choose](./cloudflare-access.md) | Show a client your staging build and nobody else. A stranger with the same link is stopped, and so is a forged pass | 1:46 |
 
 ## Testing
 
@@ -123,27 +123,27 @@ Catch what a fix broke, or test a checkout with its servers off.
 
 | Demo | What it covers | Length |
 |------|----------------|--------|
-| [Check the fix, then check everything](./release-gate.md) | Claude fixes two phone bugs and both rechecks pass. One look at the whole page finds the new bug the fix caused | 1:10 |
-| [Record once. Replay offline.](./replay-testing.md) | Checkout tests break when a server does. Replay testing (Pro) runs one with every server off, and still catches a real crash | 1:19 |
+| [Check the fix, then check everything](./release-gate.md) | Claude fixes two phone bugs and both rechecks pass. One look at the whole page finds the new bug the fix caused | 1:29 |
+| [Record once. Replay offline.](./replay-testing.md) | Checkout tests break when a server does. Replay testing (Pro) runs one with every server off, and still catches a real crash | 1:46 |
 
 ## Remote work
 
 | Demo | What it covers | Length |
 |------|----------------|--------|
-| [Close the laptop. The work keeps going.](./remote-sessions.md) | The Wi-Fi drops mid-job on a remote machine. Claude keeps working, and you reconnect to everything it did meanwhile | 1:01 |
+| [Close the laptop. The work keeps going.](./remote-sessions.md) | The Wi-Fi drops mid-job on a remote machine. Claude keeps working, and you reconnect to everything it did meanwhile | 1:24 |
 
 ## Security
 
 | Demo | What it covers | Length |
 |------|----------------|--------|
-| [Safe by default](./safe-by-default.md) | A teammate's project wants to run scripts on your machine. Nothing starts until you approve it, and changes need approval again | 1:10 |
+| [Safe by default](./safe-by-default.md) | A teammate's project wants to run scripts on your machine. Nothing starts until you approve it, and changes need approval again | 1:33 |
 | [A customer typed that button](./audit-security.md) | A delivery note puts a working Refund button on the order desk. Same film as in Audits; see also [Security audit](../features/security-audit.md) | 2:13 |
 
 ## Demo videos
 
 | Demo | What it covers | Length |
 |------|----------------|--------|
-| [A spec in. A narrated video out.](./video-builder.md) | Claude writes the script; agnt films the real app and adds the voice. When the ending drags, it's cut without filming again | 1:03 |
+| [A spec in. A narrated video out.](./video-builder.md) | Claude writes the script; agnt films the real app and adds the voice. When the ending drags, it's cut without filming again | 1:20 |
 
 Shorter, silent feature clips live inline throughout the docs. See the
 [frontend API pages](../api/frontend/indicator.md) for the per-tool loops.

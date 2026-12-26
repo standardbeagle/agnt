@@ -21,7 +21,7 @@ printed while you were away.
   poster="/img/remote-sessions-poster.webp"
   label="Demo: on a laptop terminal, agnt ssh connects to a dev box and Claude starts migrating twelve checkout test files in a session the dev box's agnt daemon owns. The TCP link is cut; agnt ssh retries with backoff and reattaches the same session once the link is back, and the files migrated while it was down are on screen. The terminal window is closed; a new terminal runs the same agnt ssh command, reattaches the same session with its scrollback, and the migration finishes." />
 
-*Narrated, 1:01.*
+*Narrated, 1:24.*
 
 **At a glance**
 
@@ -31,7 +31,10 @@ printed while you were away.
 
 ## What happens
 
-**Connect (0:00).** In the laptop's terminal, `agnt ssh devbox:/tmp/harbor-shop`
+**The job (0:00).** Your AI has to move a shop's twelve checkout test files to
+a new cart, on a dev box you log in to over the network.
+
+**Connect.** In the laptop's terminal, `agnt ssh devbox:/tmp/harbor-shop`
 connects to the dev box using the laptop's own `~/.ssh/config` and
 `known_hosts`. It opens a session named after the project, and the dev box's
 agnt daemon owns it.
@@ -40,7 +43,8 @@ agnt daemon owns it.
 works through twelve test files and prints a timestamped line for each.
 
 **The Wi-Fi drops.** The TCP link to the dev box is cut. agnt ssh reports the
-lost connection and retries with backoff (1 s, 2 s, 4 s …). The pill at the top
+lost connection and keeps retrying, waiting longer each time (about 1, 2, 3 and
+then 9 seconds in this recording). The pill at the top
 shows the link's real state.
 
 **The link comes back.** agnt ssh reconnects and reattaches the same session,
@@ -48,7 +52,7 @@ not a new one. The lines the AI printed while the link was down are there,
 with their timestamps.
 
 **Close the terminal.** The terminal window closes, taking `agnt ssh` with it.
-The session is still on the dev box's session list.
+The session keeps running on the dev box, and so does the AI in it.
 
 **A new terminal.** The same `agnt ssh` command in a new terminal reattaches
 the same session and replays its scrollback. The AI finishes the migration

@@ -1,113 +1,173 @@
 WEBVTT
 
-00:00:00.400 --> 00:00:01.901
-Your AI coding assistant
+00:00:02.405 --> 00:00:04.132
+Your AI coding assistant built
 
-00:00:01.901 --> 00:00:03.653
-just built an approval flow.
+00:00:04.132 --> 00:00:06.032
+this for an office, so people can
 
-00:00:03.653 --> 00:00:05.780
-Now you get to test it. Lucky you.
+00:00:06.032 --> 00:00:08.046
+ask for new equipment. And it takes
 
-00:00:06.508 --> 00:00:08.407
-An employee asks for a laptop,
+00:00:08.046 --> 00:00:09.888
+three of them to get one laptop.
 
-00:00:08.407 --> 00:00:10.623
-a manager approves it, and IT ships
+00:00:09.888 --> 00:00:12.134
+Riley asks for it, Morgan, the manager,
 
-00:00:10.623 --> 00:00:12.712
-it. So you play all three people,
+00:00:12.134 --> 00:00:14.321
+approves it, and Sam, in IT, ships it.
 
-00:00:12.962 --> 00:00:15.161
-and sign out and back in at every step.
+00:00:14.851 --> 00:00:16.048
+So to test it, you've
 
-00:00:16.221 --> 00:00:17.982
+00:00:16.048 --> 00:00:17.188
+got to be all three.
+
+00:00:17.188 --> 00:00:18.728
+You sign in as one of them,
+
+00:00:18.728 --> 00:00:19.982
+do your bit, sign out,
+
+00:00:19.982 --> 00:00:21.578
+and sign in as the next one.
+
+00:00:21.878 --> 00:00:23.293
+And by then, you've forgotten
+
+00:00:23.293 --> 00:00:24.367
+what you were testing.
+
+00:00:25.430 --> 00:00:27.191
 agnt wraps your AI coding tools,
 
-00:00:17.982 --> 00:00:19.467
+00:00:27.191 --> 00:00:28.676
 and gives them an augmented
 
-00:00:19.467 --> 00:00:20.568
+00:00:28.676 --> 00:00:29.777
 view of the browser.
 
-00:00:21.109 --> 00:00:22.777
-Here the app signs in through
+00:00:30.318 --> 00:00:32.415
+So here, the app signs in through agnt.
 
-00:00:22.777 --> 00:00:24.444
-agnt's dev sign-in, with test
+00:00:32.415 --> 00:00:33.760
+It's got a sign-in that's
 
-00:00:24.444 --> 00:00:26.457
-users from the project's agnt file.
+00:00:33.760 --> 00:00:34.889
+only for development,
 
-00:00:26.457 --> 00:00:28.010
-You're Riley, the employee.
+00:00:34.889 --> 00:00:36.556
+and your test people are listed
 
-00:00:28.552 --> 00:00:30.937
-So you ask Claude for the other people's
+00:00:36.556 --> 00:00:38.600
+in the project's agnt file. Right now,
 
-00:00:30.937 --> 00:00:33.084
-steps, without leaving Riley's page.
+00:00:38.800 --> 00:00:39.583
+you're Riley.
 
-00:00:33.878 --> 00:00:35.814
-Claude writes each one as a small
+00:00:40.136 --> 00:00:42.046
+And you'd like to stay Riley, please.
 
-00:00:35.814 --> 00:00:37.692
-handoff file: approve as Morgan,
+00:00:42.046 --> 00:00:44.059
+So right there in agnt's panel, you ask
 
-00:00:37.692 --> 00:00:38.631
-and ship as Sam.
+00:00:44.059 --> 00:00:45.969
+Claude to take care of the other two.
 
-00:00:40.125 --> 00:00:42.208
-Meanwhile, you start a note for IT.
+00:00:46.756 --> 00:00:48.542
+So Claude writes a small handoff
 
-00:00:42.745 --> 00:00:44.063
-agnt's persona chip lists
+00:00:48.542 --> 00:00:50.440
+file for each of them. One of them
 
-00:00:44.063 --> 00:00:45.751
-the handoffs under Other people,
+00:00:50.440 --> 00:00:52.226
+approves the request, as Morgan.
 
-00:00:45.751 --> 00:00:47.649
-filled in for the request on screen.
+00:00:52.226 --> 00:00:54.179
+And the other one ships it, as Sam.
 
-00:00:48.172 --> 00:00:50.090
-Press approve. agnt signs Morgan
+00:00:55.668 --> 00:00:57.195
+Meanwhile, you start a note
 
-00:00:50.090 --> 00:00:51.948
-in through the app's own login,
+00:00:57.195 --> 00:00:59.457
+for IT, about where to leave the laptop.
 
-00:00:51.948 --> 00:00:53.447
-and approves the request.
+00:01:00.015 --> 00:01:01.732
+Now, when you open the list of people
 
-00:00:54.953 --> 00:00:57.380
-And you? Still Riley, on the same page,
+00:01:01.732 --> 00:01:03.123
+in agnt's panel, both of those
 
-00:00:57.380 --> 00:00:59.184
-and your note is still there.
+00:01:03.123 --> 00:01:04.608
+steps are there waiting for you.
 
-00:00:59.740 --> 00:01:01.184
-Claude can run the same
+00:01:04.608 --> 00:01:05.861
+And they already know which
 
-00:01:01.184 --> 00:01:02.942
-steps from its devauth tool.
+00:01:05.861 --> 00:01:07.067
+request you're looking at.
 
-00:01:02.942 --> 00:01:04.574
-Here, IT ships the laptop.
+00:01:07.602 --> 00:01:08.845
+So you press approve.
 
-00:01:05.132 --> 00:01:06.996
-Every run is in agnt's proxy log,
+00:01:08.845 --> 00:01:10.798
+agnt goes and signs in as Morgan,
 
-00:01:06.996 --> 00:01:08.408
-marked as a test persona,
+00:01:10.798 --> 00:01:12.455
+through the app's own login,
 
-00:01:08.408 --> 00:01:10.442
-so nothing happens behind your back.
+00:01:12.455 --> 00:01:13.876
+and approves it for you.
 
-00:01:11.953 --> 00:01:12.631
+00:01:14.700 --> 00:01:16.253
+And there it is on your page.
+
+00:01:16.253 --> 00:01:17.270
+It's been approved,
+
+00:01:17.520 --> 00:01:18.639
+and you're still Riley.
+
+00:01:18.639 --> 00:01:20.001
+You didn't have to sign out,
+
+00:01:20.001 --> 00:01:21.461
+and you didn't lose your note.
+
+00:01:22.010 --> 00:01:23.145
+Then it's Sam's turn.
+
+00:01:23.145 --> 00:01:25.037
+Claude can run these steps as well,
+
+00:01:25.037 --> 00:01:26.550
+so it does this one for you,
+
+00:01:26.550 --> 00:01:28.063
+and the laptop's on its way.
+
+00:01:28.590 --> 00:01:30.441
+And none of this gets hidden from you.
+
+00:01:30.441 --> 00:01:32.293
+Both of those steps are in agnt's log,
+
+00:01:32.293 --> 00:01:34.095
+and they're marked as a test persona,
+
+00:01:34.095 --> 00:01:35.362
+so nobody's going to think
+
+00:01:35.362 --> 00:01:36.872
+that Morgan really approved it.
+
+00:01:38.372 --> 00:01:39.085
 agnt.
 
-00:01:12.881 --> 00:01:15.033
+00:01:39.585 --> 00:01:41.783
 Play every part. Stay in your
 
-00:01:15.383 --> 00:01:16.014
+00:01:42.116 --> 00:01:42.747
 flow.
 

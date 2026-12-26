@@ -10,7 +10,7 @@ import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 # Record once. Replay offline.
 
 End-to-end tests are slow and flaky when every run waits on a real backend
-and real third-party services. agnt's replay testing records one real run
+and real third-party services. agnt's replay testing, a Pro feature, records one real run
 through agnt's proxy, then replays it in headless Chrome with every page and
 API call answered from the recording. The backend can be stopped, and the
 test still checks the front end you are changing.
@@ -20,7 +20,7 @@ test still checks the front end you are changing.
   poster="/img/replay-testing-poster.webp"
   label="Demo: on a plant shop's checkout, the AI records one run (pick Express shipping, place the order) through agnt's proxy. Compare runs the flow three times live and three times from the recording and reports the medians. The backend and the shipping-rates service are stopped, the live page fails to load the cart, and the replay still passes. The AI refactors the shipping-price code; the replay fails on the page error 'Cannot read properties of undefined (reading cents)'. The AI fixes it and the replay passes again." />
 
-*Narrated, 1:19. The app is a small plant shop checkout with its own API and shipping-rates service, made for the film.*
+*Narrated, 1:46. The app is a small plant shop checkout with its own API and shipping-rates service, made for the film.*
 
 **At a glance**
 

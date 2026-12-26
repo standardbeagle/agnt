@@ -25,7 +25,7 @@ full-screen board: [Draw the plan. Get the page.](/demos/wireframe-board)
   poster="/img/board-on-page-poster.webp"
   label="Demo: a bike shop's staff site, a React app, gets a new file, src/pages/Dashboard.tsx, that renders nothing. The app shows a Dashboard item in its menu and an empty page inside its own layout. From agnt's Tools menu, Design on this page opens the board in that empty area at 1170 pixels wide. Three named tiles, a chart and a map, and a table are added, and the map is dragged in front of the chart. Send to AI writes the request, and Claude fills in Dashboard.tsx with the app's own Stat, StandMap, HourChart and BookingTable components. The built page has the same blocks in the same places." />
 
-*Narrated, 1:14. Tern Cycles is a small bike hire app made for the film.*
+*Narrated, 1:52. Tern Cycles is a small bike hire app made for the film.*
 
 **At a glance**
 
@@ -36,6 +36,10 @@ full-screen board: [Draw the plan. Get the page.](/demos/wireframe-board)
 
 ## What happens
 
+**The plan and the page.** The film opens on the dashboard's plan and the page
+built from it, in the same spot. Then it goes back to an app that only has a
+list of bookings.
+
 **Add the page.** `src/pages/Dashboard.tsx` returns `null`. The app turns
 every file in `src/pages` into a route, so **Dashboard** appears in the menu,
 and the page is empty inside the app's layout.
@@ -44,8 +48,8 @@ and the page is empty inside the app's layout.
 **This page**. The canvas takes the content area, 1170px wide here, and the
 dock at the foot of the window says so. The app's header and menu stay.
 
-**Arrange.** A Grid with three Cards named *Out now*, *Due back* and *Free*.
-A second Grid set to **2 equal** with a Chart and a Map; the Map is dragged in
+**Arrange.** You don't draw anything: you click a block and type its name. First
+comes a Grid with three Cards named *Out now*, *Due back* and *Free*. A second Grid set to **2 equal** with a Chart and a Map; the Map is dragged in
 front. Then a Table.
 
 **Send.** **Send to AI** saves the board in `.agnt/designs/` and puts the
@@ -55,7 +59,7 @@ request in agnt's panel. It says where the plan goes: the page at
 **Build.** Claude reads the board, looks at `src/components`, and replaces
 `return null` in the same file with the app's `Stat`, `StandMap`, `HourChart`
 and `BookingTable`, in the board's rows. The page reloads, and the blocks are
-where the board had them.
+where the board had them, now with the shop's real numbers: 14 bikes out.
 
 <MadeWithAgnt demo="board-on-page">
 
