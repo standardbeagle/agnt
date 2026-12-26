@@ -68,10 +68,14 @@ func runPTYChild(ctx context.Context, quit func(), args []string, socketPath str
 	adapter := resolveAgentAdapter(command, projectPath)
 	launch, adapterPrompt, injectInitialPrompt := phaseCmdArgsAndPrompt(adapter, command, cmdArgs, setupPhase, socketPath, projectPath)
 
+	defer launch.cleanup()
+
 	stopSpinner := spinner(fmt.Sprintf("Starting %s...", command))
 	c := commandWithArgs(command, launch.Args...)
 	env := append(os.Environ(), "AGNT_PROJECT_PATH="+projectPath, hookrules.AgntRunEnv+"=1", "AGNT_SESSION_CODE="+sessionCode)
 	env = append(env, launch.Env...)
+	resume := newResumeRelay(setupPhase, projectPath)
+	env = append(env, resume.childEnv()...)
 	c.Env = shimChildEnv(env, projectPath)
 
 	ptmx, err := startPollablePTY(c)
@@ -126,7 +130,9 @@ func runPTYChild(ctx context.Context, quit func(), args []string, socketPath str
 	}
 	defer func() { _ = term.Restore(int(os.Stdin.Fd()), oldState) }()
 
+	resume.started(c.Process.Pid, launch.Injected)
 	handle := &ptyHandle{
+		Resume:       resume,
 		Quit:         quit,
 		Backend:      ptmx,
 		Width:        width,
@@ -172,6 +178,7 @@ func runPTYChild(ctx context.Context, quit func(), args []string, socketPath str
 	go handleSIGCHLD(ctx, rt.Done(), c, ptmx, oldState, rt, &width, &height)
 
 	waitErr := awaitSessionEnd(ctx, rt, c, ptmx)
+	resume.finish(waitErr, ctx.Err() != nil)
 	finishSession(height, waitErr, ctx.Err() != nil, rt)
 	return sessionPGID, nil
 }
