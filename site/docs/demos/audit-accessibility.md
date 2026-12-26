@@ -19,7 +19,7 @@ keyboard users rely on.
   poster="/img/audit-accessibility-poster.webp"
   label="Demo: a clinic's booking form looks clear, but its three fields have no names for a screen reader. agnt's accessibility audit grades the page F with ten problems: missing labels, unnamed arrow buttons, a photo with no description and pale text. Claude fixes them, then a deeper check finds a focus ring too faint to follow, and Claude makes it dark. The same audits come back with no problems and the grade is A." />
 
-*Narrated, 1:07. The app is a small booking form made for the film.*
+*Narrated, 1:44. The app is a small booking form made for the film.*
 
 **At a glance**
 

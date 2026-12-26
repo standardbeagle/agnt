@@ -19,7 +19,7 @@ your AI the page's own text to write from.
   poster="/img/audit-seo-poster.webp"
   label="Demo: an observatory's open night page looks great, but a preview drawn from its tags shows the title Home, no description and no picture. agnt's SEO audit grades it F, 56 out of 100. Claude writes a title and description from the page's own words, adds link preview tags, a main heading, picture descriptions and links that say where they go. The same audit gives an A, and the preview shows a clear title, a summary and a picture." />
 
-*Narrated, 1:09. The app is a small event page made for the film.*
+*Narrated, 1:34. The app is a small event page made for the film.*
 
 **At a glance**
 

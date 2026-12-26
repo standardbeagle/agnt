@@ -1,134 +1,224 @@
 WEBVTT
 
-00:00:02.200 --> 00:00:03.693
-Your coding assistant built
+00:00:02.201 --> 00:00:03.843
+Your AI coding assistant built
 
-00:00:03.693 --> 00:00:05.629
-an order desk for a coffee roaster.
+00:00:03.843 --> 00:00:05.321
+this, for a coffee roaster.
 
-00:00:05.629 --> 00:00:07.731
-Here, a cafe adds a note to its order.
+00:00:05.321 --> 00:00:06.690
+It's where the cafes send
 
-00:00:08.278 --> 00:00:09.327
-This customer
+00:00:06.690 --> 00:00:08.277
+in their orders, and they can
 
-00:00:09.627 --> 00:00:11.089
-types a button into the note,
+00:00:08.277 --> 00:00:09.810
+add a note for the delivery.
 
-00:00:11.089 --> 00:00:11.745
-and sends it.
+00:00:10.365 --> 00:00:12.277
+But this customer's up to something.
 
-00:00:13.684 --> 00:00:14.769
-And on the desk,
+00:00:12.277 --> 00:00:13.073
+After the note,
 
-00:00:14.769 --> 00:00:17.143
-it's a working Refund button. Ouch.
+00:00:13.073 --> 00:00:14.932
+they type in the code for a button.
 
-00:00:17.143 --> 00:00:19.517
-The page draws whatever it's given.
+00:00:15.332 --> 00:00:16.637
+And they send it.
 
-00:00:20.051 --> 00:00:21.843
+00:00:18.577 --> 00:00:20.364
+And over on the roaster's side,
+
+00:00:20.364 --> 00:00:22.209
+there it is. It's a real button,
+
+00:00:22.209 --> 00:00:24.053
+offering a refund of two hundred
+
+00:00:24.053 --> 00:00:25.956
+and seventy pounds. The page just
+
+00:00:25.956 --> 00:00:27.858
+drew whatever the customer typed.
+
+00:00:28.401 --> 00:00:30.133
 agnt wraps your AI coding tools,
 
-00:00:21.843 --> 00:00:23.355
+00:00:30.133 --> 00:00:31.595
 and gives them an augmented
 
-00:00:23.355 --> 00:00:25.146
-view of the browser. Claude runs
+00:00:31.595 --> 00:00:32.678
+view of the browser.
 
-00:00:25.146 --> 00:00:26.882
-its security audit on the page.
+00:00:33.216 --> 00:00:34.343
+So Claude runs agnt's
 
-00:00:27.422 --> 00:00:28.636
-It reads the page,
+00:00:34.343 --> 00:00:35.793
+security audit on the page.
 
-00:00:28.636 --> 00:00:30.525
-its scripts and its storage.
+00:00:35.793 --> 00:00:37.135
+It reads the page itself,
 
-00:00:30.525 --> 00:00:32.953
-Grade F, with two critical problems.
+00:00:37.135 --> 00:00:38.907
+the scripts behind it, and what's
 
-00:00:33.497 --> 00:00:34.757
-A payment key, in code
+00:00:38.907 --> 00:00:40.303
+been saved in the browser.
 
-00:00:34.757 --> 00:00:36.418
-that every visitor downloads.
+00:00:40.841 --> 00:00:41.558
+And it's an F.
 
-00:00:36.418 --> 00:00:38.250
-A discount formula, run as code.
+00:00:41.558 --> 00:00:42.889
+Two of these are critical,
 
-00:00:38.780 --> 00:00:40.986
-A sign-in token in browser storage.
+00:00:42.889 --> 00:00:44.630
+so let's go through what it found.
 
-00:00:40.986 --> 00:00:43.382
-A card reader that trusts any website.
+00:00:45.188 --> 00:00:46.729
+There's a payment key sitting
 
-00:00:43.920 --> 00:00:45.677
-And the note is drawn as HTML.
+00:00:46.729 --> 00:00:48.641
+in the code, and everybody who opens
 
-00:00:45.677 --> 00:00:46.848
-That one has a name:
+00:00:48.641 --> 00:00:50.713
+the page downloads that. And a discount
 
-00:00:46.848 --> 00:00:48.487
+00:00:50.713 --> 00:00:52.042
+is typed in as a formula,
+
+00:00:52.042 --> 00:00:53.795
+which the page then runs as code.
+
+00:00:54.323 --> 00:00:55.964
+The sign-in token's saved where
+
+00:00:55.964 --> 00:00:57.605
+any script on the page can read
+
+00:00:57.605 --> 00:00:59.458
+it. And nothing checks who the card
+
+00:00:59.458 --> 00:01:01.522
+reader's messages come from, so another
+
+00:01:01.522 --> 00:01:03.163
+website could pretend to be it.
+
+00:01:03.711 --> 00:01:05.268
+And then there's our note.
+
+00:01:05.268 --> 00:01:06.825
+The page draws it as HTML,
+
+00:01:06.825 --> 00:01:08.621
+instead of showing it as text.
+
+00:01:08.621 --> 00:01:10.537
+That's a famous one. It's called
+
+00:01:10.537 --> 00:01:12.214
 stored cross-site scripting.
 
-00:00:49.532 --> 00:00:51.487
-Claude moves the key to the server,
+00:01:13.253 --> 00:01:15.038
+So Claude fixes them, one by one.
 
-00:00:51.487 --> 00:00:52.939
-does the sum without eval,
+00:01:15.038 --> 00:01:16.984
+The payment key moves to the server.
 
-00:00:52.939 --> 00:00:53.944
-checks the sender,
+00:01:16.984 --> 00:01:18.607
+The discount's just a sum now.
 
-00:00:53.944 --> 00:00:55.620
-and shows notes as plain text.
+00:01:18.607 --> 00:01:20.175
+The page checks who's sending
 
-00:00:56.148 --> 00:00:57.945
-agnt doesn't check validation,
+00:01:20.175 --> 00:01:21.959
+it messages, the token goes where
 
-00:00:57.945 --> 00:01:00.042
-so Claude adds it: the form refuses
+00:01:21.959 --> 00:01:23.690
+scripts can't read it, and notes
 
-00:01:00.042 --> 00:01:01.899
-markup, and the API rejects it.
+00:01:23.690 --> 00:01:25.204
+are only ever shown as text.
 
-00:01:02.903 --> 00:01:03.929
-Same button again.
+00:01:25.738 --> 00:01:26.873
+Now, agnt looks at what
 
-00:01:03.929 --> 00:01:05.810
-The form stops it before sending.
+00:01:26.873 --> 00:01:28.156
+the page does with a note.
 
-00:01:05.810 --> 00:01:07.691
-And a request that skips the form
+00:01:28.156 --> 00:01:29.193
+It doesn't check what
 
-00:01:07.941 --> 00:01:09.130
-gets a 400.
+00:01:29.193 --> 00:01:30.525
+people are allowed to type.
 
-00:01:10.402 --> 00:01:11.963
-On the desk, the stored
+00:01:30.525 --> 00:01:31.907
+So Claude adds that as well,
 
-00:01:11.963 --> 00:01:13.389
-button is plain text.
+00:01:32.207 --> 00:01:33.236
+once in the form,
 
-00:01:13.389 --> 00:01:14.679
-Same audit: F to A.
+00:01:33.236 --> 00:01:34.627
+and once on the server.
 
-00:01:15.216 --> 00:01:17.434
-One warning is left, about framing.
+00:01:35.629 --> 00:01:37.460
+So let's try that same button again.
 
-00:01:17.434 --> 00:01:19.906
-And let's be honest: it's a page check,
+00:01:37.460 --> 00:01:39.189
+This time, the form won't send it.
 
-00:01:19.906 --> 00:01:21.490
-not a full security test.
+00:01:39.189 --> 00:01:41.070
+And if somebody goes around the form,
 
-00:01:23.118 --> 00:01:23.749
+00:01:41.070 --> 00:01:42.901
+and sends it straight to the server,
+
+00:01:43.151 --> 00:01:44.793
+the server turns it down too.
+
+00:01:46.076 --> 00:01:47.757
+And on the roaster's page,
+
+00:01:47.757 --> 00:01:49.696
+that first note's still there,
+
+00:01:49.696 --> 00:01:51.183
+but now it's only text.
+
+00:01:51.183 --> 00:01:53.510
+So Claude runs the same audit again,
+
+00:01:53.510 --> 00:01:54.544
+and the F is now
+
+00:01:54.794 --> 00:01:55.542
+an A.
+
+00:01:56.075 --> 00:01:58.041
+There's one warning left, about other
+
+00:01:58.041 --> 00:02:00.059
+sites putting this page inside theirs,
+
+00:02:00.059 --> 00:02:01.760
+and that belongs in the server's
+
+00:02:01.760 --> 00:02:03.088
+settings. And to be fair,
+
+00:02:03.088 --> 00:02:04.575
+this is a check of the page.
+
+00:02:04.575 --> 00:02:06.169
+It's not a full security test.
+
+00:02:07.798 --> 00:02:08.395
 agnt.
 
-00:01:23.999 --> 00:01:25.049
+00:02:08.895 --> 00:02:09.828
 Find it before
 
-00:01:25.383 --> 00:01:26.131
+00:02:10.183 --> 00:02:10.931
 they do.
 

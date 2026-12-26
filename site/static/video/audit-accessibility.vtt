@@ -1,113 +1,185 @@
 WEBVTT
 
-00:00:02.201 --> 00:00:03.441
-Your coding assistant built
+00:00:02.201 --> 00:00:03.747
+Your AI coding assistant built
 
-00:00:03.441 --> 00:00:04.681
-this clinic's booking form.
+00:00:03.747 --> 00:00:05.396
+this booking form, for a clinic.
 
-00:00:04.681 --> 00:00:05.921
-It looks clear, doesn't it?
+00:00:05.396 --> 00:00:06.736
+And it looks clear enough,
 
-00:00:06.221 --> 00:00:08.588
-But for a patient using a screen reader,
+00:00:06.736 --> 00:00:08.437
+doesn't it? You put in your name,
 
-00:00:08.588 --> 00:00:10.126
-these boxes have no names.
+00:00:08.437 --> 00:00:09.416
+your date of birth,
 
-00:00:10.657 --> 00:00:12.453
+00:00:09.416 --> 00:00:10.704
+and why you're coming in.
+
+00:00:11.228 --> 00:00:12.704
+But say you can't see the screen,
+
+00:00:12.704 --> 00:00:14.404
+and you've got a screen reader telling
+
+00:00:14.404 --> 00:00:16.149
+you what's on it. When you get to these
+
+00:00:16.149 --> 00:00:17.804
+boxes, it's got nothing to call them.
+
+00:00:18.354 --> 00:00:20.039
 agnt wraps your AI coding tools,
 
-00:00:12.453 --> 00:00:13.969
+00:00:20.039 --> 00:00:21.462
 and gives them an augmented
 
-00:00:13.969 --> 00:00:15.091
+00:00:21.462 --> 00:00:22.515
 view of the browser.
 
-00:00:15.091 --> 00:00:16.888
-So Claude runs its accessibility
+00:00:23.062 --> 00:00:25.033
+So Claude runs agnt's accessibility
 
-00:00:16.888 --> 00:00:18.347
-audit on the running page.
+00:00:25.033 --> 00:00:27.173
+audit, on the page while it's running.
 
-00:00:18.893 --> 00:00:21.457
-It tests the page against WCAG rules.
+00:00:27.173 --> 00:00:28.581
+It tests it against WCAG,
 
-00:00:21.457 --> 00:00:22.566
-And the grade is
+00:00:28.581 --> 00:00:30.326
+which is the standard for pages
 
-00:00:22.866 --> 00:00:23.942
-F. Ten problems,
+00:00:30.326 --> 00:00:31.565
+that everyone can use.
 
-00:00:23.942 --> 00:00:25.622
-each tied to its element.
+00:00:32.089 --> 00:00:33.835
+And it comes back
 
-00:00:26.159 --> 00:00:27.965
-Three fields with no label.
+00:00:34.135 --> 00:00:36.197
+with an F. It's found ten problems,
 
-00:00:27.965 --> 00:00:30.038
-Two arrow buttons with no name.
+00:00:36.197 --> 00:00:38.142
+and it tells Claude exactly which
 
-00:00:30.038 --> 00:00:31.910
-A photo with no description.
+00:00:38.142 --> 00:00:39.968
+part of the page each one's on.
 
-00:00:32.451 --> 00:00:33.649
-And four pieces of text
+00:00:40.509 --> 00:00:42.016
+There are those three boxes,
 
-00:00:33.649 --> 00:00:34.534
-too pale to read.
+00:00:42.016 --> 00:00:42.823
+with no labels.
 
-00:00:34.534 --> 00:00:35.836
-One of them is the button
+00:00:42.823 --> 00:00:44.330
+There are two arrow buttons,
 
-00:00:35.836 --> 00:00:36.930
-that books the visit.
+00:00:44.330 --> 00:00:46.106
+and neither of them's got a name.
 
-00:00:36.930 --> 00:00:38.388
-The one button that matters.
+00:00:46.106 --> 00:00:47.936
+And there's a photo of the doctor,
 
-00:00:38.926 --> 00:00:40.268
-Claude fixes the source:
+00:00:47.936 --> 00:00:49.012
+with no description.
 
-00:00:40.268 --> 00:00:41.778
-real labels, named buttons,
+00:00:49.537 --> 00:00:51.472
+And the text's too pale to read easily,
 
-00:00:41.778 --> 00:00:43.679
-a description, and darker colours.
+00:00:51.472 --> 00:00:53.407
+in four different places. One of them's
 
-00:00:44.212 --> 00:00:46.209
-Then the part almost everyone forgets:
+00:00:53.407 --> 00:00:55.292
+the button that books the visit, which
 
-00:00:46.209 --> 00:00:48.152
-the keyboard. Press Tab, and the ring
+00:00:55.292 --> 00:00:57.227
+is kind of the whole point of the page.
 
-00:00:48.152 --> 00:00:50.149
-that shows where you are is too faint.
+00:00:57.777 --> 00:00:59.582
+So Claude goes into the code,
 
-00:00:50.683 --> 00:00:52.046
-Claude makes the ring dark,
+00:00:59.582 --> 00:01:00.515
+and fixes them.
 
-00:00:52.046 --> 00:00:53.207
-so it's easy to follow.
+00:01:00.515 --> 00:01:02.133
+The boxes get real labels,
 
-00:00:53.735 --> 00:00:55.417
-Same page, same audits.
+00:01:02.133 --> 00:01:03.502
+the buttons get names,
 
-00:00:55.417 --> 00:00:56.733
-Every problem they
+00:01:03.502 --> 00:01:05.307
+the photo gets a description,
 
-00:00:56.733 --> 00:00:58.488
-found is gone, and the F
+00:01:05.307 --> 00:01:07.174
+and the pale text gets darker.
 
-00:00:58.738 --> 00:00:59.602
+00:01:07.708 --> 00:01:08.671
+Now, here's the part
+
+00:01:08.671 --> 00:01:10.116
+that almost everybody forgets.
+
+00:01:10.116 --> 00:01:11.898
+Some people don't use a mouse at all.
+
+00:01:11.898 --> 00:01:13.487
+They get around with the Tab key,
+
+00:01:13.487 --> 00:01:15.124
+and there's a ring that shows them
+
+00:01:15.124 --> 00:01:17.050
+where they are. But this one's so faint,
+
+00:01:17.050 --> 00:01:18.254
+you could easily lose it.
+
+00:01:18.786 --> 00:01:20.142
+agnt's got a deeper check
+
+00:01:20.142 --> 00:01:21.390
+that measures the ring,
+
+00:01:21.390 --> 00:01:23.126
+and sure enough, it's too faint.
+
+00:01:23.126 --> 00:01:24.428
+So Claude makes it dark,
+
+00:01:24.428 --> 00:01:25.838
+and now you can follow it.
+
+00:01:26.376 --> 00:01:27.796
+Then it runs both of those
+
+00:01:27.796 --> 00:01:29.488
+audits again, and every problem
+
+00:01:29.488 --> 00:01:30.908
+they found is gone. That F
+
+00:01:31.158 --> 00:01:32.057
 is an A.
 
-00:01:01.208 --> 00:01:01.921
+00:01:32.596 --> 00:01:34.160
+An audit can't catch everything,
+
+00:01:34.160 --> 00:01:35.479
+so it's still worth testing
+
+00:01:35.479 --> 00:01:37.238
+with real people. But this is a much
+
+00:01:37.238 --> 00:01:38.313
+better place to start.
+
+00:01:38.853 --> 00:01:39.566
 agnt.
 
-00:01:02.171 --> 00:01:03.441
+00:01:40.066 --> 00:01:40.883
 Build it for
 
-00:01:03.783 --> 00:01:04.461
+00:01:41.216 --> 00:01:41.894
 everyone.
 
