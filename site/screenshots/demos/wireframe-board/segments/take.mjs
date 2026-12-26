@@ -17,6 +17,8 @@ import {sayOver, closePanel, openBoard, B, bclick, fill, inBoard, boardToast, se
 const NAME = 'Tern Cycles', SLUG = 'tern-cycles', HEADLINE = 'Harbour bikes, by the hour';
 const ORDER = 'navbar,hero,map,heading,features,footer';
 const WIDTHS = [375, 768, 1280];
+// cue(d, id)(f): wait until the line `id` is a fraction f of the way through.
+const cue = (d, id) => { const t = d.now(), ms = d.sayDurs[id] * 1000; return (f) => d.sleep(Math.max(0, t + ms * f - d.now())); };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 const find = (n, pick) => pick(n) ? n : (n.children || []).map((c) => find(c, pick)).find(Boolean);
 // The board's blocks, top to bottom, by stencil or by container name.
@@ -51,18 +53,21 @@ export default async function run(d) {
   // 1. No page to draw on: Tools → Design board.
   await d.sleep(1600); // the opening line runs on over this shot
   const vo2 = sayOver(d, 'n2');
-  await d.push('.empty', {scale: 1.35, ms: 4200, pad: 80});
+  await d.push('.empty', {scale: 1.35, ms: 5600, pad: 80});
   await vo2;
   const vo3 = sayOver(d, 'n3');
   await d.unfocus({ms: 500, wait: false});
   await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3000, sfx: false});
-  await d.sleep(3600);
-  await openBoard(d);
   await vo3;
+  const vo3b = sayOver(d, 'n3b');
+  await openBoard(d);
+  await vo3b;
 
   // 2. The Landing page template, named, with the shop's own headline.
-  const vo4 = sayOver(d, 'n4');
+  const vo4 = sayOver(d, 'n4'), in4 = cue(d, 'n4');
+  await in4(0.18);
   await bclick(d, B(d, '.bar button', {hasText: 'New'}));
+  await in4(0.38);
   await bclick(d, B(d, '.grid button', {hasText: 'Landing page'}), {after: 350});
   await fill(d, B(d, 'input.name'), NAME);
   await bclick(d, B(d, '.bar [data-bp="tablet"]'), {after: 350});
@@ -74,14 +79,16 @@ export default async function run(d) {
   await vo4;
 
   // 3. A map, dragged up under the hero.
-  const vo5 = sayOver(d, 'n5');
+  const vo5 = sayOver(d, 'n5'), in5 = cue(d, 'n5');
   const below = () => inBoard(d, (root) => [...root.querySelectorAll('.frame .s-map, .frame .s-heading, .frame .s-card')].map((e) => e.className.match(/s-(map|heading|card)/)[1]).join());
   const why = B(d, '.frame .s-heading').nth(1);
+  await in5(0.4);
   await bclick(d, why);
   await bclick(d, B(d, '.pal .tiles button', {hasText: /^Map$/}), {after: 400});
   if (await below() !== 'heading,heading,map,card,card,card') throw new Error('the map was not added after the second heading: ' + await below());
   const map = B(d, '.frame .s-map').first();
   await map.scrollIntoViewIfNeeded();
+  await in5(0.6);
   await d.sleep(250);
   const from = await d.boxOf(map), to = await d.boxOf(why);
   await d.drag([{x: from.x + 90, y: from.y + 60}, {x: from.x + 100, y: from.y + 30}, {x: to.x + 110, y: to.y + to.height * 0.6}, {x: to.x + 112, y: to.y + to.height * 0.2}], {ms: 1300});
@@ -91,24 +98,27 @@ export default async function run(d) {
   await vo5;
 
   // 4. Every width at once, then each one.
-  const vo6 = sayOver(d, 'n6');
-  await bclick(d, B(d, '.bar [data-bp="*"]'), {after: 1700});
-  await bclick(d, B(d, '.bar [data-bp="base"]'), {after: 1900});
+  const vo6 = sayOver(d, 'n6'), in6 = cue(d, 'n6');
+  await bclick(d, B(d, '.bar [data-bp="*"]'), {after: 300});
+  await in6(0.32);
+  await bclick(d, B(d, '.bar [data-bp="base"]'), {after: 300});
+  await in6(0.56);
   await bclick(d, B(d, '.bar [data-bp="desktop"]'), {after: 900});
   d.mark('planned');
-  await d.sleep(2600);
+  await d.sleep(4700); // the cold open plays this shot
   await vo6;
 
   // 5. Send to AI: saved in the project, the request in agnt's panel.
-  const vo7 = sayOver(d, 'n7');
+  const vo7 = sayOver(d, 'n7'), in7 = cue(d, 'n7');
+  await in7(0.16);
   await bclick(d, B(d, '.bar button', {hasText: 'Send to AI'}));
   await boardToast(d, /Review the request in the agnt panel/);
-  await d.sleep(1200);
-  await vo7;
+  await in7(0.93);
   await send(d);
+  await vo7;
 
   // 6. The AI reads the request and the board.
-  const vo8 = sayOver(d, 'n8');
+  const vo8 = sayOver(d, 'n8'), in8 = cue(d, 'n8');
   const pm = await panelMessage(d, (m) => m.message.includes(`"${NAME}"`));
   const dir = path.join(await proxyPath(d.env), '.agnt', 'designs');
   const files = fs.readdirSync(dir).filter((f) => f.startsWith(SLUG + '.')).sort();
@@ -125,9 +135,9 @@ export default async function run(d) {
   const show = laneLog(d);
   await d.lane(700, {reflow: false});
   await show({t: 'call', s: 'read your message'}, {t: 'user', s: cut(pm.message.split('\n')[0], 92)});
-  await d.sleep(600);
+  await in8(0.3);
   await show({t: 'call', s: `Read .agnt/designs/${SLUG}.json`}, {t: 'ok', s: blocks.join(' · ')});
-  await d.sleep(600);
+  await in8(0.74);
   await show(...doc.breakpoints.filter((b) => b.minWidth).map((b) => ({t: 'out', s: `layout can change from ${b.minWidth}px`})));
   await vo8;
 
@@ -198,8 +208,9 @@ footer span { flex: 1; }
 @container page (min-width: 768px) { .hero { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container page (min-width: 1024px) { .hero h1 { font-size: 72px; } .shot img { width: auto; height: 300px; margin: 0 auto; } }
 `);
+  const vo8b = sayOver(d, 'n8b');
   await show({t: 'call', s: 'Edit index.html  styles.css'}, {t: 'ok', s: `+ <h1>${heading}`}, {t: 'ok', s: '+ menu, picture, map, 3 cards, footer'}, {t: 'ok', s: '+ @container (min-width: 768px)'});
-  await d.sleep(1100);
+  await vo8b;
   await d.unhud();
   await d.lane(0, {ms: 450});
   await d.cf().evaluate(() => window.__devtool_board.close());
@@ -208,14 +219,14 @@ footer span { flex: 1; }
   d.mark('built');
   d.beat('built');
   d.sfx('chime');
-  const vo9 = sayOver(d, 'n9');
-  await d.sleep(2300);
+  const vo9 = sayOver(d, 'n9'), in9 = cue(d, 'n9');
+  await in9(0.92); // the map and its free bikes stay up while the voice is on them
   await d.cf().evaluate(() => scrollTo({top: document.documentElement.scrollHeight, behavior: 'smooth'}));
-  await d.sleep(1500);
   await vo9;
+  await d.sleep(900);
 
   // 8. The same widths, measured on the built page, while the window narrows.
-  const vo10 = sayOver(d, 'n10');
+  const vo10 = sayOver(d, 'n10'), in10 = cue(d, 'n10');
   const got = await execJSON(d, `(${measure})({url: '/?measure'}, ${JSON.stringify(Object.fromEntries(ORDER.split(',').map((k) => [k, `[data-block="${k}"]`])))}, ${JSON.stringify(WIDTHS)}).then(function(r){return JSON.stringify(r)})`);
   console.log('  page ', JSON.stringify(got));
   for (const [i, w] of want.entries()) {
@@ -226,7 +237,9 @@ footer span { flex: 1; }
   await d.cf().evaluate(() => scrollTo({top: 0, behavior: 'smooth'}));
   await d.lane(1060, {ms: 1300, fit: 'reflow'});
   const s = (n) => `${n} column${n > 1 ? 's' : ''}`;
+  await in10(0.52);
   await check({t: 'call', s: 'measure the page'});
+  await d.sleep(900);
   for (const g of got) { await check({t: 'ok', s: `${g.width}px  top ${s(g.hero)} · cards ${s(g.features)} = board`}); await d.sleep(600); }
   const pane = await d.cf().evaluate(() => ({w: innerWidth, hero: new Set([...document.querySelector('.hero').children].map((e) => Math.round(e.getBoundingClientRect().left))).size}));
   if (pane.hero !== 1) throw new Error('narrowing the window did not stack the page: ' + JSON.stringify(pane));

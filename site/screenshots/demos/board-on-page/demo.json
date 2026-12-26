@@ -36,7 +36,7 @@
       "from": "take",
       "push": 1.05,
       "at": "mark:planned",
-      "dur": 2.7,
+      "dur": 5,
       "text": "Designed here."
     },
     {
@@ -45,7 +45,7 @@
       "from": "take",
       "push": 1.05,
       "at": "mark:built+0.1",
-      "dur": 3.8,
+      "dur": 3.6,
       "text": "Built here."
     },
     {
@@ -80,65 +80,77 @@
       {
         "id": "n1",
         "at": "hook",
-        "text": "This page was designed right where it lives, inside a running app. Then your AI coding assistant built it. <#0.2#> Here's how."
+        "text": "This is a dashboard, for the staff at a bike shop. You designed it inside the app they already use. <#0.2#> And then your AI coding assistant built it, in the very same spot."
       },
       {
         "id": "n2",
-        "text": "The staff site of a bike shop needs a dashboard. So you add one new file, with nothing in it."
+        "text": "They've got a list of bookings, but there's nowhere to see the whole day at once. So you add a new page for that. It's just one small file, and there's nothing in it yet."
       },
       {
         "id": "n3",
         "beat": "route",
-        "text": "The app picks it up: a new page in the menu, inside the app's own layout, and completely empty."
+        "text": "And the app picks it up straight away. There's a new page in the menu, and when you open it, it's got the app's own layout around it. It's just completely empty."
       },
       {
         "id": "n4",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. It also puts design tools on the page itself."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n4b",
+        "text": "Now, you could try to describe the dashboard you want, and hope for the best. But agnt puts design tools on the page itself, so you can just show it."
       },
       {
         "id": "n5",
         "beat": "placed",
-        "text": "So there's no separate editor to go to. Your app stays around you, and you design in the empty space, at its real width."
+        "text": "This white space is your canvas. Your app's still there, all around it, and you're working at the page's real width, so you can see straight away what's going to fit."
       },
       {
         "id": "n6",
-        "text": "Three tiles in a row, each with a name."
+        "text": "First, you want three tiles in a row, for the bikes that are out, the ones that are due back, and the ones that are free."
+      },
+      {
+        "id": "n6a",
+        "text": "You don't have to draw them, either. You click on a block, you type its name, and there it is on your page."
       },
       {
         "id": "n6b",
-        "text": "Under them, a chart and a map, side by side."
+        "text": "Then underneath those, you want a chart, and a map of the stands next to it."
       },
       {
         "id": "n6c",
-        "text": "Actually, <#0.2#> put the map first. Then add a table."
+        "text": "Actually, <#0.2#> the map should come first. So you just drag it over. And then there's a table at the bottom, for the bookings."
+      },
+      {
+        "id": "n6d",
+        "text": "And that's your plan. It's rough on purpose, because all you're deciding here is what goes where."
       },
       {
         "id": "n7",
-        "text": "Send to AI. Claude gets the plan, and the page it belongs on."
+        "text": "So you press Send to AI. And Claude gets the plan, along with the page that it belongs on."
       },
       {
         "id": "n8",
-        "text": "It fills in the file you added, with parts your app already has: the tile, the map, the chart, the table. No strange new styles."
+        "text": "It doesn't go off and invent a new look for it, either. It finds the parts that your app's already got, for the tiles, the map, the chart and the table. And it puts those into the file that you added."
       },
       {
         "id": "n9",
         "beat": "built",
-        "text": "Same page, same places. Now it's real.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "And there it is. It's the same page, and everything's right where you put it. Only now the numbers are real, and you can see that there are fourteen bikes out."
       },
       {
         "id": "n12a",
-        "text": "agnt. <#0.15#> Design it where it lives."
+        "text": "agnt. <#0.4#> Design it where"
       },
       {
         "id": "n12",
         "at": "card-outro+0.05",
-        "text": "Get it built there.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "it lives."
       }
     ]
   },

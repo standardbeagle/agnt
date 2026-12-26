@@ -23,7 +23,23 @@ const MAX_DELTA = 8;
 
 // A narration line that plays while the script acts. Its hold is caught, so a
 // take that throws reports its own error instead of the hold's rejection.
-const sayOver = (d, id, o = {}) => { const p = d.say(id, {wait: false, ...o}); p.catch(() => {}); return p; };
+// `await line.at('phrase')` holds until the voice gets to that phrase (by its
+// place in the text), so a result lands with its words.
+const LINES = Object.fromEntries(JSON.parse(fs.readFileSync(new URL('../demo.json', import.meta.url), 'utf8')).narration.segments.map((s) => [s.id, s.text]));
+const pauses = (s) => [...s.matchAll(/<#([\d.]+)#>/g)].reduce((a, m) => a + Number(m[1]), 0);
+const weight = (s) => { const t = s.replace(/<#[\d.]+#>/g, ''); return t.length + 5 * (t.match(/[.?!]/g) || []).length + 2 * (t.match(/,/g) || []).length; };
+const sayOver = (d, id, o = {}) => {
+  const t0 = Date.now();
+  const p = d.say(id, {wait: false, ...o});
+  p.catch(() => {});
+  p.at = (phrase, leadMs = 150) => {
+    const text = LINES[id], i = text.indexOf(phrase);
+    if (i < 0) throw new Error(`${id} never says "${phrase}"`);
+    const head = text.slice(0, i), sec = pauses(head) + (d.sayDurs[id] - pauses(text)) * weight(head) / weight(text);
+    return d.sleep(Math.max(0, t0 + sec * 1000 - leadMs - Date.now()));
+  };
+  return p;
+};
 
 // Drag along many points quickly: the real mouse moves point to point and the
 // visible cursor follows (d.drag glides 16ms steps per segment, too slow for a
@@ -42,41 +58,10 @@ const fastDrag = async (d, pts, ms) => {
   d.pointer = pts[pts.length - 1];
 };
 
-// Drag along many points inside the page: synthetic pointer events on the
-// sketch canvas, timed with requestAnimationFrame, with the visible cursor
-// following. One round trip per stroke, so a loaded recorder cannot stall the
-// ink between points. Points are viewport px (no camera, no lane).
-const inPageDrag = async (d, pts, ms, {from = 0, upTo} = {}) => {
-  if (!from) await d.moveTo(pts[0].x, pts[0].y, {ms: 110});
-  const z = d.uiZoom;
-  await d.cf().evaluate(([P, dur, zz, f0, end]) => new Promise((done) => {
-    const cv = window.__devtool_sketch.state.canvas;
-    const pe = (type, p) => cv.dispatchEvent(new PointerEvent(type, {clientX: p.x / zz, clientY: p.y / zz, pointerId: 1,
-      pointerType: 'mouse', isPrimary: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, pressure: 0.5, bubbles: true, cancelable: true}));
-    const stage = (p) => { try { parent.__agntStage.move(p.x, p.y); } catch (e) { /* no stage */ } };
-    if (!f0) pe('pointerdown', P[0]);
-    const N = end === null ? P.length - 1 : end;
-    const t0 = performance.now();
-    let last = f0;
-    const step = () => {
-      const u = Math.min(1, (performance.now() - t0) / dur);
-      const k = f0 + Math.round(u * (N - f0));
-      for (let i = last + 1; i <= k; i++) pe('pointermove', P[i]);
-      if (k > last) stage(P[k]);
-      last = k;
-      if (u < 1) requestAnimationFrame(step);
-      else { if (end === null) pe('pointerup', P[P.length - 1]); done(); }
-    };
-    requestAnimationFrame(step);
-  }), [pts, ms, z, from, upTo === undefined ? null : upTo]);
-  const lastPt = pts[upTo === undefined ? pts.length - 1 : upTo];
-  await d.page.mouse.move(lastPt.x, lastPt.y);
-  d.pointer = lastPt;
-};
-
-// Several strokes in one round trip (the hook: no pause between loops). Each
-// stroke: {pts, ms, from}; a stroke with from > 0 continues a press already
-// down. Calls onStroke(i) in Node after the whole run (for marks).
+// Several strokes in one round trip, inside the page: synthetic pointer events on
+// the sketch canvas, timed with requestAnimationFrame, so a loaded recorder
+// cannot stall the ink. Each stroke: {pts, ms, from}; a stroke with from > 0
+// continues a press already down. Calls onStroke(i) in Node after the whole run (for marks).
 const inPageStrokes = (d, strokes, gapMs = 90, {cursor = true} = {}) => d.cf().evaluate(([S, zz, gap, showCur]) => new Promise((done) => {
   const cv = window.__devtool_sketch.state.canvas;
   const pe = (type, p) => cv.dispatchEvent(new PointerEvent(type, {clientX: p.x / zz, clientY: p.y / zz, pointerId: 1,
@@ -163,69 +148,67 @@ export async function setup(d) {
   await d.cf().waitForFunction(() => window.__devtool_sketch.state.isActive, undefined, {timeout: 5000});
   await d.cf().evaluate(() => window.__devtool_sketch.setTool('freedraw'));
   await d.sleep(400);
-  // Park the cursor where the first loop starts, so frame 0 is mid-gesture.
   const e = await d.box('#goals-empty');
   const col = (e.width - 2 * 18 * 1.5) / 3;
   const r = 75 * 1.5;
   const cy = e.y + 24 * 1.5 + r;
   const centers = [0, 1, 2].map((i) => ({x: e.x + i * (col + 18 * 1.5) + col / 2, y: cy}));
-  // Frame 0 is mid-stroke: the first loop is already 40% drawn.
-  const L0 = loop(centers[0].x, centers[0].y, r);
-  const head = Math.round(L0.length * 0.4);
-  await d.moveTo(L0[0].x, L0[0].y, {ms: 0});
-  await inPageDrag(d, L0, 300, {upTo: head});
   await d.hideCursor();
-  return {centers, r, empty: e, head};
+  return {centers, r, empty: e};
 }
 
 export default async function run(d) {
   const cf = d.cf();
-  const {centers, r, empty, head} = d.prep;
+  const {centers, r, empty} = d.prep;
   const SY = await scrollToGoals(d);
 
-  // 1. Ink from frame 0: three loops, each snapping to an ellipse.
+  // 1. The empty panel, on a slow drift; then three loops as the voice says
+  // "draw them", each snapping to an ellipse, with a tick as each closes.
   const vo1 = sayOver(d, 'n1');
-  // All three loops in one go (frame 0 is mid-stroke), with a tick as each closes.
+  await d.hideCursor();
+  const drift = d.push('#goals', {scale: 1.1, ms: 11000, pad: 40});
+  await vo1;
+  const vo1b = sayOver(d, 'n1b');
   const L = centers.map((c) => loop(c.x, c.y, r));
-  // The ink is drawn in page coordinates, so the camera can ease in on the
+  // The ink is drawn in page coordinates, so the camera can stay in on the
   // panel while it goes down; the cursor sits this out (it would trail the
   // moving picture) and comes back for the note.
-  await d.hideCursor();
-  const pushed = d.push('#goals', {scale: 1.1, ms: 2400, pad: 40});
-  const closed = await inPageStrokes(d, [{pts: L[0], ms: 420, from: head}, {pts: L[1], ms: 650}, {pts: L[2], ms: 650}], 120, {cursor: false});
+  await drift;
+  await vo1b.at('Or you could', 500);
+  const closed = await inPageStrokes(d, [{pts: L[0], ms: 800}, {pts: L[1], ms: 650}, {pts: L[2], ms: 650}], 120, {cursor: false});
   for (const t of closed) d.sfx('tick', {offsetMs: t - closed[closed.length - 1]});
-  await pushed;
-  await d.unfocus({ms: 700});
   d.pointer = L[2][L[2].length - 1];
   await d.page.mouse.move(d.pointer.x, d.pointer.y);
   const nEll = await cf.evaluate(() => window.__devtool_sketch.state.elements.filter((e) => e.type === 'ellipse').length);
   if (nEll !== 3) throw new Error(`expected 3 circles (closed loops → ellipses), got ${nEll}`);
+  await vo1b;
 
-  await vo1;
-
-  // 2. The scribbled note, under the circles.
+  // 2. Name the product on screen as the voice does, for viewers with no
+  // context; then the scribbled note, under the circles.
   const vo2 = sayOver(d, 'n2');
+  d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3900, sfx: false});
+  await vo2;
+  const vo2b = sayOver(d, 'n2b');
+  await d.focus('#goals', {scale: 1.3, ms: 1800, pad: 40});
+  await vo2b.at('so nobody');
+  await d.unfocus({ms: 700});
+  await vo2b.at('scribble', 700);
   await cf.evaluate(() => window.__devtool_sketch.setTool('text'));   // T
   await d.click({x: centers[1].x - 150, y: centers[1].y + r + 26, width: 1, height: 1}, {ms: 240, after: 100, sfx: false});
-  await d.page.keyboard.type(SCRIBBLE, {delay: 34});
+  await d.page.keyboard.type(SCRIBBLE, {delay: 62});
   await d.page.keyboard.press('Enter');
   await cf.evaluate(() => window.__devtool_sketch.setTool('select'));
-  // Name the product on screen as the voice does, for viewers with no context.
-  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
-  await d.hideCursor();
-  await d.push('#goals', {scale: 1.06, ms: 3200, pad: 40}); // keeps moving under the intro
-  await vo2;
-  await d.unfocus({ms: 500});
+  await vo2b;
 
   // 3. Done → agnt's panel with the sketch chip; one line; Send.
   await d.click('#__devtool-sketch-done', {ms: 420, after: 350});
   d.sfx('pop');
   d.beat('chip');
   const vo3 = sayOver(d, 'n3');
-  await d.sleep(600);
+  await vo3.at('You add one line', 600);
   await d.click(await chromeBox(d.page.locator('#__devtool-message')), {frame: 'chrome', ms: 300, sfx: false});
-  await d.page.keyboard.type(NOTE, {delay: 28});
-  await d.sleep(200);
+  await d.page.keyboard.type(NOTE, {delay: 42});
+  await vo3.at('and you send it', 200);
   await d.click(await chromeBox(d.page.locator('button', {hasText: 'Send'})), {frame: 'chrome', ms: 360, after: 400});
   d.sfx('whoosh');
   await vo3;
@@ -254,11 +237,14 @@ export default async function run(d) {
   const show = async (...lines) => { log.push(...lines); await d.hud(log, {pos: 'lane', maxLines: 14}); };
   await d.lane(700, {reflow: false, side: 'right'});
   await show({t: 'call', s: 'read your message'}, {t: 'user', s: pm.message.split('\n')[0]});
-  await d.sleep(500);
-  await show({t: 'ok', s: 'sketch: ' + rowClause[0]}, {t: 'ok', s: noteClause.replace(/ over .*$/, '')});
-  await d.sleep(500);
-  await show({t: 'call', s: 'find what each circle marks'},
-    {t: 'ok', s: `under all 3: ${under[0].sel} "${under[0].text}"`});
+  await vo4.at('there are three circles');
+  await show({t: 'ok', s: 'sketch: ' + rowClause[0]});
+  await vo4.at('passes on');
+  await show({t: 'ok', s: noteClause.replace(/ over .*$/, '')});
+  await vo4.at('Then Claude looks up');
+  await show({t: 'call', s: 'find what each circle marks'});
+  await vo4.at("it's that empty");
+  await show({t: 'ok', s: `under all 3: ${under[0].sel} "${under[0].text}"`});
   await vo4;
 
   // 5. The data and the edit.
@@ -266,9 +252,10 @@ export default async function run(d) {
   const res = await fetch(new URL('/api/goals', d.env.PROXY_URL));
   if (!res.ok) throw new Error('GET /api/goals → ' + res.status);
   const goals = await res.json();
-  await show({t: 'call', s: 'GET /api/goals'},
-    {t: 'out', s: goals.map((g) => `${g.name} ${Math.round(100 * g.saved / g.target)}%`).join(' · ')});
-  await d.sleep(600);
+  await vo5.at('The app already');
+  await show({t: 'call', s: 'GET /api/goals'});
+  await vo5.at('the real numbers');
+  await show({t: 'out', s: goals.map((g) => `${g.name} ${Math.round(100 * g.saved / g.target)}%`).join(' · ')});
   const D = Math.round(circles.reduce((a, c) => a + (c.w + c.h) / 2, 0) / circles.length);
   const css = fs.readFileSync(path.join(GOALS_STAGE, 'goals.css'), 'utf8');
   const ringRule = '.ring { position: relative; width: 150px; height: 150px; }';
@@ -285,11 +272,13 @@ export default async function run(d) {
   swap('<link rel="stylesheet" href="styles.css">\n', '<link rel="stylesheet" href="styles.css">\n  <link rel="stylesheet" href="goals.css">\n');
   swap('<script type="module" src="app.js"></script>\n', '<script type="module" src="app.js"></script>\n  <script type="module" src="goals.js"></script>\n');
   fs.writeFileSync(idx, html);
-  await show({t: 'call', s: 'Write goals.js · goals.css'},
-    {t: 'ok', s: `+ one ring per goal · Ø ${Math.round(D / 1)}px, from your circles`},
-    {t: 'call', s: 'Edit index.html'},
+  await vo5.at('Then it writes');
+  await show({t: 'call', s: 'Edit index.html'},
     {t: 'err', s: '- <div class="empty" id="goals-empty">'},
     {t: 'ok', s: '+ <div class="goal-list" id="goal-list">'});
+  await vo5.at('one ring for each', -400);
+  await show({t: 'call', s: 'Write goals.js · goals.css'},
+    {t: 'ok', s: `+ one ring per goal · Ø ${Math.round(D / 1)}px, from your circles`});
   await vo5;
 
   // 6. Reload full frame: the rings fill, and agnt ghosts the sketch back.
@@ -300,6 +289,7 @@ export default async function run(d) {
   await cf.waitForFunction(() => !!(window.__devtool && window.__devtool_core && window.__devtool_core.isConnected()), undefined, {timeout: 15000});
   await d.cf().evaluate((y) => scrollTo(0, y), SY);
   await d.cf().waitForSelector('#__devtool-sketch-ghost .sk-ghost-tag', {timeout: 8000});
+  await cf.evaluate(() => window.__devtool_sketch.compare(true)); // stays until dismissed: the voice reads it out
   d.sfx('chime');
   d.beat('ghost');
   const vo6 = sayOver(d, 'n6');
@@ -309,22 +299,27 @@ export default async function run(d) {
   console.log('  verdicts', verdicts.map((v) => v.text).join(' | '));
   const pcts = await d.cf().evaluate(() => [...document.querySelectorAll('.ring-pct')].map((e) => parseInt(e.textContent, 10)));
   if (pcts.join() !== '77,75,35') throw new Error('rings show ' + pcts.join());
+  await vo6.at('and measures it');
   await d.focus({x: empty.x - 20, y: empty.y - 60, width: empty.width + 40, height: 340 * 1.5}, {scale: 1.45, ms: 700});
   d.mark('verdict');
   await vo6;
 
-  // 7. agnt's own Compare toggle, then the finished panel.
+  // 7. The sketch put away, then each goal as the voice names it.
   const vo7 = sayOver(d, 'n7');
-  await d.unfocus({ms: 600});
-  await cf.waitForFunction(() => !document.getElementById('__devtool-sketch-ghost'), undefined, {timeout: 8000}).catch(() => {});
-  const toggle = '#__devtool-sketch-compare-toggle';
-  await d.click(toggle, {ms: 420, after: 900});
-  await d.click(toggle, {ms: 200, after: 300});
-  await d.hideCursor();
+  await cf.evaluate(() => { window.__devtool_sketch.hideCompare(); });
+  const ring = (i) => `#goal-list > .goal:nth-child(${i + 1})`;
+  await d.focus(ring(0), {scale: 1.6, ms: 900});
+  await vo7.at("There's some money", 500);
+  await d.focus(ring(1), {scale: 1.6, ms: 800});
+  await vo7.at("And there's a trip", 500);
+  await d.focus(ring(2), {scale: 1.6, ms: 800});
+  await vo7.at('And all you did', 300);
+  await d.unfocus({ms: 1100});
   await vo7;
   // The tagline's first word lands on the last shot; the cut to the card is
   // the pause before "Draw it."
   const vo8 = sayOver(d, 'n8a', {breathMs: 0}).then((r) => { d.mark('tagline'); return r; }); // cut on the voice, not the push
   await d.push('#goals', {scale: 1.08, ms: 2400, pad: 40});
   await vo8;
+  await d.sleep(700);
 }

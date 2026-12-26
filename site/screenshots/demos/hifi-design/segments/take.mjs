@@ -18,8 +18,10 @@ import {restyle, CORAL, ROUND} from './restyle.mjs';
 import {sayOver, closePanel, openPanel, openBoard, B, bclick, fill, inBoard, boardToast, typeMessage, send, laneLog, cut} from './hand.mjs';
 
 const SLUG = 'tickets';
-const ASK = 'On the tickets board: use our navy #12324a and coral #c8401c, put the title on the picture, and make the Choose button stand out.';
+const ASK = 'On the tickets board: use our navy #12324a and coral #c8401c, put the title on the picture, and make each crossing look like a ferry ticket.';
 const CORAL_RGB = `rgb(${[1, 3, 5].map((i) => parseInt(CORAL.slice(i, i + 2), 16)).join(', ')})`;
+// cue(d, id)(f): wait until the line `id` is a fraction f of the way through.
+const cue = (d, id) => { const t = d.now(), ms = d.sayDurs[id] * 1000; return (f) => d.sleep(Math.max(0, t + ms * f - d.now())); };
 const TIMES = ['09:40', '11:10', '12:40'];
 
 // The crossings as the open editor shows them now.
@@ -50,18 +52,23 @@ export default async function run(d) {
     await d.sleep(600);
     const vo2 = sayOver(d, 'n2');
     await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3000, sfx: false});
+    await vo2;
+    const vo2b = sayOver(d, 'n2b'), in2b = cue(d, 'n2b');
     await openBoard(d);
+    await in2b(0.5);
     await bclick(d, B(d, '.bar button', {hasText: /^Open$/}), {after: 400});
     await bclick(d, B(d, '.grid button', {hasText: 'Tickets'}), {after: 400});
     await bclick(d, B(d, '.bar [data-bp="tablet"]'), {after: 200});
-    await vo2;
+    await vo2b;
 
     // 2. Hi-fi, for the rest of the film, and the user's own picture.
-    const vo3 = sayOver(d, 'n3');
+    const vo3 = sayOver(d, 'n3'), in3 = cue(d, 'n3');
+    await in3(0.54);
     await bclick(d, B(d, '.bar [data-fid="hifi"]'), {after: 500});
     d.mark('hifi');
     await vo3;
-    const vo4 = sayOver(d, 'n4');
+    const vo4 = sayOver(d, 'n4'), in4 = cue(d, 'n4');
+    await in4(0.16);
     await bclick(d, B(d, '.tree div', {hasText: /^Navbar/}), {after: 120});
     const [chooser] = await Promise.all([
       d.page.waitForEvent('filechooser', {timeout: 8000}),
@@ -78,9 +85,11 @@ export default async function run(d) {
     await vo4;
 
     // 3. A component and two copies, each with its own time.
-    const vo5 = sayOver(d, 'n5');
+    const vo5 = sayOver(d, 'n5'), in5 = cue(d, 'n5');
+    await in5(0.34);
     await bclick(d, B(d, '.tree div', {hasText: /^Crossing$/}));
     await bclick(d, B(d, '.insp .chip', {hasText: 'Make component'}), {after: 400});
+    await in5(0.7);
     for (const t of TIMES.slice(1)) {
       await bclick(d, B(d, '.pal button', {hasText: '◆ Crossing'}), {after: 200});
       await fill(d, B(d, '.insp input[aria-label^="Heading"]'), t);
@@ -90,7 +99,7 @@ export default async function run(d) {
     await vo5;
 
     // 4. A link, and Play.
-    const vo6 = sayOver(d, 'n6');
+    const vo6 = sayOver(d, 'n6'), in6 = cue(d, 'n6');
     await bclick(d, B(d, '.tree div', {hasText: '◆ Crossing'}));
     const links = B(d, '.insp select[aria-label="Links to page"]').first();
     await links.scrollIntoViewIfNeeded();
@@ -98,36 +107,44 @@ export default async function run(d) {
     await d.moveTo(lb.x + lb.width / 2, lb.y + lb.height / 2, {ms: 380});
     await links.selectOption('seats');
     d.sfx('click');
-    await d.sleep(350);
+    await in6(0.4);
     await play(d);
+    await in6(0.6);
     await bclick(d, B(d, '.frame [data-link="seats"]'), {after: 900});
     if (await pageName(d) !== 'Seats') throw new Error('the link did not open the Seats page: ' + await pageName(d));
     await vo6;
+    // The next line starts while the board goes back to its first page.
+    const vo7 = sayOver(d, 'n7'), in7 = cue(d, 'n7');
     await play(d);
     await B(d, 'select.pages').selectOption('p:home');
     await d.sleep(200);
 
     // 5. Save, then the user asks Claude for the rest.
-    const vo7 = sayOver(d, 'n7');
+    await in7(0.2);
     await bclick(d, B(d, '.bar button', {hasText: /^Save$/}));
-    await boardToast(d, /Saved .*tickets\.json/);
+    const saved = boardToast(d, /Saved .*tickets\.json/);
+    await openPanel(d);
+    await saved;
     const before = await cards(d);
     if (await outlined(d)) throw new Error('wireframe marks are drawn over the Hi-fi design');
-    await openPanel(d);
     await typeMessage(d, ASK);
     await vo7;
+    // The next line starts as Send is pressed, so the click is not silent.
+    const vo8 = sayOver(d, 'n8'), in8 = cue(d, 'n8');
     await send(d);
-    const vo8 = sayOver(d, 'n8');
     const pm = await panelMessage(d, (m) => m.message.includes('tickets board'));
     const file = path.join(await proxyPath(d.env), '.agnt', 'designs', SLUG + '.json');
     const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
     const show = laneLog(d);
     await d.lane(640, {reflow: false});
     await show({t: 'call', s: 'read your message'}, {t: 'user', s: cut(pm.message.split('\n')[0], 110)});
-    await d.sleep(600);
+    await in8(0.46);
+    await show({t: 'call', s: `Edit .agnt/designs/${SLUG}.json`}, {t: 'ok', s: '+ tokens: navy, our own type'});
+    await in8(0.56);
+    await show({t: 'ok', s: '+ Hero: title on the picture'}, {t: 'ok', s: '+ Crossing: a ticket, coral button'});
+    await in8(0.72); // the open board reloads as soon as the file is written: keep that for the next line
     restyle(doc);
     fs.writeFileSync(file, JSON.stringify(doc, null, 2) + '\n');
-    await show({t: 'call', s: `Edit .agnt/designs/${SLUG}.json`}, {t: 'ok', s: '+ tokens: navy, our own type'}, {t: 'ok', s: '+ Hero: title on the picture'}, {t: 'ok', s: '+ Crossing: a ticket, coral button'});
     const check = await mcp.call('board', {action: 'validate', proxy_id: d.env.PROXY_ID, slug: SLUG});
     if (check.isError || !/is valid/.test(check.text)) throw new Error('board validate: ' + check.text);
     await show({t: 'call', s: 'check the board'}, {t: 'ok', s: 'Board tickets is valid'});
@@ -157,8 +174,10 @@ export default async function run(d) {
     await d.unfocus({ms: 400});
 
     // 7. Play again: the link survived.
-    const vo10 = sayOver(d, 'n10');
+    const vo10 = sayOver(d, 'n10'), in10 = cue(d, 'n10');
+    await in10(0.38);
     await play(d);
+    await in10(0.6);
     await bclick(d, B(d, '.frame [data-link="seats"]'), {after: 500});
     if (await pageName(d) !== 'Seats') throw new Error('after the reload the link no longer opens Seats');
     await vo10;

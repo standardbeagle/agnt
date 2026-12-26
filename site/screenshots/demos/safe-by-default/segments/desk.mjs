@@ -58,35 +58,40 @@ export async function setup(d) {
 
 export default async function run(d) {
   // Context, on motion: a fresh clone of a teammate's app.
-  const drift = d.push('#desk', {scale: 1.03, ms: 3600});
+  const drift = d.push('#desk', {scale: 1.03, ms: 13000});
   drift.catch(() => {});
   const vo0 = d.say('n0', {wait: false});
-  await d.sleep(700);
+  await d.sleep(500);
   await typeIn(d, 'git clone -q ~/remote/weather-kit.git && cd weather-kit && ls -A');
   await until('the repo was cloned', (s) => s.cloned, 15000);
   await vo0;
 
   // agnt runs nothing from a new file, and tells the AI why.
-  d.beat('run');
   await d.unfocus({ms: 500, wait: false}); // the drift would leave the labels cut at the side
   const vo1 = d.say('n1', {wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools, runs nothing you have not approved', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, runs nothing from an agnt file you have not approved', {mode: 'stamp', at: 'bottom', holdMs: 3800, sfx: false});
+  await vo1;
+  d.beat('run');
+  const vo1b = d.say('n1b', {wait: false});
   await typeIn(d, 'agnt run claude');
   const told = await until('agnt told the AI the new file was not run', (s) => /^new \.agnt\.kdl: its scripts, hooks and proxies were not run/.test(s.aiSaw) && /agnt allow/.test(s.aiSaw), 20000);
-  await vo1;
-  await d.sleep(1500); // give anything that would start time to start
+  await vo1b;
+  await d.sleep(600); // give anything that would start time to start
   assertNothingRan(await state(), 'new .agnt.kdl', 0);
 
   d.beat('told');
   const vo2 = d.say('n2', {wait: false});
   await d.label('#panelwin', 'nothing from the file ran', {tone: 'bad'});
-  await d.sleep(2200);
-  await d.label('#win1', 'your AI is told, with the exact command', {tone: 'info', only: true, side: 'bottom'});
+  await d.sleep(3700);
+  await d.clearLabels();
+  await d.badge('your AI is told', 'why, and the exact command that approves it', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
   console.log('  ai saw (new):', told.aiSaw);
-  await d.sleep(1800);
+  await d.sleep(3000);
   const closing = ctrlC(d); // the first close can take several seconds
   await vo2;
+  d.mark('close-a'); // a busy machine closes slowly: demo.json cuts the wait
   await closing;
+  d.mark('close-b');
   await d.clearLabels();
 
   // You review it, and approve it yourself.
@@ -95,11 +100,14 @@ export default async function run(d) {
   // the approval being typed.
   const reading = typeIn(d, 'clear; cat .agnt.kdl', {delay: 36});
   await d.sleep(1100);
+  const t3 = d.now();
   const vo3 = d.say('n3', {wait: false});
-  await reading;
-  await d.sleep(1300);
-  await typeIn(d, 'agnt allow');
+  const allowing = reading.then(() => d.sleep(Math.max(0, 3100 - (d.now() - t3)))) // agnt allow is typed as the voice says it
+    .then(() => typeIn(d, 'agnt allow'));
   await vo3;
+  d.mark('allow-a');
+  await allowing;
+  d.mark('allow-b');
 
   d.beat('approved');
   const vo4 = d.say('n4', {wait: false});
@@ -108,19 +116,23 @@ export default async function run(d) {
     (s) => s.dev && s.proxy && s.hookRuns === 1 && s.rules === 'applied', 30000);
   if (on.proxy !== '127.0.0.1') throw new Error(`the proxy listens on ${on.proxy}, not 127.0.0.1`);
   if (on.envCopy) throw new Error('the environment was copied before the change was even pulled');
+  await d.sleep(1200);
   await d.label('#r-proxy', '', {tone: 'good'});
   await vo4;
   await d.clearLabels();
 
   // A teammate's push changes the file.
-  d.beat('pull');
-  const vo5 = d.say('n5', {wait: false});
+  d.mark('pull-a'); // the session closes off camera: demo.json cuts to a week later
   await ctrlC(d);
   await until('the session ended and its processes stopped', (s) => !s.dev && !s.proxy, 15000);
   await fetch(`${STATE}/push`, {method: 'POST'});
+  d.mark('pull-b');
+  d.beat('pull');
+  const t5 = d.now();
+  const vo5 = d.say('n5', {wait: false});
   await typeIn(d, 'clear; git pull -q && git diff HEAD~1 -- .agnt.kdl', {delay: 34});
   await until('the pull brought the sync script', (s) => s.syncScript, 15000);
-  await d.sleep(800);
+  await d.sleep(Math.max(0, 9600 - (d.now() - t5)));
   await d.label('#win1', 'pulled: a new script, and the bypass pointed at PATH', {tone: 'bad'});
   await vo5;
   await d.clearLabels();
@@ -135,6 +147,7 @@ export default async function run(d) {
   console.log('  ai saw (changed):', again.aiSaw);
   await d.label('#r-sync', '', {tone: 'good'});
   await vo6;
+  await d.say('n6b');
   await d.clearLabels();
 
   const vo7 = d.say('n7a', {wait: false, breathMs: 0}).then((r) => { d.mark('tagline'); return r; });

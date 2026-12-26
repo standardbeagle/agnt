@@ -48,7 +48,7 @@
       "url": "http://127.0.0.1:8033/",
       "script": "./segments/share.mjs",
       "agentSession": true,
-      "endAt": "mark:tagline+0.35"
+      "endAt": "mark:tagline+0.08"
     },
     {
       "id": "card-outro",
@@ -76,71 +76,78 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your AI coding assistant just built order-ahead for a coffee shop. Before you read the code, <#0.15#> you want to see it work. Fair enough."
+        "text": "Your AI coding assistant's just built something new for a coffee shop. People can order ahead now, and pick it up on their way past. You could go and read all of the code. <#0.2#> But you'd much rather just see it work."
       },
       {
         "id": "n1",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
       },
       {
         "id": "n2",
         "beat": "tour",
-        "text": "So Claude gives you a tour. agnt's walkthrough tool puts a live step list in the page, and highlights each part as it explains it."
+        "text": "So Claude gives you a tour. agnt's got a walkthrough tool, which puts a list of steps right there in the page, and lights up each part as it gets to it. So first up, that's the menu."
       },
       {
         "id": "n3",
         "beat": "gesture",
-        "text": "A gesture shows you what to do, with a label. This step waits for your click."
+        "text": "And now it's your turn. There's a label to show you where to click, and this step's going to wait until you do. So let's add <#0.1#> a flat white."
       },
       {
         "id": "n4",
         "beat": "wait",
-        "text": "This one waits on the app itself, and moves on when checkout opens."
+        "text": "The next one's a bit cleverer. It isn't really waiting for a click, it's waiting for the app. So once the checkout opens, the tour moves on."
       },
       {
         "id": "n5",
         "beat": "timer",
-        "text": "The rest run on a timer, hands-free. Sit back."
+        "text": "And the last two just run on a timer, so you can sit back. There's your order, with the total, <#0.2#> and then there's when you'd like to pick it up."
       },
       {
         "id": "n6",
         "beat": "replay",
-        "text": "When the tour ends, a replay button stays in the page."
+        "text": "When it's over, there's a button left on the page, so you can play the whole thing again."
       },
       {
         "id": "n7",
         "beat": "publish",
-        "text": "To show someone outside your dev setup, agnt's publish tool turns the tour into a share link, over a snapshot of the page."
+        "text": "But what about the person who owns the coffee shop? They haven't got your dev setup. So Claude uses agnt's publish tool. It takes a snapshot of the page, and turns the tour into a link that you can share."
+      },
+      {
+        "id": "n7b",
+        "minimax": {
+          "emotion": "calm"
+        },
+        "text": "The server behind those links is off until you switch it on, by the way. <#0.1#> So that part's up to you."
       },
       {
         "id": "n8",
         "beat": "viewer",
-        "text": "Anyone with the link takes the same tour, with no dev setup."
+        "text": "So here's what the owner gets. It's a shorter tour, because this is a snapshot, and not the real app. But it still shows them around, and they still get to press the button."
       },
       {
         "id": "n8b",
         "beat": "form",
-        "text": "They can leave feedback, right on the page."
+        "text": "And if they've got something to say, they can say it right there on the page. They love it, and they'd like to save their usual order."
       },
       {
         "id": "n9",
         "beat": "feedback",
-        "text": "Claude reads that feedback back through agnt, and gets to work.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "Then Claude reads that, through agnt, and it can even see which step they were on when they wrote it. So you've got a happy client, <#0.15#> and Claude knows what to build next."
       },
       {
         "id": "n10a",
-        "text": "agnt. <#0.15#> Your AI shows its"
+        "text": "agnt. <#0.4#> Let your AI show you what"
       },
       {
         "id": "n10",
         "at": "card-outro+0.05",
-        "text": "work.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "it built."
       }
     ]
   }

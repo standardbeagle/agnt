@@ -94,7 +94,7 @@ export const attach = async (d) => {
 };
 export const typeMessage = async (d, text) => {
   await d.click(await chromeBox(d.page.locator('#__devtool-message')), {frame: 'chrome', ms: 300, sfx: false});
-  await d.page.keyboard.type(text, {delay: 26});
+  await d.page.keyboard.type(text, {delay: 20});
   await d.sleep(200);
 };
 export const send = async (d) => {

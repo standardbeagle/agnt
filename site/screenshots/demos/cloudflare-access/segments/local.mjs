@@ -18,7 +18,7 @@ export async function setup(d) {
 export default async function run(d) {
   // Context first, on a slow drift.
   const vo0 = d.say('n0', {wait: false});
-  await d.push('main', {scale: 1.25, ms: 7000});
+  await d.push('main', {scale: 1.25, ms: 13000});
   await vo0;
 
   const vo1 = d.say('n1', {wait: false});
@@ -29,15 +29,16 @@ export default async function run(d) {
   // Who gets in: the Access application's real allow list.
   d.beat('who');
   const vo2 = d.say('n2', {wait: false});
+  await d.sleep(4400);
   await d.lane(LANE, {ms: 600});
-  await d.hud(policyLines(), {title: 'Cloudflare Access · who gets in', pos: 'lane', maxLines: 14});
+  await d.hud(policyLines(), {title: 'Cloudflare Access · who gets in', pos: 'lane', maxLines: 14, dim: false});
   await vo2;
 
   // The project's config: the real .agnt.kdl, as written.
   d.beat('config');
   const vo3 = d.say('n3', {wait: false});
   await d.unhud();
-  await d.hud(kdlLines().map((s) => ({t: 'out', s})), {title: '.agnt.kdl', pos: 'lane', maxLines: 22});
+  await d.hud(kdlLines().map((s) => ({t: 'out', s})), {title: '.agnt.kdl', pos: 'lane', maxLines: 22, dim: true});
   await vo3;
 
   // The two refusals, as real requests.
@@ -51,7 +52,7 @@ export default async function run(d) {
   if (r1.status < 300 || r1.status >= 400 || new URL(loc, PUBLIC).host !== TEAM) {
     throw new Error(`a stranger was not sent to ${TEAM} (HTTP ${r1.status} ${loc})`);
   }
-  await d.sleep(900);
+  await d.sleep(6000); // the redirect lands with the voice
   await d.termLine(`${r1.status} → ${TEAM}/cdn-cgi/access/login`, {tone: 'bad', id: 't-stranger', keep: 6});
   await d.termMark('t-stranger', 'Cloudflare Access: sign in first', {tone: 'good'});
   await vo4;
@@ -63,9 +64,9 @@ export default async function run(d) {
   await d.termLine(`GET 127.0.0.1:${port}  · agnt's tunnel entrance · forged Access token`, {tone: 'prompt', keep: 6});
   const r2 = await fetch(`http://127.0.0.1:${port}/`, {headers: {'Cf-Access-Jwt-Assertion': 'forged'}, redirect: 'manual', signal: AbortSignal.timeout(10000)});
   if (r2.status !== 403) throw new Error(`agnt's tunnel ingress did not refuse a forged token (HTTP ${r2.status})`);
-  await d.sleep(700);
+  await d.sleep(5600);
   await d.termLine(`${r2.status} Forbidden`, {tone: 'bad', id: 't-forged', keep: 6});
   await d.termMark('t-forged', 'agnt checked the token: refused', {tone: 'good'});
   await vo5;
-  await d.sleep(500);
+  await d.sleep(300);
 }

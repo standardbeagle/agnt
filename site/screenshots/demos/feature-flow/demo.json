@@ -39,7 +39,7 @@
    "type": "coldopen",
    "from": "review",
    "at": "mark:updated-0.3",
-   "dur": 2.8,
+   "dur": 4.6,
    "text": "Feedback in the demo. Shipped.",
    "push": 1.06
   },
@@ -56,7 +56,8 @@
    "id": "build",
    "type": "browser",
    "script": "./segments/build.mjs",
-   "endAt": "mark:build-end+0.1"
+   "endAt": "mark:build-end+0.1",
+   "keep": [["start", "mark:pay-a"], ["mark:pay-b", "mark:c1-a"], ["mark:c1-b", "mark:c2-a"], ["mark:c2-b", "mark:head-a"], ["mark:head-b", "mark:c3-a"], ["mark:c3-b", "mark:c4-a"], ["mark:c4-b", "mark:c5-a"], ["mark:c5-b", "mark:c6-a"], ["mark:c6-b", "mark:c7-a"], ["mark:c7-b", "mark:c8-a"], ["mark:c8-b", "end"]]
   },
   {
    "id": "review",
@@ -92,109 +93,126 @@
   "segments": [
    {
     "id": "n0",
-    "text": "From the ticket, <#0.15#> to the release.",
+    "text": "The person who asked for this button is trying it out, on the developer's own copy of the site. <#0.15#> And she didn't have to install a thing.",
     "at": "hook"
    },
    {
     "id": "n1",
-    "text": "Maya, in product, files a ticket: reviews on the launch page, a Compare lamps button in the Shop menu, and a checkout. The usual small list."
+    "text": "It all started with a ticket. Maya works in product, for a company that sells lamps, and she'd like three things for the launch. She wants some reviews on the front page, a button in the Shop menu for comparing lamps, and a checkout that you can actually get to. <#0.2#> You know, just a few little things."
+   },
+   {
+    "id": "n1b",
+    "text": "Normally, you'd build all that, and send her a screenshot, and then the two of you would spend the rest of the week going back and forth. So let's see how much of that you can skip."
    },
    {
     "id": "n2",
-    "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. So the developer answers by sketching on the running app."
+    "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+   },
+   {
+    "id": "n2b",
+    "text": "So you're the developer here. And rather than writing out what Claude should build, you open up the shop, and you sketch it, right there on the page."
    },
    {
     "id": "n3",
-    "text": "In agnt's sketch mode, New page in this layout keeps the app's header, menu and footer, and empties the rest."
+    "text": "You start with the checkout. And agnt gives you an empty page to draw on, with the shop's own header and footer still in place."
    },
    {
     "id": "n4",
-    "text": "Draw the checkout in it: payment on the left, then the order summary, and its button on the right."
+    "text": "The payment form goes on the left, and you just write in what it needs."
+   },
+   {
+    "id": "n4b",
+    "text": "And the order goes over on the right, with a button underneath it for paying."
    },
    {
     "id": "n5",
-    "text": "On the launch page, Make room drags the features panel down, and the live page opens real space."
+    "text": "Then the reviews need some space on the front page."
+   },
+   {
+    "id": "n5b",
+    "text": "So you take hold of the features, and you drag them down, and the page opens up for you."
    },
    {
     "id": "n6",
-    "text": "Draw the reviews there: a heading, and three quote cards."
+    "text": "And you can draw right in that gap. You put a heading in at the top."
+   },
+   {
+    "id": "n6a",
+    "text": "And then there's a card for each of the reviews, so that's three of them in a row."
    },
    {
     "id": "n6b",
-    "text": "Each card gets its label: a quote, and who said it."
+    "text": "You even write down who each quote's from, so that Claude doesn't have to guess."
    },
    {
     "id": "n7",
-    "text": "Then open the Shop menu."
+    "text": "And that just leaves the button for comparing lamps. It's supposed to live inside the Shop menu, so you open that up first."
    },
    {
     "id": "n7b",
-    "text": "Sketch the button it's missing: Compare lamps."
+    "text": "And then you draw it in at the bottom, and call it Compare lamps."
    },
    {
     "id": "n8",
-    "text": "Send. Claude gets each sketch as a picture and a plain description of the change. No essay needed."
+    "text": "Then you send all three of them to Claude. It gets a picture of each sketch, and a description from agnt of what you'd like to change, and where on the page it goes."
    },
    {
     "id": "n9",
-    "text": "It builds the checkout in the app's own layout, adds the reviews above the features, and puts the new button in the menu."
+    "text": "So Claude writes the checkout page. It puts the reviews in above the features, and it adds the button to the Shop menu."
    },
    {
     "id": "n10",
-    "text": "The reviews sit where you made room, and Pre-order opens the checkout.",
     "minimax": {
      "emotion": "happy"
-    }
+    },
+    "text": "And there are your reviews, right in the gap that you made for them. And when you press Pre-order, you're not stuck on the same page any more, because now you get a checkout."
    },
    {
     "id": "n11",
-    "text": "Now, Maya should see it before it ships. Claude opens an agnt tunnel to the dev server, publishes a share link to the live page, and posts it on the ticket."
+    "text": "But Maya ought to see all this before it ships. And you don't have to set up a test site for that. Claude opens a tunnel, which gives the copy on your machine a web address of its own. Then it makes a share link, and leaves it on her ticket."
    },
    {
     "id": "n12",
-    "text": "Maya opens the link. agnt serves her the dev server's page, live, with no dev setup."
+    "text": "So now you're looking at Maya's side of things. She clicks on the link, and there's the page from your dev server, in her own browser. She doesn't need the code, and there's nothing to set up."
    },
    {
     "id": "n13",
-    "text": "A short tour shows her what changed: Compare lamps in the Shop menu, then the reviews."
+    "text": "And agnt takes her on a little tour of what's new. So there's Compare lamps, in the Shop menu. <#0.3#> And if she scrolls down a bit, there are her reviews."
    },
    {
     "id": "n14",
-    "text": "She has opinions. <#0.2#> Good. She leaves feedback right in the demo."
+    "text": "And of course, now that she can see it, she's got opinions. She'd like that button to stand out more, and she wants star ratings on the reviews. So she writes that down, right there on the page, and sends it."
    },
    {
     "id": "n15",
-    "text": "agnt tells Claude that feedback arrived. Claude reads it, and makes both changes in the source."
+    "text": "Back on your side, agnt lets Claude know that some feedback's come in. So Claude goes and reads what she wrote, and it makes both of the changes. And you didn't have to pass anything along."
    },
    {
     "id": "n16",
-    "text": "Maya reloads the same link. The button is primary, and every review has its stars.",
     "minimax": {
      "emotion": "happy"
-    }
+    },
+    "text": "Then Maya loads the very same link again. And now her button's filled in, so it's a lot harder to miss. <#0.4#> And every one of the reviews has its stars."
    },
    {
     "id": "n17",
-    "text": "On the ticket, she signs off.",
-    "minimax": {
-     "emotion": "happy"
-    }
+    "text": "So she goes back to the ticket, and she tells you to ship it."
    },
    {
     "id": "n18",
-    "text": "Claude commits, tags the release, checks agnt for open incidents, and moves the ticket to Released."
+    "text": "And Claude does the rest. It commits the work, and it tags a new release. It checks that agnt hasn't picked up any errors. And then it moves Maya's ticket to Released."
    },
    {
     "id": "n19a",
-    "text": "agnt. <#0.15#> From the ticket to the release, in one"
+    "text": "agnt. <#0.4#> From the ticket to the release, in one"
    },
    {
     "id": "n19",
-    "text": "flow.",
     "at": "card-outro+0.05",
     "minimax": {
      "vol": 1.4
-    }
+    },
+    "text": "flow."
    }
   ]
  }

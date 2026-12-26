@@ -87,79 +87,80 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your AI built this whole component library in an afternoon. Looks great. <#0.2#> Now watch Export."
+        "text": "Your AI coding assistant built all of these buttons and badges in an afternoon, for a pottery studio's app. And they look great. <#0.2#> But watch what happens to Export, when you point at it."
       },
       {
         "id": "n2",
-        "text": "Gone. <#0.3#> Here's the thing: nobody checks every hover, every focus ring, every disabled state. Not you, and not your AI. It wrote the CSS. It never saw it run."
+        "text": "It's gone. <#0.3#> And you can see how that gets missed, because nobody goes around checking every hover, every keyboard focus, and every disabled button. You don't, and your AI doesn't either. It wrote the styles, but it never saw them running."
       },
       {
         "id": "n3",
-        "text": "agnt closes that gap. It gives your coding assistant an augmented view of the browser, so Claude can go and look, state by state."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n3a",
+        "text": "So Claude gets agnt to go through all of it, state by state. It reads your styles to find out what each component can do, and then it draws every one of those, to see how it looks."
       },
       {
         "id": "n3b",
-        "text": "Three pages. 137 states. Three findings. <#0.3#> Not bad, for a library that looked finished.",
-        "minimax": {
-          "emotion": "happy"
-        }
+        "text": "That's three pages, and a hundred and thirty-seven different states. And it's come back with three findings, <#0.2#> for a library that looked finished."
       },
       {
         "id": "n4",
-        "text": "It reads the states straight from your CSS, and renders them in an isolated, throwaway browser. No clicking, no guessing."
+        "text": "Here's the style for that hover. And this is what agnt got, when it drew it in a browser of its own, well away from your page."
       },
       {
         "id": "n5",
-        "text": "Take the button. Seven variants down, six core states across, and every cell is a real render."
+        "text": "And this is just the button. There are seven versions of it going down, and there are six states going across, and every one of these is a real picture of a real button."
       },
       {
         "id": "n6a",
-        "text": "First, that hover, and Filter has it too. A contrast of 1.8 to 1, when the minimum is 4.5. That's not subtle."
+        "text": "So there's the hover that you saw, and it turns out that Filter does it too. The contrast is only 1.8 to 1, and the minimum's 4.5. So it wasn't just your eyes."
       },
       {
         "id": "n6b",
-        "text": "Second, and honestly worse: keyboard focus. On all seven variants, nothing changes. Use a keyboard, and you're lost."
+        "text": "The second one's worse, if you ask me. When you move around a page with the keyboard, there's supposed to be an outline, to show you where you are. And there isn't one, on any of the seven. So you'd be lost."
       },
       {
         "id": "n6c",
-        "text": "The third isn't a bug. It's a question. This hover rule needs a link button inside a card, and none was tested there. Dead code, or a missing test? <#0.2#> Your call.",
         "minimax": {
           "emotion": "calm"
-        }
+        },
+        "text": "The third one isn't really a bug. It's more of a question. This style is for a link button inside a card, and agnt didn't find one of those on any page. So is it left over from something, or is there a page that it hasn't seen? <#0.2#> That one's up to you."
       },
       {
         "id": "n7a",
-        "text": "Every finding names its source line, so Claude goes straight there: darker hover text, and a real focus ring."
+        "text": "Every finding comes with the file and the line that it came from, so Claude can go straight there. It makes the hover text darker, and then it gives the keyboard focus a proper outline."
       },
       {
         "id": "n7b",
-        "text": "Then it rechecks just those two."
+        "text": "And then it gets agnt to look at just those two again."
       },
       {
         "id": "n8a",
-        "text": "Seconds later, both are resolved. The question stays with you.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "A few seconds later, they're both resolved. And your question's still there, waiting for you."
       },
       {
         "id": "n8",
-        "text": "Hover contrast, from 1.8 to 14.3. And keyboard focus finally has its ring.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "The hover's gone from 1.8 to 14.3, so now you can actually read it. And the keyboard focus has finally got its outline."
       },
       {
         "id": "n9a",
-        "text": "agnt. <#0.15#> Give your AI..."
+        "text": "agnt. <#0.4#> Give your AI..."
       },
       {
         "id": "n9",
         "at": "card-outro+0.05",
-        "text": "eyes.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "eyes."
       }
     ]
   },
