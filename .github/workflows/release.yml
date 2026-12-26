@@ -105,9 +105,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Download all artifacts
+      # Only what this release built: the suite's Windows job leaves test binaries, an old agnt among them, in the same run.
+      - name: Download the built binaries
         uses: actions/download-artifact@v8
         with:
+          pattern: binary-*
           path: artifacts
 
       - name: Prepare release assets

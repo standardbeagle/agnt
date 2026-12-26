@@ -6,6 +6,8 @@ name: Merge
 #   * It passes only when the suite passed, or when the change is documentation and there was nothing to run.
 #   * A check belongs to one commit. A push after the label makes a new commit without a gate, stops the suite that still
 #     runs, and takes the label off. Put it on again when the pull request is ready.
+#   * Only a pull request onto main gets one. In a stack, a gate against the branch below says nothing about main, and it
+#     would still be there after the pull request is pointed at main. Point it at main first, then put the label on.
 # What is tested is the merge of the branch with main (GitHub's merge commit), so the branch has to be up to date with main.
 on:
   pull_request:
@@ -38,7 +40,7 @@ jobs:
 
   scope:
     name: What the change touches
-    if: github.event.action == 'labeled' && github.event.label.name == 'merge-ready'
+    if: github.event.action == 'labeled' && github.event.label.name == 'merge-ready' && github.event.pull_request.base.ref == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -50,8 +52,11 @@ jobs:
       - id: diff
         run: |
           set -euo pipefail
-          files=$(git diff --name-only HEAD^1 HEAD)
+          files=$(git diff --no-renames --name-only HEAD^1 HEAD) # a file moved into docs/ is also a file gone from the code
+          # The suite tests nothing under site/ but one page, which internal/mocks compares with its source; the site has
+          # checks of its own (deploy-docs.yml, demo-smoke.yml), and quick.yml runs the other tests that read it.
           code=$(grep -vE '\.md$|^docs/|^site/' <<<"$files" || true)
+          code+=$(grep -x 'site/docs/features/mock-coverage.md' <<<"$files" || true)
           echo "code=$([ -n "$code" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
   suite:
@@ -60,9 +65,9 @@ jobs:
     uses: ./.github/workflows/suite.yml
 
   gate:
-    name: ${{ github.event.label.name == 'merge-ready' && 'merge-gate' || 'no merge gate asked for' }}
+    name: ${{ github.event.label.name == 'merge-ready' && github.event.pull_request.base.ref == 'main' && 'merge-gate' || 'no merge gate asked for' }}
     needs: [scope, suite]
-    if: always() && github.event.action == 'labeled' && github.event.label.name == 'merge-ready'
+    if: always() && github.event.action == 'labeled' && github.event.label.name == 'merge-ready' && github.event.pull_request.base.ref == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

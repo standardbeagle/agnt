@@ -57,7 +57,7 @@ jobs:
           pkgs=()
           for p in $SLOW; do
             [ "$p" = internal/mocks ] && continue # over 6 minutes: at the merge
-            [ -z "$(git diff --name-only HEAD^1 HEAD -- ":(glob)$p/*")" ] || pkgs+=("./$p")
+            [ -z "$(git diff --no-renames --name-only HEAD^1 HEAD -- ":(glob)$p/*")" ] || pkgs+=("./$p")
           done
           echo "touched: ${pkgs[*]:-none}"
           [ ${#pkgs[@]} = 0 ] || go test -p 1 -count=1 "${pkgs[@]}"
