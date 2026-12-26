@@ -159,8 +159,12 @@ type Summary struct {
 	Shadows     []Token     `json:"shadows"`
 	Components  []Component `json:"components"`
 	Outliers    []Outlier   `json:"outliers"`
-	Vars        int         `json:"vars"`
-	Crawl       *Crawl      `json:"crawl,omitempty"`
+	// Differences are elements of one kind that are not spaced alike.
+	Differences []SpacingGroup `json:"differences"`
+	// VariedKinds had too many different spacings to have a usual one.
+	VariedKinds int    `json:"varied_kinds,omitempty"`
+	Vars        int    `json:"vars"`
+	Crawl       *Crawl `json:"crawl,omitempty"`
 }
 
 const maxRoutesListed = 8
@@ -317,6 +321,7 @@ func Summarize(pages []Page, shots map[string]bool) *Summary {
 	s.Shadows = toTokens(collect(pages, map[string]string{"shadow": ""}))
 	s.TextStyles = textStyles(pages)
 	s.Components = components(pages, shots)
+	s.Differences, s.VariedKinds = spacingDifferences(pages)
 
 	for i := range s.Colors {
 		t := &s.Colors[i]
@@ -498,6 +503,9 @@ func pageNotes(o PageObs) []string {
 	}
 	if o.LinksTotal > len(o.Links) {
 		notes = append(notes, fmt.Sprintf("followed %d of %d links", len(o.Links), o.LinksTotal))
+	}
+	if o.BoxesTotal > len(o.Boxes) {
+		notes = append(notes, fmt.Sprintf("compared the spacing of the %d most used of %d kinds of element", len(o.Boxes), o.BoxesTotal))
 	}
 	if contains(o.Truncated, "selectors") {
 		notes = append(notes, "some selectors were shortened and may no longer match")

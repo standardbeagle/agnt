@@ -131,6 +131,8 @@ type PageObs struct {
 	VarsTotal  int                            `json:"vars_total,omitempty"`
 	Components []PageComponent                `json:"components"`
 	Links      []string                       `json:"links,omitempty"`
+	Boxes      []Box                          `json:"boxes,omitempty"`       // spacing by kind of element
+	BoxesTotal int                            `json:"boxes_total,omitempty"` // kept or not
 }
 
 var (
@@ -221,7 +223,7 @@ func (o *PageObs) Validate() error {
 	}
 	var trunc []string
 	for _, t := range o.Truncated {
-		if t == "nodes" || t == "components" || t == "links" || t == "values" || t == "vars" || t == "selectors" || t == "states" {
+		if t == "nodes" || t == "components" || t == "links" || t == "values" || t == "vars" || t == "selectors" || t == "states" || t == "boxes" {
 			trunc = append(trunc, t)
 		}
 	}
@@ -354,6 +356,7 @@ func (o *PageObs) Validate() error {
 		comps = append(comps, c)
 	}
 	o.Components = comps
+	o.validateBoxes()
 
 	var links []string
 	for _, l := range o.Links {

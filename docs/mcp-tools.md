@@ -1215,7 +1215,7 @@ All crawl and state-render limits, timeouts and screenshot semantics live here:
 #### Sections and pagination
 
 Use `section` to select `overview` (default), `colors`, `typography`,
-`spacing`, `shapes`, `components`, `outliers`, `pages` or `all`. For
+`spacing`, `shapes`, `components`, `differences`, `outliers`, `pages` or `all`. For
 `components`, `name` accepts a family or variant name or fingerprint.
 
 The default page size is 12 for compact states with an explicit `family` and 40 otherwise.
@@ -1231,6 +1231,36 @@ stylesheet and same-origin images. Choose Columns and Rows, then submit
 the same-origin GET form with **Compare**. The controls work without scripts.
 Use Tab to move between them, Enter to follow links and **Skip to evidence**
 to bypass the grid.
+
+#### Spacing differences
+
+`section: "differences"` (and **Differences** on the library page) compares
+the padding, margin and gap of each kind of element with the same kind
+everywhere else. A kind is a class, a `data-component` value, a set of utility
+classes without the spacing ones, or a tag inside a class (`.event h2`).
+
+- A value is `usual` when at least 3 elements and 60% of the kind have it. Every
+  other value is a version with its uses, routes and example selectors.
+- `split: true` means no value is the usual one: 4 or more elements, 2 to 4
+  values. A kind with more values is counted in `varied_kinds`, not listed.
+- Not compared: elements with a size class of their own (`btn--large`,
+  `btn-sm`; counted in `named_variants`), auto and percentage margins, spacing
+  that grows with the font size, and widths other than the crawl's 1280px.
+- Each page keeps its 200 most used combinations; a page with more is named in
+  `gaps`.
+
+After the page walk the crawl goes back to the pages that show a difference and
+saves a copy of each element: its HTML without scripts, handlers, frames or
+password, email and hidden values, and the CSS rules that style it. From these
+come `tag` and `css` (`+` is only on this element, `-` only on the usual one)
+and `fix`. The page draws each copy as it is and merged. A copy is served as its own
+document that can run no script. At most 160 copies, 384 KiB each and 24 MiB in
+all, are kept in `snapshots/`; each crawl replaces the set and `no_shots`
+removes it.
+
+**Open on the live page** (`/__agnt/design-library/live/<fp>`) shows the running
+app with the elements outlined and previews the merge on them. It reads the
+app's own CSS twice a second and says so once your code has been merged.
 
 <a id="findings-catalog"></a>
 

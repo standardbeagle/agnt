@@ -564,7 +564,7 @@ func designSection(s *designlib.Summary, section string, limit, offset int, name
 	switch section {
 	case "", "overview":
 		head["counts"] = map[string]int{"colors": len(s.Colors), "text_styles": len(s.TextStyles), "font_families": len(s.Families),
-			"spacing": len(s.Spacing), "radii": len(s.Radii), "shadows": len(s.Shadows), "gradients": len(s.Gradients), "components": len(s.Components), "off_system": len(s.Outliers)}
+			"spacing": len(s.Spacing), "radii": len(s.Radii), "shadows": len(s.Shadows), "gradients": len(s.Gradients), "components": len(s.Components), "off_system": len(s.Outliers), "spacing_differences": s.DifferenceCount()}
 		head["token_counts"] = map[string]designlib.TokenCounts{"colors": s.ColorTokens(), "spacing": s.SpacingTokens()}
 		head["spacing_grid"] = s.SpacingGrid
 		lo, hi := bounds("top_outliers", len(s.Outliers), min(limit, 10))
@@ -650,6 +650,9 @@ func designSection(s *designlib.Summary, section string, limit, offset int, name
 			return nil, fmt.Errorf("no component or variant %q; the library has: %s", name, strings.Join(names, "; "))
 		}
 		head["components"] = designSlice(bounds, "components", s.Components, limit)
+	case "differences":
+		head["differences"] = designSlice(bounds, "differences", s.Differences, limit)
+		head["differences_note"] = "One entry per kind of element (selector) and property. versions differ from usual; split means no value is the usual one. css and tag compare with the usual element: + is only here, - only there. Read at a 1280px wide window; a difference can be deliberate, so check before merging."
 	case "outliers":
 		head["outliers"] = designSlice(bounds, "outliers", s.Outliers, limit)
 	case "pages":
@@ -668,10 +671,11 @@ func designSection(s *designlib.Summary, section string, limit, offset int, name
 		library.Shadows = designSlice(bounds, "shadows", s.Shadows, limit)
 		library.Components = designSlice(bounds, "components", s.Components, limit)
 		library.Outliers = designSlice(bounds, "outliers", s.Outliers, limit)
+		library.Differences = designSlice(bounds, "differences", s.Differences, limit)
 		library.Routes = designSlice(bounds, "routes", s.Routes, limit)
 		head["library"] = &library
 	default:
-		return nil, fmt.Errorf("unknown section %q (overview, colors, typography, spacing, shapes, components, outliers, pages, all)", section)
+		return nil, fmt.Errorf("unknown section %q (overview, colors, typography, spacing, shapes, components, differences, outliers, pages, all)", section)
 	}
 	if len(truncated) > 0 {
 		head["truncated"] = truncated
@@ -1095,6 +1099,16 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 		}
 	})
 	switch {
+	case ctx.Err() != nil:
+	case shots:
+		c.setPhase("comparing spacing")
+		v.takeSnapshots(ctx)
+	default:
+		if _, err := st.ReplaceSnapshots(nil); err != nil {
+			v.stateNotes = append(v.stateNotes, "removing earlier copies of the spacing differences: "+err.Error())
+		}
+	}
+	switch {
 	case !v.measureBaselines:
 		statesReason = "disabled"
 	case ctx.Err() != nil || res.Stopped == "timeout":
@@ -1196,23 +1210,21 @@ const hideAgntChrome = `(function(){if(document.getElementById('__agnt_dl_hide')
 // text 404, a file), which will never become readable.
 const designReadyJS = `(function(){var d=window.__devtool_designlib,p=window.__devtool_page;if(!d||!p){if(document.readyState!=='complete')return 0;var n=performance.getEntriesByType('navigation')[0];return (n&&n.responseStatus)||-1;}var doc=p.doc();try{return (doc&&doc.body&&doc.location&&doc.location.href!=='about:blank')?1:0;}catch(e){return 0;}})()`
 
-func (v *designVisitor) Visit(ctx context.Context, path string) ([]string, error) {
-	v.state.mu.Lock()
-	v.state.current = path
-	v.state.mu.Unlock()
+// open loads path in the crawl's browser and waits until its content can be
+// read. done releases the page and is never nil.
+func (v *designVisitor) open(ctx context.Context, path string) (navCtx context.Context, headers *stateSheets, done func(), err error) {
 	tctx := v.sess.Context()
 	if tctx == nil {
-		return nil, errors.New("browser is gone")
+		return nil, nil, func() {}, errors.New("browser is gone")
 	}
 	navCtx, cancel := context.WithTimeout(tctx, designNavTimeout)
-	defer cancel()
 	// Stopping the crawl ends the page in hand too.
 	stop := context.AfterFunc(ctx, cancel)
-	defer stop()
+	done = func() { stop(); cancel() }
 	v.mu.Lock()
 	blockedBefore := v.blockedDocuments
 	v.mu.Unlock()
-	headers := listenStateSheets(navCtx)
+	headers = listenStateSheets(navCtx)
 	if err := cdp.Run(navCtx, cdp.Navigate(v.base+path)); err != nil {
 		v.mu.Lock()
 		refused := v.blockedDocuments > blockedBefore
@@ -1220,9 +1232,9 @@ func (v *designVisitor) Visit(ctx context.Context, path string) ([]string, error
 		if refused {
 			// The guard refused where this page went (a redirect to /logout):
 			// a safety skip, listed in the crawl record, not a failure.
-			return nil, fmt.Errorf("%w: its navigation was refused", crawl.ErrSkipped)
+			return navCtx, nil, done, fmt.Errorf("%w: its navigation was refused", crawl.ErrSkipped)
 		}
-		return nil, fmt.Errorf("load: %w", err)
+		return navCtx, nil, done, fmt.Errorf("load: %w", err)
 	}
 	deadline := time.Now().Add(designReadyTimeout)
 	for {
@@ -1232,27 +1244,39 @@ func (v *designVisitor) Visit(ctx context.Context, path string) ([]string, error
 			break
 		}
 		if err == nil && ready >= 400 {
-			return nil, fmt.Errorf("HTTP %d: not added to the library", ready)
+			return navCtx, nil, done, fmt.Errorf("HTTP %d: not added to the library", ready)
 		}
 		if err == nil && ready != 0 && time.Since(deadline.Add(-designReadyTimeout)) > 2*time.Second {
 			// Loaded, but not as a page agnt can read (not HTML).
-			return nil, errors.New("not an HTML page: not added to the library")
+			return navCtx, nil, done, errors.New("not an HTML page: not added to the library")
 		}
 		if time.Now().After(deadline) || ctx.Err() != nil {
 			v.mu.Lock()
 			refused := v.blockedDocuments > blockedBefore
 			v.mu.Unlock()
 			if refused {
-				return nil, fmt.Errorf("%w: its content frame's navigation was refused", crawl.ErrSkipped)
+				return navCtx, nil, done, fmt.Errorf("%w: its content frame's navigation was refused", crawl.ErrSkipped)
 			}
-			return nil, errors.New("the page never became ready (no agnt instrumentation in the content frame)")
+			return navCtx, nil, done, errors.New("the page never became ready (no agnt instrumentation in the content frame)")
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
 	var ok bool
 	_ = cdp.Run(navCtx, cdp.Evaluate(hideAgntChrome, &ok))
+	return navCtx, headers, done, nil
+}
+
+func (v *designVisitor) Visit(ctx context.Context, path string) ([]string, error) {
+	v.state.mu.Lock()
+	v.state.current = path
+	v.state.mu.Unlock()
+	navCtx, headers, done, err := v.open(ctx, path)
+	defer done()
+	if err != nil {
+		return nil, err
+	}
 	var raw []byte
-	err := cdp.Run(navCtx, cdp.Evaluate(`window.__devtool_designlib.settleAndExtract({quietMs: 400, maxMs: 5000, openMenus: true})`, &raw,
+	err = cdp.Run(navCtx, cdp.Evaluate(`window.__devtool_designlib.settleAndExtract({quietMs: 400, maxMs: 5000, openMenus: true})`, &raw,
 		func(p *cdpruntime.EvaluateParams) *cdpruntime.EvaluateParams { return p.WithAwaitPromise(true) }))
 	if err != nil {
 		return nil, fmt.Errorf("read page: %w", err)

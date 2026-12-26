@@ -3,6 +3,14 @@
 ## [Unreleased]
 
 ### Added
+- **The design library shows elements of one kind that are not spaced alike.**
+  The new Differences section compares the padding, margin and gap of every
+  kind of element across the site, so a card with 20px where the others have
+  24px is found even though both are common values. Each difference is drawn
+  from a saved copy of its HTML and CSS, as it is and merged, next to the usual
+  one and the CSS rule that sets it. **Open on the live page** previews the
+  merge on the running app and says when your own CSS has been merged. Also
+  `design_library {action: "summary", section: "differences"}`.
 - **An agent started with `agnt run` can be resumed after its terminal
   restarts, and comes back inside agnt.** In a terminal that supports resume
   messages (OSC 7577), such as BeagleTerm, agnt reports `agnt run ...` with the

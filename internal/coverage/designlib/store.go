@@ -128,6 +128,8 @@ type file struct {
 	// so their variant previews keep displaying at natural 1x size.
 	ShotSize map[string][2]int `json:"shot_size,omitempty"`
 	Crawl    *Crawl            `json:"crawl,omitempty"`
+	// Snapshots are the saved copies behind Differences, by fp.
+	Snapshots map[string]snapshotMeta `json:"snapshots,omitempty"`
 	// Evicted counts routes dropped to keep within MaxPages or
 	// MaxFileBytes; EvictedRoutes names the most recent (up to 20).
 	Evicted       int      `json:"evicted,omitempty"`
@@ -675,8 +677,10 @@ func (s *Store) Clear() error {
 	s.previous = nil
 	s.data = file{Version: schemaVersion, Pages: map[string]*Page{}, Shots: map[string]int{}}
 	s.rev++
-	if err := os.RemoveAll(filepath.Join(s.dir, "shots")); err != nil {
-		return err
+	for _, d := range []string{"shots", "snapshots"} {
+		if err := os.RemoveAll(filepath.Join(s.dir, d)); err != nil {
+			return err
+		}
 	}
 	if err := os.Remove(filepath.Join(s.dir, "library.json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -723,11 +727,13 @@ func (s *Store) Summary() *Summary {
 		shotGen[fp] = g
 	}
 	shotSize := maps.Clone(s.data.ShotSize)
+	snapshots := maps.Clone(s.data.Snapshots)
 	graph := s.data.StateGraph
 	exclusive := s.data.Exclusive
 	s.mu.Unlock()
 	sum := Summarize(pages, shots)
 	sum.Graph = graph
+	sum.attachSnapshots(snapshots)
 	sum.Exclusive = exclusive
 	for ci := range sum.Components {
 		for vi := range sum.Components[ci].Variants {

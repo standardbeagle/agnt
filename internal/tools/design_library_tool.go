@@ -28,7 +28,7 @@ type DesignLibraryInput struct {
 	States      *bool    `json:"states,omitempty" jsonschema:"For crawl: render CSS state witnesses in disposable browser contexts (slower, defaults to project render-states or false)"`
 	NoShots     bool     `json:"no_shots,omitempty" jsonschema:"For crawl or recheck: do not save new screenshots"`
 	Wait        *int     `json:"wait_seconds,omitempty" jsonschema:"For crawl or recheck: wait up to this long for the crawl to finish before answering (default 300, at most 600; 0 returns at once and status reports progress)"`
-	Section     string   `json:"section,omitempty" jsonschema:"For summary: overview (default), colors, typography, spacing, shapes, components, outliers, pages or all"`
+	Section     string   `json:"section,omitempty" jsonschema:"For summary: overview (default), colors, typography, spacing, shapes, components, differences, outliers, pages or all"`
 	Name        string   `json:"name,omitempty" jsonschema:"For summary with section components: one component by name, with every variant. For export: the design system's name (default the project folder)"`
 	Detail      string   `json:"detail,omitempty" jsonschema:"For states: compact (default), fix for actionable findings or full for longhands, edges and diagnostics"`
 	Family      string   `json:"family,omitempty" jsonschema:"For states, recheck or crawl, a component name or family fingerprint. On crawl it crawls that one component: the pages that show it, and its states. Omit on states for findings across families"`
@@ -53,13 +53,13 @@ type DesignLibraryOutput struct {
 
 const designLibraryDescription = `Build and read the app's design library: the colours, text styles, spacing, radii, gradients, shadows and repeated components its pages actually render, gathered by crawling the app through the agnt proxy in headless Chrome (agnt Pro).
 
-Use it before restyling or adding UI, to reuse what exists instead of inventing values, and to find drift: "off-system" values that are almost a system value (#2463eb beside #2563eb, 15px beside 16px), each with the pages and selectors that use them.
+Use it before restyling or adding UI, to reuse what exists instead of inventing values, and to find drift: "off-system" values that are almost a system value (#2463eb beside #2563eb, 15px beside 16px), each with the pages and selectors that use them; and "differences", the same kind of element with different padding, margin or gap on different pages, with the CSS rule that sets each and a page that draws them side by side.
 
 Actions:
   crawl:   Visit the app from / (or start), one page per route, read each page and screenshot its components. timeout_seconds defaults to 900 with states (including render-states in .agnt.kdl), otherwise 300. wait_seconds defaults to 300. Poll status if the crawl is still running.
            With family (or selector and one start page): crawl one component. It re-reads only the pages that show it, renders all its states and replaces only its results. plan: true counts first. One component and its states are free.
   status:  Crawl progress, library counts and the URL of the library page (open it in the browser)
-  summary: The library as JSON, by section: overview, colors, typography, spacing, shapes, components (name: one component), outliers, pages, all
+  summary: The library as JSON, by section: overview, colors, typography, spacing, shapes, components (name: one component), differences, outliers, pages, all
            Set limit (default 12 for compact family states, otherwise 40, maximum 500) and offset per list. Pass <list>_next_offset as offset to continue until it is absent.
   states:  Read findings across families. Retrieve evidence with finding, evidence_ids or status, optionally scoped by family. Use detail: "fix" for fixes or "full" for longhands, edges, reachability and diagnostics. Use the component name or fingerprint for family.
   recheck: After a CSS fix, pass one finding ID, a list or a family to repeat their checks and baselines. Read recheck.results for this run and open_findings_remaining for the selected families. Use states to page through the backlog.
@@ -71,6 +71,7 @@ Actions:
 Examples:
   design_library {action: "crawl"}
   design_library {action: "summary", section: "outliers"}
+  design_library {action: "summary", section: "differences"}
   design_library {action: "summary", section: "components", name: "btn-primary"}
   design_library {action: "crawl", states: true}
   design_library {action: "crawl", family: "button", plan: true}
