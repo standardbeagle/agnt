@@ -249,7 +249,7 @@ func hasWindowsExecutableSuffix(raw string) bool {
 // port is still bound, and a caller that kills to free a port would fail to
 // bind it.
 func killPID(pid int, gracefulTimeout int) error {
-	if err := killPIDProbed(pid, gracefulTimeout, ProcessBirthID, syscall.Getpgid, syscall.Kill, pidIsZombie); err != nil {
+	if err := killPIDProbed(pid, gracefulTimeout, ProcessBirthID, getpgid, syscall.Kill, pidIsZombie); err != nil {
 		return err
 	}
 	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
