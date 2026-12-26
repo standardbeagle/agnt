@@ -20,7 +20,7 @@ dashboard.
   poster="/img/hero-tidepool-poster.webp"
   label="Demo: a finance dashboard shows $0.00 net cash flow after a real backend 500; agnt files an http_5xx incident; a chaos rule reproduces it and agnt flags the swallowed error; Claude adds a retry and an error state, the same chaos is now reported and agnt marks it verified; the real flaky backend fails once, the retry succeeds and agnt's 500 card turns verified; the design audit scores the dated page and names its problems, the tide restyle raises the grade; three sketched circles become three live goal rings; a full-frame wipe goes from $0.00 to the finished dashboard." />
 
-*Narrated, with captions. About 1:43.*
+*Narrated, with captions. About 2:27.*
 
 **At a glance**
 
@@ -36,11 +36,11 @@ this finance app. The page loaded while the backend's cold cache answered one
 real 500; it catches the error and computes a total from nothing. Labels say
 what is wrong and what should be there instead ($27,532, or an error).
 
-**The real 500 (0:17).** The proxy saw the response, so agnt files an
+**The real 500 (0:24).** The proxy saw the response, so agnt files an
 `http_5xx` incident (`GET /api/cashflow → 500`, with the backend's error
 body) and shows its card. Claude pulls it with `get_incidents`.
 
-**Reproduce, fix, verify (0:26).** agnt's chaos simulates the hard edge case, a flaky network: a real chaos rule returns 500 on
+**Reproduce, fix, verify (0:39).** agnt's chaos simulates the hard edge case, a flaky network: a real chaos rule returns 500 on
 `/api/cashflow`; the page shows $0.00 again and agnt files a
 `chaos_swallowed_error`. Claude's edit makes `getJSON` check the status and
 retry twice with backoff, and replaces the empty `catch` with
@@ -48,23 +48,23 @@ retry twice with backoff, and replaces the empty `catch` with
 page now says so; agnt's card turns to "Failure now reported by the page",
 and no new swallowed error is filed.
 
-**Verified (0:44).** Chaos off, and the real flaky backend once more:
+**Verified (1:08).** Chaos off, and the real flaky backend once more:
 the first call 500s, the retry gets a 200 and the page shows **$27,532.00**.
 agnt's 500 card says only "Succeeded on retry · no change observed", because a
 success on the page load that failed is not a fix. After a reload the same
 request answers 200 (was 500) and the card's stepper reaches **Verified**.
 
-**Design audit (0:55).** `auditDesign()` scores the page (grade and findings
+**Design audit (1:25).** `auditDesign()` scores the page (grade and findings
 read live). Claude restyles it in tide tones with fluid charts (the retry
 stays), and the re-audit grade climbs to an A or B.
 
-**Sketch to section (1:11).** agnt's sketch mode: three circles drawn over the empty Goals
+**Sketch to section (1:46).** agnt's sketch mode: three circles drawn over the empty Goals
 panel, attached to a panel message, sent. Claude reads the message from
 `proxylog` and the shapes from `__devtool.sketch.toJSON()`, then writes
 `goals.js`. Three live goal rings appear in the drawn slots, shown beside the
 sketch.
 
-**The reveal (1:31).** A full-frame wipe from the $0.00 portal to the
+**The reveal (2:14).** A full-frame wipe from the $0.00 portal to the
 finished dashboard.
 
 <MadeWithAgnt demo="hero-tidepool">

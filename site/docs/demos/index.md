@@ -27,10 +27,10 @@ New to agnt? Take the tour, or watch *Just run agnt* to see how you'd start it.
 | [Stop being the messenger](./stop-being-the-messenger.md) | A click crashes the page. Claude has the file and line in under a second, and you copied nothing | 1:06 |
 | [Point. Don't describe.](./point-dont-describe.md) | Explaining which tile is broken takes four tries; picking it takes one click. Then Redesign one tile, and all four change | 1:23 |
 | [Done, says Claude. 14 layout problems, says agnt.](./readme-hero.md) | Nine map pins ignore every click. One check finds the invisible layer on top, plus 13 more problems; after the fix, none are left | 1:17 |
-| [Just run agnt](./zero-config.md) | In an npm project with a dev script, type `agnt`. Your AI tool and dev server start, and errors reach your AI with their cause | 1:22 |
-| [Set up a project with agnt init](./agnt-init.md) | An API, a worker and a web page must start in order. Your AI writes the setup; nothing runs until you approve it | 1:28 |
+| [Just run agnt](./zero-config.md) | In an npm project with a dev script, type `agnt`. Your AI tool and dev server start, and errors reach your AI with their cause | 1:48 |
+| [Set up a project with agnt init](./agnt-init.md) | An API, a worker and a web page must start in order. Your AI writes the setup; nothing runs until you approve it | 1:49 |
 | [From admin template to command centre](./hero-pulse-ops.md) | A power-grid dashboard hides an outage from its operators. One unbroken run fixes that, the layout, the phone view and the design | 2:53 |
-| [You saved $0](./hero-tidepool.md) | One failed request turns $27,532 of savings into $0.00. A retry looks like a fix; see why agnt isn't convinced yet | 1:43 |
+| [You saved $0](./hero-tidepool.md) | One failed request turns $27,532 of savings into $0.00. A retry looks like a fix; see why agnt isn't convinced yet | 2:27 |
 
 ## Debugging and errors
 

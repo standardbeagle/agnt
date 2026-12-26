@@ -1,128 +1,164 @@
 WEBVTT
 
-00:00:02.200 --> 00:00:04.288
-This is an ordinary npm project.
+00:00:02.201 --> 00:00:04.243
+This is about as ordinary as an npm
 
-00:00:04.288 --> 00:00:05.593
-It has a dev script,
+00:00:04.243 --> 00:00:06.227
+project gets. It has a dev script,
 
-00:00:05.593 --> 00:00:07.812
-and no agnt config at all. So type
+00:00:06.227 --> 00:00:08.327
+and there's no agnt config anywhere.
 
-00:00:08.112 --> 00:00:08.825
-one word.
+00:00:08.327 --> 00:00:09.961
+So let's see how far you get
 
-00:00:09.356 --> 00:00:10.910
-agnt wraps your AI coding tools,
+00:00:10.261 --> 00:00:11.229
+with one word.
 
-00:00:10.910 --> 00:00:12.463
+00:00:11.770 --> 00:00:12.792
+That word is agnt.
+
+00:00:12.792 --> 00:00:14.496
+It wraps your AI coding tools,
+
+00:00:14.496 --> 00:00:16.314
 and gives them an augmented view
 
-00:00:12.463 --> 00:00:14.260
+00:00:16.314 --> 00:00:18.415
 of the browser and your build output.
 
-00:00:14.785 --> 00:00:17.444
-It found the AI tool, ran npm run dev,
+00:00:18.962 --> 00:00:20.869
+It found Claude on your machine,
 
-00:00:17.444 --> 00:00:19.194
-and put a proxy in front.
+00:00:20.869 --> 00:00:22.299
+ran npm run dev, and put
 
-00:00:19.194 --> 00:00:20.873
-Same terminal, no setup.
+00:00:22.299 --> 00:00:24.086
+its proxy in front of the app.
 
-00:00:22.402 --> 00:00:23.728
-Now break the build.
+00:00:24.642 --> 00:00:26.384
+It even wrote its own config file,
 
-00:00:23.728 --> 00:00:25.252
-A bracket goes missing,
+00:00:26.384 --> 00:00:28.280
+so there's nothing for you to set up.
 
-00:00:25.252 --> 00:00:26.710
-and Vite prints a wall
+00:00:29.934 --> 00:00:31.512
+So let's break something.
 
-00:00:26.710 --> 00:00:28.235
-of stack trace. Lovely.
+00:00:31.512 --> 00:00:33.531
+A bracket goes missing from cart
 
-00:00:28.794 --> 00:00:30.552
-Your AI gets a few lines:
+00:00:33.531 --> 00:00:35.109
+dot T S, and Vite answers
 
-00:00:30.552 --> 00:00:31.889
-expected a bracket,
+00:00:35.109 --> 00:00:36.813
+with a wall of stack trace.
 
-00:00:31.889 --> 00:00:33.717
-in cart dot T S, line ten.
+00:00:36.813 --> 00:00:37.949
+You know the kind.
 
-00:00:33.717 --> 00:00:35.405
-That's enough to fix it.
+00:00:40.004 --> 00:00:41.587
+Your AI doesn't get the wall,
 
-00:00:36.374 --> 00:00:37.715
-Next, the live server.
+00:00:41.587 --> 00:00:43.115
+though. It gets a few lines,
 
-00:00:37.715 --> 00:00:39.423
-Place an order, and the page
+00:00:43.115 --> 00:00:44.697
+saying a bracket was expected
 
-00:00:39.423 --> 00:00:41.313
-only says something went wrong.
+00:00:44.697 --> 00:00:46.280
+in cart dot T S, on line ten.
 
-00:00:41.849 --> 00:00:43.445
-agnt's proxy saw the 500,
+00:00:46.280 --> 00:00:48.135
+And that's all it needs to fix it.
 
-00:00:43.445 --> 00:00:45.871
-and sends the real cause: a TypeError,
+00:00:49.101 --> 00:00:51.300
+Now, a harder one. You place an order,
 
-00:00:45.871 --> 00:00:48.233
-reading zip from something undefined.
+00:00:51.300 --> 00:00:53.035
+and all the page will tell you
 
-00:00:48.233 --> 00:00:49.574
-Your AI gets to work.
+00:00:53.035 --> 00:00:54.713
+is that something went wrong.
 
-00:00:50.121 --> 00:00:51.224
-While it's busy,
+00:00:54.963 --> 00:00:55.827
+Thanks, page.
 
-00:00:51.224 --> 00:00:52.602
-the page breaks too.
+00:00:56.383 --> 00:00:58.013
+But agnt's proxy saw the 500
 
-00:00:52.602 --> 00:00:53.980
-Five clicks on Apply
+00:00:58.013 --> 00:00:59.527
+come back, and it saw why.
 
-00:00:54.230 --> 00:00:56.348
-throw the same error five times.
+00:00:59.527 --> 00:01:01.564
+The server tried to read a zip code
 
-00:00:56.909 --> 00:00:58.019
-agnt doesn't nag.
+00:01:01.564 --> 00:01:03.544
+from an address that wasn't there.
 
-00:00:58.019 --> 00:01:00.044
-It waits for your AI to finish,
+00:01:03.544 --> 00:01:04.941
+So that goes to your AI,
 
-00:01:00.044 --> 00:01:01.546
-then sends one message.
+00:01:04.941 --> 00:01:06.105
+and it gets to work.
 
-00:01:01.546 --> 00:01:03.636
-Repeats are counted, not resent.
+00:01:06.635 --> 00:01:07.815
+And while it's busy,
 
-00:01:04.190 --> 00:01:05.793
-And errors aren't everything.
+00:01:07.815 --> 00:01:10.056
+you find another one. You click Apply,
 
-00:01:05.793 --> 00:01:06.678
-In agnt's panel,
+00:01:10.056 --> 00:01:12.003
+and nothing happens, so of course
 
-00:01:06.678 --> 00:01:08.502
-one press runs a Full Page Audit.
+00:01:12.003 --> 00:01:13.890
+you click it again. Five clicks,
 
-00:01:09.642 --> 00:01:11.318
-Here's the grade. Press send,
+00:01:13.890 --> 00:01:15.660
+and the same error five times.
 
-00:01:11.318 --> 00:01:12.821
-and your AI has the score,
+00:01:17.698 --> 00:01:19.377
+Now, agnt could interrupt
 
-00:01:12.821 --> 00:01:13.919
-and where to start.
+00:01:19.377 --> 00:01:21.257
+your AI five times. Instead,
 
-00:01:15.097 --> 00:01:15.728
+00:01:21.257 --> 00:01:23.338
+it waits until your AI is free,
+
+00:01:23.338 --> 00:01:25.151
+and then sends one message,
+
+00:01:25.151 --> 00:01:27.165
+saying it happened five times.
+
+00:01:27.724 --> 00:01:29.277
+Errors aren't the whole story,
+
+00:01:29.277 --> 00:01:30.623
+either. Open agnt's panel,
+
+00:01:30.623 --> 00:01:31.866
+right there on the page,
+
+00:01:31.866 --> 00:01:33.626
+and you can run a Full Page Audit.
+
+00:01:34.630 --> 00:01:35.933
+And there's your grade.
+
+00:01:35.933 --> 00:01:38.141
+Press send, and your AI gets the score,
+
+00:01:38.141 --> 00:01:40.010
+along with what to look at first.
+
+00:01:41.184 --> 00:01:41.815
 agnt.
 
-00:01:15.978 --> 00:01:17.991
+00:01:42.065 --> 00:01:44.078
 One word, and your AI sees
 
-00:01:18.550 --> 00:01:19.367
+00:01:44.649 --> 00:01:45.466
 everything.
 
