@@ -20,7 +20,7 @@ before it changes any code.
   poster="/img/phone-tunnel-poster.webp"
   label="Demo: a ferry booking page works on a laptop. Claude starts a Cloudflare quick tunnel with agnt, and a phone-sized browser opens the public link; tapping Book does nothing. agnt passes the phone's TypeError to Claude labelled untrusted. Claude reproduces the error on its own page with agnt's responsive mode at phone width, fixes the Book button, and the phone books through the same link. Claude closes the tunnel and the link stops answering." />
 
-*Narrated, 1:17. The app is a small ferry booking page made for the film.*
+*Narrated, 1:50. The app is a small ferry booking page made for the film.*
 
 **At a glance**
 
@@ -36,7 +36,7 @@ and it books.
 **The tunnel.** Claude starts agnt's tunnel with the Cloudflare provider and
 the dev proxy's id. agnt returns a real `trycloudflare.com` link, and the
 proxy now answers at that address. The link is public: anyone who has it can
-open the page.
+open the page, so keep it open only while you're testing.
 
 **The phone.** A phone-sized browser (Chromium's mobile emulation, in its own
 browser session) opens the public link over the internet. The phone on screen

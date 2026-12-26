@@ -23,9 +23,9 @@ that is already built, use [sketch mode](/demos/sketch-build).
 <DemoVideo
   src="/video/wireframe-board.webm"
   poster="/img/wireframe-board-poster.webp"
-  label="Demo: a bike shop has no website, only an empty page. From agnt's Tools menu the design board opens full screen, the Landing page template is named Tern Cycles and gets its own headline, a map is added and dragged up under the picture, and the board is viewed at phone, tablet and desktop widths. Send to AI writes the request, Claude builds the landing page, and its columns match the board at 375, 768 and 1280 pixels." />
+  label="Demo: the film opens on the plan and the page built from it, then goes back to when the bike shop had only an empty page. From agnt's Tools menu the design board opens full screen, the Landing page template is named Tern Cycles and gets its own headline, a map is added and dragged up under the picture, and the board is viewed at phone, tablet and desktop widths. Send to AI writes the request, Claude builds the landing page, and its columns match the board at 375, 768 and 1280 pixels." />
 
-*Narrated, 1:15. Tern Cycles is a small bike hire page made for the film.*
+*Narrated, 1:46. Tern Cycles is a small bike hire page made for the film.*
 
 **At a glance**
 
@@ -35,6 +35,9 @@ that is already built, use [sketch mode](/demos/sketch-build).
 - **Result:** The built page has the same blocks in the same order, with the same columns as the board at all three widths.
 
 ## What happens
+
+**The plan and the page.** The film opens on the finished plan and the page
+built from it, then goes back to the blank page the shop started with.
 
 **Open a board.** agnt's panel → **Tools → Design board** → **New** →
 Landing page. Name it *Tern Cycles*.
@@ -52,7 +55,8 @@ Send.
 
 **Build.** Claude reads the board's blocks, their order and its breakpoints,
 and builds the page with your headline and the shop's own details. When the
-window gets narrower, the page stacks the way the board did.
+window gets narrower, the page stacks the way the board did, and agnt measures
+it at 375, 768 and 1280 pixels to check that the columns match.
 
 <MadeWithAgnt demo="wireframe-board">
 

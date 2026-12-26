@@ -25,7 +25,23 @@ const MAX_DELTA = 6;                         // the narration says "within six p
 
 // A narration line that plays while the script acts. Its hold is caught, so a
 // take that throws reports its own error instead of the hold's rejection.
-const sayOver = (d, id, o = {}) => { const p = d.say(id, {wait: false, ...o}); p.catch(() => {}); return p; };
+// `await line.at('phrase')` holds until the voice gets to that phrase (by its
+// place in the text), so a result lands with its words.
+const LINES = Object.fromEntries(JSON.parse(fs.readFileSync(new URL('../demo.json', import.meta.url), 'utf8')).narration.segments.map((s) => [s.id, s.text]));
+const pauses = (s) => [...s.matchAll(/<#([\d.]+)#>/g)].reduce((a, m) => a + Number(m[1]), 0);
+const weight = (s) => { const t = s.replace(/<#[\d.]+#>/g, ''); return t.length + 5 * (t.match(/[.?!]/g) || []).length + 2 * (t.match(/,/g) || []).length; };
+const sayOver = (d, id, o = {}) => {
+  const t0 = Date.now();
+  const p = d.say(id, {wait: false, ...o});
+  p.catch(() => {});
+  p.at = (phrase, leadMs = 150) => {
+    const text = LINES[id], i = text.indexOf(phrase);
+    if (i < 0) throw new Error(`${id} never says "${phrase}"`);
+    const head = text.slice(0, i), sec = pauses(head) + (d.sayDurs[id] - pauses(text)) * weight(head) / weight(text);
+    return d.sleep(Math.max(0, t0 + sec * 1000 - leadMs - Date.now()));
+  };
+  return p;
+};
 
 // Drag along many points quickly: the real mouse moves point to point and the
 // visible cursor follows (d.drag glides 16ms steps per segment, too slow for a
@@ -134,9 +150,27 @@ export default async function run(d) {
   const cf = d.cf();
   const SY = await scrollToPricing(d);
 
-  // 1. Open agnt's panel and pick Sketch, on camera (the hook's line runs on
-  // over this; the intro line starts once it has finished).
-  await d.sleep(150);
+  // 1. Back to the start: the TODO, once the hook's line has finished.
+  const HOOK = JSON.parse(fs.readFileSync(new URL('../demo.json', import.meta.url), 'utf8')).segments[0].dur;
+  d.badge('Earlier', '', {mode: 'stamp', at: 'bottom', holdMs: 2200, sfx: false});
+  await d.sleep(Math.max(400, (0.4 + d.sayDurs.n1 - HOOK) * 1000 + 350));
+  const vo1b = sayOver(d, 'n1b');
+  // Close enough to read the to-do's own small text, with the heading right out
+  // of the frame (a gentler push cut it in half).
+  await vo1b.at("It's a to-do", 500);
+  const old = await d.box('.todo');
+  await d.focus({x: old.x + old.width / 2 - 200, y: old.y + old.height / 2 - 60, width: 400, height: 120}, {scale: 1.9, ms: 1300});
+  await vo1b.at("Aren't we all", 0);
+  await d.unfocus({ms: 900});
+  await vo1b;
+
+  // Name the product on screen as the voice does; agnt's panel opens and
+  // Sketch is picked, on camera.
+  const vo2 = sayOver(d, 'n2');
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'middle', holdMs: 3900, sfx: false});
+  await vo2;
+  const vo2b = sayOver(d, 'n2b');
+  await vo2b.at('what you', 0);
   await d.click(await chromeBox(d.page.locator('#__devtool-indicator')), {frame: 'chrome', ms: 520, after: 450});
   const open = await inChrome(d, () => {
     const p = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot().querySelector('#__devtool-panel') : document.querySelector('#__devtool-panel');
@@ -154,32 +188,29 @@ export default async function run(d) {
   const h = 416 * 1.5;                       // drawn down to where the cards should end
   const boxes = [0, 1, 2].map((i) => ({x: todo.x + i * (w + gap), y: todo.y, width: w, height: h}));
   await d.click('#__devtool-tool-rectangle', {ms: 380, after: 80});
-  // The hook's line (n1) runs about 3s into this segment: start the intro
-  // after it, never over it.
-  await d.moveTo(boxes[0].x - 40, boxes[0].y - 30, {ms: 1300});
-  const vo2 = sayOver(d, 'n2');
-  // Name the product on screen as the voice does (middle: the sketch toolbar
-  // owns the bottom edge).
-  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'middle', holdMs: 3200, sfx: false});
+  await d.moveTo(boxes[0].x - 40, boxes[0].y - 30, {ms: 700});
+  await vo2b.at('you draw three boxes', 200);
   for (const [i, b] of boxes.entries()) {
     const tt = Date.now();
     const pts = [];
     for (let k = 0; k <= 12; k++) { const u = k / 12, e = u * u * (3 - 2 * u); pts.push({x: b.x + b.width * e, y: b.y + b.height * Math.min(1, e * 1.04)}); }
-    await inPageDrag(d, pts, i === 0 ? 1000 : 600);
+    await inPageDrag(d, pts, i === 0 ? 1200 : 950);
     console.log('  box', i, Date.now() - tt, 'ms');
     d.sfx('tick');
-    await d.sleep(i === 0 ? 260 : 120);
+    await d.sleep(i === 0 ? 400 : 250);
   }
   const nRect = await cf.evaluate(() => window.__devtool_sketch.state.elements.filter((e) => e.type === 'rectangle').length);
   if (nRect !== 3) throw new Error(`expected 3 drawn rectangles, got ${nRect}`);
-  await vo2;
+  await vo2b;
   const vo3 = sayOver(d, 'n3');
 
   // 3. A label in each box (T, the text tool's shortcut).
   await cf.evaluate(() => window.__devtool_sketch.setTool('text'));   // T
+  const names = ["There's the Fold One", "There's the Fold Pro", "And there's the Studio Kit"];
   for (let i = 0; i < 3; i++) {
+    await vo3.at(names[i], 500);
     await d.click({x: boxes[i].x + 30, y: boxes[i].y + 40, width: 1, height: 1}, {ms: 220, after: 90, sfx: false});
-    await d.page.keyboard.type(LABELS[i], {delay: 30});
+    await d.page.keyboard.type(LABELS[i], {delay: 60});
     await d.page.keyboard.press('Enter');
     await d.sleep(110);
   }
@@ -192,10 +223,10 @@ export default async function run(d) {
   d.sfx('pop');
   d.beat('chip');
   const vo5 = sayOver(d, 'n5');
-  await d.sleep(700);
+  await vo5.at('you add a line', 600);
   await d.click(await chromeBox(d.page.locator('#__devtool-message')), {frame: 'chrome', ms: 300, sfx: false});
-  await d.page.keyboard.type(NOTE, {delay: 28});
-  await d.sleep(250);
+  await d.page.keyboard.type(NOTE, {delay: 40});
+  await vo5.at('and you send it', 200);
   await d.click(await chromeBox(d.page.locator('button', {hasText: 'Send'})), {frame: 'chrome', ms: 380, after: 450});
   d.sfx('whoosh');
   await vo5;
@@ -233,17 +264,20 @@ export default async function run(d) {
   await d.lane(700, {ms: 500, fit: 'scale'});
   await show({t: 'call', s: 'read your message'},
     {t: 'user', s: pm.message.split('\n')[0]});
-  await d.sleep(500);
   // Keep agnt's own placement ("inside div.todo") when the digest has one.
   const rowShort = (row.match(/^row of \d+ (equal )?\w+ \([^)]*\)( inside [^—;]+)?/) || [row.replace(/ — labels: .*$/, '')])[0].trim();
-  await show({t: 'ok', s: 'sketch: ' + rowShort},
-    {t: 'out', s: 'labels  ' + drawn.map((b) => b.label).join(' · ')});
-  await d.sleep(500);
-  await show({t: 'call', s: 'find what each box covers'},
-    {t: 'ok', s: `under all 3: ${under[0].sel} "${under[0].text.slice(0, 24)}…"`});
-  await d.sleep(900);
-  await show({t: 'call', s: 'GET /api/catalog'},
-    {t: 'out', s: `${catalog.tiers.length} tiers · ${tiers.map((t) => t.items.length).join(' / ')} features`});
+  await vo6.at('a row of three');
+  await show({t: 'ok', s: 'sketch: ' + rowShort});
+  await vo6.at("what you've called them");
+  await show({t: 'out', s: 'labels  ' + drawn.map((b) => b.label).join(' · ')});
+  await vo6.at('It looks underneath');
+  await show({t: 'call', s: 'find what each box covers'});
+  await vo6.at('finds that old');
+  await show({t: 'ok', s: `under all 3: ${under[0].sel} "${under[0].text.slice(0, 24)}…"`});
+  await vo6.at('And then it goes');
+  await show({t: 'call', s: 'GET /api/catalog'});
+  await vo6.at('what you actually get');
+  await show({t: 'out', s: `${catalog.tiers.length} tiers · ${tiers.map((t) => t.items.length).join(' / ')} features`});
   await vo6;
 
   // 6. The edit: the TODO becomes three cards, in the page's own classes.
@@ -259,10 +293,13 @@ export default async function run(d) {
   src = src.replace(TODO, tiersHtml);
   fs.writeFileSync(INDEX, src);
   await show({t: 'call', s: 'Edit index.html'},
-    {t: 'err', s: '- <div class="todo">TODO: pricing tiers…'},
-    {t: 'ok', s: `+ <div class="tiers" style="min-height:${rowH}px">`},
-    ...tiers.map((t) => ({t: 'ok', s: `+   <article class="tier${t.featured ? ' featured' : ''}"> ${t.name} $${t.price}`})));
-  await d.sleep(1500);
+    {t: 'err', s: '- <div class="todo">TODO: pricing tiers…'});
+  await vo7.at('three real cards');
+  await show({t: 'ok', s: `+ <div class="tiers" style="min-height:${rowH}px">`});
+  for (const t of tiers) {
+    await d.sleep(500);
+    await show({t: 'ok', s: `+   <article class="tier${t.featured ? ' featured' : ''}"> ${t.name} $${t.price}`});
+  }
   await vo7;
 
   // 7. Reload full frame. agnt ghosts the sketch back with a verdict per box.
@@ -273,6 +310,7 @@ export default async function run(d) {
   await d.cf().waitForFunction(() => !!(window.__devtool && window.__devtool_core && window.__devtool_core.isConnected()), undefined, {timeout: 15000});
   await d.cf().evaluate((y) => scrollTo(0, y), SY);
   await d.cf().waitForSelector('#__devtool-sketch-ghost .sk-ghost-tag', {timeout: 8000});
+  await cf.evaluate(() => window.__devtool_sketch.compare(true)); // stays until dismissed: the voice reads it out
   d.sfx('chime');
   d.beat('ghost');
   const vo8 = sayOver(d, 'n8');
@@ -281,25 +319,31 @@ export default async function run(d) {
   if (verdicts.length !== 3 || bad.length) throw new Error('ghost verdicts: ' + JSON.stringify(verdicts));
   console.log('  verdicts', verdicts.map((v) => v.text).join(' | '));
   // Read the verdicts close up: the first two cards and their tags.
+  await vo8.at('It says built here', 700);
   const c1 = await d.box('.tier:nth-child(1)');
   const c2 = await d.box('.tier:nth-child(2)');
   await d.focus({x: c1.x - 20, y: c1.y - 70, width: c2.x + c2.width - c1.x + 40, height: 360}, {scale: 1.55, ms: 700});
   d.mark('verdict');
+  await vo8.at('All three are', 500);
+  await d.unfocus({ms: 900});
   await vo8;
 
-  // 8. agnt's own Compare toggle: the sketch, then the build.
+  // 8. The sketch put away: the featured card, then all three prices.
   const vo9 = sayOver(d, 'n9');
-  await d.unfocus({ms: 600});
-  await cf.waitForFunction(() => !document.getElementById('__devtool-sketch-ghost'), undefined, {timeout: 8000}).catch(() => {});
-  const toggle = '#__devtool-sketch-compare-toggle';
-  await d.click(toggle, {ms: 420, after: 900});
-  await d.click(toggle, {ms: 200, after: 300});
+  await cf.evaluate(() => window.__devtool_sketch.hideCompare());
+  await d.focus('.tier.featured', {scale: 1.5, ms: 900, pad: 30});
+  await vo9.at('and those are', 300);
+  await d.unfocus({ms: 900});
+  await vo9.at('So now', 0);
+  const lean = d.push('.tiers', {scale: 1.05, ms: 3600, pad: 40});
   await vo9;
+  await lean;
   await d.hideCursor();
   // The tagline's first word lands on the last shot; the cut to the card is
   // the pause before "built."
   const vo10 = sayOver(d, 'n10a', {breathMs: 0}); // the cut is the breath
-  await d.push('.tiers', {scale: 1.08, ms: 2400, pad: 40});
+  await d.focus('.tiers', {scale: 1.1, ms: 2400, pad: 40, wait: false});
   await vo10;
   d.mark('tagline'); // endAt cuts here: a hesitation, not a pause
+  await d.sleep(700);
 }

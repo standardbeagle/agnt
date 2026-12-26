@@ -69,12 +69,11 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your AI coding assistant just built an approval flow. Now you get to test it. Lucky you.",
-        "at": "hook"
+        "text": "Your AI coding assistant built this for an office, so people can ask for new equipment. And it takes three of them to get one laptop. Riley asks for it, Morgan, the manager, approves it, and Sam, in IT, ships it."
       },
       {
         "id": "n0b",
-        "text": "An employee asks for a laptop, a manager approves it, and IT ships it. So you play all three people, <#0.15#> and sign out and back in at every step."
+        "text": "So to test it, you've got to be all three. You sign in as one of them, do your bit, sign out, and sign in as the next one. <#0.2#> And by then, you've forgotten what you were testing."
       },
       {
         "id": "n1",
@@ -82,59 +81,64 @@
       },
       {
         "id": "n2",
-        "text": "Here the app signs in through agnt's dev sign-in, with test users from the project's agnt file. You're Riley, the employee."
+        "beat": "signin",
+        "text": "So here, the app signs in through agnt. It's got a sign-in that's only for development, and your test people are listed in the project's agnt file. Right now, <#0.1#> you're Riley."
       },
       {
         "id": "n3",
-        "text": "So you ask Claude for the other people's steps, without leaving Riley's page."
+        "beat": "ask",
+        "text": "And you'd like to stay Riley, please. So right there in agnt's panel, you ask Claude to take care of the other two."
       },
       {
         "id": "n4",
-        "text": "Claude writes each one as a small handoff file: approve as Morgan, and ship as Sam."
+        "beat": "files",
+        "text": "So Claude writes a small handoff file for each of them. One of them approves the request, as Morgan. And the other one ships it, as Sam."
       },
       {
         "id": "n5a",
-        "text": "Meanwhile, you start a note for IT."
+        "text": "Meanwhile, you start a note for IT, about where to leave the laptop."
       },
       {
         "id": "n5",
-        "text": "agnt's persona chip lists the handoffs under Other people, filled in for the request on screen."
+        "beat": "people",
+        "text": "Now, when you open the list of people in agnt's panel, both of those steps are there waiting for you. And they already know which request you're looking at."
       },
       {
         "id": "n6",
-        "text": "Press approve. agnt signs Morgan in through the app's own login, and approves the request."
+        "beat": "approve",
+        "text": "So you press approve. agnt goes and signs in as Morgan, through the app's own login, and approves it for you."
       },
       {
         "id": "n6b",
         "beat": "approved",
-        "text": "And you? Still Riley, on the same page, and your note is still there.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "And there it is on your page. It's been approved, <#0.15#> and you're still Riley. You didn't have to sign out, and you didn't lose your note."
       },
       {
         "id": "n7",
-        "text": "Claude can run the same steps from its devauth tool. Here, IT ships the laptop."
+        "text": "Then it's Sam's turn. Claude can run these steps as well, so it does this one for you, and the laptop's on its way."
       },
       {
         "id": "n8",
         "beat": "shipped",
-        "text": "Every run is in agnt's proxy log, marked as a test persona, so nothing happens behind your back.",
         "minimax": {
           "emotion": "calm"
-        }
+        },
+        "text": "And none of this gets hidden from you. Both of those steps are in agnt's log, and they're marked as a test persona, so nobody's going to think that Morgan really approved it."
       },
       {
         "id": "n9a",
-        "text": "agnt. <#0.15#> Play every part. Stay in your"
+        "text": "agnt. <#0.4#> Play every part. Stay in your"
       },
       {
         "id": "n9",
         "at": "card-outro+0.05",
-        "text": "flow.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "flow."
       }
     ]
   },

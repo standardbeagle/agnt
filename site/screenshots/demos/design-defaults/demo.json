@@ -74,77 +74,80 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your AI coding assistant is redesigning the order summary on this product page. agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+        "text": "This is the page for a folding desk lamp. And you'd like this box to look better, the one with the price in it, and the button that people press to buy one. So you're going to let your AI coding assistant have a go."
       },
       {
         "id": "n1",
-        "text": "In agnt's design mode, you click the part to change. Claude gets the request, with the page's own colors and fonts."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n1a",
+        "text": "So you turn on agnt's design mode, and you click on the box. Now Claude knows exactly which part you mean, and it gets the page's own colors and fonts to work with, too."
       },
       {
         "id": "n2",
         "beat": "ghost",
-        "text": "Its first try? <#0.2#> A purple gradient. In Poppins. Of course."
+        "text": "And here's its first try. <#0.3#> It's a purple gradient, with the writing in Poppins. Of course it is."
       },
       {
         "id": "n3",
         "beat": "refused",
-        "text": "agnt refused it: three colors and a font this page never uses. It sends back the page's own tokens instead."
+        "text": "But that never got onto your page, because agnt turned it down. There are four colors in there that this page doesn't use, and a font that it doesn't use either. And for each one, agnt tells Claude what it should've picked instead."
       },
       {
         "id": "n4",
-        "text": "The second try uses the page's own classes. Much better. Each option lands live, in the real slot."
+        "text": "So Claude has another go, and this time it sticks to the styles that are already on the page. It's come up with three ideas, and you get to see every one of them right where it's going to live."
       },
       {
         "id": "n5",
         "beat": "opt1",
-        "text": "Split header. Name left, price right."
+        "text": "The first one's got the name on the left, and the price over on the right."
       },
       {
         "id": "n6",
         "beat": "opt2",
-        "text": "Price first. The number leads."
+        "text": "The next one puts the price first, nice and big, so there's no hunting around for it."
       },
       {
         "id": "n7",
         "beat": "fit",
-        "text": "One line. Tempting. But agnt measured it in the real slot, and it doesn't fit."
+        "text": "And the last one squeezes everything onto a single line, which is tempting. But agnt's measured it in the real space, and <#0.2#> it doesn't fit."
       },
       {
         "id": "n8",
-        "text": "Back to the split header. <#0.15#> Ship it."
+        "text": "So you go back to the first one, and you press Ship this."
       },
       {
         "id": "n8b",
         "beat": "ship",
-        "text": "Claude writes that exact markup into the source."
+        "text": "And Claude takes that exact version, and writes it into the source."
       },
       {
         "id": "n9",
-        "beat": "verified",
-        "text": "agnt reloads the page and checks it against the preview. It matches.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "Then agnt reloads the page, to check that what's been built is really what you picked. <#0.3#> And it is."
       },
       {
         "id": "n10",
         "beat": "compare",
-        "text": "And the purple never reached the page.",
         "minimax": {
           "emotion": "calm"
-        }
+        },
+        "text": "So that's what you nearly got, and this is what you've got now. And the purple never made it onto your page."
       },
       {
         "id": "n11a",
-        "text": "agnt. <#0.15#> Only your"
+        "text": "agnt. <#0.4#> Any layout. Only your"
       },
       {
         "id": "n11",
         "at": "card-outro+0.05",
-        "text": "palette.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "palette."
       }
     ]
   }

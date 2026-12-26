@@ -17,36 +17,46 @@ touches. Your coding assistant then knows exactly what to change.
 <DemoVideo
   src="/video/sketch-markup.webm"
   poster="/img/sketch-markup-poster.webp"
-  label="Demo: on a small theatre's season page, a red pin marks a typo in the title, a second pin a wrong price, a green ellipse circles a faint Book tickets button and a blue arrow moves a notice under the title. Claude reads the four marks, edits the page, and the title, price, button and notice are all corrected." />
+  label="Demo: on a small theater's season page, a red pin marks a typo in the title, a second pin a wrong price, a green ellipse circles a faint Book tickets button and a blue arrow moves a notice under the title. Claude reads the four marks, edits the page, and the title, price, button and notice are all corrected." />
 
-*Narrated, 1:08. The Alder Playhouse is a small theatre page made for the film.*
+*Narrated, 1:54. The Alder Playhouse is a small theater page made for the film.*
 
 **At a glance**
 
 - **Problem:** Four small mistakes on a finished page, each tedious to describe.
-- **Edge case:** Marks in three ink colours, plus two slips: one undone, one erased. Neither reaches the AI.
-- **agnt features:** [sketch mode](/api/frontend/sketch-mode) pins, ellipse, arrow, text notes, ink colours, undo and the eraser.
+- **Edge case:** Marks in three ink colors, plus two slips: one undone, one erased. Neither reaches the AI.
+- **agnt features:** [sketch mode](/api/frontend/sketch-mode) pins, ellipse, arrow, text notes, ink colors, undo and the eraser.
 - **Result:** Four marks, four corrections in the source, each checked on the reloaded page.
 
 ## What happens
 
-**Pin it.** Open agnt's panel, pick Sketch, and choose red ink. Pin 1 goes on
+**The page, already marked up.** The film opens on the finished sketch, then
+goes back to the clean page. It's almost ready to go, with four things left to
+fix.
+
+**Pin it.** You open agnt's panel, pick Sketch, and choose red ink. Pin 1 goes on
 the typo in the title and pin 2 on the wrong price. The pins number
-themselves, and the note written beside a pin belongs to it.
+themselves, and the note you write beside a pin belongs to it: *should be:
+season*, and *$24, not $18*.
 
 **Circle and point.** In green, a double-click with the Ellipse tool circles
-the button nobody notices. In blue, an arrow runs from the notice at the
-bottom of the page to the space under the title.
+the Book tickets button, which you can hardly see. In blue, an arrow runs from
+the notice at the bottom of the page to the space under the title.
 
-**Slip, and fix the slip.** Undo takes back a stray arrow. The eraser, under
-**More**, lifts off a box drawn earlier.
+**Slip, and fix the slip.** A stray box and a stray arrow go down by mistake.
+Undo takes back the arrow, because it was the last thing drawn. The eraser,
+under **More**, lifts off the box.
+
+**Send.** You attach the sketch and send it without typing a message, because
+the marks already say it all.
 
 **Read.** Claude reads agnt's description of the sketch. Each mark names its
-element, such as `pin 2 on span.price "$18" — note: "$24, not $18"`.
+element, such as `pin 2 on span.price "$18" — note: "$24, not $18"`. The two
+slips aren't in there.
 
 **Correct and check.** Claude edits `index.html` and `styles.css` and reloads.
-The title is spelled right, the price reads $24, the button is larger and
-green, and the notice sits under the title.
+The title is spelled right, the price reads $24, the button is green and has
+grown from 122 × 46 to 177 × 65, and the notice sits under the title.
 
 <MadeWithAgnt demo="sketch-markup">
 

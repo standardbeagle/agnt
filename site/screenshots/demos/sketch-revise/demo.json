@@ -81,53 +81,69 @@
     "segments": [
       {
         "id": "n1",
-        "at": "hook",
-        "text": "Your AI coding assistant built two panels from a sketch. They came out <#0.15#> in the wrong place."
+        "text": "So what if your AI coding assistant builds your sketch, <#0.15#> and gets it wrong? These two panels aren't where you drew them.",
+        "at": "hook"
+      },
+      {
+        "id": "n1b",
+        "text": "Let's go back a bit. This is the control screen for a greenhouse, so it's all about temperatures, and humidity, and how wet the soil is. And there's a big empty space in the middle of it."
       },
       {
         "id": "n2",
-        "text": "Let's back up. agnt wraps your AI coding tools, and gives them an augmented view of the browser. You draw what you want on the page: a wide panel for watering, and a narrow one for alerts."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n2b",
+        "text": "So you open its sketch mode, and you draw what you want in there."
+      },
+      {
+        "id": "n2c",
+        "text": "There's a wide panel, for what's getting watered today, and there's a narrow one next to it, for alerts."
       },
       {
         "id": "n3",
-        "text": "Attach it. Forgot a label? Edit it from the panel, and the new version replaces the old one."
+        "text": "Then you attach it, and you notice that you never labeled the second one. Which is fine. You just open it up again from agnt's panel, and add the label. And the new version takes the place of the old one."
       },
       {
         "id": "n3b",
-        "text": "Send, and Claude builds both panels."
+        "text": "So you send that to Claude, and it builds both of the panels, with the greenhouse's own data in them."
       },
       {
         "id": "n4",
         "beat": "missed",
-        "text": "On reload, agnt lays your sketch over the page and measures. Watering came out far too wide. And in the Alerts box: <#0.2#> nothing here yet."
+        "text": "And when the page reloads, agnt lays your sketch back over the top, and measures. The watering's come out far too wide, so the alerts got pushed down underneath. And in the space that you left for them, it says <#0.2#> nothing here yet."
       },
       {
         "id": "n5",
-        "text": "You don't start over. Edit sketch brings your drawing back. Add a note, side by side, and send it again."
+        "text": "But you don't have to start again. You press Edit sketch, and there's your drawing, just as you left it. You write side by side on it, in case that wasn't clear, and you send it back."
       },
       {
         "id": "n7",
-        "text": "Claude finds the cause. The two columns only started at fourteen hundred pixels, and your window is narrower. One number to change."
+        "text": "So Claude measures the page, to find out why. And it turns out that it did put them side by side, but only in a window that's at least fourteen hundred pixels wide. And yours isn't. So that's one number to change."
       },
       {
         "id": "n8",
         "beat": "landed",
-        "text": "The same check again. Both panels are right where you drew them.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "Then agnt runs the same check again. And this time, both of the panels are right where you drew them."
+      },
+      {
+        "id": "n8b",
+        "text": "Nobody gets it right first time, every time. But now you can both see when it's wrong, and by how much."
       },
       {
         "id": "n9a",
-        "text": "agnt. <#0.15#> Your sketch has the last"
+        "text": "agnt. <#0.4#> Your sketch has the last"
       },
       {
         "id": "n9",
         "at": "card-outro+0.05",
-        "text": "word.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "word."
       }
     ]
   },

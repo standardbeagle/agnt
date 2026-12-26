@@ -21,7 +21,10 @@
       "minWidth": 1024
     }
   ],
-  "tokens": {},
+  "tokens": {
+    "color.canvas": "#e6eef7",
+    "color.border": "#c6d5e6"
+  },
   "root": {
     "id": "home1",
     "kind": "frame",
@@ -29,7 +32,7 @@
       "display": "flex",
       "flexDirection": "column",
       "gap": "14px",
-      "padding": "16px 16px 24px",
+      "padding": "8px 16px 24px",
       "minHeight": "470px"
     },
     "name": "Timetable",
@@ -60,7 +63,7 @@
         "name": "Crossings",
         "at": {
           "tablet": {
-            "gridTemplateColumns": "repeat(3, 1fr)"
+            "gridTemplateColumns": "repeat(auto-fit, minmax(200px, 1fr))"
           }
         },
         "children": [
@@ -102,7 +105,8 @@
                 "kind": "stencil",
                 "style": {},
                 "stencil": "button",
-                "text": "Choose"
+                "text": "Choose",
+                "variant": "primary"
               }
             ]
           }
@@ -121,7 +125,7 @@
           "display": "flex",
           "flexDirection": "column",
           "gap": "14px",
-          "padding": "16px 16px 24px",
+          "padding": "8px 16px 24px",
           "minHeight": "470px"
         },
         "name": "Seats",
