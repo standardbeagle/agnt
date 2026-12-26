@@ -7,7 +7,24 @@ description: Install agnt, run it in your project, open your app through the pro
 
 agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. This guide gets you from install to your first check on a live page.
 
-## The fastest path
+import {PastePrompt, RunPrompt} from '@site/src/components/AskYourAI';
+
+## 1. Ask the AI you already have open
+
+Paste this into your AI coding tool, in the project you're working on. It reads
+your code and tells you where agnt would help. The prompt tells it to change
+nothing.
+
+<PastePrompt />
+
+## 2. Or ask from a terminal
+
+The same question as a single command. Pick your tool, then run the command in
+your project directory:
+
+<RunPrompt />
+
+## 3. Start it yourself
 
 In your project directory:
 

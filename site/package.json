@@ -15,6 +15,8 @@
     "write-heading-ids": "docusaurus write-heading-ids",
     "typecheck": "tsrs",
     "social-cards": "node scripts/social-cards.mjs",
+    "ask-your-ai": "node scripts/ask-your-ai.mjs",
+    "test:ask-your-ai": "node --test scripts/ask-your-ai.test.mjs",
     "test:social-cards": "node --test scripts/social-cards.test.mjs"
   },
   "dependencies": {

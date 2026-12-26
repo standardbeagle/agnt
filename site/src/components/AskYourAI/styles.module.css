@@ -1,0 +1,53 @@
+/* Wrapped, so the prompt can be read before it is copied. */
+.box {
+  margin-bottom: var(--ifm-leading);
+}
+
+.box pre {
+  margin: 0;
+  background: var(--ifm-pre-background);
+  color: var(--ifm-pre-color);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The command repeats the prompt, so show its start and let the rest scroll. */
+.box .short {
+  max-height: 7.5rem;
+  overflow-y: auto;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.pick label {
+  font-weight: 600;
+}
+
+.pick select {
+  max-width: 100%;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--ifm-color-emphasis-500);
+  border-radius: var(--ifm-global-radius);
+  background: var(--ifm-background-color);
+  color: var(--ifm-font-color-base);
+  font: inherit;
+}
+
+.pick select:focus-visible {
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: 2px;
+}
