@@ -1,128 +1,194 @@
 WEBVTT
 
-00:00:00.005 --> 00:00:01.399
-Your AI coding assistant
+00:00:00.002 --> 00:00:01.148
+Here's a dispatch board
 
-00:00:01.399 --> 00:00:02.910
-built this dispatch board.
+00:00:01.148 --> 00:00:02.693
+your AI coding assistant built.
 
-00:00:02.910 --> 00:00:04.711
-A dispatcher has an order open,
+00:00:02.693 --> 00:00:03.989
+One of the dispatchers has
 
-00:00:04.711 --> 00:00:05.873
-and clicks a button.
+00:00:03.989 --> 00:00:05.185
+an order open, and she's
 
-00:00:08.270 --> 00:00:11.131
-Nothing happens. So she types two words:
+00:00:05.185 --> 00:00:06.581
+ready to send it on its way,
 
-00:00:11.381 --> 00:00:13.272
-nothing happened. No selector,
+00:00:06.581 --> 00:00:07.727
+so she clicks a button.
 
-00:00:13.272 --> 00:00:15.605
-no screenshot, not even which button.
+00:00:10.374 --> 00:00:11.569
+And nothing happens.
 
-00:00:15.605 --> 00:00:17.875
-The most honest bug report there is.
+00:00:11.569 --> 00:00:12.585
+There's no error,
 
-00:00:18.415 --> 00:00:20.078
-agnt wraps your AI coding tools
+00:00:12.585 --> 00:00:14.198
+no message, nothing at all.
 
-00:00:20.078 --> 00:00:21.526
-and gives them an augmented
+00:00:14.759 --> 00:00:16.432
+So she sends you a bug report,
 
-00:00:21.526 --> 00:00:22.599
-view of the browser.
+00:00:16.432 --> 00:00:17.770
+and it's two words long.
 
-00:00:22.599 --> 00:00:23.833
-It records every click,
+00:00:18.020 --> 00:00:18.812
+Nothing happened.
 
-00:00:23.833 --> 00:00:25.281
-so Claude reads the record.
+00:00:18.812 --> 00:00:20.162
+She doesn't say which button,
 
-00:00:25.823 --> 00:00:27.843
-Her last click landed on an empty,
+00:00:20.162 --> 00:00:21.373
+and there's no screenshot.
 
-00:00:27.843 --> 00:00:29.922
-invisible box. No request went out,
+00:00:21.373 --> 00:00:22.631
+It might be the most honest
 
-00:00:29.922 --> 00:00:31.822
+00:00:22.631 --> 00:00:23.888
+bug report you'll ever get.
+
+00:00:24.434 --> 00:00:26.346
+Luckily, she's using it through agnt.
+
+00:00:26.346 --> 00:00:27.896
+It wraps your AI coding tools,
+
+00:00:27.896 --> 00:00:29.549
+and gives them an augmented view
+
+00:00:29.549 --> 00:00:31.254
+of the browser, and that includes
+
+00:00:31.254 --> 00:00:32.495
+a record of every click.
+
+00:00:32.495 --> 00:00:34.458
+So Claude goes back and looks at hers.
+
+00:00:35.011 --> 00:00:36.546
+And her last click didn't
+
+00:00:36.546 --> 00:00:38.019
+land on a button at all.
+
+00:00:38.019 --> 00:00:40.291
+It landed on an empty box that nobody
+
+00:00:40.291 --> 00:00:42.071
+can see. No request went out,
+
+00:00:42.071 --> 00:00:44.035
 and nothing on the page changed.
 
-00:00:31.822 --> 00:00:32.654
-She was right.
+00:00:44.035 --> 00:00:46.184
+So she was right. Nothing happened.
 
-00:00:33.195 --> 00:00:35.381
-agnt's layout check asks the live page
+00:00:46.739 --> 00:00:49.142
+But which button was she going for? agnt
 
-00:00:35.381 --> 00:00:37.452
-what that box covers: Assign driver.
+00:00:49.142 --> 00:00:51.484
+can check what that box is covering up,
 
-00:00:37.452 --> 00:00:39.063
-That's the button she meant.
+00:00:51.484 --> 00:00:53.466
+and it's this one, Assign driver.
 
-00:00:39.594 --> 00:00:40.838
-The toast area is meant
+00:00:54.002 --> 00:00:55.524
+That box is where the pop-up
 
-00:00:40.838 --> 00:00:42.137
-to float over the board.
+00:00:55.524 --> 00:00:57.155
+messages go, and it's supposed
 
-00:00:42.137 --> 00:00:44.030
-But the drawer's slide-in transform
+00:00:57.155 --> 00:00:58.786
+to float over the whole board.
 
-00:00:44.030 --> 00:00:46.032
-traps it, right on top of the button,
+00:00:58.786 --> 00:01:00.688
+But the drawer slides in with a CSS
 
-00:00:46.032 --> 00:00:47.168
-so it eats the click.
+00:01:00.688 --> 00:01:02.482
+transform, and that traps the box
 
-00:00:47.722 --> 00:00:49.175
-Claude moves the toasts out
+00:01:02.482 --> 00:01:04.548
+inside it, right on top of the button.
 
-00:00:49.175 --> 00:00:51.329
-of the drawer, to the foot of the board,
+00:01:05.081 --> 00:01:06.289
+So Claude moves the box
 
-00:00:51.329 --> 00:00:53.374
-and lets clicks pass through the empty
+00:01:06.289 --> 00:01:07.234
+out of the drawer,
 
-00:00:53.374 --> 00:00:55.366
-area. Same check: nothing in the way.
+00:01:07.234 --> 00:01:08.810
+down to the foot of the board,
 
-00:00:55.922 --> 00:00:58.053
-It presses the button through agnt.
+00:01:08.810 --> 00:01:10.228
+and lets clicks go straight
 
-00:00:58.053 --> 00:00:59.270
-Now the click lands,
+00:01:10.228 --> 00:01:11.645
+through it when it's empty.
 
-00:00:59.570 --> 00:01:01.288
-and the handler crashes:
+00:01:11.645 --> 00:01:13.326
+Then agnt checks the page again,
 
-00:01:01.288 --> 00:01:03.077
-the driver list is empty.
+00:01:13.326 --> 00:01:14.954
+and there's nothing in the way.
 
-00:01:03.077 --> 00:01:04.509
-There were two bugs.
+00:01:15.513 --> 00:01:17.234
+Just to be sure, Claude presses
 
-00:01:05.058 --> 00:01:07.308
-The code matches zones with different
+00:01:17.234 --> 00:01:18.566
+the button through agnt.
 
-00:01:07.308 --> 00:01:08.890
-capitals, North and north,
+00:01:18.566 --> 00:01:20.231
+And this time the click lands,
 
-00:01:08.890 --> 00:01:10.775
-so no driver matches. One line.
+00:01:20.531 --> 00:01:22.311
+and the code behind it crashes,
 
-00:01:13.765 --> 00:01:15.973
-She clicks again. A real request,
+00:01:22.311 --> 00:01:24.434
+because the list of drivers is empty.
 
-00:01:15.973 --> 00:01:18.448
-the row updates, and agnt shows both.
+00:01:24.434 --> 00:01:25.755
+So there were two bugs,
 
-00:01:18.976 --> 00:01:19.538
+00:01:25.755 --> 00:01:27.362
+one hiding behind the other.
+
+00:01:27.888 --> 00:01:29.378
+And this one's a classic.
+
+00:01:29.378 --> 00:01:31.703
+The order says North, with a capital N,
+
+00:01:31.703 --> 00:01:33.254
+and the drivers say north,
+
+00:01:33.254 --> 00:01:35.400
+without one, so nobody ever matches.
+
+00:01:35.400 --> 00:01:36.771
+That's one line to fix,
+
+00:01:36.771 --> 00:01:39.096
+and now she has drivers to choose from.
+
+00:01:42.094 --> 00:01:44.211
+So she clicks it again, and this time
+
+00:01:44.211 --> 00:01:45.756
+the order goes to a driver.
+
+00:01:45.756 --> 00:01:47.931
+The request goes out, the row updates,
+
+00:01:47.931 --> 00:01:49.819
+and agnt saw both of them happen.
+
+00:01:50.366 --> 00:01:50.928
 agnt.
 
-00:01:19.788 --> 00:01:21.534
+00:01:51.178 --> 00:01:52.924
 Your AI sees what you...
 
-00:01:21.850 --> 00:01:22.447
+00:01:53.250 --> 00:01:53.847
 clicked.
 

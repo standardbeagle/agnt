@@ -21,7 +21,7 @@ after another, and works out why from the answers.
   captions="/video/live-page-queries.vtt"
   label="Narrated demo: a person uses a checkout page, picks express delivery from a menu, types an expired promo code and presses Apply, and nothing shows. They say so in agnt's panel. A lane beside the page shows the AI's real queries and their answers: currentpage, proxylog for the panel message, interactions, the 422 response and the console error, get_incidents, the DOM mutation that added the message, a screenshot, inspect, and diagnoseLayoutIssues naming the clipped message. The AI moves the message out of the clipping box, reloads, replays the steps, and the layout check comes back clean." />
 
-*Narrated, with captions, 1:25.*
+*Narrated, with captions, 1:40.*
 
 **At a glance**
 

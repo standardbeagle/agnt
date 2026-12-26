@@ -1,137 +1,170 @@
 WEBVTT
 
-00:00:00.001 --> 00:00:01.654
-Someone is trying out the checkout
+00:00:00.001 --> 00:00:01.850
+Somebody's trying out the checkout page
 
-00:00:01.654 --> 00:00:03.065
-page your AI coding assistant
+00:00:01.850 --> 00:00:03.556
+your AI coding assistant just built.
 
-00:00:03.065 --> 00:00:04.232
-just built. Let's watch.
+00:00:03.556 --> 00:00:04.789
+Let's see how they get on.
 
-00:00:04.781 --> 00:00:06.706
+00:00:05.322 --> 00:00:07.041
 agnt wraps your AI coding tools,
 
-00:00:06.706 --> 00:00:08.331
+00:00:07.041 --> 00:00:08.492
 and gives them an augmented
 
-00:00:08.331 --> 00:00:09.534
+00:00:08.492 --> 00:00:09.566
 view of the browser.
 
-00:00:09.534 --> 00:00:11.158
-So while they use the page,
+00:00:09.566 --> 00:00:11.661
+So while this person is using the page,
 
-00:00:11.158 --> 00:00:12.843
-Claude can ask it questions.
+00:00:11.661 --> 00:00:13.488
+Claude can ask the page questions.
 
-00:00:13.379 --> 00:00:15.241
-First: what's open right now?
+00:00:14.028 --> 00:00:15.525
+And the simplest one is, what
 
-00:00:16.286 --> 00:00:17.313
-They pick express
+00:00:15.525 --> 00:00:16.970
+do they have open right now?
 
-00:00:17.313 --> 00:00:18.703
-delivery from the menu,
+00:00:18.012 --> 00:00:19.711
+They pick express delivery,
 
-00:00:18.703 --> 00:00:19.851
-enter a promo code,
+00:00:19.711 --> 00:00:22.103
+type in a promo code, and press Apply.
 
-00:00:19.851 --> 00:00:20.818
-and press Apply.
+00:00:22.403 --> 00:00:24.128
+And as far as they can tell,
 
-00:00:21.118 --> 00:00:22.539
-Nothing seems to happen.
+00:00:24.128 --> 00:00:25.113
+nothing happens.
 
-00:00:23.082 --> 00:00:25.158
-Only agnt's card in the corner noticed
+00:00:25.671 --> 00:00:27.254
+agnt noticed something, though.
 
-00:00:25.158 --> 00:00:26.906
-an error, and sent it to Claude.
+00:00:27.254 --> 00:00:29.092
+That card in the corner is an error,
 
-00:00:27.465 --> 00:00:28.482
-So they ask Claude
+00:00:29.092 --> 00:00:30.726
+and it's already gone to Claude.
 
-00:00:28.482 --> 00:00:30.291
-about it, right in agnt's panel.
+00:00:31.278 --> 00:00:32.567
+So they open agnt's panel,
 
-00:00:31.142 --> 00:00:32.465
-Claude reads the message,
+00:00:32.567 --> 00:00:34.104
+and ask Claude what's going on.
 
-00:00:32.465 --> 00:00:34.477
-and every click and keystroke that led
+00:00:34.954 --> 00:00:36.163
+Claude gets the message,
 
-00:00:34.477 --> 00:00:36.383
-up to it. No "can you reproduce it?"
+00:00:36.163 --> 00:00:38.127
+and it can look back at everything they
 
-00:00:37.830 --> 00:00:39.925
-What did the network and console say?
+00:00:38.127 --> 00:00:39.890
+clicked and typed on the way there.
 
-00:00:39.925 --> 00:00:41.737
-The server turned the code down:
+00:00:39.890 --> 00:00:40.948
+So nobody has to ask,
 
-00:00:41.737 --> 00:00:42.473
-it's expired.
+00:00:40.948 --> 00:00:42.006
+can you reproduce it?
 
-00:00:42.473 --> 00:00:44.398
-The page logged an error, and agnt
+00:00:43.443 --> 00:00:44.831
+The next question is, what
 
-00:00:44.398 --> 00:00:46.437
-put both in Claude's incident inbox.
+00:00:44.831 --> 00:00:45.845
+did the server say?
 
-00:00:47.566 --> 00:00:49.333
-agnt also tracks every change
+00:00:45.845 --> 00:00:47.446
+Well, it turned the code down,
 
-00:00:49.333 --> 00:00:51.588
-to the page. And here's the odd part:
+00:00:47.446 --> 00:00:49.420
+because it's expired. The page logged
 
-00:00:51.588 --> 00:00:53.477
-the page did write the message,
+00:00:49.420 --> 00:00:51.448
+an error about that, and agnt put both
 
-00:00:53.477 --> 00:00:55.732
-right here. So why can't they see it?
+00:00:51.448 --> 00:00:53.316
+of them in Claude's incident inbox.
 
-00:00:56.275 --> 00:00:58.151
-A screenshot shows what they see:
+00:00:54.476 --> 00:00:56.089
+But here's the strange part.
 
-00:00:58.151 --> 00:00:59.401
-no message. Inspected,
+00:00:56.089 --> 00:00:57.932
+agnt keeps track of every change
 
-00:00:59.401 --> 00:01:01.447
-the message is styled to be visible.
+00:00:57.932 --> 00:00:59.602
+to the page, and the page did
 
-00:01:01.447 --> 00:01:03.095
-agnt's layout check says why:
+00:00:59.602 --> 00:01:01.215
+write a message, right here.
 
-00:01:03.095 --> 00:01:04.630
-the rounded promo box hides
+00:01:01.215 --> 00:01:02.828
+So why couldn't they see it?
 
-00:01:04.630 --> 00:01:05.937
-anything that overflows
+00:01:03.363 --> 00:01:04.652
+Claude takes a screenshot,
 
-00:01:05.937 --> 00:01:08.040
-it, and the message was drawn inside.
+00:01:04.652 --> 00:01:06.387
+and sure enough, there's no message
 
-00:01:09.084 --> 00:01:11.175
-Claude moves the message below the box,
+00:01:06.387 --> 00:01:08.370
+in it. But when it inspects the message,
 
-00:01:11.175 --> 00:01:12.569
-reloads, and replays their
+00:01:08.370 --> 00:01:09.857
+the browser says it's visible.
 
-00:01:12.569 --> 00:01:13.802
-steps on the live page.
+00:01:10.410 --> 00:01:11.770
+So agnt checks the layout,
 
-00:01:14.331 --> 00:01:15.733
-Now they can see why.
+00:01:11.770 --> 00:01:12.973
+and there's the answer.
 
-00:01:15.733 --> 00:01:18.271
-And the layout check comes back clean.
+00:01:12.973 --> 00:01:14.438
+The promo box hides anything
 
-00:01:18.824 --> 00:01:19.537
+00:01:14.438 --> 00:01:16.374
+that spills over its edge, and that's
+
+00:01:16.374 --> 00:01:18.205
+exactly where the message ended up.
+
+00:01:19.258 --> 00:01:20.885
+So Claude moves the message out
+
+00:01:20.885 --> 00:01:22.722
+of the box, and puts it underneath.
+
+00:01:22.722 --> 00:01:24.244
+Then it goes through the same
+
+00:01:24.244 --> 00:01:25.766
+steps again on the live page,
+
+00:01:25.766 --> 00:01:26.763
+just like they did.
+
+00:01:27.313 --> 00:01:29.389
+And there it is. The code's expired,
+
+00:01:29.389 --> 00:01:30.831
+and now they can actually
+
+00:01:30.831 --> 00:01:32.158
+see that. agnt's layout
+
+00:01:32.158 --> 00:01:33.773
+check comes back clean, too.
+
+00:01:34.324 --> 00:01:35.037
 agnt.
 
-00:01:19.787 --> 00:01:21.312
+00:01:35.287 --> 00:01:36.812
 Your AI sees what your users
 
-00:01:21.650 --> 00:01:22.177
+00:01:37.116 --> 00:01:37.643
 see.
 

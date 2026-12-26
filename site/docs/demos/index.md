@@ -38,10 +38,10 @@ Something is broken, and the page doesn't say why.
 
 | Demo | What it covers | Length |
 |------|----------------|--------|
-| [Three blind guesses vs one measured fix](./vhs-spiral.md) | "Join lobby" ignores every click. Without a browser, the AI says "Fixed" three times. With agnt, it finds what covers the button | 0:57 |
-| [Nothing happened](./nothing-happened.md) | The whole bug report is two words. Claude follows the recorded click to a covered button, and a second bug behind it | 1:25 |
-| [Your AI can ask the page](./live-page-queries.md) | A promo code fails and the shopper sees nothing. Claude questions the open page and finds the error message, cut off by its box | 1:25 |
-| [What's really on top](./page-structure.md) | A menu's last option hides under the next card, even at `z-index: 100`. See the layers, and why a bigger number won't help | 1:24 |
+| [Three blind guesses vs one measured fix](./vhs-spiral.md) | "Join lobby" ignores every click. Without a browser, the AI says "Fixed" three times. With agnt, it finds what covers the button | 1:36 |
+| [Nothing happened](./nothing-happened.md) | The whole bug report is two words. Claude follows the recorded click to a covered button, and a second bug behind it | 1:56 |
+| [Your AI can ask the page](./live-page-queries.md) | A promo code fails and the shopper sees nothing. Claude questions the open page and finds the error message, cut off by its box | 1:40 |
+| [What's really on top](./page-structure.md) | A menu's last option hides under the next card, even at `z-index: 100`. See the layers, and why a bigger number won't help | 1:53 |
 | [Three levels up](./element-context.md) | A tooltip opens far from its icon, though its coordinates are right. Pick it, and agnt points to the panel that traps it | 1:29 |
 | [The bug that reports itself](./incident-inbox.md) | Leave an optional field blank and sign-up fails. Claude gets the real server error, fixes one line, and the same form goes through | 0:55 |
 | [Any tool. Every browser error.](./any-tool-incidents.md) | Your terminal AI tool can't see the browser. It still gets a search crash in under a second, and the shell command in it never runs | 1:01 |

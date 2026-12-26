@@ -1,77 +1,149 @@
 WEBVTT
 
-00:00:02.202 --> 00:00:03.702
-Your AI coding assistant
+00:00:02.202 --> 00:00:04.305
+Your AI coding assistant just built you
 
-00:00:03.702 --> 00:00:05.076
-built this game lobby.
+00:00:04.305 --> 00:00:06.247
+this game lobby, and it looks great.
 
-00:00:05.076 --> 00:00:07.326
-Join lobby should respond. Click it:
+00:00:06.802 --> 00:00:09.697
+So you click Join lobby, and
 
-00:00:07.626 --> 00:00:08.258
-nothing.
+00:00:09.997 --> 00:00:10.866
+nothing happens.
 
-00:00:09.897 --> 00:00:12.972
-It can't see the page, so it guesses.
+00:00:10.866 --> 00:00:12.659
+You click it a couple more times,
 
-00:00:12.972 --> 00:00:15.964
-Guess one: z-index nine ninety-nine.
+00:00:12.659 --> 00:00:14.832
+because of course you do. Still nothing.
 
-00:00:15.964 --> 00:00:17.959
-Fixed, it says. Nothing.
+00:00:16.479 --> 00:00:18.723
+Now, this assistant can't see the page,
 
-00:00:18.493 --> 00:00:20.878
-Guess two: rewrite the click handler.
+00:00:18.723 --> 00:00:20.219
+so all it can do is guess.
 
-00:00:21.128 --> 00:00:22.316
-Still nothing.
+00:00:20.219 --> 00:00:22.232
+Its first guess is that something's
 
-00:00:22.840 --> 00:00:24.989
-Guess three: force it. Nothing.
+00:00:22.232 --> 00:00:23.440
+on top of the button,
 
-00:00:24.989 --> 00:00:26.444
-You know this spiral.
+00:00:23.440 --> 00:00:24.879
+so it raises the z-index,
 
-00:00:26.973 --> 00:00:28.236
-Reset. Same assistant,
+00:00:24.879 --> 00:00:26.317
+and tells you it's fixed.
 
-00:00:28.236 --> 00:00:29.901
-now through agnt, which wraps
+00:00:26.873 --> 00:00:28.921
+So you try it again, and
 
-00:00:29.901 --> 00:00:31.910
-your AI coding tools and gives them
+00:00:29.221 --> 00:00:30.526
+no. It isn't.
 
-00:00:31.910 --> 00:00:33.804
-an augmented view of the browser.
+00:00:31.077 --> 00:00:32.916
+So it has another go, and this time
 
-00:00:35.083 --> 00:00:37.472
-agnt's layout diagnostics ask the live
+00:00:32.916 --> 00:00:34.492
+it rewrites the click handler.
 
-00:00:37.472 --> 00:00:39.547
-page what's on top of the button:
+00:00:34.492 --> 00:00:36.016
+That's fixed too, apparently.
 
-00:00:39.547 --> 00:00:40.868
-an invisible sheen no
+00:00:36.541 --> 00:00:37.935
+You click, and the button
 
-00:00:40.868 --> 00:00:42.251
-screenshot would show.
+00:00:37.935 --> 00:00:38.995
+still doesn't care.
 
-00:00:42.779 --> 00:00:43.990
-One line. Reload.
+00:00:39.521 --> 00:00:40.867
+Then it tries to force
 
-00:00:43.990 --> 00:00:46.197
-Same check: nothing in the way.
+00:00:40.867 --> 00:00:42.825
+the clicks through, and it says,
 
-00:00:49.121 --> 00:00:51.169
-One click, and it responds.
+00:00:42.825 --> 00:00:44.355
+fixed for real this time.
 
-00:00:51.703 --> 00:00:52.300
+00:00:44.912 --> 00:00:46.252
+You can probably guess.
+
+00:00:46.552 --> 00:00:48.569
+If you've ever been stuck in this loop,
+
+00:00:48.569 --> 00:00:50.120
+you know exactly how it feels.
+
+00:00:50.664 --> 00:00:51.843
+So let's start again,
+
+00:00:51.843 --> 00:00:53.189
+with the same assistant.
+
+00:00:53.189 --> 00:00:55.154
+Only this time it's running through
+
+00:00:55.154 --> 00:00:57.342
+agnt, which wraps your AI coding tools,
+
+00:00:57.342 --> 00:00:58.858
+and gives them an augmented
+
+00:00:58.858 --> 00:00:59.980
+view of the browser.
+
+00:01:00.520 --> 00:01:01.790
+You tell it what's wrong,
+
+00:01:01.790 --> 00:01:03.009
+right there on the page.
+
+00:01:04.022 --> 00:01:05.712
+And now it doesn't have to guess.
+
+00:01:05.712 --> 00:01:07.044
+It asks agnt what's on top
+
+00:01:07.044 --> 00:01:08.683
+of that button, and it turns out
+
+00:01:08.683 --> 00:01:10.629
+there's a see-through sheen lying over
+
+00:01:10.629 --> 00:01:12.576
+the whole thing, catching every click.
+
+00:01:12.576 --> 00:01:14.522
+You'd never spot that in a screenshot.
+
+00:01:15.065 --> 00:01:16.896
+So the fix is one line of CSS,
+
+00:01:16.896 --> 00:01:19.092
+that lets clicks go straight through
+
+00:01:19.092 --> 00:01:20.984
+the sheen. It reloads the page,
+
+00:01:20.984 --> 00:01:22.570
+runs the same check again,
+
+00:01:22.570 --> 00:01:24.462
+and there's nothing in the way.
+
+00:01:27.382 --> 00:01:29.265
+And now one click is all it takes.
+
+00:01:29.265 --> 00:01:30.649
+You're joining the lobby.
+
+00:01:31.188 --> 00:01:31.785
 agnt.
 
-00:00:52.800 --> 00:00:53.803
+00:01:32.285 --> 00:01:33.288
 Give your AI
 
-00:00:54.316 --> 00:00:55.064
+00:01:33.416 --> 00:01:34.164
 eyes.
 
