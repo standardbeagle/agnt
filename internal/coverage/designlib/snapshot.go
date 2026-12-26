@@ -575,7 +575,9 @@ func mergeAdvice(v SpacingVersion, prop string, compared bool) string {
 		return set
 	case spacingUtilRe.MatchString(name):
 		return "Take the class " + name[1:] + " off this element"
-	case !contains(v.own, sel):
+	// An element is recorded under its own classes, or its nearest one with
+	// a class, so what else ".promo h2" styles is not known.
+	case !v.own[sel] || strings.ContainsAny(sel, " >+~"):
 		return set + ". It is set by " + sel + ", which may style other elements too"
 	case strings.Contains(body, "auto"): // auto is not compared, and has to stay
 		return set + " in " + sel

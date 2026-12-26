@@ -81,7 +81,7 @@ type SpacingVersion struct {
 	Fix           string     `json:"fix,omitempty"`
 	Partial       string     `json:"copy_note,omitempty"`
 	scale, height int
-	own           []string // selectors that name only this kind of element
+	own           map[string]bool // see ownSelectors
 }
 
 // SpacingGroup is one kind of element whose padding, margin or gap is not the
@@ -205,22 +205,15 @@ func spacingDifferences(pages []Page) (groups []SpacingGroup, varied int) {
 				boxes = append(boxes, b)
 			}
 		}
-		// The selectors whose every element, on all pages, is of this kind too.
-		var own []string
-		for c, all := range kinds {
-			mine := true
-			for _, b := range all {
-				mine = mine && contains(b.Keys, k)
-			}
-			if mine {
-				own = append(own, c)
-			}
-		}
+		var own map[string]bool
 		for _, g := range boxGroups {
 			out, many := compareKind(k, g.prop, g.from, g.to, boxes, said)
 			varied += many
 			for _, o := range out {
 				o.NamedVariants = left
+				if own == nil {
+					own = ownSelectors(kinds, k)
+				}
 				for vi := range o.Versions {
 					o.Versions[vi].own = own
 				}
@@ -235,6 +228,31 @@ func spacingDifferences(pages []Page) (groups []SpacingGroup, varied int) {
 		return groups[i].Uses > groups[j].Uses
 	})
 	return groups, varied
+}
+
+// ownSelectors are those whose every element, on all pages, is of kind k too.
+// There are none when a page had more elements than it kept: an unseen one may
+// be of another kind.
+func ownSelectors(kinds map[string][]placedBox, k string) map[string]bool {
+	own, shared, last := map[string]bool{}, map[string]int{}, -1
+	for _, b := range kinds[k] {
+		if b.id == last { // k is listed twice on it
+			continue
+		}
+		last = b.id
+		for _, c := range b.Keys {
+			shared[c]++
+		}
+	}
+	for c, n := range shared {
+		own[c] = n == len(kinds[c])
+	}
+	for _, b := range kinds[k] {
+		if b.page.Obs.BoxesTotal > len(b.page.Obs.Boxes) {
+			return map[string]bool{}
+		}
+	}
+	return own
 }
 
 type valueCount struct {

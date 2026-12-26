@@ -1,6 +1,7 @@
 package designlib
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -234,16 +235,16 @@ func TestSpacingDifferences_NoElementHasEverySide(t *testing.T) {
 func TestMergeAdvice_NamesARuleOnlyWhenRemovingItIsRight(t *testing.T) {
 	pad := []SpacingChange{{"padding-top", "20px", "24px"}, {"padding-right", "20px", "24px"}, {"padding-bottom", "20px", "24px"}, {"padding-left", "20px", "24px"}}
 	bottom := []SpacingChange{{"margin-bottom", "20px", "24px"}}
-	own := []string{".price-card", ".x", ".m-card", ".event-section h2"}
+	own := map[string]bool{".price-card": true, ".x": true, ".m-card": true, ".event-section h2": true}
 	line := func(op, s string) DiffLine { return DiffLine{op, s} }
 	for name, c := range map[string]struct {
 		changes []SpacingChange
 		css     []DiffLine
-		own     []string
+		own     map[string]bool
 		want    string
 	}{
 		"its own rule":             {pad, []DiffLine{line("+", ".price-card { padding: 20px; }")}, own, "Remove padding: 20px from .price-card"},
-		"a heading in its section": {bottom, []DiffLine{line("+", ".event-section h2 { margin-bottom: 20px; }")}, own, "Remove margin-bottom: 20px from .event-section h2"},
+		"a heading in its section": {bottom, []DiffLine{line("+", ".event-section h2 { margin-bottom: 20px; }")}, own, "Set it to 24px (bottom). It is set by .event-section h2, which may style other elements too"},
 		"a utility":                {pad, []DiffLine{line("+", ".p-5 { padding: 20px; }")}, own, "Take the class p-5 off this element"},
 		"a shared rule":            {pad, []DiffLine{line("+", ".promo, .hero { padding: 20px; }")}, own, "Set it to 24px. It is set by .promo, .hero, which may style other elements too"},
 		"a class elsewhere":        {pad, []DiffLine{line("+", ".promo { padding: 20px; }")}, own, "Set it to 24px. It is set by .promo, which may style other elements too"},
@@ -327,5 +328,58 @@ func TestRenderView_SaysWhenSpacingWasNotCompared(t *testing.T) {
 		if !strings.Contains(string(html), c.want) || strings.Contains(string(html), "No differences: every kind") != strings.HasPrefix(c.want, "No differences") {
 			t.Errorf("%d pages: want only %q", len(c.pages), c.want)
 		}
+	}
+}
+
+func TestOwnSelectors(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := PageObs{V: 1, URL: "/a", Boxes: []Box{box(".card,.price", pad24, "#a", 1), box(".card,.wide", pad24, "#b", 1), box(".hero,.wide", pad24, "#c", 1)}}
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	st.Add(p, time.Now())
+	kindsOf := func(pages []Page) map[string][]placedBox {
+		kinds, id := map[string][]placedBox{}, 0
+		for i := range pages {
+			for _, b := range pages[i].Obs.Boxes {
+				for _, k := range b.Keys {
+					kinds[k] = append(kinds[k], placedBox{Box: b, id: id, page: &pages[i]})
+				}
+				id++
+			}
+		}
+		return kinds
+	}
+	pages := st.Pages()
+	own := ownSelectors(kindsOf(pages), ".card")
+	if !own[".price"] || !own[".card"] || own[".wide"] || own[".hero"] {
+		t.Errorf("own %v", own)
+	}
+	pages[0].Obs.BoxesTotal = 9 // some were left out: nothing is certain
+	if own := ownSelectors(kindsOf(pages), ".card"); len(own) != 0 {
+		t.Errorf("own of a capped page %v", own)
+	}
+}
+
+// The largest library: 200 pages of 200 elements.
+func BenchmarkSpacingDifferences_Largest(b *testing.B) {
+	pages := make([]Page, 200)
+	for i := range pages {
+		boxes := make([]Box, 200)
+		for j := range boxes {
+			v := pad24
+			if (i+j)%50 == 0 {
+				v = pad20
+			}
+			boxes[j] = box(fmt.Sprintf(".k%d,.p%d-%d", j, i, j), v, "#x", 1)
+		}
+		pages[i] = spacingPage(fmt.Sprintf("/p%d", i), boxes...)
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		spacingDifferences(pages)
 	}
 }

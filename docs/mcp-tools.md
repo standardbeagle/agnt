@@ -1257,10 +1257,10 @@ scripts, handlers, frames or field values. Attributes such as `data-*` are left
 out unless a CSS rule selects by them. Text and image addresses on the page are
 kept, so a copy can show what the crawl's session could see. From these
 come `tag` and `css` (`+` is only on this element, `-` only on the usual one)
-and `fix`. `fix` names a rule to remove only when that one rule is the cause and,
-on the pages crawled, styles no other kind of element; otherwise it gives the
-value to set. The page draws each copy as it is and merged. A copy is served as its own
-document that can run no script. At most 160 copies, 384 KiB each and 24 MiB in
+and `fix`. `fix` names a rule to remove only when that one rule is the cause, its
+selector is a single class, and on the pages crawled that class is on no other
+kind of element; otherwise it gives the value to set. The page draws each copy as
+it is and merged. A copy is served as its own document that can run no script. At most 160 copies, 384 KiB each and 24 MiB in
 all, are kept in `snapshots/`. Copying takes at most half the time the crawl has
 left. Each crawl replaces the set; a copy it could not take again stays, with
 `copy_note` saying it is from an earlier crawl. `no_shots` removes them all.
