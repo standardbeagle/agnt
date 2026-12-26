@@ -6,8 +6,7 @@ on:
   push:
     branches: [main]
     paths-ignore: ["**/*.md", "docs/**", "site/**"]
-  pull_request:
-    paths-ignore: ["**/*.md", "docs/**", "site/**"]
+  workflow_call: # the merge suite and a release (suite.yml)
   workflow_dispatch:
 
 permissions:

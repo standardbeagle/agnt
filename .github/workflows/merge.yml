@@ -1,0 +1,79 @@
+name: Merge
+
+# The long jobs run once per pull request, when it gets the label `merge-ready`, and `merge-gate` is their result.
+# GitHub counts a skipped job as passed, so the gate can't be a job that is sometimes skipped under its own name:
+#   * `merge-gate` exists only in a run that the label started. Without it, a rule that requires it blocks the merge.
+#   * It passes only when the suite passed, or when the change is documentation and there was nothing to run.
+#   * A check belongs to one commit. A push after the label makes a new commit without a gate, stops the suite that still
+#     runs, and takes the label off. Put it on again when the pull request is ready.
+# What is tested is the merge of the branch with main (GitHub's merge commit), so the branch has to be up to date with main.
+on:
+  pull_request:
+    types: [labeled, synchronize]
+
+# The label `merge-ready` and a push share a group, so a push stops the suite of the commit before it. Another label's run
+# gets a group of its own and stops nothing.
+concurrency:
+  group: merge-${{ github.event.pull_request.number }}-${{ (github.event.action == 'synchronize' || github.event.label.name == 'merge-ready') && 'suite' || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  label-off:
+    name: Take merge-ready off after a push
+    # A fork's token can't change labels. There the label stays, but the new commit has no gate all the same.
+    if: >-
+      github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'merge-ready')
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/${{ github.event.pull_request.number }}/labels/merge-ready"
+
+  scope:
+    name: What the change touches
+    if: github.event.action == 'labeled' && github.event.label.name == 'merge-ready'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2 # the merge commit and its parents: the first one is main
+      - id: diff
+        run: |
+          set -euo pipefail
+          files=$(git diff --name-only HEAD^1 HEAD)
+          code=$(grep -vE '\.md$|^docs/|^site/' <<<"$files" || true)
+          echo "code=$([ -n "$code" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+  suite:
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    uses: ./.github/workflows/suite.yml
+
+  gate:
+    name: ${{ github.event.label.name == 'merge-ready' && 'merge-gate' || 'no merge gate asked for' }}
+    needs: [scope, suite]
+    if: always() && github.event.action == 'labeled' && github.event.label.name == 'merge-ready'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          SCOPE: ${{ needs.scope.result }}
+          CODE: ${{ needs.scope.outputs.code }}
+          SUITE: ${{ needs.suite.result }}
+        run: |
+          echo "scope: $SCOPE, code changed: $CODE, suite: $SUITE"
+          case "$SCOPE:$CODE:$SUITE" in
+            success:true:success) echo "The suite passed." ;;
+            success:false:skipped) echo "Documentation only: nothing of the suite applies." ;;
+            *) echo "::error::The suite has not passed for this commit."; exit 1 ;;
+          esac

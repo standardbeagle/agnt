@@ -3,8 +3,8 @@ name: Windows Tests
 on:
   push:
     branches: [main, develop]
-  pull_request:
-    branches: [main]
+    paths-ignore: ["**/*.md", "docs/**", "site/**"]
+  workflow_call:
   workflow_dispatch:
 
 jobs:

@@ -1,7 +1,8 @@
 name: Linux Tests
 
-# The full-suite gate: `go vet ./...` and `go test -p 1 -count=1 ./...` on
-# every push and pull request.
+# The full-suite gate: `go vet ./...` and `go test -p 1 -count=1 ./...`, about
+# 18 minutes. It runs at the merge and before a release (suite.yml) and on main.
+# A push to a pull request runs quick.yml.
 #
 # -p 1 is the documented gate (AGENTS.md, testing-parallel-package-flakes.md):
 # packages run one at a time because parallel `./...` fails on cross-package
@@ -18,8 +19,8 @@ name: Linux Tests
 on:
   push:
     branches: [main, develop]
-  pull_request:
-    branches: [main]
+    paths-ignore: ["**/*.md", "docs/**", "site/**"]
+  workflow_call:
   workflow_dispatch:
 
 jobs:
@@ -55,52 +56,3 @@ jobs:
         run: |
           go vet -tags statewalk ./internal/seams/... ./internal/daemon ./internal/tools
           go test -tags statewalk -count=1 -run '^TestRace' ./internal/daemon ./internal/tools
-
-  test-js:
-    name: Injected-script DOM tests (vitest + jsdom)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v6
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
-        with:
-          # jsdom's undici needs Node >= 20.18.1; 20.x on the runner image can
-          # predate it (webidl.util.markAsUncloneable is not a function).
-          node-version: '22'
-
-      - name: Test
-        # ubuntu-latest has 4 cores and 16 GB; outside fleet-run the config
-        # defaults to one worker.
-        env:
-          AGNT_JS_WORKERS: "4"
-        run: make test-js
-
-      # The scripts agnt hands to Figma, run against a fake of its Plugin API.
-      - name: Set up Go
-        uses: actions/setup-go@v6
-        with:
-          go-version: '1.26'
-
-      - name: Figma runner scripts (Node)
-        env:
-          AGNT_JS_RUNTIME_TESTS: "1"
-        run: go test -count=1 -run 'TestFigma' -v ./internal/figmaexport
-
-      # Injected scripts and the replay worker, run by Node. Without the
-      # variable these tests are skipped; a skip here is a failure.
-      - name: Injected scripts and replay worker (Node)
-        env:
-          AGNT_JS_RUNTIME_TESTS: "1"
-        run: |
-          set -o pipefail
-          names=$(grep -l AGNT_JS_RUNTIME_TESTS internal/proxy/scripts/*_test.go internal/replaytest/*_test.go |
-            xargs awk '/^func Test/{split($2,a,"("); n=a[1]} /os.Getenv\("AGNT_JS_RUNTIME_TESTS"\)/{print n}' | sort -u | paste -sd'|')
-          [ -n "$names" ]
-          go test -count=1 -v -run "^($names)\$" ./internal/proxy/scripts ./internal/replaytest | tee "$RUNNER_TEMP/node-tests.log"
-          if grep -E '^ *--- SKIP: ' "$RUNNER_TEMP/node-tests.log"; then
-            echo "::error::Node tests were skipped"
-            exit 1
-          fi

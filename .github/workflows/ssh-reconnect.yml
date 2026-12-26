@@ -42,13 +42,7 @@ on:
       - 'internal/sessionhost/**'
       - '.github/workflows/ssh-reconnect.yml'
       - 'Makefile'
-  pull_request:
-    branches: [main]
-    paths:
-      - 'internal/sshclient/**'
-      - 'internal/sessionhost/**'
-      - '.github/workflows/ssh-reconnect.yml'
-      - 'Makefile'
+  workflow_call: # the merge suite and a release (suite.yml)
   workflow_dispatch:
 
 jobs:
