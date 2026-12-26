@@ -161,19 +161,23 @@ export default async function run(d) {
   // --- 0s: the bug, on motion ------------------------------------------------
   // Context first (this video is often seen alone), on a slow drift.
   const vo1 = d.say('n1', {wait: false});
-  const push = d.push('#open-incidents', {scale: 1.3, ms: 3400});
+  const push = d.push('#open-incidents', {scale: 1.3, ms: 5200});
   await d.moveTo(1450, 260, {ms: 1600});
   await (await push);
   await d.click('#open-incidents', {ms: 350, after: 300});
   const r0 = await drawerRight();
   if (Math.abs(r0.right - r0.vw) <= 2) throw new Error('narration says the drawer opens in the wrong place; it opened at the window edge');
+  await vo1;
+  const vo1a = d.say('n1a', {wait: false});
   await d.unfocus({ms: 500, wait: false});
   await d.label('#drawer', 'opens mid-page', {tone: 'bad'});
-  await d.sleep(1500);
+  await d.sleep(2200);
   await d.label('#drawer', 'should be: a panel at the right edge', {tone: 'warn', only: true});
-  await vo1;
+  await vo1a;
   const vo1b = d.say('n1b', {wait: false});
   if (await pinOnTop('Calder Mill')) throw new Error('narration says the pins ignore clicks; Calder Mill is on top');
+  await d.clearLabels();
+  await d.sleep(1500);
   await d.click(pin('Calder Mill'), {ms: 400, after: 200});
   await d.click(pin('Calder Mill'), {ms: 80, after: 150});
   if (await d.cf().evaluate(() => !!document.querySelector('.pin.selected'))) throw new Error('a pin click landed on the broken page');
@@ -238,12 +242,13 @@ export default async function run(d) {
   await d.focus('#drawer', {pad: 60, ms: 600, wait: false});
   await ag.inner("__devtool.inspect('#drawer')");
   await show(call('inspect #drawer'), out('position: fixed, held by main'));
-  await d.sleep(2300);
+  await vo4;
+  const vo4b = d.say('n4b', {wait: false});
   await d.cf().evaluate(() => document.getElementById('drawer').classList.remove('open'));
   await d.focus('#map', {pad: 40, ms: 600, wait: false});
   await ag.inner("__devtool.inspect('.map-vignette')");
   await show(call('inspect .map-vignette'), out('a fade layer over every pin'));
-  await vo4;
+  await vo4b;
 
   // --- the fix: the showcase's real beat-1 edits -------------------------------
   const vo5 = d.say('n5', {wait: false});
@@ -258,7 +263,7 @@ export default async function run(d) {
   await show({t: 'note', s: ''}, call('edit index.html'), out('move #drawer out of <main>'),
     call('edit styles.css'), {t: 'err', s: '- .main { transform: translateZ(0) }'},
     {t: 'ok', s: '+ .map-vignette { pointer-events: none }'}, {t: 'err', s: '- .trend { z-index: 2 }'});
-  await d.sleep(900);
+  await d.sleep(1700);
   await show(call('reload, diagnose again'));
   await ag.inner('setTimeout(function(){location.reload()},30); "reloading"');
   for (let i = 0; ; i++) {
@@ -269,6 +274,7 @@ export default async function run(d) {
   await d.sleep(300);
   const d1 = await diagnose();
   if (d1.issues !== 0) throw new Error(`narration says zero; diagnosed ${d1.issues}: ${JSON.stringify(d1)}`);
+  await d.sleep(1800); // the voice gets to the result
   await show({t: 'ok', s: `0 layout issues  (was ${d0.issues})`});
   d.sfx('chime');
   await d.beat('verified');
@@ -297,6 +303,7 @@ export default async function run(d) {
   await d.click('#open-incidents', {ms: 400, after: 400});
   const r1 = await drawerRight();
   if (Math.abs(r1.right - r1.vw) > 2) throw new Error(`narration says the drawer opens at the edge; it ends at ${r1.right} of ${r1.vw}`);
+  await d.sleep(2200);
   await d.click(pin('Calder Mill'), {ms: 450, after: 300});
   if (!(await d.cf().evaluate(() => document.querySelector('.pin.selected')?.textContent))) throw new Error('narration says the pins take clicks; Calder Mill did not select');
   await vo7;
@@ -325,7 +332,7 @@ export default async function run(d) {
   for (const t of r.tests) {
     await show({t: 'err', s: t.name}, out('  ' + (t.why.replace(/^<div class="map-vignette"><\/div>/, '.map-vignette') || 'failed')));
     d.sfx('thud');
-    await d.sleep(650);
+    await d.sleep(1500);
   }
   await vo9;
 

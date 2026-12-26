@@ -61,59 +61,67 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your AI coding assistant built this power-grid dashboard. Click Incidents: the panel should open at the right edge. <#0.2#> It opens mid-page."
+        "text": "Your AI coding assistant built this power grid dashboard. And up here, there's a button for incidents, so let's click it."
+      },
+      {
+        "id": "n1a",
+        "text": "The incidents panel's opened in the middle of the page. It's supposed to be over here, at the right edge of the window."
       },
       {
         "id": "n1b",
-        "text": "Click a site on the map: nothing. Not great."
+        "text": "And the map isn't doing much better. You click on a site, <#0.2#> and nothing happens."
       },
       {
         "id": "n2",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
       },
       {
         "id": "n2b",
         "beat": "panel",
-        "text": "So say what's wrong right on the page, in agnt's panel."
+        "text": "So you open agnt's own panel, right there on the page, and you just tell Claude what's wrong, in your own words."
       },
       {
         "id": "n3",
-        "text": "Claude reads it, and runs agnt's layout diagnostics on the live page."
+        "text": "Claude reads that, and runs agnt's layout check on the live page. So it isn't guessing from the code. It's looking at the same page you are."
       },
       {
         "id": "n4",
-        "text": "Two culprits. A transform on the main column traps the drawer. And an invisible fade layer eats every pin click."
+        "text": "And it finds two culprits. The first one's a transform on the main column. You can't see it doing anything, but it traps the incidents panel inside that column, so it never gets to the edge of the window."
+      },
+      {
+        "id": "n4b",
+        "text": "The second one's a fade effect that's lying over the whole map. You'd hardly notice it, but it's catching every click before it gets to a site."
       },
       {
         "id": "n5",
-        "text": "Three edits. Reload. The same check finds <#0.15#> nothing."
+        "text": "So Claude makes a few small edits, reloads the page, and runs the same check again. And this time, it doesn't find <#0.15#> anything."
       },
       {
         "id": "n6",
-        "text": "agnt's panel keeps the receipt."
+        "text": "agnt's panel keeps a record of it, too. You can see what you asked for, and the steps that Claude took."
       },
       {
         "id": "n7",
-        "text": "The drawer opens at the edge. The pins take clicks.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "And now the incidents panel opens at the edge, where it belongs. And when you click a site on the map, it answers."
       },
       {
         "id": "n8",
-        "text": "But fixed today isn't fixed forever. So Claude writes two tests."
+        "text": "But fixed today doesn't mean it'll stay fixed. So Claude writes two tests, one for each of those bugs."
       },
       {
         "id": "n9",
         "beat": "red",
-        "text": "On the old code, both fail, for the right reasons. That's how you know they're real."
+        "text": "First, it runs them on the old code, and both of them fail. And they fail for the right reasons, which is how you know they're really testing something."
       },
       {
         "id": "n10",
-        "text": "On the fix, both pass. Plain Playwright: CI doesn't need agnt.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "Then it runs them on the fix, and they both pass. And they're plain Playwright tests, so your build server can run them without agnt."
       },
       {
         "id": "n11a",
@@ -122,10 +130,10 @@
       {
         "id": "n11",
         "at": "card-outro+0.05",
-        "text": "browser.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "browser."
       }
     ]
   }

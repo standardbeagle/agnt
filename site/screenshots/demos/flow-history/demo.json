@@ -1,19 +1,40 @@
 {
   "name": "flow-history",
-  "viewport": {"width": 1920, "height": 1080},
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
   "uiZoom": 1.5,
   "fps": 30,
   "captionBand": 100,
   "quietIndicator": true,
-  "env": {"PROXY_ID": "demo-flow", "PROXY_PORT": 18271, "UPSTREAM_PORT": 8077},
+  "env": {
+    "PROXY_ID": "demo-flow",
+    "PROXY_PORT": 18271,
+    "UPSTREAM_PORT": 8077
+  },
   "setup": {
     "upstream": "./upstream.mjs",
     "waitFor": "http://127.0.0.1:8077/",
-    "proxy": {"id": "demo-flow", "target": "http://127.0.0.1:8077", "port": 18271}
+    "proxy": {
+      "id": "demo-flow",
+      "target": "http://127.0.0.1:8077",
+      "port": 18271
+    }
   },
-  "brand": {"image": "../../assets/sb-logo-light.png", "position": "band", "width": 150, "opacity": 0.6},
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
   "segments": [
-    {"id": "flow", "type": "browser", "script": "./segments/flow.mjs", "endAt": "mark:tagline+0.08"},
+    {
+      "id": "flow",
+      "type": "browser",
+      "script": "./segments/flow.mjs",
+      "endAt": "mark:tagline+0.08"
+    },
     {
       "id": "card-outro",
       "type": "card",
@@ -22,27 +43,99 @@
       "title": "Every page. Every API call.",
       "chip": "API calls · 18 → 4",
       "sub": "Duplicate, N+1 and computable calls found across a whole flow, fixed by your AI, proven by a re-run. React render storms: free.",
-      "cta": {"cmd": "npx @standardbeagle/agnt", "url": "github.com/standardbeagle/agnt"}
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
     }
   ],
   "narration": {
     "provider": "minimax",
     "voice": "English_captivating_female1",
-    "minimax": {"model": "speech-2.8-hd", "speed": 1.15, "pitch": -1, "timbre": -10},
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
     "segments": [
-      {"id": "n0", "text": "Your AI coding assistant built this order desk: an orders list, an order page, and a supplies cart. It works. <#0.2#> But how hard is it working?"},
-      {"id": "n1", "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. Its flow recorder, a Pro feature, records every page and every API call while you click through."},
-      {"id": "n2", "beat": "walk", "text": "Orders. One order. Then the cart."},
-      {"id": "n3", "beat": "report", "text": "Stop, and agnt names the waste in the whole flow, with evidence and a fix for each."},
-      {"id": "n4", "beat": "nplus1", "text": "The orders page loads the list, then asks again for every order's status, one call per row. The classic: an N plus one."},
-      {"id": "n5", "beat": "dup", "text": "The header and the sidebar each fetch the same profile, on every page. And the cart asks the server for a count it already holds."},
-      {"id": "n6", "beat": "storm", "text": "agnt's React render tracker, which is free, catches a storm: the order rows re-render hundreds of times a second, <#0.15#> with nothing changed."},
-      {"id": "n7", "beat": "fix", "text": "Claude fixes all four: status in the order list, one shared profile, a count from the cart, and memoized rows."},
-      {"id": "n8", "beat": "rerun", "text": "Same flow, recorded again."},
-      {"id": "n9", "beat": "compare", "text": "agnt compares the two runs. Eighteen API calls are down to <#0.15#> four, and every finding is fixed.", "minimax": {"emotion": "happy"}},
-      {"id": "n10a", "text": "agnt. <#0.15#> Your AI sees every"},
-      {"id": "n10", "at": "card-outro+0.05", "text": "call.", "minimax": {"vol": 1.4}}
+      {
+        "id": "n0",
+        "text": "Your AI coding assistant built this order desk. There's a list of orders, a page for each one, and a cart for supplies. And it all works. <#0.2#> But how hard is it working to do that?"
+      },
+      {
+        "id": "n1",
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n1b",
+        "text": "This is its flow recorder, which is a Pro feature. You turn it on, and click through your app like you normally would, and it writes down every page and every API call."
+      },
+      {
+        "id": "n2",
+        "beat": "walk",
+        "text": "So here's an everyday trip through the app. You look at the orders, <#1.3#> you open one of them, <#0.4#> and then you go to the cart."
+      },
+      {
+        "id": "n3",
+        "beat": "report",
+        "text": "When you stop recording, agnt goes back over the whole trip, and tells you where the waste is."
+      },
+      {
+        "id": "n4",
+        "text": "Let's start with the orders page. It loads the list, and then it goes back and asks for the status of every single order, one at a time. That's eight more calls."
+      },
+      {
+        "id": "n4b",
+        "text": "People call that an N plus one. And it's easy to miss, because with only eight orders, it still feels fast."
+      },
+      {
+        "id": "n5",
+        "beat": "dup",
+        "text": "Then there's your profile. The header asks for it, and so does the sidebar, and they do that on every single page."
+      },
+      {
+        "id": "n5b",
+        "text": "And the cart asks the server how many items are in it, when it's already got the whole list right there."
+      },
+      {
+        "id": "n6",
+        "beat": "storm",
+        "text": "And this next one isn't about the network at all. agnt also watches how often React redraws things, and that part's free. These order rows are being redrawn hundreds of times a second, <#0.15#> and nothing on them has changed."
+      },
+      {
+        "id": "n7",
+        "beat": "fix",
+        "text": "So Claude fixes all of it. The status comes along with the order list. The profile gets loaded once, and shared. The cart counts its own items. And the rows only redraw when something's changed."
+      },
+      {
+        "id": "n8",
+        "beat": "rerun",
+        "text": "Then we take exactly the same trip again, with agnt recording, so it's a fair comparison."
+      },
+      {
+        "id": "n9",
+        "beat": "compare",
+        "minimax": {
+          "emotion": "happy"
+        },
+        "text": "And here's the difference. Eighteen API calls are down to <#0.15#> four, and every one of those problems is gone."
+      },
+      {
+        "id": "n10a",
+        "text": "agnt. <#0.15#> Your AI sees every"
+      },
+      {
+        "id": "n10",
+        "at": "card-outro+0.05",
+        "minimax": {
+          "vol": 1.4
+        },
+        "text": "call."
+      }
     ]
   },
-  "lint": {"strict": true}
+  "lint": {
+    "strict": true
+  }
 }

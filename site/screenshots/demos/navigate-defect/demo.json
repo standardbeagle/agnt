@@ -70,50 +70,54 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your AI coding assistant built this billing app. A customer says their invoice total is wrong. <#0.2#> Those are never fun."
+        "text": "Your AI coding assistant built this billing app, and a customer's just written in. They say the total on their invoice is wrong. <#0.2#> Those emails are never fun."
       },
       {
         "id": "n1a",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
       },
       {
         "id": "n1b",
-        "text": "So tell Claude on the page, in agnt's panel."
+        "text": "So you don't have to go hunting for this one yourself. You open agnt's panel, right there on the page, tell Claude which invoice it is, and ask it to find out why."
       },
       {
         "id": "n2",
-        "text": "Claude drives the app to the one invoice, two pages deep."
+        "text": "Claude gets your message, and it can drive the app just like you would. So it goes looking for that one invoice, which is two pages deep."
       },
       {
         "id": "n3",
-        "text": "Invoices."
+        "text": "First, it opens the list of invoices, and there's ten forty-two."
       },
       {
         "id": "n4",
-        "text": "Ten forty-two."
+        "text": "Then it opens the invoice itself."
       },
       {
         "id": "n5",
-        "text": "The line items add up to sixteen fifty. The total says <#0.2#> twenty-one hundred."
+        "text": "Now, if you add up the line items, you get sixteen hundred and fifty dollars. But the total says <#0.2#> twenty-one hundred."
+      },
+      {
+        "id": "n5b",
+        "text": "So that's four hundred and fifty dollars too much. And look, there's a charge on here for exactly four fifty."
       },
       {
         "id": "n6",
-        "text": "Did the page add it wrong? No. agnt's traffic log shows the API sent twenty-one hundred."
+        "text": "So did the page add it up wrong? Well, agnt keeps a log of every request the app makes, and the server sent twenty-one hundred. The page is only showing what it was told."
       },
       {
         "id": "n7",
-        "text": "And there it is. In billing, the overage is counted twice."
+        "text": "So Claude goes and looks in the billing code, and there it is. The overage is already one of the line items, and then the code adds it on again."
       },
       {
         "id": "n8",
-        "text": "One line. Reload. Same check: the total matches."
+        "text": "So Claude takes out the second one, reloads the page, and runs exactly the same check. And this time, the total matches the line items."
       },
       {
         "id": "n9",
-        "text": "And on the customer's list, ten forty-two is right.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "And back on the list, ten forty-two says sixteen fifty. So now you've got some good news to write back with."
       },
       {
         "id": "n10a",
@@ -122,10 +126,10 @@
       {
         "id": "n10",
         "at": "card-outro+0.05",
-        "text": "hurts.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "hurts."
       }
     ]
   }

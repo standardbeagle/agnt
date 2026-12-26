@@ -102,8 +102,8 @@ async function film(d) {
 
   // ── Context on motion, then the load itself, on camera.
   const vo1 = d.say('n1', {wait: false});
-  const push = d.push('#board', {scale: 1.06, ms: 3200});
-  await d.sleep(3000);
+  const push = d.push('#board', {scale: 1.06, ms: 6700});
+  await d.sleep(6700);
   await reload(d, () => d.beat('cascade'));
   await push;
   const m0 = await measure(d);
@@ -112,9 +112,11 @@ async function film(d) {
   console.log('  before:', JSON.stringify(m0));
   if (m0.open) throw new Error(`${m0.open} loaders still open after the board was ready`);
   if (m0.loaders !== 4) throw new Error(`narration says four loaders; agnt's timeline has ${m0.loaders}`);
+  if (!(m0.span > 2500 && m0.span < 3500)) throw new Error(`narration says about three seconds of loaders; measured ${m0.span} ms`);
   await d.label('#board', `4 loaders, one at a time · ${secs(m0.span)}`, {tone: 'bad'});
   await vo1;
   const vo1b = d.say('n1b', {wait: false});
+  await d.sleep(2400);
   await d.label('#board', 'should be: one short wait', {tone: 'warn', only: true});
   await vo1b;
   await d.sleep(300);
@@ -122,16 +124,17 @@ async function film(d) {
   // ── The API audit, through the AI's own tool call.
   await d.clearLabels();
   await d.unfocus({ms: 500, wait: false});
-  await d.lane(LANE, {fit: 'scale'});
   d.beat('api');
   const vo2 = d.say('n2', {wait: false});
   await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
-  await d.sleep(2600);
+  await vo2;
+  const vo2b = d.say('n2b', {wait: false});
+  await d.lane(LANE, {fit: 'scale'});
   await show({t: 'user', s: 'the shift board feels slow to load'}, call('api_audit  proxy_id: demo-ld'));
-  await d.sleep(500);
+  await d.sleep(2200);
   await show({t: 'out', s: `${m0.calls.length} API calls · grade ${m0.api.grade} · ${m0.api.score}/100`});
   await d.score('Loaders on screen  {n} ms', m0.span, {tone: 'bad'});
-  await vo2;
+  await vo2b;
 
   // ── The waterfall, pinned to the panels it held up.
   if (wf0.length !== 1 || wf0[0].chainLength !== 4) throw new Error('expected one 4-call waterfall: ' + JSON.stringify(m0.api.findings));
@@ -144,7 +147,7 @@ async function film(d) {
     i++;
     await show({t: 'out', s: `  ${i}  GET ${c.path}  ${c.ms} ms`});
     if (slots[c.path]) await d.label(slots[c.path], `${i} · waits for ${i === 1 ? 'nothing' : i - 1} · ${c.ms} ms`, {tone: i === 1 ? 'warn' : 'bad'});
-    await d.sleep(650);
+    await d.sleep(1100);
   }
   await vo3;
 
@@ -153,7 +156,9 @@ async function film(d) {
   if (cas0.length !== 1 || cas0[0].depth !== 4) throw new Error('narration says four loaders fire in a row: ' + JSON.stringify(m0.loading.findings));
   d.beat('loading');
   const vo4 = d.say('n4', {wait: false});
-  await show({t: 'note', s: ''}, call('loading_audit  proxy_id: demo-ld'),
+  await show({t: 'note', s: ''}, call('loading_audit  proxy_id: demo-ld'));
+  await d.sleep(3600);
+  await show(
     {t: 'err', s: `spinner-cascade · depth ${cas0[0].depth}`},
     {t: 'out', s: `  ${cas0[0].serialMs} ms serial`},
     {t: 'out', s: `  ~${cas0[0].parallelMs} ms if parallel`},
@@ -171,12 +176,14 @@ async function film(d) {
     {t: 'err', s: '- … then routes, drivers, alerts'},
     {t: 'ok', s: '+ await Promise.all([…4 requests])'},
     {t: 'ok', s: '+ one loader for the board'});
-  await d.sleep(900);
-  await reload(d);
-  await d.sleep(500);
   await vo5;
 
   // ── Measured again: no waterfall, no cascade, a third of the wait.
+  d.beat('after');
+  const vo6 = d.say('n6', {wait: false});
+  await show({t: 'note', s: ''}, call('reload · api_audit · loading_audit'));
+  await reload(d);
+  await d.sleep(500);
   const m1 = await measure(d);
   console.log('  after:', JSON.stringify(m1));
   if (m1.open) throw new Error(`${m1.open} loaders still open after the fix`);
@@ -185,9 +192,8 @@ async function film(d) {
   if (m1.loaders !== 1) throw new Error(`the fix should show one loader; agnt saw ${m1.loaders}`);
   const ratio = m1.span / m0.span;
   if (!(ratio > 0.2 && ratio < 0.42)) throw new Error(`narration says about a third of the time; measured ${m1.span} / ${m0.span} = ${ratio.toFixed(2)}`);
-  d.beat('after');
-  const vo6 = d.say('n6', {wait: false});
-  await show({t: 'note', s: ''}, call('reload · api_audit · loading_audit'),
+  await d.sleep(700);
+  await show(
     {t: 'ok', s: `waterfall: none · ${m1.api.score}/100`},
     {t: 'ok', s: `cascade: none · ${m1.loading.score}/100`},
     {t: 'ok', s: `loaders on screen ${m0.span} → ${m1.span} ms`});

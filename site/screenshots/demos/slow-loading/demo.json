@@ -73,39 +73,43 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your coding assistant built this shift board for a freight depot. It works. But watch it load: one loader, <#0.15#> then the next, <#0.15#> then the next."
+        "text": "Your AI coding assistant built this shift board, for a freight depot. And it does work. But watch what happens when it loads. You get one loader, <#0.15#> and then the next one, <#0.15#> and then the next."
       },
       {
         "id": "n1b",
-        "text": "It should be one short wait."
+        "text": "That's about three seconds of looking at loaders, when it should just be one short wait."
       },
       {
         "id": "n2",
         "beat": "api",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. Claude runs agnt's API audit, which times every request the page made."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n2b",
+        "text": "So Claude runs agnt's API audit on the live page. It looks at every request the page made, and how long each one took."
       },
       {
         "id": "n3",
         "beat": "waterfall",
-        "text": "It finds a waterfall: each request waits for the one before it, though none of them needs the other's answer. They're queuing out of politeness."
+        "text": "And it finds what's called a waterfall. Each request is waiting for the one before it to finish. And the funny thing is, none of them needs the other's answer. They're just queuing up to be polite."
       },
       {
         "id": "n4",
         "beat": "loading",
-        "text": "agnt's loading audit sees the same thing from your side: four loaders in one board, fired in a row, each held up by a request."
+        "text": "agnt has a loading audit as well, and that one looks at it from your side of the screen. It saw four loaders, one after another, and each of them was stuck waiting on a request."
       },
       {
         "id": "n5",
         "beat": "fix",
-        "text": "Claude starts all four requests at once, and shows one loader for the whole board."
+        "text": "So Claude changes the code to send all four requests at the same time, and it puts just one loader over the whole board."
       },
       {
         "id": "n6",
         "beat": "after",
-        "text": "Same reload, same two audits. No waterfall, no cascade, and the board is ready in about a third of the time.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "Then it's the same reload, and the same two audits. There's no waterfall this time, and no parade of loaders. And the board's ready in about a third of the time."
       },
       {
         "id": "n7a",
@@ -114,10 +118,10 @@
       {
         "id": "n7",
         "at": "card-outro+0.05",
-        "text": "eyes.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "eyes."
       }
     ]
   }

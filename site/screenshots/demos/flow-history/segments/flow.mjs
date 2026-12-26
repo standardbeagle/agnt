@@ -75,16 +75,17 @@ export default async function run(d) {
   try {
     // 0s — context first, on a slow drift.
     const vo0 = d.say('n0', {wait: false});
-    await d.push('table.orders', {scale: 1.08, ms: 3000, frame: 'content'});
+    await d.push('table.orders', {scale: 1.08, ms: 8000, frame: 'content'});
     await vo0;
 
     // agnt, named in plain words; its flow recorder starts.
     const vo1 = d.say('n1', {wait: false});
     await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3200, sfx: false});
-    await d.sleep(3400);
-    await flow(st, {action: 'start', proxy_id: d.env.PROXY_ID, name: 'before'});
-    await d.badge('flow recorder · Pro', 'recording every page and every API call', {mode: 'stamp', at: 'bottom', holdMs: 3000});
     await vo1;
+    const vo1b = d.say('n1b', {wait: false});
+    await flow(st, {action: 'start', proxy_id: d.env.PROXY_ID, name: 'before'});
+    await d.badge('flow recorder · Pro', 'recording every page and every API call', {mode: 'stamp', at: 'bottom', holdMs: 4200});
+    await vo1b;
 
     await d.unfocus({ms: 500, wait: false}); // the whole page from here on, and beside the lane
     d.beat('walk');
@@ -122,20 +123,36 @@ export default async function run(d) {
 
     d.beat('nplus1');
     const vo4 = d.say('n4', {wait: false});
+    await d.sleep(3600);
     await show(d, {t: 'err', s: np1.title}, {t: 'out', s: np1.evidence[1]}, {t: 'out', s: np1.evidence[2]});
     await d.label('table.orders td:nth-child(4)', `${np1.count} status calls · ids from /api/orders`, {tone: 'bad', frame: 'content'});
     await vo4;
+    await d.say('n4b');
 
     d.beat('dup');
     const vo5 = d.say('n5', {wait: false});
-    await show(d, {t: 'err', s: dup.title}, {t: 'err', s: comp.title}, {t: 'out', s: comp.evidence[1]});
-    await d.label('.side', 'GET /api/me', {tone: 'bad', frame: 'content', only: true});
-    await d.label('.who', 'GET /api/me again', {tone: 'bad', frame: 'content', side: 'bottom'});
+    await show(d, {t: 'err', s: dup.title});
+    await d.clearLabels();
+    await d.sleep(900);
+    await d.label('.who', 'GET /api/me', {tone: 'bad', frame: 'content', side: 'bottom'});
+    await d.sleep(1200);
+    await d.label('.side', 'GET /api/me again', {tone: 'bad', frame: 'content'});
     await vo5;
+    // The cart's own count, on the cart (not recorded).
+    await d.clearLabels();
+    const vo5b = d.say('n5b', {wait: false});
+    await d.click('nav a[href="/cart"]', {frame: 'content'});
+    await cartReady(d);
+    await show(d, {t: 'err', s: comp.title}, {t: 'out', s: comp.evidence[1]});
+    await d.label('.sum', 'GET /api/cart/count', {tone: 'bad', frame: 'content'});
+    await vo5b;
+    await d.clearLabels();
+    await d.click('nav a[href="/"]', {frame: 'content'});
+    await ordersReady(d);
 
     d.beat('storm');
     const vo6 = d.say('n6', {wait: false});
-    await d.clearLabels();
+    await d.sleep(7000); // the voice gets to the rows
     await show(d, {t: 'err', s: rowStorm.title}, {t: 'out', s: rowStorm.evidence.slice(1).join(' · ')});
     await d.label('.ago', 'state update every 30 ms', {tone: 'bad', frame: 'content'});
     await d.label('table.orders tbody', `<OrderRow> ×${rowStorm.count} in 1 s`, {tone: 'bad', frame: 'content', side: 'bottom'});
@@ -145,10 +162,11 @@ export default async function run(d) {
     // The fixes: real edits to the working copy.
     d.beat('fix');
     const vo7 = d.say('n7', {wait: false});
+    await d.sleep(1300);
     for (const fix of FIXES) {
       applyFix(APP, fix);
       await show(d, ...fix.hud.map((s) => ({t: 'ok', s})));
-      await d.sleep(500);
+      await d.sleep(2000);
     }
     await vo7;
 
