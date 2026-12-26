@@ -1,110 +1,185 @@
 WEBVTT
 
-00:00:00.001 --> 00:00:01.523
+00:00:00.001 --> 00:00:01.569
 Your AI coding assistant built
 
-00:00:01.523 --> 00:00:02.842
-this power-grid dashboard.
+00:00:01.569 --> 00:00:02.929
+this power grid dashboard.
 
-00:00:02.842 --> 00:00:04.161
-Click Incidents: the panel
+00:00:02.929 --> 00:00:04.445
+And up here, there's a button
 
-00:00:04.161 --> 00:00:05.683
-should open at the right edge.
+00:00:04.445 --> 00:00:06.170
+for incidents, so let's click it.
 
-00:00:05.983 --> 00:00:07.357
-It opens mid-page.
+00:00:06.724 --> 00:00:08.059
+The incidents panel's opened
 
-00:00:07.912 --> 00:00:09.470
-Click a site on the map:
+00:00:08.059 --> 00:00:09.299
+in the middle of the page.
 
-00:00:09.470 --> 00:00:10.703
-nothing. Not great.
+00:00:09.299 --> 00:00:10.729
+It's supposed to be over here,
 
-00:00:11.258 --> 00:00:12.999
+00:00:10.729 --> 00:00:12.255
+at the right edge of the window.
+
+00:00:12.802 --> 00:00:14.954
+And the map isn't doing much better.
+
+00:00:14.954 --> 00:00:16.150
+You click on a site,
+
+00:00:16.450 --> 00:00:17.825
+and nothing happens.
+
+00:00:18.382 --> 00:00:20.246
 agnt wraps your AI coding tools,
 
-00:00:12.999 --> 00:00:14.741
-and gives them an augmented view
+00:00:20.246 --> 00:00:21.819
+and gives them an augmented
 
-00:00:14.741 --> 00:00:16.754
-of the browser and your build output.
+00:00:21.819 --> 00:00:22.984
+view of the browser.
 
-00:00:17.302 --> 00:00:18.696
-So say what's wrong right
+00:00:23.527 --> 00:00:25.137
+So you open agnt's own panel,
 
-00:00:18.696 --> 00:00:20.313
-on the page, in agnt's panel.
+00:00:25.137 --> 00:00:26.470
+right there on the page,
 
-00:00:21.796 --> 00:00:23.700
-Claude reads it, and runs agnt's
+00:00:26.470 --> 00:00:28.580
+and you just tell Claude what's wrong,
 
-00:00:23.700 --> 00:00:25.841
-layout diagnostics on the live page.
+00:00:28.580 --> 00:00:29.580
+in your own words.
 
-00:00:26.395 --> 00:00:27.168
-Two culprits.
+00:00:30.607 --> 00:00:32.366
+Claude reads that, and runs agnt's
 
-00:00:27.168 --> 00:00:28.537
-A transform on the main
+00:00:32.366 --> 00:00:33.918
+layout check on the live page.
 
-00:00:28.537 --> 00:00:29.964
-column traps the drawer.
+00:00:33.918 --> 00:00:35.728
+So it isn't guessing from the code.
 
-00:00:29.964 --> 00:00:31.214
-And an invisible fade
+00:00:35.728 --> 00:00:37.694
+It's looking at the same page you are.
 
-00:00:31.214 --> 00:00:32.820
-layer eats every pin click.
+00:00:38.230 --> 00:00:40.144
+And it finds two culprits. The first
 
-00:00:33.371 --> 00:00:34.842
-Three edits. Reload.
+00:00:40.144 --> 00:00:42.111
+one's a transform on the main column.
 
-00:00:34.842 --> 00:00:36.313
-The same check finds
+00:00:42.111 --> 00:00:43.813
+You can't see it doing anything,
 
-00:00:36.563 --> 00:00:37.310
-nothing.
+00:00:43.813 --> 00:00:45.514
+but it traps the incidents panel
 
-00:00:37.865 --> 00:00:39.646
-agnt's panel keeps the receipt.
+00:00:45.514 --> 00:00:47.163
+inside that column, so it never
 
-00:00:41.549 --> 00:00:43.276
-The drawer opens at the edge.
+00:00:47.163 --> 00:00:48.811
+gets to the edge of the window.
 
-00:00:43.276 --> 00:00:44.526
-The pins take clicks.
+00:00:49.346 --> 00:00:51.250
+The second one's a fade effect that's
 
-00:00:45.077 --> 00:00:47.223
-But fixed today isn't fixed forever.
+00:00:51.250 --> 00:00:52.845
+lying over the whole map. You'd
 
-00:00:47.223 --> 00:00:48.832
-So Claude writes two tests.
+00:00:52.845 --> 00:00:54.645
+hardly notice it, but it's catching
 
-00:00:49.400 --> 00:00:50.770
-On the old code, both fail,
+00:00:54.645 --> 00:00:56.549
+every click before it gets to a site.
 
-00:00:50.770 --> 00:00:51.886
-for the right reasons.
+00:00:57.079 --> 00:00:59.068
+So Claude makes a few small edits,
 
-00:00:51.886 --> 00:00:53.561
-That's how you know they're real.
+00:00:59.068 --> 00:01:00.063
+reloads the page,
 
-00:00:54.109 --> 00:00:55.881
-On the fix, both pass.
+00:01:00.063 --> 00:01:01.818
+and runs the same check again.
 
-00:00:55.881 --> 00:00:57.251
-Plain Playwright:
+00:01:01.818 --> 00:01:03.573
+And this time, it doesn't find
 
-00:00:57.251 --> 00:00:58.943
-CI doesn't need agnt.
+00:01:03.823 --> 00:01:04.571
+anything.
 
-00:00:59.501 --> 00:01:00.214
+00:01:05.107 --> 00:01:07.144
+agnt's panel keeps a record of it, too.
+
+00:01:07.144 --> 00:01:08.502
+You can see what you asked
+
+00:01:08.502 --> 00:01:10.382
+for, and the steps that Claude took.
+
+00:01:11.237 --> 00:01:13.037
+And now the incidents panel opens
+
+00:01:13.037 --> 00:01:14.672
+at the edge, where it belongs.
+
+00:01:14.672 --> 00:01:16.036
+And when you click a site
+
+00:01:16.036 --> 00:01:17.290
+on the map, it answers.
+
+00:01:17.825 --> 00:01:19.118
+But fixed today doesn't
+
+00:01:19.118 --> 00:01:20.355
+mean it'll stay fixed.
+
+00:01:20.355 --> 00:01:21.873
+So Claude writes two tests,
+
+00:01:21.873 --> 00:01:23.391
+one for each of those bugs.
+
+00:01:23.944 --> 00:01:25.860
+First, it runs them on the old code,
+
+00:01:25.860 --> 00:01:27.031
+and both of them fail.
+
+00:01:27.031 --> 00:01:28.946
+And they fail for the right reasons,
+
+00:01:28.946 --> 00:01:30.490
+which is how you know they're
+
+00:01:30.490 --> 00:01:31.820
+really testing something.
+
+00:01:32.361 --> 00:01:33.923
+Then it runs them on the fix,
+
+00:01:33.923 --> 00:01:34.946
+and they both pass.
+
+00:01:34.946 --> 00:01:36.831
+And they're plain Playwright tests,
+
+00:01:36.831 --> 00:01:38.123
+so your build server can
+
+00:01:38.123 --> 00:01:39.308
+run them without agnt.
+
+00:01:39.840 --> 00:01:40.553
 agnt.
 
-00:01:00.714 --> 00:01:02.320
+00:01:41.053 --> 00:01:42.659
 Give your AI the
 
-00:01:03.316 --> 00:01:04.029
+00:01:43.216 --> 00:01:43.929
 browser.
 

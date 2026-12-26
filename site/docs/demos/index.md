@@ -47,10 +47,10 @@ Something is broken, and the page doesn't say why.
 | [Any tool. Every browser error.](./any-tool-incidents.md) | Your terminal AI tool can't see the browser. It still gets a search crash in under a second, and the shell command in it never runs | 1:24 |
 | [The build that broke quietly](./build-break.md) | Your AI's edit breaks the build, but the open page still looks fine. agnt sends your AI the build error, then confirms the fix | 1:26 |
 | [It said LIVE.](./chaos-testing.md) | A power-grid screen says LIVE over frozen data. agnt fails the network on purpose, and the fixed page admits it's reconnecting | 1:46 |
-| [The defect is two pages in](./navigate-defect.md) | An invoice is $450 too high. Your AI follows the total from the page to the code and finds a charge counted twice | 0:57 |
-| [Every page. Every API call.](./flow-history.md) | One trip through an order desk makes 18 API calls. agnt's flow recorder (Pro) shows the waste, and the same trip drops to 4 | 1:26 |
-| [One wait, not four](./slow-loading.md) | Four loaders appear one after another. Load everything together and the wait drops from 3.0 s to 0.9 s | 0:57 |
-| [From bug report to e2e coverage](./debug-to-e2e.md) | One sentence of bug report becomes a fix and two Playwright tests, which fail on the old code and pass on the new | 1:06 |
+| [The defect is two pages in](./navigate-defect.md) | An invoice is $450 too high. Your AI follows the total from the page to the code and finds a charge counted twice | 1:33 |
+| [Every page. Every API call.](./flow-history.md) | One trip through an order desk makes 18 API calls. agnt's flow recorder (Pro) shows the waste, and the same trip drops to 4 | 1:53 |
+| [One wait, not four](./slow-loading.md) | Four loaders appear one after another. Load everything together and the wait drops from 3.0 s to 0.9 s | 1:12 |
+| [From bug report to e2e coverage](./debug-to-e2e.md) | One sentence of bug report becomes a fix and two Playwright tests, which fail on the old code and pass on the new | 1:46 |
 
 ## Audits
 

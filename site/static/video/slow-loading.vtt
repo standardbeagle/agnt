@@ -1,89 +1,125 @@
 WEBVTT
 
-00:00:02.200 --> 00:00:04.573
-Your coding assistant built this shift
+00:00:02.201 --> 00:00:03.906
+Your AI coding assistant built
 
-00:00:04.573 --> 00:00:06.821
-board for a freight depot. It works.
+00:00:03.906 --> 00:00:06.066
+this shift board, for a freight depot.
 
-00:00:06.821 --> 00:00:08.694
-But watch it load: one loader,
+00:00:06.066 --> 00:00:07.033
+And it does work.
 
-00:00:08.944 --> 00:00:09.994
-then the next,
+00:00:07.033 --> 00:00:09.136
+But watch what happens when it loads.
 
-00:00:10.244 --> 00:00:11.061
-then the next.
+00:00:09.136 --> 00:00:10.216
+You get one loader,
 
-00:00:11.588 --> 00:00:13.113
-It should be one short wait.
+00:00:10.466 --> 00:00:11.585
+and then the next one,
 
-00:00:14.742 --> 00:00:16.580
+00:00:11.835 --> 00:00:12.804
+and then the next.
+
+00:00:13.352 --> 00:00:14.575
+That's about three seconds
+
+00:00:14.575 --> 00:00:15.610
+of looking at loaders,
+
+00:00:15.610 --> 00:00:17.397
+when it should just be one short wait.
+
+00:00:18.262 --> 00:00:19.919
 agnt wraps your AI coding tools,
 
-00:00:16.580 --> 00:00:18.132
+00:00:19.919 --> 00:00:21.317
 and gives them an augmented
 
-00:00:18.132 --> 00:00:19.281
+00:00:21.317 --> 00:00:22.353
 view of the browser.
 
-00:00:19.281 --> 00:00:20.947
-Claude runs agnt's API audit,
+00:00:22.897 --> 00:00:24.334
+So Claude runs agnt's API
 
-00:00:20.947 --> 00:00:23.245
-which times every request the page made.
+00:00:24.334 --> 00:00:25.656
+audit on the live page.
 
-00:00:23.770 --> 00:00:25.498
-It finds a waterfall: each request
+00:00:25.656 --> 00:00:27.956
+It looks at every request the page made,
 
-00:00:25.498 --> 00:00:27.278
-waits for the one before it, though
+00:00:27.956 --> 00:00:29.508
+and how long each one took.
 
-00:00:27.278 --> 00:00:29.210
-none of them needs the other's answer.
+00:00:30.053 --> 00:00:32.113
+And it finds what's called a waterfall.
 
-00:00:29.210 --> 00:00:30.938
-They're queuing out of politeness.
+00:00:32.113 --> 00:00:33.327
+Each request is waiting
 
-00:00:31.469 --> 00:00:32.847
-agnt's loading audit sees
+00:00:33.327 --> 00:00:35.017
+for the one before it to finish.
 
-00:00:32.847 --> 00:00:34.502
-the same thing from your side:
+00:00:35.017 --> 00:00:36.496
+And the funny thing is, none
 
-00:00:34.502 --> 00:00:35.935
-four loaders in one board,
+00:00:36.496 --> 00:00:38.239
+of them needs the other's answer.
 
-00:00:35.935 --> 00:00:36.762
-fired in a row,
+00:00:38.239 --> 00:00:40.193
+They're just queuing up to be polite.
 
-00:00:36.762 --> 00:00:38.196
-each held up by a request.
+00:00:40.739 --> 00:00:42.481
+agnt has a loading audit as well,
 
-00:00:38.737 --> 00:00:39.923
-Claude starts all four
+00:00:42.481 --> 00:00:44.539
+and that one looks at it from your side
 
-00:00:39.923 --> 00:00:41.378
-requests at once, and shows
+00:00:44.539 --> 00:00:46.386
+of the screen. It saw four loaders,
 
-00:00:41.378 --> 00:00:43.049
-one loader for the whole board.
+00:00:46.386 --> 00:00:48.233
+one after another, and each of them
 
-00:00:43.592 --> 00:00:45.401
-Same reload, same two audits.
+00:00:48.233 --> 00:00:49.869
+was stuck waiting on a request.
 
-00:00:45.401 --> 00:00:47.833
-No waterfall, no cascade, and the board
+00:00:50.419 --> 00:00:52.222
+So Claude changes the code to send
 
-00:00:47.833 --> 00:00:50.203
-is ready in about a third of the time.
+00:00:52.222 --> 00:00:54.078
+all four requests at the same time,
 
-00:00:51.812 --> 00:00:52.525
+00:00:54.078 --> 00:00:55.509
+and it puts just one loader
+
+00:00:55.509 --> 00:00:56.623
+over the whole board.
+
+00:00:57.179 --> 00:00:58.484
+Then it's the same reload,
+
+00:00:58.484 --> 00:00:59.689
+and the same two audits.
+
+00:00:59.689 --> 00:01:01.245
+There's no waterfall this time,
+
+00:01:01.245 --> 00:01:02.499
+and no parade of loaders.
+
+00:01:02.499 --> 00:01:03.553
+And the board's ready
+
+00:01:03.553 --> 00:01:05.009
+in about a third of the time.
+
+00:01:06.651 --> 00:01:07.364
 agnt.
 
-00:00:52.775 --> 00:00:53.743
+00:01:07.614 --> 00:01:08.582
 Give your AI
 
-00:00:54.383 --> 00:00:55.014
+00:01:09.250 --> 00:01:09.881
 eyes.
 

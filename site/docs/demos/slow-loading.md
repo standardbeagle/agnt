@@ -20,7 +20,7 @@ the page made, and the loaders the viewer saw.
   poster="/img/slow-loading-poster.webp"
   label="Demo: a freight depot's shift board loads four panels, each behind its own loader, one after another. agnt's API audit reports a waterfall of four requests in a row; agnt's loading audit reports a cascade of four loaders. Claude starts the four requests together behind one loader for the whole board; on the same reload both audits come back clean and the loaders are on screen for about a third of the time." />
 
-*Narrated, 0:57. The app is a small shift board made for the film.*
+*Narrated, 1:12. The app is a small shift board made for the film.*
 
 **At a glance**
 
