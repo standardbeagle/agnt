@@ -181,3 +181,52 @@ func TestKillPIDUnavailableBirthIdentityFailsClosed(t *testing.T) {
 		t.Fatalf("err=%v signalCalled=%v, want fail-closed", err, called)
 	}
 }
+
+// A second SIGTERM means "now" to many dev servers and ends their clean-up, so a
+// group leader gets the group's signal and none of its own.
+func TestKillPIDAsksAGroupLeaderOnce(t *testing.T) {
+	var asked []int
+	err := killPIDWith(42, 1,
+		func(int) (string, bool) { return "birth", true },
+		func(int) (int, error) { return 42, nil },
+		func(pid int, sig syscall.Signal) error {
+			if sig == syscall.SIGTERM {
+				asked = append(asked, pid)
+			}
+			if sig == 0 {
+				return syscall.ESRCH
+			}
+			return nil
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 1 || asked[0] != -42 {
+		t.Fatalf("SIGTERM went to %v, want the group (-42) once", asked)
+	}
+}
+
+// When the group cannot be signalled the leader still is.
+func TestKillPIDFallsBackToTheLeaderAlone(t *testing.T) {
+	var asked []int
+	_ = killPIDWith(42, 1,
+		func(int) (string, bool) { return "birth", true },
+		func(int) (int, error) { return 42, nil },
+		func(pid int, sig syscall.Signal) error {
+			if sig == syscall.SIGTERM {
+				asked = append(asked, pid)
+				if pid < 0 {
+					return syscall.EPERM
+				}
+			}
+			if sig == 0 {
+				return syscall.ESRCH
+			}
+			return nil
+		},
+	)
+	if len(asked) != 2 || asked[1] != 42 {
+		t.Fatalf("SIGTERM went to %v, want the group and then the leader", asked)
+	}
+}
