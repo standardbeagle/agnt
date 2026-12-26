@@ -9,7 +9,12 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/platform"
 )
+
+// stopGrace is how long a browser has to close after SIGTERM before it is killed.
+const stopGrace = 3 * time.Second
 
 // State represents the browser state.
 type State uint32
@@ -148,6 +153,7 @@ func (b *Browser) Start(ctx context.Context) error {
 	b.cancel = cancel
 
 	b.cmd = exec.CommandContext(ctx, binaryPath, args...)
+	platform.StopOnCancel(b.cmd, stopGrace)
 
 	if err := b.cmd.Start(); err != nil {
 		cancel()
@@ -176,7 +182,6 @@ func (b *Browser) Start(ctx context.Context) error {
 		// Stop won the race during startup — Start owns teardown on this
 		// path, because Stop never touches cancel or cmd from Starting.
 		cancel()
-		_ = b.cmd.Process.Kill()
 		_ = b.cmd.Wait()
 		b.removeProfileDir()
 		b.setState(StateStopped)
@@ -318,9 +323,9 @@ func (b *Browser) Stop(ctx context.Context) error {
 		// The Running CAS pairs with Start's Starting→Running CAS, so cancel
 		// and cmd are guaranteed visible (and non-nil) here.
 		//
-		// Cancelling is the kill: the command was built with
-		// exec.CommandContext, whose watcher kills the process as soon as
-		// the context is done. A second, explicit Kill here raced that
+		// Cancelling is the whole stop: StopOnCancel's watcher sends SIGTERM
+		// as soon as the context is done, so Chrome writes its profile, and
+		// kills it after stopGrace. A second, explicit Kill here raced that
 		// watcher and the reaper, and reported "failed to kill browser" for
 		// a browser that was in fact already dead.
 		b.cancel()

@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/platform"
 )
 
 // defaultExecTimeout bounds one `incidents watch -- <command>` run so a hung
@@ -36,6 +38,10 @@ func expandEventArgs(argv []string, line digestLine) []string {
 	return out
 }
 
+// eventCommandGrace is how long a command that ran out of time has between
+// SIGTERM and SIGKILL.
+const eventCommandGrace = 2 * time.Second
+
 // runEventCommand runs argv once for one digest: the JSON line on stdin, the
 // same fields in AGNT_EVENT_* environment variables, output to out. It returns
 // the error rather than swallowing it; the caller reports it visibly.
@@ -49,6 +55,7 @@ func runEventCommand(ctx context.Context, argv []string, line digestLine, timeou
 	raw, _ := json.Marshal(line)
 	expanded := expandEventArgs(argv, line)
 	c := exec.CommandContext(ctx, expanded[0], expanded[1:]...)
+	platform.StopOnCancel(c, eventCommandGrace)
 	c.Stdin = bytes.NewReader(append(raw, '\n'))
 	c.Stdout = out
 	c.Stderr = out

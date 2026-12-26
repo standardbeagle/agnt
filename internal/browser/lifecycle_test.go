@@ -20,11 +20,15 @@ func TestMain(m *testing.M) {
 	// Checked before the testing package parses flags: the fake is launched
 	// with Chrome's command line, which is not a set of test flags.
 	if os.Getenv(fakeBrowserEnv) == "1" {
+		saveOnSIGTERM(os.Getenv(fakeBrowserSaves))
 		time.Sleep(10 * time.Minute) // far beyond any test; killed long before
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
 }
+
+// fakeBrowserSaves names a file the fake browser writes on SIGTERM.
+const fakeBrowserSaves = "AGNT_TEST_FAKE_BROWSER_SAVES"
 
 // liveness ceiling for "eventually happens" waits; generous on purpose.
 const lifecycleCeiling = 60 * time.Second

@@ -10,7 +10,13 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/platform"
 )
+
+// stopGrace is how long an agent that is cancelled or out of time has between
+// SIGTERM and SIGKILL.
+const stopGrace = 2 * time.Second
 
 // AgentAdapter defines how to invoke a specific AI agent CLI.
 // Each agent may have different CLI patterns for:
@@ -495,6 +501,7 @@ func runWithPipe(ctx context.Context, cmd *exec.Cmd, adapter AgentAdapter, confi
 	cmd.Stderr = &stderr
 
 	// Run command
+	platform.StopOnCancel(cmd, stopGrace)
 	err := cmd.Run()
 
 	// Check for context timeout
