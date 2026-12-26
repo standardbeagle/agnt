@@ -105,37 +105,43 @@ export default async function run(d) {
   // agnt's button would sit on Join, and this assistant has no agnt yet.
   const showButton = await hideButton(d);
   const vo1 = d.say('n1', {wait: false});
-  const push = d.push('#hero', {scale: 1.3, ms: 1600});
+  const push = d.push('#hero', {scale: 1.3, ms: 3600});
   await d.moveTo(900, 600, {ms: 700});
-  await d.sleep(900);
-  await tryJoin(3);
-  await d.label('#join', 'clicked 3× · nothing', {tone: 'bad'});
   await push;
-  await d.sleep(1100);
-  await d.label('#join', 'should be: Joining…', {tone: 'warn', only: true});
   await vo1;
+  const vo1b = d.say('n1b', {wait: false});
+  await d.sleep(500);
+  await tryJoin(1);
+  await d.sleep(1700); // the voice: "a couple more times"
+  await tryJoin(2);
+  await d.label('#join', 'clicked 3× · nothing', {tone: 'bad'});
+  await d.sleep(1300);
+  await d.label('#join', 'should be: Joining…', {tone: 'warn', only: true});
+  await vo1b;
   await d.clearLabels();
 
-  // --- act 1: three blind rounds, faster each time ----------------------------
+  // --- act 1: three blind rounds; each verdict waits for its line ----------------------------
   await d.lane(LANE, {ms: 600});
   await clearIndicator(d, LANE);
   await d.focus('#hero', {scale: 1.25, ms: 500, wait: false});
   await show({t: 'note', s: 'no browser tool: it cannot see the page'});
-  const pace = [1, 0.8, 0.65];
+  const pace = [2300, 1200, 1000]; // ms a line stays before the next, under the voice
   for (let i = 0; i < 3; i++) {
     const a = attempts[i];
     const vo = d.say('n' + (i + 2), {wait: false});
     for (const ln of a.lines) {
       await show({t: kind[ln.kind] || 'out', s: ln.text});
-      await d.sleep(Math.round((ln.kind === 'in' ? 420 : 330) * pace[i]));
+      if (ln !== a.lines.at(-1)) await d.sleep(pace[i]);
     }
+    await vo;
+    const verdict = d.say(`n${i + 2}b`, {wait: false});
     applyEdit(a.edit);
     await reloadPlain(d);
     await tryJoin(i === 0 ? 2 : 1);
     await show({t: 'err', s: 'NOT FIXED · Join still ignores clicks'});
     d.sfx('thud');
     await d.pill(`attempts ${i + 1} · fixed 0`, {tone: 'bad'});
-    await vo;
+    await verdict;
   }
 
   // --- reset: the same assistant, through agnt ----------------------------------
@@ -155,6 +161,8 @@ export default async function run(d) {
   await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
   await d.push('#hero', {scale: 1.1, ms: 2200, wait: true}); // keep moving under the badge
   await d.unfocus({ms: 400});
+  await vo5;
+  const vo5b = d.say('n5b', {wait: false});
   await d.page.evaluate(() => window.__devtool.indicator.togglePanel(true));
   await d.sleep(400);
   await panelZoom(d, 1.6);
@@ -164,7 +172,7 @@ export default async function run(d) {
   // land one at a time, readable on the magnified panel.
   for (const w of REPORT.split(/(?<= )/)) { await d.page.keyboard.insertText(w); await d.sleep(70); }
   await d.click(d.page.locator('button', {hasText: 'Send'}).first(), {frame: 'chrome', ms: 300, after: 300});
-  await vo5;
+  await vo5b;
 
   // --- measure: what is on top of Join ----------------------------------------
   const vo6 = d.say('n6', {wait: false});

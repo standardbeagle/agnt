@@ -63,50 +63,65 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your AI coding assistant built this port operations dashboard. Open the Region filter, <#0.15#> and its last option disappears."
+        "text": "Your AI coding assistant built you this dashboard for a busy port. You open the Region filter, and <#0.15#> the last option goes missing."
       },
       {
         "id": "n2",
         "beat": "cut",
-        "text": "The menu should sit on top of everything. Instead, the card below covers it, so East yard can't be clicked. And no, a bigger z-index won't help."
+        "text": "The menu ought to sit on top of everything. Instead, the card below is covering it up, so you can't click East yard."
+      },
+      {
+        "id": "n2b",
+        "text": "You could give it a bigger z-index, and I know you're thinking about it, but it won't help. We'll get to why."
       },
       {
         "id": "n3",
-        "text": "agnt wraps your AI coding tools and gives them an augmented view of the browser. Its Page structure view breaks the page into the boxes it's built from, and lists the problems."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. And it can show you how a page is put together. This is its Page structure view, with the boxes the page is built from, and a list of what's wrong with them."
       },
       {
         "id": "n4",
         "beat": "shown",
-        "text": "Show on page draws those boxes on the live page, colour-coded, each with what it starts and why."
+        "text": "Press Show on page, and agnt draws those boxes right on the live page. They're color coded, and each one tells you what it is, and why."
       },
       {
         "id": "n5",
         "beat": "stacking",
-        "text": "A stacking context is a layer the browser paints as one piece. This card is dimmed with opacity, and that makes it one. So the menu's z-index of 100 only counts inside the card, and the next card paints over it.",
         "minimax": {
           "emotion": "calm"
-        }
+        },
+        "text": "So here's the trouble with that menu. This card has been dimmed a little, using opacity, and that makes the browser paint the whole card as one layer. It's called a stacking context."
+      },
+      {
+        "id": "n5b",
+        "minimax": {
+          "emotion": "calm"
+        },
+        "text": "So the menu's z-index of a hundred only counts inside this card. The next card gets painted afterwards, right over the top of it."
       },
       {
         "id": "n6",
         "beat": "trap",
-        "text": "It found a second problem. A containing block is the box an element is positioned against. The Saved toast is meant for the corner of the screen, but the sidebar's transform makes the sidebar its containing block."
+        "text": "agnt found something else, too. This Saved message is meant for the corner of the screen, and it's stuck in the sidebar."
+      },
+      {
+        "id": "n6b",
+        "text": "That's because the sidebar has a CSS transform on it, so anything fixed inside it gets positioned against the sidebar, and not the screen. That makes the sidebar what's called a containing block."
       },
       {
         "id": "n7",
-        "text": "Send to AI attaches the whole outline, every cause included. Say what you saw, and send it."
+        "text": "You don't have to remember any of that, though. Press Send to AI, and the whole outline goes along with your message, including what's causing each problem."
       },
       {
         "id": "n8",
-        "text": "Claude reads it, dims just the chart instead of the whole card, and moves the toast out of the sidebar."
+        "text": "So Claude dims just the chart, and leaves the rest of the card alone. And it moves the Saved message out of the sidebar."
       },
       {
         "id": "n9",
         "beat": "fixed",
-        "text": "Now the menu opens on top, with no problems left, and the toast sits in the corner.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "Now the menu opens on top, and you can finally pick East yard. The Saved message is in the corner, where it belongs, and there are no problems left."
       },
       {
         "id": "n10a",
@@ -115,10 +130,10 @@
       {
         "id": "n10",
         "at": "card-outro+0.05",
-        "text": "top.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "top."
       }
     ]
   }

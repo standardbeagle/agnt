@@ -63,52 +63,56 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your AI coding assistant built this dispatch board. A dispatcher has an order open, and clicks a button."
+        "text": "Here's a dispatch board your AI coding assistant built. One of the dispatchers has an order open, and she's ready to send it on its way, so she clicks a button."
       },
       {
         "id": "n2",
         "beat": "clicked",
-        "text": "Nothing happens. So she types two words: <#0.15#> nothing happened. No selector, no screenshot, not even which button. The most honest bug report there is."
+        "text": "And nothing happens. There's no error, no message, nothing at all."
+      },
+      {
+        "id": "n2b",
+        "text": "So she sends you a bug report, and it's two words long. <#0.15#> Nothing happened. She doesn't say which button, and there's no screenshot. It might be the most honest bug report you'll ever get."
       },
       {
         "id": "n3",
-        "text": "agnt wraps your AI coding tools and gives them an augmented view of the browser. It records every click, so Claude reads the record."
+        "text": "Luckily, she's using it through agnt. It wraps your AI coding tools, and gives them an augmented view of the browser, and that includes a record of every click. So Claude goes back and looks at hers."
       },
       {
         "id": "n4",
         "beat": "hit",
-        "text": "Her last click landed on an empty, invisible box. No request went out, and nothing on the page changed. She was right."
+        "text": "And her last click didn't land on a button at all. It landed on an empty box that nobody can see. No request went out, and nothing on the page changed. So she was right. Nothing happened."
       },
       {
         "id": "n5",
         "beat": "meant",
-        "text": "agnt's layout check asks the live page what that box covers: Assign driver. That's the button she meant."
+        "text": "But which button was she going for? agnt can check what that box is covering up, and it's this one, Assign driver."
       },
       {
         "id": "n6",
         "beat": "trap",
-        "text": "The toast area is meant to float over the board. But the drawer's slide-in transform traps it, right on top of the button, so it eats the click."
+        "text": "That box is where the pop-up messages go, and it's supposed to float over the whole board. But the drawer slides in with a CSS transform, and that traps the box inside it, right on top of the button."
       },
       {
         "id": "n7",
-        "text": "Claude moves the toasts out of the drawer, to the foot of the board, and lets clicks pass through the empty area. Same check: nothing in the way."
+        "text": "So Claude moves the box out of the drawer, down to the foot of the board, and lets clicks go straight through it when it's empty. Then agnt checks the page again, and there's nothing in the way."
       },
       {
         "id": "n8",
         "beat": "crash",
-        "text": "It presses the button through agnt. Now the click lands, <#0.2#> and the handler crashes: the driver list is empty. There were two bugs."
+        "text": "Just to be sure, Claude presses the button through agnt. And this time the click lands, <#0.2#> and the code behind it crashes, because the list of drivers is empty. So there were two bugs, one hiding behind the other."
       },
       {
         "id": "n9",
-        "text": "The code matches zones with different capitals, North and north, so no driver matches. One line."
+        "text": "And this one's a classic. The order says North, with a capital N, and the drivers say north, without one, so nobody ever matches. That's one line to fix, and now she has drivers to choose from."
       },
       {
         "id": "n10",
         "beat": "assigned",
-        "text": "She clicks again. A real request, the row updates, and agnt shows both.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "So she clicks it again, and this time the order goes to a driver. The request goes out, the row updates, and agnt saw both of them happen."
       },
       {
         "id": "n11a",
@@ -117,10 +121,10 @@
       {
         "id": "n11",
         "at": "card-outro+0.05",
-        "text": "clicked.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "clicked."
       }
     ]
   }

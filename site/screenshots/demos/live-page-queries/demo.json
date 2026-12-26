@@ -65,59 +65,63 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Someone is trying out the checkout page your AI coding assistant just built. Let's watch."
+        "text": "Somebody's trying out the checkout page your AI coding assistant just built. Let's see how they get on."
       },
       {
         "id": "n1",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. So while they use the page, Claude can ask it questions."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. So while this person is using the page, Claude can ask the page questions."
       },
       {
         "id": "n1b",
         "beat": "currentpage",
-        "text": "First: what's open right now?"
+        "text": "And the simplest one is, what do they have open right now?"
       },
       {
         "id": "n2",
-        "text": "They pick express delivery from the menu, enter a promo code, and press Apply. <#0.2#> Nothing seems to happen."
+        "text": "They pick express delivery, type in a promo code, and press Apply. <#0.2#> And as far as they can tell, nothing happens."
       },
       {
         "id": "n2b",
         "beat": "card",
-        "text": "Only agnt's card in the corner noticed an error, and sent it to Claude."
+        "text": "agnt noticed something, though. That card in the corner is an error, and it's already gone to Claude."
       },
       {
         "id": "n3",
-        "text": "So they ask Claude about it, right in agnt's panel."
+        "text": "So they open agnt's panel, and ask Claude what's going on."
       },
       {
         "id": "n4",
-        "text": "Claude reads the message, and every click and keystroke that led up to it. No \"can you reproduce it?\""
+        "text": "Claude gets the message, and it can look back at everything they clicked and typed on the way there. So nobody has to ask, can you reproduce it?"
       },
       {
         "id": "n5",
         "beat": "network",
-        "text": "What did the network and console say? The server turned the code down: it's expired. The page logged an error, and agnt put both in Claude's incident inbox."
+        "text": "The next question is, what did the server say? Well, it turned the code down, because it's expired. The page logged an error about that, and agnt put both of them in Claude's incident inbox."
       },
       {
         "id": "n6",
         "beat": "mutation",
-        "text": "agnt also tracks every change to the page. And here's the odd part: the page did write the message, right here. So why can't they see it?"
+        "text": "But here's the strange part. agnt keeps track of every change to the page, and the page did write a message, right here. So why couldn't they see it?"
       },
       {
         "id": "n7",
-        "text": "A screenshot shows what they see: no message. Inspected, the message is styled to be visible. agnt's layout check says why: the rounded promo box hides anything that overflows it, and the message was drawn inside."
+        "text": "Claude takes a screenshot, and sure enough, there's no message in it. But when it inspects the message, the browser says it's visible."
+      },
+      {
+        "id": "n7b",
+        "text": "So agnt checks the layout, and there's the answer. The promo box hides anything that spills over its edge, and that's exactly where the message ended up."
       },
       {
         "id": "n8",
-        "text": "Claude moves the message below the box, reloads, and replays their steps on the live page."
+        "text": "So Claude moves the message out of the box, and puts it underneath. Then it goes through the same steps again on the live page, just like they did."
       },
       {
         "id": "n9",
         "beat": "verified",
-        "text": "Now they can see why. And the layout check comes back clean.",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "And there it is. The code's expired, and now they can actually see that. agnt's layout check comes back clean, too."
       },
       {
         "id": "n10a",
@@ -126,10 +130,10 @@
       {
         "id": "n10",
         "at": "card-outro+0.05",
-        "text": "see.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "see."
       }
     ]
   }

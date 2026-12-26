@@ -256,6 +256,8 @@ async function film(d) {
   await show(call("proxy exec __devtool.inspect('#promo-msg')"), out(`visible: ${insp?.visibility?.visible} · ${Math.round(r.width)}×${Math.round(r.height)} px`));
   d.beat('inspect');
   await read(1400);
+  await vo7;
+  const vo7b = d.say('n7b', {wait: false});
   await d.unterm();
   const diag = await exec('__devtool.diagnoseLayoutIssues()');
   const f = (diag.findings || []).find((x) => x.check === 'clipped-descendant' && x.selector === '#promo-msg');
@@ -263,7 +265,7 @@ async function film(d) {
   await show(call('proxy exec __devtool.diagnoseLayoutIssues()'), {t: 'err', s: `${f?.check}: ${f?.selector}`}, out(`clipped by ${f?.cause} · overflow: hidden`));
   await d.label('#promo-box', 'overflow: hidden clips the message', {tone: 'bad'});
   d.beat('clipped');
-  await vo7;
+  await vo7b;
   await read(500);
   await d.clearLabels();
 

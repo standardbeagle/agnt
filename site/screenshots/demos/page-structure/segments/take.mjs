@@ -164,9 +164,10 @@ async function take(d) {
 
   const vo2 = d.say('n2', {wait: false});
   await d.label('#region-menu', 'cut off at the card below', {tone: 'bad'});
-  await d.sleep(2000);
-  await d.label('#region-menu', 'should be: on top of everything', {tone: 'warn', only: true});
   await vo2;
+  const vo2b = d.say('n2b', {wait: false});
+  await d.label('#region-menu', 'should be: on top of everything', {tone: 'warn', only: true});
+  await vo2b;
   await d.clearLabels();
 
   // --- agnt, named; Tools → Page structure ---------------------------------------
@@ -268,9 +269,10 @@ async function take(d) {
   await d.label('#throughput', 'stacking context · its opacity', {tone: 'warn'});
   d.beat('stacking');
   const vo5 = d.say('n5', {wait: false});
-  await d.sleep(6200);
-  await d.label('#region-menu', 'z-index 100 · counts only inside the card', {tone: 'bad'});
   await vo5;
+  const vo5b = d.say('n5b', {wait: false});
+  await d.label('#region-menu', 'z-index 100 · counts only inside the card', {tone: 'bad'});
+  await vo5b;
   await d.clearLabels();
 
   // --- the containing block, in plain words --------------------------------------
@@ -284,12 +286,13 @@ async function take(d) {
   const tb = await d.boxOf('#saved');
   if (free > tb.y - 44) throw new Error(`agnt's button (to y ${Math.round(free)}) would cover the toast's label (toast at ${Math.round(tb.y)})`);
   const showButton = await hideButton(d); // it would cover the label's mark
-  await d.label('#saved', 'fixed · stuck in the sidebar', {tone: 'bad', side: 'right'});
+  await d.label('#saved', 'stuck in the sidebar', {tone: 'bad', side: 'right'});
   d.beat('trap');
   const vo6 = d.say('n6', {wait: false});
-  await d.sleep(5200);
-  await d.label('#saved', 'should be: the corner of the screen', {tone: 'warn', only: true, side: 'right'});
   await vo6;
+  const vo6b = d.say('n6b', {wait: false});
+  await d.label('#saved', 'should be: the corner of the screen', {tone: 'warn', only: true, side: 'right'});
+  await vo6b;
   await d.clearLabels();
   await showButton();
 

@@ -141,7 +141,8 @@ export default async function run(d) {
   await d.label('#assign-driver', 'clicked · nothing happens', {tone: 'bad'});
   await d.sleep(1800);
   await d.label('#assign-driver', 'should be: the order goes to a driver', {tone: 'warn', only: true});
-  await d.sleep(1200);
+  await vo2;
+  const vo2b = d.say('n2b', {wait: false});
   await d.clearLabels();
   await d.unfocus({ms: 500});
 
@@ -155,7 +156,7 @@ export default async function run(d) {
   for (const w of REPORT.split(/(?<= )/)) { await d.page.keyboard.insertText(w); await d.sleep(160); }
   await d.sleep(250);
   await d.click(d.page.locator('button', {hasText: 'Send'}).first(), {frame: 'chrome', ms: 300, after: 300});
-  await vo2;
+  await vo2b;
 
   // --- agnt, named; Claude reads the record -------------------------------------
   const vo3 = d.say('n3', {wait: false});

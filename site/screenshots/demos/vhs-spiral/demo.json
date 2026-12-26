@@ -71,39 +71,59 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your AI coding assistant built this game lobby. Join lobby should respond. Click it: <#0.2#> nothing."
+        "text": "Your AI coding assistant just built you this game lobby, and it looks great."
+      },
+      {
+        "id": "n1b",
+        "text": "So you click Join lobby, and <#0.2#> nothing happens. You click it a couple more times, because of course you do. Still nothing."
       },
       {
         "id": "n2",
-        "text": "It can't see the page, so it guesses. Guess one: z-index nine ninety-nine. Fixed, it says. Nothing."
+        "text": "Now, this assistant can't see the page, so all it can do is guess. Its first guess is that something's on top of the button, so it raises the z-index, and tells you it's fixed."
+      },
+      {
+        "id": "n2b",
+        "text": "So you try it again, and <#0.2#> no. It isn't."
       },
       {
         "id": "n3",
-        "text": "Guess two: rewrite the click handler. <#0.15#> Still nothing."
+        "text": "So it has another go, and this time it rewrites the click handler. That's fixed too, apparently."
+      },
+      {
+        "id": "n3b",
+        "text": "You click, and the button still doesn't care."
       },
       {
         "id": "n4",
-        "text": "Guess three: force it. Nothing. You know this spiral."
+        "text": "Then it tries to force the clicks through, and it says, fixed for real this time."
+      },
+      {
+        "id": "n4b",
+        "text": "You can probably guess. <#0.2#> If you've ever been stuck in this loop, you know exactly how it feels."
       },
       {
         "id": "n5",
-        "text": "Reset. Same assistant, now through agnt, which wraps your AI coding tools and gives them an augmented view of the browser."
+        "text": "So let's start again, with the same assistant. Only this time it's running through agnt, which wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n5b",
+        "text": "You tell it what's wrong, right there on the page."
       },
       {
         "id": "n6",
-        "text": "agnt's layout diagnostics ask the live page what's on top of the button: an invisible sheen no screenshot would show."
+        "text": "And now it doesn't have to guess. It asks agnt what's on top of that button, and it turns out there's a see-through sheen lying over the whole thing, catching every click. You'd never spot that in a screenshot."
       },
       {
         "id": "n7",
-        "text": "One line. Reload. Same check: nothing in the way."
+        "text": "So the fix is one line of CSS, that lets clicks go straight through the sheen. It reloads the page, runs the same check again, and there's nothing in the way."
       },
       {
         "id": "n8",
-        "text": "One click, and it responds.",
         "beat": "joined",
         "minimax": {
           "emotion": "happy"
-        }
+        },
+        "text": "And now one click is all it takes. You're joining the lobby."
       },
       {
         "id": "n9a",
@@ -112,10 +132,10 @@
       {
         "id": "n9",
         "at": "card-outro+0.05",
-        "text": "eyes.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "eyes."
       }
     ]
   }
