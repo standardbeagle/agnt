@@ -42,11 +42,11 @@ Something is broken, and the page doesn't say why.
 | [Nothing happened](./nothing-happened.md) | The whole bug report is two words. Claude follows the recorded click to a covered button, and a second bug behind it | 1:56 |
 | [Your AI can ask the page](./live-page-queries.md) | A promo code fails and the shopper sees nothing. Claude questions the open page and finds the error message, cut off by its box | 1:40 |
 | [What's really on top](./page-structure.md) | A menu's last option hides under the next card, even at `z-index: 100`. See the layers, and why a bigger number won't help | 1:53 |
-| [Three levels up](./element-context.md) | A tooltip opens far from its icon, though its coordinates are right. Pick it, and agnt points to the panel that traps it | 1:29 |
-| [The bug that reports itself](./incident-inbox.md) | Leave an optional field blank and sign-up fails. Claude gets the real server error, fixes one line, and the same form goes through | 0:55 |
-| [Any tool. Every browser error.](./any-tool-incidents.md) | Your terminal AI tool can't see the browser. It still gets a search crash in under a second, and the shell command in it never runs | 1:01 |
-| [The build that broke quietly](./build-break.md) | Your AI's edit breaks the build, but the open page still looks fine. agnt sends your AI the build error, then confirms the fix | 0:58 |
-| [It said LIVE.](./chaos-testing.md) | A power-grid screen says LIVE over frozen data. agnt fails the network on purpose, and the fixed page admits it's reconnecting | 1:00 |
+| [Three levels up](./element-context.md) | A tooltip opens far from its icon, though its coordinates are right. Pick it, and agnt points to the panel that traps it | 2:02 |
+| [The bug that reports itself](./incident-inbox.md) | Leave an optional field blank and sign-up fails. Claude gets the real server error, fixes one line, and the same form goes through | 1:18 |
+| [Any tool. Every browser error.](./any-tool-incidents.md) | Your terminal AI tool can't see the browser. It still gets a search crash in under a second, and the shell command in it never runs | 1:24 |
+| [The build that broke quietly](./build-break.md) | Your AI's edit breaks the build, but the open page still looks fine. agnt sends your AI the build error, then confirms the fix | 1:26 |
+| [It said LIVE.](./chaos-testing.md) | A power-grid screen says LIVE over frozen data. agnt fails the network on purpose, and the fixed page admits it's reconnecting | 1:46 |
 | [The defect is two pages in](./navigate-defect.md) | An invoice is $450 too high. Your AI follows the total from the page to the code and finds a charge counted twice | 0:57 |
 | [Every page. Every API call.](./flow-history.md) | One trip through an order desk makes 18 API calls. agnt's flow recorder (Pro) shows the waste, and the same trip drops to 4 | 1:26 |
 | [One wait, not four](./slow-loading.md) | Four loaders appear one after another. Load everything together and the wait drops from 3.0 s to 0.9 s | 0:57 |

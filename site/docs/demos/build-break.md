@@ -18,7 +18,7 @@ the build, reads its output, and tells your AI the moment it fails.
   poster="/img/build-break-poster.webp"
   label="Demo: an AI edit adds a discount line to a checkout page with a missing bracket; the Vite watch build fails and the open page still shows the old build; agnt reads the build output, puts a Build failed card on the page and the failure, with src/cart.ts line 9, in Claude's incident inbox; a one-character fix rebuilds cleanly and the same card turns Verified fixed by the clean build, and a reload shows the discount." />
 
-*Narrated, 0:58.*
+*Narrated, 1:26.*
 
 **At a glance**
 
@@ -37,8 +37,8 @@ missing bracket. The page is built by real Vite in watch mode
 **The trap.** The page doesn't change: no discount row. Labels say what you
 see (still the old build) and what should be there (*Member discount
 −$13.20*). The new code never built; the page itself won't say so, and Claude
-never reads the build terminal. Within seconds, agnt's red *Build failed* card
-is on the page. (Vite
+never reads the build terminal. agnt puts a *Build failed* card
+on the page. (Vite
 empties `dist/` when a rebuild starts, so a reload at this point would show a
 blank page, again with no reason given.)
 

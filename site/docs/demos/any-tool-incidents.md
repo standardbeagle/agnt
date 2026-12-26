@@ -20,7 +20,7 @@ typed.
   poster="/img/any-tool-incidents-poster.webp"
   label="Demo: a seed catalog built by a terminal coding tool with no MCP connection. agnt incidents watch runs the tool once per browser error. A shopper pastes a query holding a shell command into the search box and the search crashes; within a second the tool receives agnt's error digest, naming the error, app.js and line 12, as one plain argument. ls shows the pasted command never ran. The tool escapes the search text, and after a reload the same search answers without a new error." />
 
-*Narrated, 1:01. The app is a small seed catalog made for the film.*
+*Narrated, 1:24. The app is a small seed catalog made for the film.*
 
 **At a glance**
 
@@ -53,7 +53,7 @@ so `ls owned` finds no such file.
 
 **The fix.** The tool escapes the search text before building the pattern.
 After a reload the same search answers "No seeds match your search.", no new
-digest reaches the tool, and agnt's card still counts one occurrence.
+digest reaches the tool, and no new error card appears on the page.
 
 <MadeWithAgnt demo="any-tool-incidents">
 

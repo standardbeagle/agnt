@@ -1,86 +1,134 @@
 WEBVTT
 
-00:00:00.001 --> 00:00:01.436
+00:00:00.001 --> 00:00:01.308
 Your AI coding assistant
 
-00:00:01.436 --> 00:00:02.871
-built this sign-up form.
+00:00:01.308 --> 00:00:02.615
+built this sign-up form,
 
-00:00:02.871 --> 00:00:04.127
-It passed every test.
+00:00:02.615 --> 00:00:03.976
+and it passed every test.
 
-00:00:04.672 --> 00:00:06.128
-Then a real customer
+00:00:04.529 --> 00:00:06.506
+And then along comes a real customer,
 
-00:00:06.378 --> 00:00:08.646
-leaves the optional website blank.
+00:00:06.506 --> 00:00:08.055
+who leaves the website blank.
 
-00:00:09.923 --> 00:00:11.268
-"Something went wrong."
+00:00:08.055 --> 00:00:08.910
+And that's fine,
 
-00:00:11.268 --> 00:00:13.489
-Thanks, that helps. It's all they get.
+00:00:09.160 --> 00:00:10.349
+because it's optional.
 
-00:00:13.489 --> 00:00:15.535
-And usually, it's all you get, too.
+00:00:11.619 --> 00:00:12.808
+But this is what they get.
 
-00:00:16.547 --> 00:00:18.383
-agnt wraps your AI coding tools,
+00:00:13.108 --> 00:00:14.321
+Something went wrong.
 
-00:00:18.383 --> 00:00:20.219
+00:00:14.321 --> 00:00:15.765
+Well, thanks, that helps.
+
+00:00:15.765 --> 00:00:17.614
+And most of the time, that's all
+
+00:00:17.614 --> 00:00:19.347
+you'd ever hear about it, too.
+
+00:00:19.895 --> 00:00:21.113
+It should've just said,
+
+00:00:21.113 --> 00:00:22.013
+customer created.
+
+00:00:23.147 --> 00:00:24.808
+But this time, agnt was watching.
+
+00:00:24.808 --> 00:00:26.318
+It wraps your AI coding tools,
+
+00:00:26.318 --> 00:00:27.929
 and gives them an augmented view
 
-00:00:20.219 --> 00:00:22.342
+00:00:27.929 --> 00:00:29.792
 of the browser and your build output.
 
-00:00:22.342 --> 00:00:23.776
-It saw the real response:
+00:00:30.339 --> 00:00:32.582
+So it saw what the server really said.
 
-00:00:23.776 --> 00:00:26.014
-a five hundred, with the file and line.
+00:00:32.582 --> 00:00:34.235
+It was a five hundred error,
 
-00:00:27.112 --> 00:00:28.432
-Nobody pastes a log.
+00:00:34.235 --> 00:00:35.769
+and it came with the file,
 
-00:00:28.432 --> 00:00:30.083
-agnt drops it in Claude's
+00:00:35.769 --> 00:00:36.950
+and the line number.
 
-00:00:30.083 --> 00:00:32.195
-incident inbox, and Claude pulls
+00:00:38.062 --> 00:00:40.319
+And nobody has to paste a log anywhere.
 
-00:00:32.195 --> 00:00:33.978
-it. The card says received.
+00:00:40.319 --> 00:00:41.476
+agnt drops the error
 
-00:00:35.041 --> 00:00:36.318
-TypeError, line four.
+00:00:41.476 --> 00:00:43.039
+in Claude's incident inbox,
 
-00:00:36.318 --> 00:00:37.534
-Website is optional;
+00:00:43.039 --> 00:00:44.891
+and Claude goes and picks it up.
 
-00:00:37.534 --> 00:00:39.237
-the code assumes it's there.
+00:00:44.891 --> 00:00:46.569
+You can see that on the card,
 
-00:00:39.784 --> 00:00:40.311
-One
+00:00:46.569 --> 00:00:47.900
+where it says received.
 
-00:00:40.561 --> 00:00:41.343
-line.
+00:00:48.978 --> 00:00:50.628
+It's a TypeError, on line four.
 
-00:00:41.911 --> 00:00:44.737
-Reload. Same draft, same click.
+00:00:50.628 --> 00:00:52.492
+The website's optional on the form,
 
-00:00:45.289 --> 00:00:47.542
-Two oh one, on the same card.
+00:00:52.492 --> 00:00:54.089
+but the code behind it assumes
 
-00:00:47.542 --> 00:00:48.707
-Verified fixed.
+00:00:54.089 --> 00:00:55.739
+there's always going to be one.
 
-00:00:49.240 --> 00:00:49.918
+00:00:56.277 --> 00:00:58.325
+And it only takes one line to fix that.
+
+00:00:58.872 --> 00:01:00.375
+So Claude reloads the page.
+
+00:01:00.375 --> 00:01:01.489
+It's the same draft,
+
+00:01:01.489 --> 00:01:03.103
+with the website still blank,
+
+00:01:03.103 --> 00:01:04.217
+and the same button.
+
+00:01:04.771 --> 00:01:06.858
+And this time, it goes through.
+
+00:01:06.858 --> 00:01:09.282
+The server says two oh one, created,
+
+00:01:09.282 --> 00:01:10.696
+and the same card now
+
+00:01:10.696 --> 00:01:12.043
+says verified fixed.
+
+00:01:12.574 --> 00:01:13.252
 agnt.
 
-00:00:50.168 --> 00:00:51.658
+00:01:13.502 --> 00:01:14.992
 Your AI sees what
 
-00:00:51.983 --> 00:00:52.696
+00:01:15.316 --> 00:01:16.029
 broke.
 
