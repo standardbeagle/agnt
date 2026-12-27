@@ -22,6 +22,7 @@ import {pipeline} from 'node:stream/promises';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 
 export const BRANCH = 'site-media';
+const UPSTREAM = 'https://github.com/standardbeagle/agnt.git';
 const VIDEO_RE = /^(?:video|img)\/[A-Za-z0-9][A-Za-z0-9._-]*\.webm$/;
 
 const git = (site, args, opts = {}) =>
@@ -50,16 +51,24 @@ function videosOf(site, commit) {
 
 const blobOf = (site, file) => git(site, ['hash-object', '--no-filters', '--', file]);
 
-function ensureCommit(site, commit) {
+// From origin, else from agnt's public repository: a fork's origin may lack the
+// branch, and a copied checkout may have no origin. The commit id is the content,
+// so it does not matter which one answers.
+function ensureCommit(site, commit, upstream) {
   if (succeeds(() => git(site, ['cat-file', '-e', `${commit}^{commit}`]))) return;
   // Only a shallow clone (CI) gets a shallow fetch: --depth in a full clone
   // would turn that clone into a shallow one.
   const shallow = git(site, ['rev-parse', '--is-shallow-repository']) === 'true';
-  try {
-    git(site, ['fetch', '--no-tags', ...(shallow ? ['--depth=1'] : []), 'origin', commit]);
-  } catch (e) {
-    throw new Error(`media: cannot fetch ${commit} (branch ${BRANCH}) from origin: ${String(e.stderr || e.message).trim()}`);
+  const errors = [];
+  for (const source of ['origin', upstream]) {
+    try {
+      git(site, ['fetch', '--no-tags', ...(shallow ? ['--depth=1'] : []), source, commit]);
+      return;
+    } catch (e) {
+      errors.push(`${source}: ${String(e.stderr || e.message).trim()}`);
+    }
   }
+  throw new Error(`media: cannot fetch ${commit} (branch ${BRANCH}):\n${errors.join('\n')}`);
 }
 
 // Written beside its destination and renamed, so a stopped run leaves no half video.
@@ -101,9 +110,9 @@ export function missingVideos(site) {
   return missing;
 }
 
-export async function fetchVideos(site, {force = false} = {}) {
+export async function fetchVideos(site, {force = false, upstream = UPSTREAM} = {}) {
   const commit = pinnedCommit(site);
-  ensureCommit(site, commit);
+  ensureCommit(site, commit, upstream);
   const todo = [];
   const differ = [];
   for (const [file, blob] of videosOf(site, commit)) {

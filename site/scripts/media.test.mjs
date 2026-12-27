@@ -88,7 +88,14 @@ test('a page that shows a video the branch lacks fails the fetch', async () => {
 test('a pinned commit that origin does not have fails with its id', async () => {
   const site = clone('dev');
   writeFileSync(path.join(site, 'media.commit'), 'f'.repeat(40));
-  await assert.rejects(fetchVideos(site), /cannot fetch f{40}/);
+  await assert.rejects(fetchVideos(site, {upstream: origin}), /cannot fetch f{40}/);
+});
+
+test('a checkout without an origin gets the videos from the public repository', async () => {
+  const site = clone('copy', '--single-branch');
+  git(site, 'remote', 'remove', 'origin');
+  assert.equal(await fetchVideos(site, {upstream: pathToFileURL(origin).href}), 2);
+  assert.equal(read(site, 'video/a.webm'), 'a1');
 });
 
 test('publish adds the named video, keeps the others and pins the new commit', async () => {
