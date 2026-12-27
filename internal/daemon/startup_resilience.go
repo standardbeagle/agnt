@@ -3,6 +3,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -427,26 +428,26 @@ func (d *Daemon) preflightPortCleanup(ctx context.Context, projectPath, processI
 	return killedPIDs, nil
 }
 
+// portAnswers reports whether something accepts connections on port on the
+// IPv4 or IPv6 loopback address.
+func portAnswers(port int) bool {
+	for _, host := range []string{"127.0.0.1", "::1"} {
+		conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(port)), 100*time.Millisecond)
+		if err == nil {
+			_ = conn.Close()
+			return true
+		}
+	}
+	return false
+}
+
 // waitForPortFree polls until the given port is free, timeout expires or ctx
 // ends.
 // Checks both IPv4 and IPv6 loopback since the process may bind on either.
 func (d *Daemon) waitForPortFree(ctx context.Context, port int, timeout time.Duration) {
 	deadline := time.Now().Add(timeout)
-	addrs := []string{
-		fmt.Sprintf("127.0.0.1:%d", port),
-		fmt.Sprintf("[::1]:%d", port),
-	}
 	for time.Now().Before(deadline) {
-		allFree := true
-		for _, addr := range addrs {
-			conn, err := net.DialTimeout("tcp", addr, 100*time.Millisecond)
-			if err == nil {
-				conn.Close()
-				allFree = false
-				break
-			}
-		}
-		if allFree {
+		if !portAnswers(port) {
 			debug.Log("daemon", "Port %d is free", port)
 			return
 		}
@@ -645,6 +646,12 @@ func (d *Daemon) startScriptWithRetry(
 		if err == errPortCleanupDeclined {
 			startupErr.Message = d.recordPortDecline(processID, portToClean)
 			return nil, startupErr
+		}
+		if errors.Is(err, errPortHolderUnknown) {
+			// Nothing to kill, but the port may still free itself below.
+			d.recordStartupEntry(processID, stripProcessPrefix(processID), "warning", "port_cleanup_failed",
+				fmt.Sprintf("EADDRINUSE recovery: %v", err), portToClean)
+			err = nil
 		}
 		if err != nil {
 			return nil, &StartupError{
