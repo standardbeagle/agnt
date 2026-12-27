@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/standardbeagle/agnt/internal/crawlsafe"
+	"github.com/standardbeagle/agnt/internal/daemonclient"
 	"github.com/standardbeagle/agnt/internal/statewalk/proto"
 	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
@@ -154,7 +155,9 @@ func TestCrawlShutdown_CommandResetsBeforeTheHostCallback(t *testing.T) {
 	called := make(chan struct{})
 	r.d.SetOnShutdown(func() { close(called) })
 
-	require.NoError(t, stopDaemonAt(r.d.hub.SocketPath()))
+	c := daemonclient.NewClientWithPath(r.d.hub.SocketPath())
+	defer c.Close()
+	require.NoError(t, c.Shutdown())
 	wait.For(t, "the reset to start", env.started)
 	_, err := r.d.startCrawl(t.Context(), t.TempDir(), nil, 1, 0, false)
 	require.ErrorContains(t, err, "daemon shutting down")
