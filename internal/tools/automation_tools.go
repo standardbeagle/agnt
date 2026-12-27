@@ -32,18 +32,20 @@ type AutomationInput struct {
 
 // AutomationOutput represents output from the automation tool.
 type AutomationOutput struct {
-	ID        string            `json:"id,omitempty"`
-	State     string            `json:"state,omitempty"`
-	URL       string            `json:"url,omitempty"`
-	Headless  bool              `json:"headless,omitempty"`
-	ProxyURL  string            `json:"proxy_url,omitempty"`
-	Path      string            `json:"path,omitempty"`
-	StartedAt string            `json:"started_at,omitempty"`
-	Error     string            `json:"error,omitempty"`
-	Success   bool              `json:"success,omitempty"`
-	Message   string            `json:"message,omitempty"`
-	Count     int               `json:"count"`
-	Sessions  []AutomationEntry `json:"sessions,omitempty"`
+	ID        string `json:"id,omitempty"`
+	State     string `json:"state,omitempty"`
+	URL       string `json:"url,omitempty"`
+	Headless  bool   `json:"headless,omitempty"`
+	ProxyURL  string `json:"proxy_url,omitempty"`
+	Path      string `json:"path,omitempty"`
+	StartedAt string `json:"started_at,omitempty"`
+	Error     string `json:"error,omitempty"`
+	// Success is set by every action that has an outcome, so a failure arrives
+	// as false. Actions that only read leave it nil and it is left out.
+	Success  *bool             `json:"success,omitempty"`
+	Message  string            `json:"message,omitempty"`
+	Count    int               `json:"count"`
+	Sessions []AutomationEntry `json:"sessions,omitempty"`
 	// Screenshot fields
 	ScreenshotPath string `json:"screenshot_path,omitempty"`
 	Filename       string `json:"filename,omitempty"`
@@ -197,7 +199,7 @@ func (dt *DaemonTools) handleAutomationStop(input AutomationInput) (*mcp.CallToo
 	}
 
 	output := AutomationOutput{
-		Success:  true,
+		Success:  new(true),
 		ID:       input.ID,
 		Message:  "Automation session stopped",
 		Sessions: []AutomationEntry{},
@@ -308,7 +310,7 @@ func (dt *DaemonTools) handleAutomationScreenshot(input AutomationInput) (*mcp.C
 		ScreenHeight:   int64(getInt(result, "height")),
 		ViewportName:   getString(result, "viewport"),
 		Timestamp:      getString(result, "timestamp"),
-		Success:        true,
+		Success:        new(true),
 		Sessions:       []AutomationEntry{},
 	}
 
@@ -342,7 +344,7 @@ func (dt *DaemonTools) handleAutomationNavigate(input AutomationInput) (*mcp.Cal
 	}
 
 	output := AutomationOutput{
-		Success:  getBool(result, "success"),
+		Success:  new(getBool(result, "success")),
 		URL:      getString(result, "url"),
 		Sessions: []AutomationEntry{},
 	}
@@ -378,7 +380,7 @@ func (dt *DaemonTools) handleAutomationEvaluate(input AutomationInput) (*mcp.Cal
 	}
 
 	output := AutomationOutput{
-		Success:  getBool(result, "success"),
+		Success:  new(getBool(result, "success")),
 		Result:   result["result"],
 		Sessions: []AutomationEntry{},
 	}
