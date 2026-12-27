@@ -203,12 +203,40 @@ func killPortHoldersGuarded(ctx context.Context, pm *goprocess.ProcessManager, p
 // failed or empty scan can be injected.
 var scanPortListeners = config.ScanPortListeners
 
-func hostPortKillOps(pm *goprocess.ProcessManager) portKillOps {
-	return portKillOps{
-		listeners: func(ctx context.Context, port int) ([]int, []int) {
-			linux, windows, _ := scanPortListeners(ctx, port)
+// errPortHolderUnknown means the port may be held, but the scan named no holder.
+var errPortHolderUnknown = errors.New("could not find which process holds the port, so nothing was stopped")
+
+// findPortListeners returns the port's listeners. One scan can fail or miss a
+// live listener, and an empty answer lets a launch go ahead over the holder, so
+// it scans again while the scan fails or the port still answers. If that finds
+// nobody it returns errPortHolderUnknown, never an empty result.
+func findPortListeners(ctx context.Context, port int) (linuxPIDs, windowsPIDs []int, err error) {
+	var scanErr error
+	answers := false
+	linuxPIDs, windowsPIDs = findPortHoldersWithRetryUsing(ctx, port,
+		func(ctx context.Context, port int) (linux, windows []int) {
+			linux, windows, scanErr = scanPortListeners(ctx, port)
 			return linux, windows
 		},
+		func(port int) bool {
+			answers = portAnswers(port)
+			return answers || scanErr != nil
+		},
+		sleepWithContext)
+	switch {
+	case len(linuxPIDs)+len(windowsPIDs) > 0:
+		return linuxPIDs, windowsPIDs, nil
+	case scanErr != nil:
+		return nil, nil, fmt.Errorf("port %d: %w: %w", port, errPortHolderUnknown, scanErr)
+	case answers:
+		return nil, nil, fmt.Errorf("port %d is in use: %w", port, errPortHolderUnknown)
+	}
+	return nil, nil, nil
+}
+
+func hostPortKillOps(pm *goprocess.ProcessManager) portKillOps {
+	return portKillOps{
+		listeners:   findPortListeners,
 		self:        os.Getpid(),
 		isProtected: managedTreeChecker(pm),
 		killPID:     killListenerPID,
@@ -223,8 +251,9 @@ const listenerKillGraceSeconds = 3
 // decision — who is protected, who is selected — runs the same on any OS under
 // test.
 type portKillOps struct {
-	// listeners returns the PIDs LISTENING on the port, tagged by OS side.
-	listeners portProbe
+	// listeners returns the PIDs LISTENING on the port, tagged by OS side. An
+	// error means the holders are unknown, not that there are none.
+	listeners func(ctx context.Context, port int) (linuxPIDs, windowsPIDs []int, err error)
 	// self is this process's PID.
 	self int
 	// isProtected is true for a PID the ProcessManager owns or a descendant.
@@ -236,7 +265,10 @@ type portKillOps struct {
 }
 
 func (ops portKillOps) check(ctx context.Context, port int) (local, protected []int, err error) {
-	linux, windows := ops.listeners(ctx, port)
+	linux, windows, err := ops.listeners(ctx, port)
+	if err != nil {
+		return nil, nil, err
+	}
 	protected = protectedPortHolders(linux, windows, ops.self, ops.isProtected)
 	if len(protected) > 0 {
 		return nil, protected, nil

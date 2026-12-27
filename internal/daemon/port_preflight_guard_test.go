@@ -210,7 +210,7 @@ func TestKillPortHolders_KillsOnlyListeners(t *testing.T) {
 	const self, listener, browser = 100, 300, 400
 	var signalled []int
 	ops := portKillOps{
-		listeners:   func(context.Context, int) ([]int, []int) { return []int{listener, listener}, nil },
+		listeners:   func(context.Context, int) ([]int, []int, error) { return []int{listener, listener}, nil, nil },
 		self:        self,
 		isProtected: func(int) bool { return false },
 		killPID: func(pid int) error {
@@ -251,7 +251,7 @@ func TestKillPortHolders_HonoursRefusals(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			fired := false
 			ops := portKillOps{
-				listeners:   func(context.Context, int) ([]int, []int) { return holders, nil },
+				listeners:   func(context.Context, int) ([]int, []int, error) { return holders, nil, nil },
 				self:        self,
 				isProtected: func(pid int) bool { return pid == managedChild },
 				killPID:     func(int) error { fired = true; return nil },
@@ -275,7 +275,7 @@ func TestKillPortHolders_HonoursRefusals(t *testing.T) {
 func TestKillPortHolders_ReportsPerPIDFailure(t *testing.T) {
 	forceWindowsPIDsLocal(t, false)
 	ops := portKillOps{
-		listeners:   func(context.Context, int) ([]int, []int) { return []int{300, 301}, nil },
+		listeners:   func(context.Context, int) ([]int, []int, error) { return []int{300, 301}, nil, nil },
 		self:        100,
 		isProtected: func(int) bool { return false },
 		killPID: func(pid int) error {
