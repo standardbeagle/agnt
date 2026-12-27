@@ -431,7 +431,7 @@ Pure helpers exported from `lib/stage.mjs` for scripts and tests:
 `make demo-publish NAME=<name>` — equivalently `node engine/demo.mjs
 demos/<name> --publish`, or `demo {action: "publish", name: "<name>"}` from the
 MCP tool; all three run `engine/lib/publish.mjs` — promotes a rendered demo's gitignored
-`out/<name>.webm` into the three committed assets `<ModeVideo/>` references —
+`out/<name>.webm` into the assets `<ModeVideo/>` references —
 no hand-run ffmpeg recipes:
 
 ```bash
@@ -440,7 +440,7 @@ make demo-publish NAME=vhs-spiral
 
 | Asset | Path | How |
 |-------|------|-----|
-| clip | `site/static/video/<name>.webm` | copied verbatim |
+| clip | `site/static/video/<name>.webm` | copied verbatim; not committed on `main` (see below) |
 | captions | `site/static/video/<name>.vtt` | copied **only** when an `out/<name>.vtt` sidecar exists; skipped silently for a silent demo |
 | poster | `site/static/img/<name>-poster.webp` | `ffmpeg -ss 2` still, scaled to 960 wide |
 | README/GitHub animation | `site/static/img/<name>-demo.webp` | 8fps, 720 wide, infinite loop |
@@ -455,6 +455,19 @@ deterministically. The command prints the ready-to-paste embed:
 ```jsx
 <ModeVideo src="/video/<name>.webm" poster="/img/<name>-poster.webp" label="..." />
 ```
+
+The clip itself is not committed on `main`: `go install` downloads the whole
+repository and refuses more than 500 MB, so the site's videos live on the
+`site-media` branch and `site/media.commit` names the commit in use. Put the
+clip there, then commit `site/media.commit` with the other assets:
+
+```bash
+cd site && npm run media -- publish video/<name>.webm
+```
+
+`npm run build` and `npm start` fetch the pinned videos into `site/static/`;
+`npm run media` does only that. A video in `site/static/` that differs from the
+pinned one is never replaced without `--force`.
 
 Verify the final-mux graph construction and the real ffmpeg output:
 

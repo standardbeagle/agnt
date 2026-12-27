@@ -61,6 +61,10 @@ jobs:
       - name: Build the live demos' engine
         run: live/build.sh
 
+      - name: Test the script that fetches the videos
+        run: npm run test:media
+
+      # Fetches the videos from the site-media branch.
       - name: Build website
         run: npm run build
 

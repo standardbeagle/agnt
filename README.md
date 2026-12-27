@@ -121,8 +121,12 @@ Optional: install the binary, then type `agnt` instead of `npx -y @standardbeagl
 ```bash
 npm install -g @standardbeagle/agnt                          # Node.js 18+
 pip install agnt                                             # Python 3.10+; or: uv tool install agnt
-go install github.com/standardbeagle/agnt/cmd/agnt@latest    # Go 1.26+
+go install github.com/standardbeagle/agnt/cmd/agnt@main      # Go 1.26+
 ```
+
+`go install ...@latest` works again from the first release after 0.19.0. Up to
+that version the repository was over Go's download limit, so use `@main` until
+then.
 
 ### Wrap your AI coding tool
 

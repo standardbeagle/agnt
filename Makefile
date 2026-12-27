@@ -470,8 +470,9 @@ deps:
 demo:
 	cd site/screenshots && node engine/demo.mjs demos/$(NAME) $(DEMOFLAGS)
 
-# Publish a rendered demo into the site as committed assets (video + poster
-# + animated README/GitHub webp), then print the <ModeVideo/> embed snippet.
+# Publish a rendered demo into the site (video + poster + animated
+# README/GitHub webp), then print the command that puts the video on the
+# site-media branch and the <ModeVideo/> embed snippet.
 # Fails loud if the source webm is missing (run `make demo NAME=<x>` first).
 # Usage: make demo-publish NAME=vhs-spiral
 demo-publish:
