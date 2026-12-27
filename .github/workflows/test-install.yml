@@ -371,7 +371,7 @@ jobs:
       matrix:
         include:
           - image: ubuntu:22.04
-            install: apt-get update && apt-get install -y npm && npm install -g @standardbeagle/agnt
+            install: apt-get update && apt-get install -y ca-certificates curl && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && apt-get install -y nodejs && npm install -g @standardbeagle/agnt
           - image: debian:12
             install: apt-get update && apt-get install -y npm && npm install -g @standardbeagle/agnt
           - image: python:3.12-slim

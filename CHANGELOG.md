@@ -45,6 +45,10 @@
   `stop_all` that could not stop every process said nothing about success. This
   replaces the 0.19.0 note that `stop_all` omits the field. Actions that only
   read, such as `status` and `list`, still have no `success`.
+- **Installing `@standardbeagle/agnt` on Node <18 now reports the Node version
+  needed.** Instead of failing with `Cannot find module 'stream/promises'`, the
+  postinstall script prints the running Node version and states that Node >=18
+  is required.
 
 ## [0.19.0] - 2026-12-25
 
