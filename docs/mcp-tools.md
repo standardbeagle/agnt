@@ -478,7 +478,8 @@ Actions:
   captions, `static/img/<name>-poster.webp` and `static/img/<name>-demo.webp`.
   Needs ffmpeg and a prior `record`/`assemble`; when either is missing the
   process exits non-zero having written nothing. The process output ends with
-  the ready-to-paste `<ModeVideo/>` snippet.
+  the command that puts the video on the `site-media` branch (videos are not
+  committed on `main`) and the ready-to-paste `<ModeVideo/>` snippet.
 
 Every action except `list` returns before the engine finishes — read the result
 from the managed process. It is addressed by a stable id: `demo-<name>` for

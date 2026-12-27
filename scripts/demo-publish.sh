@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 #
-# demo-publish.sh — publish a rendered demo into the site as committed assets.
+# demo-publish.sh — publish a rendered demo into the site.
 #
 #   make demo-publish NAME=<x>
 #   scripts/demo-publish.sh <x>
 #
 # Reads the assembled demo at site/screenshots/demos/<x>/out/<x>.webm (the
-# output of `make demo NAME=<x>`, which is gitignored) and produces three assets
-# at fixed site paths that ARE committed and referenced by <ModeVideo/>:
+# output of `make demo NAME=<x>`, which is gitignored) and produces the assets
+# <ModeVideo/> references, at fixed site paths. All are committed except the
+# clip, which goes to the site-media branch (site/scripts/media.mjs):
 #
 #   site/static/video/<x>.webm        — the clip itself
 #   site/static/video/<x>.vtt         — captions, only when a sidecar exists
