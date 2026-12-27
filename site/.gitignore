@@ -23,3 +23,7 @@ yarn-error.log*
 /static/live/engine.bin
 /static/live/engine.json
 /static/live/wasm_exec.js
+
+# Videos live on the site-media branch (scripts/media.mjs)
+/static/**/*.webm
+/static/**/*.webm.part

@@ -1,9 +1,11 @@
-// `--publish`: promote a rendered demo into the site as committed assets.
+// `--publish`: promote a rendered demo into the site.
 //
 // Reads the assembled demo at demos/<dir>/out/<name>.webm (the gitignored
 // output of a record/assemble run) and writes the assets <ModeVideo/> references:
 //
-//   site/static/video/<dir>.webm        — the clip, copied verbatim
+//   site/static/video/<dir>.webm        — the clip, copied verbatim; not committed
+//                                         here but to the site-media branch
+//                                         (site/scripts/media.mjs)
 //   site/static/video/<dir>.vtt         — captions, only when a sidecar exists
 //   site/static/img/<dir>-poster.webp   — 960-wide still from t=2s
 //   site/static/img/<dir>-demo.webp     — 8fps 720-wide looping animation
@@ -176,6 +178,9 @@ export const publishDemo = ({demoDir, docsSiteDir, dirName, specName}, deps = {}
   d.log.log(`  video   ${p.destWebm}${vtt ? ' + ' + vtt : ''}`);
   d.log.log(`  poster  ${p.destPoster}`);
   d.log.log(`  demo    ${p.destAnim}`);
+  d.log.log('');
+  d.log.log('Put the video on the site-media branch (it is not committed here), then commit site/media.commit:');
+  d.log.log(`  cd site && npm run media -- publish video/${dirName}.webm`);
   d.log.log('');
   d.log.log('Embed in docs with:');
   d.log.log('  ' + embed);

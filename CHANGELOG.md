@@ -22,6 +22,10 @@
   Not on Windows. See `docs/beagleterm.md`.
 
 ### Fixed
+- **`go install github.com/standardbeagle/agnt/cmd/agnt` works again.** It
+  stopped with "downloaded zip file too large": the docs site's videos had taken
+  the repository over Go's 500 MB limit. They are now on a branch of their own.
+  `@latest` works from the next release; `@main` works now.
 - **A dev server gets the whole `graceful-timeout` to save.** Several stops
   (restart, changed config, session end, the daemon's end) carried a limit of
   their own of 5 to 20 seconds and killed a program that needed longer, however
