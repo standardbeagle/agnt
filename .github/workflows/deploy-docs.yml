@@ -64,7 +64,7 @@ jobs:
       - name: Test the script that fetches the videos
         run: npm run test:media
 
-      # Its prebuild step fetches the videos from the site-media branch.
+      # Fetches the videos from the site-media branch.
       - name: Build website
         run: npm run build
 

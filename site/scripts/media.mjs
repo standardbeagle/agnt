@@ -4,7 +4,9 @@
 // media.commit names the commit of that branch this checkout uses.
 //
 //   node scripts/media.mjs                  put the pinned videos into static/
-//                                           (npm prebuild and prestart)
+//                                           (npm run build and npm start; not a
+//                                           prebuild hook, which npm skips
+//                                           under ignore-scripts)
 //   node scripts/media.mjs --force          the same, replacing local videos
 //                                           that differ from the pinned ones
 //   node scripts/media.mjs publish <file>…  add videos from static/ to the

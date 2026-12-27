@@ -4,10 +4,9 @@
   "private": true,
   "scripts": {
     "docusaurus": "docusaurus",
-    "prestart": "node scripts/media.mjs",
-    "start": "docusaurus start",
-    "prebuild": "node scripts/media.mjs && node scripts/social-cards.mjs --check",
-    "build": "docusaurus build",
+    "start": "node scripts/media.mjs && docusaurus start",
+    "prebuild": "node scripts/social-cards.mjs --check",
+    "build": "node scripts/media.mjs && docusaurus build",
     "swizzle": "docusaurus swizzle",
     "deploy": "docusaurus deploy",
     "clear": "docusaurus clear",
