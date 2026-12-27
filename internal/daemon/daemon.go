@@ -353,6 +353,8 @@ type Daemon struct {
 	crawlEnvs     sync.Map // *process.ManagedProcess -> *crawlLaunch
 	crawlRuns     sync.Map // run ID -> *crawlRun
 	crawlProjects sync.Map // normalized project -> *crawlRun
+	// crawlResetWindow is defaultCrawlResetWindow; a test shortens it.
+	crawlResetWindow time.Duration
 	// scopeConfigErrReported holds, per project path, the .agnt.kdl load error
 	// resolveProjectScope last put in that project's startup log, so a polled
 	// scoped query records it once rather than on every call. Cleared when the
@@ -602,6 +604,9 @@ type Daemon struct {
 	started    time.Time
 	shutdownMu sync.Mutex
 	shutdown   bool
+	// crawlsEnded refuses new crawl runs. It is set under shutdownMu, and a
+	// SHUTDOWN command sets it before shutdown.
+	crawlsEnded bool
 }
 
 // pidTrackerPathFor returns the PID-tracking file this daemon owns.
@@ -733,6 +738,7 @@ func New(config DaemonConfig) *Daemon {
 		cancel:             cancel,
 	}
 	d.stopManaged = d.stopPolitely
+	d.crawlResetWindow = defaultCrawlResetWindow
 	incBus.SetTypedFilter(d.mayTypeIncident)
 
 	// Wire proxy manager into EventHub so crash alerts are broadcast to

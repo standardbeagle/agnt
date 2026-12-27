@@ -46,6 +46,7 @@ type crawlDriver struct {
 	active         *crawlScenario
 	published      map[string]crawlCapture
 	resetAttempted bool
+	resetErr       error
 }
 
 func newCrawlDriver(r *crawlRun) *crawlDriver {
@@ -148,8 +149,9 @@ func pathStep(q proto.Request) string {
 	return text
 }
 
-// Cleanup has its own deadline, including after cancellation. Always attempt
-// mock cleanup, even if the application's reset failed.
+// Cleanup has its own deadline, including after cancellation; only the end of
+// the daemon cuts it short (endCrawlRuns). Always attempt mock cleanup, even if
+// the application's reset failed.
 func (d *crawlDriver) clean() error {
 	d.resetAttempted = true
 	// A changed receipt forbids further work, but the stopping reset must
@@ -159,11 +161,17 @@ func (d *crawlDriver) clean() error {
 		d.run.mocks.StopLeasedPlaybook(d.run.id)
 	}
 	d.stage("reset hook")
-	err := d.env.RunScript(context.Background(), d.run.cfg.Crawl.Reset, 120*time.Second)
+	r := d.run
+	err := d.env.RunScript(r.resetCtx, r.cfg.Crawl.Reset, 120*time.Second)
+	if cut := context.Cause(r.resetCtx); err != nil && cut != nil {
+		err = fmt.Errorf("%w: %w", cut, err)
+		r.d.startupLog(r.project).Error(r.cfg.Crawl.Reset, "crawl_reset_cut_off", "the app may not be reset: "+err.Error())
+	}
 	d.stage("mock reset")
 	err = errors.Join(err, d.env.MockReset(d.run.seed))
 	if err != nil {
 		d.stage("reset failed: " + err.Error())
+		d.resetErr = err
 		d.run.stop("reset", err.Error())
 	}
 	return err

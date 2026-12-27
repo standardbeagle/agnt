@@ -559,8 +559,14 @@ func (d *Daemon) Wait() {
 // SHUTDOWN command.  The host process typically uses this to cancel its own
 // signal context so it exits cleanly instead of lingering (important on
 // Windows where Unix signals are not delivered).
+//
+// The hub takes the process manager down as soon as the callback returns, not
+// waiting for Stop. So crawl runs, whose reset needs it, end before fn runs.
 func (d *Daemon) SetOnShutdown(fn func()) {
-	d.hub.SetOnShutdown(fn)
+	d.hub.SetOnShutdown(func() {
+		d.endCrawlRuns()
+		fn()
+	})
 }
 
 func (d *Daemon) StopAllResources(ctx context.Context) {
