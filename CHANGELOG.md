@@ -35,6 +35,11 @@
   reaching zero was enough while another stayed above it. The result now says
   what got better and names what is left to fix. A count that is missing from the
   second answer, or too small to show, no longer passes for zero.
+- **A failed action now says `success: false`.** The `daemon`, `automation` and
+  `session` tools left `success` out of the result when it was false, so a
+  `stop_all` that could not stop every process said nothing about success. This
+  replaces the 0.19.0 note that `stop_all` omits the field. Actions that only
+  read, such as `status` and `list`, still have no `success`.
 
 ## [0.19.0] - 2026-12-25
 
