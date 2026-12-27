@@ -1290,7 +1290,7 @@ func (xb *reloadProxyBinding) start(d *Daemon) error {
 func (xb *reloadProxyBinding) perform(w *raceWorld, r swRequest) swReply {
 	rl := w.actors["rl"]
 	switch r.Action {
-	case "handle":
+	case "handle", "handleEnded":
 		xb.loop.Release()
 		xb.loop = nil
 		var err error
