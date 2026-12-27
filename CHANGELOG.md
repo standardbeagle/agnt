@@ -22,6 +22,7 @@
   Not on Windows. See `docs/beagleterm.md`.
 
 ### Fixed
+- A config reload could leave a proxy running after the script that printed its URL had stopped.
 - **`go install github.com/standardbeagle/agnt/cmd/agnt` works again.** It
   stopped with "downloaded zip file too large": the docs site's videos had taken
   the repository over Go's 500 MB limit. They are now on a branch of their own.
