@@ -199,9 +199,16 @@ func killPortHoldersGuarded(ctx context.Context, pm *goprocess.ProcessManager, p
 	return killPortHolders(ctx, port, hostPortKillOps(pm))
 }
 
+// scanPortListeners is the host scan for a port's listeners. A variable so a
+// failed or empty scan can be injected.
+var scanPortListeners = config.ScanPortListeners
+
 func hostPortKillOps(pm *goprocess.ProcessManager) portKillOps {
 	return portKillOps{
-		listeners:   config.FindPIDsByPortTagged,
+		listeners: func(ctx context.Context, port int) ([]int, []int) {
+			linux, windows, _ := scanPortListeners(ctx, port)
+			return linux, windows
+		},
 		self:        os.Getpid(),
 		isProtected: managedTreeChecker(pm),
 		killPID:     killListenerPID,
