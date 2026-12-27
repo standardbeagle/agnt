@@ -98,6 +98,8 @@ A task is major when it is sized l or xl, or changes several packages. Small fix
 3. Land it first, as its own PR: no change of behaviour, the existing tests unchanged and green.
 4. If nothing is worth it, say so in one sentence in the first PR and go on.
 
+Prefer the smallest conceptual change: the fewest new ideas (types, states, layers, names, options) a reader has to learn, even when more lines move. Get there with known refactorings in small steps that keep behaviour (extract, inline, move, rename; for an interface in use: add the new way, move the callers, remove the old).
+
 What counts as better: deep modules, a lot of behaviour behind a small interface. Imagine the module deleted: if its complexity only disappears, it was a pass-through, so inline it; if it comes back in every caller, it earns its place. Add an interface only when two real implementations need it. One concept has one name, in code, docs and tool output, and one home. Test through the interface callers use.
 
 ## Where things are documented
