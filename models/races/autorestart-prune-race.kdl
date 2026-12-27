@@ -32,8 +32,8 @@ machine "Registration" {
 }
 
 machine "Proc" {
-    state "Exited" initial=#true terminal=#true observe="GetByPath(dev) is the exited process"
-    state "None" observe="GetByPath(dev) finds nothing"
+    state "Exited" initial=#true observe="GetByPath(dev) is the exited process"
+    state "None" terminal=#true observe="GetByPath(dev) finds nothing"
     state "Running" terminal=#true observe="GetByPath(dev) is the relaunched process"
     instance "dev"
 }
@@ -94,13 +94,15 @@ machine "Prune" {
         requires "dev is Running" bound=#true
         effect instance="gate" from="Held" to="Free"
     }
-    action "prune" environment=#true description="none runs: remove the entry and the registration, release the gate" {
+    action "prune" environment=#true description="remove the exited process, entry and registration, release the gate" {
         move from="Locked" to="Done"
         roles "daemon"
         requires "dev is Exited" bound=#true
+        effect instance="dev" from="Exited" to="None"
         effect instance="reg" from="Registered" to="Withdrawn"
         effect instance="gate" from="Held" to="Free"
     }
 }
 
 invariant "running-is-watched" "dev is Running => reg is Registered"
+invariant "pruned-process-is-gone" "reg is Withdrawn => dev is None"

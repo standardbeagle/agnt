@@ -724,6 +724,9 @@ func (d *Daemon) hubHandleProcRestart(ctx context.Context, conn *hubpkg.Connecti
 	}
 
 	newProc, err := d.restartProcess(ctx, proc, conn.SessionCode())
+	if errors.Is(err, goprocess.ErrProcessNotFound) {
+		return d.writeProcLookupErr(conn, processID, err)
+	}
 	if err != nil {
 		return conn.WriteErr(hubproto.ErrInternal, fmt.Sprintf("failed to restart: %v", err))
 	}
@@ -772,7 +775,11 @@ func (d *Daemon) restartProcess(ctx context.Context, proc *goprocess.ManagedProc
 	if seams.Enabled {
 		seams.At("proc.restart.locked")
 	}
-	if cur, err := pm.GetByPath(proc.ID, proc.ProjectPath); err == nil && cur != proc {
+	cur, err := pm.GetByPath(proc.ID, proc.ProjectPath)
+	if err != nil {
+		return nil, err
+	}
+	if cur != proc {
 		switch cur.State() {
 		case goprocess.StateRunning, goprocess.StateStarting:
 			// Another restart (or a start) has already replaced the process
@@ -1127,6 +1134,13 @@ func (d *Daemon) hubHandleProcAutoRestart(ctx context.Context, conn *hubpkg.Conn
 		config.OnlyOnError = payload.OnlyOnError
 		if payload.RestartDelayMs > 0 {
 			config.RestartDelay = time.Duration(payload.RestartDelayMs) * time.Millisecond
+		}
+
+		unlock := d.lockProc(processID, proc.ProjectPath)
+		defer unlock()
+		proc, err = d.hub.ProcessManager().GetByPath(processID, proc.ProjectPath)
+		if err != nil {
+			return d.writeProcLookupErr(conn, processID, err)
 		}
 
 		// Register for auto-restart with the env the process was launched with
