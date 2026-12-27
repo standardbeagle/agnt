@@ -22,6 +22,9 @@
   Not on Windows. See `docs/beagleterm.md`.
 
 ### Fixed
+- When autostart prunes a removed script, it also drops the exited process.
+  This prevents restarting it without a script entry. Its old output is no
+  longer available through `PROC`.
 - A config reload could leave a proxy running after the script that printed its URL had stopped.
 - **`go install github.com/standardbeagle/agnt/cmd/agnt` works again.** It
   stopped with "downloaded zip file too large": the docs site's videos had taken
