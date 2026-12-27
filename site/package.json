@@ -6,7 +6,7 @@
     "docusaurus": "docusaurus",
     "start": "node scripts/media.mjs && docusaurus start",
     "prebuild": "node scripts/social-cards.mjs --check",
-    "build": "node scripts/media.mjs && docusaurus build",
+    "build": "node scripts/media.mjs && docusaurus build && node scripts/trailing-slash.mjs",
     "swizzle": "docusaurus swizzle",
     "deploy": "docusaurus deploy",
     "clear": "docusaurus clear",
@@ -19,7 +19,8 @@
     "social-cards": "node scripts/social-cards.mjs",
     "ask-your-ai": "node scripts/ask-your-ai.mjs",
     "test:ask-your-ai": "node --test scripts/ask-your-ai.test.mjs",
-    "test:social-cards": "node --test scripts/social-cards.test.mjs"
+    "test:social-cards": "node --test scripts/social-cards.test.mjs",
+    "test:trailing-slash": "node --test scripts/trailing-slash.test.mjs"
   },
   "dependencies": {
     "@docusaurus/core": "3.9.2",
