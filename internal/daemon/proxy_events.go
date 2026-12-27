@@ -155,7 +155,10 @@ func (d *Daemon) handleURLDetected(event ProxyEvent) {
 func (d *Daemon) createURLProxies(event ProxyEvent) {
 	debug.Log("daemon", "URL detected from %s: %s (path: %s)", event.ScriptID, event.URL, event.Path)
 
-	if event.process != nil && !d.isRegisteredProcess(event.process) {
+	runEnded := func() bool {
+		return event.process != nil && (!d.processIsLive(event.ScriptID) || !d.isRegisteredProcess(event.process))
+	}
+	if runEnded() {
 		debug.Log("daemon", "Ignoring URL %s: the run of %s that printed it has ended", event.URL, event.ScriptID)
 		return
 	}
@@ -277,6 +280,14 @@ func (d *Daemon) createURLProxies(event ProxyEvent) {
 		d.inheritProxyOwner(server.ID, event.ScriptID, fallbackOwner)
 		d.snapshotProxyConfig(server.ID, proxyName, proxyConfig)
 		d.wireCreatedProxy(server, proxyConfig, URLDetected, event.ScriptID)
+		// During reload, ScriptStopped can run before the proxy is linked.
+		if runEnded() {
+			if err := d.stopExactProxy(d.ctx, server); err != nil {
+				d.recordStartupEntry(event.ScriptID, proxyName, "warning", "proxy_stop_failed",
+					fmt.Sprintf("dropping proxy %s: its shutdown failed: %v", server.ID, err), 0)
+			}
+			return
+		}
 		if d.dropOutdatedProxy(server, proxyName, proxyConfig, event.ScriptID) {
 			outdated = true
 			continue

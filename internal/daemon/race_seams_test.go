@@ -750,6 +750,53 @@ func TestRaceDetectedURLSeesAReloadDuringCreation(t *testing.T) {
 	}
 }
 
+func TestRaceScriptStopsDuringReloadURLReplay(t *testing.T) {
+	w := raceWorldFor(t)
+	defer w.close()
+	d := newDriverDaemon(w, DaemonConfig{})
+	dir := normalizePath(w.root)
+	id := makeProcessID(dir, "dev")
+	pm := d.hub.ProcessManager()
+	proc, err := pm.StartCommand(t.Context(), goprocess.ProcessConfig{
+		ID: id, ProjectPath: dir, Command: "sh",
+		Args: []string{"-c", "echo http://localhost:18095; exec tail -f /dev/null"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait.Until(t, "dev URL to be tracked", func() bool {
+		d.urlTracker.scanProcess(proc)
+		return len(d.urlTracker.GetURLs(id)) == 1
+	})
+	drainProxyEvents(t, d)
+
+	writeConfig(t, dir, "proxies {\n    web {\n        script \"dev\"\n    }\n}\n")
+	seams.Arm("proxy.events.url.create", 1)
+	reload := newActor("reload", func() any {
+		_, err := d.ReconcileProjectConfig(t.Context(), dir)
+		return err
+	})
+	w.actors["reload"] = reload
+	mustAdvance(t, reload, "proxy.events.url.create")
+	if err := pm.StopProcess(t.Context(), proc); err != nil {
+		t.Fatal(err)
+	}
+	d.proxyEvents <- ProxyEvent{Type: ScriptStopped, ScriptID: id}
+	drainProxyEvents(t, d)
+	mustAdvance(t, reload, "end")
+	if reload.result != nil {
+		t.Fatal(reload.result)
+	}
+
+	ps := d.proxym.ListScoped(scope.Project(dir))
+	if ids := scriptProxyIDs(d, id); len(ps) != 0 || len(ids) != 0 {
+		t.Errorf("%d proxies run and %v are linked after dev stopped", len(ps), ids)
+	}
+	if started := startupEvents(d, id, "proxy_started"); len(started) != 0 {
+		t.Errorf("reported a proxy start after dev stopped: %s", started[0].Message)
+	}
+}
+
 // A reload replays a URL while the event loop creates the proxy for it. The loop's creation failed then,
 // and the user was told that the proxy, which ran, could not be created.
 func TestRaceURLReplayedDuringCreation(t *testing.T) {

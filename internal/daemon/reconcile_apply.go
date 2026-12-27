@@ -185,8 +185,9 @@ func (d *Daemon) ReconcileProjectConfig(ctx context.Context, projectPath string)
 			}
 			seen[pc.Script] = true
 			id := makeProcessID(projectPath, pc.Script)
-			for _, url := range d.urlTracker.GetURLs(id) {
-				d.handleURLDetected(ProxyEvent{Type: URLDetected, ScriptID: id, URL: url, Path: projectPath})
+			urls, proc := d.urlTracker.urlsWithProcess(id)
+			for _, url := range urls {
+				d.handleURLDetected(ProxyEvent{Type: URLDetected, ScriptID: id, URL: url, Path: projectPath, process: proc})
 			}
 		}
 	}

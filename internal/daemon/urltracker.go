@@ -148,16 +148,14 @@ func (t *URLTracker) Start(ctx context.Context) {
 
 // GetURLs returns the detected URLs for a process.
 func (t *URLTracker) GetURLs(processID string) []string {
+	urls, _ := t.urlsWithProcess(processID)
+	return urls
+}
+
+func (t *URLTracker) urlsWithProcess(processID string) ([]string, *process.ManagedProcess) {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
-
-	if urls, ok := t.urls[processID]; ok {
-		// Return a copy
-		result := make([]string, len(urls))
-		copy(result, urls)
-		return result
-	}
-	return nil
+	return append([]string(nil), t.urls[processID]...), t.lifetimes[processID]
 }
 
 // ClearProcess removes URL tracking for a process.
