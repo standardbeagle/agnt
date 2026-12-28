@@ -16,12 +16,13 @@ const WIDTH = { monospace: 100, serif: 200, 'Real Sans': 150 };
 
 function boot(html, opts = {}) {
   const sent = [];
+  const waiters = new Set();
   const handlers = [];
   rt = loadModules(['utils', 'page-dom', 'ui-tokens', 'react-component', 'inventory'], {
     html: `<!doctype html><html><head><style>${opts.css || ''}</style></head><body>${html}</body></html>`,
     url: opts.url || 'http://proxy.test/products/42?token=secret#top',
     before: (win) => {
-      win.__devtool_core = { send: (type, data) => { sent.push({ type, data }); return true; }, onMessage: (h) => handlers.push(h), reportError: (k, e) => { throw e; } };
+      win.__devtool_core = { send: (type, data) => { sent.push({ type, data }); for (const check of [...waiters]) check(); return true; }, onMessage: (h) => handlers.push(h), reportError: (k, e) => { throw e; } };
       win.Element.prototype.getBoundingClientRect = function () { return this.hasAttribute('data-empty') ? { ...RECT, width: 0, height: 0 } : { ...RECT, width: Number(this.getAttribute('data-w')) || RECT.width }; };
       win.HTMLCanvasElement.prototype.getContext = () => (opts.noCanvas ? null : {
         font: '',
@@ -35,22 +36,34 @@ function boot(html, opts = {}) {
   });
   expect(rt.errors).toEqual({});
   const push = (msg) => handlers.forEach((h) => h(msg));
-  return { win: rt.window, sent, push, start: (name = 'one') => push({ type: 'inventory_state', payload: { recording: true, name } }), stop: () => push({ type: 'inventory_state', payload: { recording: false } }) };
+  return { win: rt.window, sent, waiters, push, start: (name = 'one') => push({ type: 'inventory_state', payload: { recording: true, name } }), stop: () => push({ type: 'inventory_state', payload: { recording: false } }) };
 }
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-async function captures(env, n = 1) {
-  for (let i = 0; i < 100; i++) {
-    const got = env.sent.filter((s) => s.type === 'inventory_capture').map((s) => s.data.capture);
-    if (got.length >= n) return got;
-    await wait(30);
-  }
-  throw new Error(`no capture ${n}; sent ${JSON.stringify(env.sent.map((s) => s.type))}`);
+// captures resolves with everything measured once there are n captures, from
+// inside send(). The timeout only bounds a failure: a big page takes a loaded
+// runner many times what it takes a free one.
+function captures(env, n = 1, timeout = 14000) {
+  return new Promise((resolve, reject) => {
+    const check = () => {
+      const got = env.sent.filter((s) => s.type === 'inventory_capture').map((s) => s.data.capture);
+      if (got.length < n) return false;
+      clearTimeout(timer);
+      env.waiters.delete(check);
+      resolve(got);
+      return true;
+    };
+    const timer = setTimeout(() => {
+      env.waiters.delete(check);
+      reject(new Error(`no capture ${n}; sent ${JSON.stringify(env.sent.map((s) => s.type))}`));
+    }, timeout);
+    if (!check()) env.waiters.add(check);
+  });
 }
 async function measure(html, opts) {
   const env = boot(html, opts);
   env.start();
-  return (await captures(env))[0];
+  return (await captures(env, 1, opts && opts.within))[0];
 }
 const kinds = (c, k) => c.items.filter((i) => i.kind === k);
 
@@ -88,13 +101,16 @@ describe('when it runs', () => {
   it('measures a page that never stops changing', async () => {
     const env = boot('<button>Go</button><p></p>');
     let n = 0;
-    const tick = env.win.setInterval(() => { env.win.document.querySelector('p').className = 't' + (n++); }, 20);
+    let tick;
+    const changing = new Promise((r) => {
+      tick = env.win.setInterval(() => { env.win.document.querySelector('p').className = 't' + (n++); if (n > 50) r(); }, 20);
+    });
     env.start();
-    await wait(3600);
+    await captures(env);
+    await changing;
     // Judged while it is still changing: stopping would let the page settle.
     expect(env.sent.filter((x) => x.type === 'inventory_capture').length).toBe(1);
     env.win.clearInterval(tick);
-    expect(n).toBeGreaterThan(50);
   });
 
   it('changes nothing in the page', async () => {
@@ -122,9 +138,10 @@ describe('when it runs', () => {
     const env = boot('<button>Go</button>');
     const send = env.win.__devtool_core.send;
     let tried = 0;
-    env.win.__devtool_core.send = (t, d) => { tried++; return online ? send(t, d) : false; };
-    env.start();
-    for (let i = 0; i < 100 && !tried; i++) await wait(30);
+    await new Promise((asked) => {
+      env.win.__devtool_core.send = (t, d) => { tried++; asked(); return online ? send(t, d) : false; };
+      env.start();
+    });
     expect(tried).toBe(1);
     online = true;
     env.start();
@@ -133,31 +150,36 @@ describe('when it runs', () => {
 
   it('slows down on a page that keeps moving and measures the same', async () => {
     const env = boot('<button>Go</button>');
-    let walks = 0;
+    let walks = 0, onWalk = () => {};
     const real = env.win.getComputedStyle.bind(env.win);
     const button = env.win.document.querySelector('button');
-    env.win.getComputedStyle = (el, p) => { if (el === button) walks++; return real(el, p); };
+    env.win.getComputedStyle = (el, p) => { if (el === button) { walks++; onWalk(); } return real(el, p); };
     env.start();
     await captures(env);
     const per = walks;
-    // Four changes that look the same, each given time to settle: the fourth
-    // waits for the slower pace.
-    for (let i = 0; i < 4; i++) { env.win.document.body.setAttribute('data-state', String(i)); await wait(1000); }
+    // Four changes that look the same. The first three are measured, each
+    // given time to finish; the fourth waits for the slower pace.
+    for (let i = 0; i < 4; i++) {
+      const walked = i === 3 ? null : new Promise((r) => { onWalk = () => { if (walks >= per * (i + 2)) r(); }; });
+      env.win.document.body.setAttribute('data-state', String(i));
+      await walked;
+      await wait(1000); // negative check: nothing more is measured
+    }
     expect(walks).toBe(per * 4);
     // Another route is measured at the usual pace.
     env.win.history.pushState({}, '', '/other');
     env.win.document.body.setAttribute('data-state', 'x');
     expect((await captures(env, 2))[1].path).toBe('/other');
-  }, 15000);
+  });
 
   it('shortens a page that is over the size of one capture, and says so', async () => {
     let html = '';
     for (let i = 0; i < 390; i++) html += `<button style="padding:${i + 1}px;color:rgb(${i % 250},1,2)"><b>aa</b><i>bb</i><u>cc</u><s>dd</s></button>`;
-    const c = await measure(html);
+    const c = await measure(html, { within: 55000 });
     expect(new TextEncoder().encode(JSON.stringify(c).replace(/[<>&]/g, 'xxxxxx')).length).toBeLessThan(256 * 1024);
     expect(kinds(c, 'button').length).toBeGreaterThan(50);
     expect(c.missed.trimmed).toBeGreaterThan(0);
-  }, 30000);
+  }, 60000);
 
   it('stays quiet in a frame nested inside the app', async () => {
     const env = boot('<button>Go</button>', { before: (w) => { w.__devtool_context = { isPassive: () => true, isContent: () => false, isChrome: () => false }; } });
