@@ -1,10 +1,11 @@
 // Undo, redo, copy and paste of style edits, and their keys.
 window.__devtool_style_editor_part('undo-history', [
   'state', 'shadow-values', 'kit', 'change-ledger', 'shadow-control', 'rule-edits', 'rule-edit-checks',
-  'rule-edit-panel', 'style-edits', 'requests', 'editor'
+  'rule-edit-panel', 'style-edits', 'requests', 'frame-owner-edits', 'frame-owner', 'frame-client',
+  'editor'
 ], function(
   state, shadowValues, kit, changeLedger, shadowControl, ruleEdits, ruleEditChecks, ruleEditPanel,
-  styleEdits, requests, editor
+  styleEdits, requests, frameOwnerEdits, frameOwner, frameClient, editor
 ) {
   'use strict';
 
@@ -14,7 +15,7 @@ window.__devtool_style_editor_part('undo-history', [
   // that was already attached also queues a separate revert request.
   function undo() {
     if (state.frameClient && state.frameClient.active) {
-      return !!editor.sendFrameBarrier('undo');
+      return !!frameClient.sendFrameBarrier('undo');
     }
     var entry = state.history.pop();
     if (!entry) return false;
@@ -165,7 +166,7 @@ window.__devtool_style_editor_part('undo-history', [
         }
       }
       if (entry.attached) requests.queueAttachedRevert(entry.property, entry);
-      editor.bumpFrameRevisionsForKey(entry.narrowKey, entry.property, entry.scope);
+      frameOwner.bumpFrameRevisionsForKey(entry.narrowKey, entry.property, entry.scope);
       editor.updateAttachButton();
       return true;
     }
@@ -181,7 +182,7 @@ window.__devtool_style_editor_part('undo-history', [
           if (!sel || !sel.isConnected) continue;
           anyLive = true;
           var sLedger = changeLedger.getLedger(sel, true);
-          if (entry.seenAt) editor.bumpFrameRevisionsForElement(sel, sub.property, entry.scope);
+          if (entry.seenAt) frameOwner.bumpFrameRevisionsForElement(sel, sub.property, entry.scope);
           if (entry.resize && entry.queued) {
             var mrProps = Object.keys(sub.props || {});
             if (entry.scope && entry.scope !== 'inline') {
@@ -361,7 +362,7 @@ window.__devtool_style_editor_part('undo-history', [
             editor.updateAttachButton();
           }
         }
-        editor.bumpFrameRevisionsForElement(el, entry.property, entry.scope);
+        frameOwner.bumpFrameRevisionsForElement(el, entry.property, entry.scope);
         if (entry.attached || (el !== state.selectedElement && !state.applyingFrameOp)) requests.queueAttachedRevert(entry.property + ' (' + entry.scope + ')', entry);
         return true;
       }
@@ -421,7 +422,7 @@ window.__devtool_style_editor_part('undo-history', [
           editor.updateAttachButton();
         }
       }
-      editor.bumpFrameRevisionsForElement(el, entry.property, 'inline');
+      frameOwner.bumpFrameRevisionsForElement(el, entry.property, 'inline');
       if ((el !== state.selectedElement && !state.applyingFrameOp) || entry.attached) requests.queueAttachedRevert(entry.property, entry);
     } finally {
       state.undoing = false;
@@ -548,7 +549,7 @@ window.__devtool_style_editor_part('undo-history', [
   // edited) cannot be applied the same way: it is dropped, and says so.
   function redo() {
     if (state.frameClient && state.frameClient.active) {
-      return !!editor.sendFrameBarrier('redo');
+      return !!frameClient.sendFrameBarrier('redo');
     }
     var r = state.redo.pop();
     if (!r) return false;
@@ -622,13 +623,13 @@ window.__devtool_style_editor_part('undo-history', [
     if (r.kind === 'narrowOnly') {
       state.redoing = true;
       try {
-        editor.applyMainFrameNarrowEdit(r.elementRef, {
+        frameOwnerEdits.applyMainFrameNarrowEdit(r.elementRef, {
           property: r.property,
           scope: r.scope,
           value: r.value,
           original: ''
         }, r.seenAt || 0);
-        editor.bumpFrameRevisionsForKey(r.narrowKey, r.property, r.scope);
+        frameOwner.bumpFrameRevisionsForKey(r.narrowKey, r.property, r.scope);
       } finally {
         state.redoing = false;
       }
@@ -747,7 +748,7 @@ window.__devtool_style_editor_part('undo-history', [
         requests.notifyTransformMoved(el);
       }
       if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
-      editor.bumpFrameRevisionsForElement(el, r.property, r.scope || 'inline');
+      frameOwner.bumpFrameRevisionsForElement(el, r.property, r.scope || 'inline');
     } finally {
       state.redoing = false;
     }
