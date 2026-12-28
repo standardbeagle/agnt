@@ -176,7 +176,7 @@ func CaptureViewport(session *AutomationSession, opts ScreenshotOptions) (result
 		return nil, fmt.Errorf("session is nil")
 	}
 	if session.State() != StateRunning {
-		return nil, fmt.Errorf("session not running (state: %s)", session.State())
+		return nil, session.notRunningError()
 	}
 
 	var viewportName string
@@ -228,7 +228,7 @@ func CaptureFullPage(session *AutomationSession, opts ScreenshotOptions) (result
 		return nil, fmt.Errorf("session is nil")
 	}
 	if session.State() != StateRunning {
-		return nil, fmt.Errorf("session not running (state: %s)", session.State())
+		return nil, session.notRunningError()
 	}
 
 	var viewportName string
@@ -279,7 +279,7 @@ func CaptureElement(session *AutomationSession, selector string, opts Screenshot
 		return nil, fmt.Errorf("session is nil")
 	}
 	if session.State() != StateRunning {
-		return nil, fmt.Errorf("session not running (state: %s)", session.State())
+		return nil, session.notRunningError()
 	}
 	if selector == "" {
 		return nil, fmt.Errorf("selector is required")
@@ -332,7 +332,7 @@ func CaptureWithClip(session *AutomationSession, x, y, width, height float64, op
 		return nil, fmt.Errorf("session is nil")
 	}
 	if session.State() != StateRunning {
-		return nil, fmt.Errorf("session not running (state: %s)", session.State())
+		return nil, session.notRunningError()
 	}
 
 	var viewportName string
@@ -400,7 +400,7 @@ func CaptureAllViewports(session *AutomationSession, label string, fullPage bool
 		return nil, fmt.Errorf("session is nil")
 	}
 	if session.State() != StateRunning {
-		return nil, fmt.Errorf("session not running (state: %s)", session.State())
+		return nil, session.notRunningError()
 	}
 
 	results := make([]*ScreenshotResult, 0, len(DefaultViewports))

@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+
+	"github.com/standardbeagle/agnt/internal/platform"
 )
 
 // NoSandboxEnv is the documented opt-in for hosts where Chrome's sandbox
@@ -61,7 +63,7 @@ func start(timeout time.Duration, opts ...chromedp.ExecAllocatorOption) error {
 		// the deadline ends a silent Chrome, and that error has its output
 		chromedp.WSURLReadTimeout(2 * timeout),
 		chromedp.ModifyCmdFunc(func(c *exec.Cmd) {
-			dieWithParent(c)
+			platform.KillWithParent(c) // chromedp does this itself, but not beside a ModifyCmdFunc
 			cmd = c
 		}),
 	})
