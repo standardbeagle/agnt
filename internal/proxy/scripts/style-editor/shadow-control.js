@@ -1,10 +1,10 @@
 // The box-shadow and text-shadow row and its editor.
 window.__devtool_style_editor_part('shadow-control', [
-  'theme', 'state', 'color-values', 'number-values', 'shadow-values', 'kit', 'visual-guards',
-  'color-picker', 'value-controls', 'editor'
+  'theme', 'state', 'color-values', 'number-values', 'shadow-values', 'kit', 'change-ledger',
+  'visual-guards', 'color-picker', 'value-controls', 'editor'
 ], function(
-  theme, state, colorValues, numberValues, shadowValues, kit, visualGuards, colorPicker, valueControls,
-  editor
+  theme, state, colorValues, numberValues, shadowValues, kit, changeLedger, visualGuards, colorPicker,
+  valueControls, editor
 ) {
   'use strict';
 
@@ -19,7 +19,7 @@ window.__devtool_style_editor_part('shadow-control', [
     for (var i = 0; i < state.shadowModels.length; i++) {
       var m = state.shadowModels[i];
       if (m.element === element && m.property === property && m.scope === sc) {
-        return editor.cloneEditorModel(m.layers);
+        return changeLedger.cloneEditorModel(m.layers);
       }
     }
     return null;
@@ -34,13 +34,13 @@ window.__devtool_style_editor_part('shadow-control', [
         if (layers === null || layers === undefined) {
           state.shadowModels.splice(i, 1);
         } else {
-          m.layers = editor.cloneEditorModel(layers);
+          m.layers = changeLedger.cloneEditorModel(layers);
         }
         return;
       }
     }
     if (layers !== null && layers !== undefined) {
-      state.shadowModels.push({ element: element, property: property, scope: sc, layers: editor.cloneEditorModel(layers) });
+      state.shadowModels.push({ element: element, property: property, scope: sc, layers: changeLedger.cloneEditorModel(layers) });
     }
   }
 
