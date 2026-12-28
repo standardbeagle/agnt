@@ -176,7 +176,8 @@ export function loadModules(names, opts = {}) {
   // A module that reads the page through window.__devtool_page needs
   // page-dom loaded first, as the bundle's moduleOrder guarantees. A subset
   // that names such a module without page-dom gets it inserted before it.
-  names = withPageDom(names);
+  // The same holds for react-component, which the style editor needs.
+  names = withModule(withModule(names, 'page-dom', 'window.__devtool_page'), 'react-component', 'window.__devtool_react_component');
   function runScript(name) {
     const filename = name + '.js';
     if (!opts.scripts) return win.eval(shipped(filename));
@@ -209,11 +210,11 @@ export async function focusInspectRows(win, properties) {
   editor.extractComputedStyles = el => extract(el).filter(row => properties.includes(row.property));
 }
 
-function withPageDom(names) {
-  if (names.includes('page-dom') || !existsSync(join(SCRIPTS_DIR, 'page-dom.js'))) return names;
-  const i = names.findIndex((n) => shipped(`${n}.js`).includes('window.__devtool_page'));
+function withModule(names, module, global) {
+  if (names.includes(module) || !existsSync(join(SCRIPTS_DIR, `${module}.js`))) return names;
+  const i = names.findIndex((n) => shipped(`${n}.js`).includes(global));
   if (i === -1) return names;
-  return [...names.slice(0, i), 'page-dom', ...names.slice(i)];
+  return [...names.slice(0, i), module, ...names.slice(i)];
 }
 
 // loadBundle evaluates every module in the bundle, in bundle order.

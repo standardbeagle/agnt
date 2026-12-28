@@ -172,6 +172,11 @@ The colors, text styles, spacing and components agnt read from the running app, 
 - See: `docs/mcp-tools.md`, "design_library Tool"
 - Avoid: component library, design system
 
+**UI inventory**
+The fonts, buttons, colors and other styles measured on the pages a developer walks, saved as a linked catalogue. The **design library** is crawled by agnt and describes the system; an inventory covers only the pages someone opened, and two of them can be compared.
+- See: `docs/mcp-tools.md`, "inventory Tool"
+- Avoid: style audit, UI crawl
+
 **Responsive mode**
 The tool that shows the page at a chosen width and names what breaks there.
 - Avoid: device mode, mobile preview

@@ -108,6 +108,7 @@ Available tools:
 - automation: Headless browser sessions (screenshot, navigate, evaluate)
 - replaytest: Record and replay deterministic browser replay-tests (Pro)
 - flow: Record a multi-page flow; find duplicate, N+1 and computable API calls and React render storms (Pro)
+- inventory: Audit every font, button and colour an app uses, only when the user asks (Pro)
 - walkthrough: Live in-browser walkthrough step list
 - board: Wireframe and hi-fi design boards in .agnt/designs (list/templates/create/validate/export/open); only when the user asks for one
 - figma_export: Send a browser snapshot to Figma through your Figma MCP connection, only on request
@@ -161,6 +162,8 @@ Available tools:
 	tools.RegisterDesignLibraryTool(server, licMgr, dt)
 	// flow (Pro: whole_site) — multi-page flow recording and API-waste report.
 	tools.RegisterFlowTool(server, licMgr, dt.FlowClient)
+	// inventory (Pro: whole_site) — fonts, styles and colours of the whole app.
+	tools.RegisterInventoryTool(server, licMgr, dt.InventoryClient)
 
 	// Register channel_reply tool when channel mode is enabled and reply-tool is on.
 	if channel.IsEnabled() && channel.ReplyToolEnabled() {

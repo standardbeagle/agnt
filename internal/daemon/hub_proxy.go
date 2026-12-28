@@ -38,6 +38,10 @@ func (d *Daemon) proxyActions() map[string]handlerFn {
 		protocol.SubVerbFlowStop:   noCtx(d.hubHandleProxyFlowStop),
 		protocol.SubVerbFlowStatus: noCtx(d.hubHandleProxyFlowStatus),
 
+		protocol.SubVerbInventoryStart: noCtx(d.hubHandleProxyInventoryStart),
+		protocol.SubVerbInventoryStop:  noCtx(d.hubHandleProxyInventoryStop),
+		protocol.SubVerbInventoryState: noCtx(d.hubHandleProxyInventoryStatus),
+
 		protocol.SubVerbReplayStart: noCtx(d.hubHandleProxyReplayStart),
 		protocol.SubVerbReplayStop:  noCtx(d.hubHandleProxyReplayStop),
 

@@ -520,6 +520,7 @@ func (ps *ProxyServer) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 			debug.Log("proxy", "failed to send mocks state to browser: %v", werr)
 		}
 	}
+	ps.greetInventory(asyncConn, trusted)
 
 	defer func() {
 		// By identity: this close must retire this connection's entry only.

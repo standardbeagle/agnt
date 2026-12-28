@@ -7,6 +7,13 @@
   for the browser, in the visitor's own tab: the design library beside the site
   it was read from, chaos testing, error alerts, the design audit, and pointing
   at an element to change it. Nothing to install and no server behind them.
+- **UI inventory (Pro).** Start it from the panel (Tools, UI inventory) or ask
+  your AI, walk your app, and stop. agnt writes a linked catalogue of what the
+  browser really drew on those pages: every font, button, link, input, heading,
+  icon and color, with the pages and components that use each, the ones that
+  almost match, and the fonts that fell back. A second inventory compares with
+  the first. Nothing is measured until you start it. Only starting needs a
+  license: stopping, reading and comparing always work.
 - **The design library shows elements of one kind that are not spaced alike.**
   The new Differences section compares the padding, margin and gap of every
   kind of element across the site, so a card with 20px where the others have

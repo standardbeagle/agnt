@@ -21,6 +21,6 @@ Per-tool parameters and output formats: `docs/mcp-tools.md`. Session scoping of 
 
 Use the [tool catalog](../../docs/mcp-tools.md#tool-catalog). `TestMCPToolInventory` checks it and the MCP `Instructions` against `tools/list` from `cmd/agnt/serve.go` (`newMCPServer`, including `RegisterDaemonTools`). Update both when adding a tool.
 
-`get_incidents` is the only incident pull surface. `channel_reply` requires channel mode and its reply tool. `replaytest` and `flow` register even without a Pro license; gating happens at call time.
+`get_incidents` is the only incident pull surface. `channel_reply` requires channel mode and its reply tool. `replaytest`, `flow` and `inventory` register even without a Pro license; gating happens at call time.
 
 `replaytest` uses daemon IPC for proxy capture (`record`, `stop`, `cancel`). The MCP server owns the local scenario store: `stop` saves there, `list`, `show`, `edit`, `undo`, `explore` and `refine` use it, and `replay` and `compare` drive headless Chrome from it.

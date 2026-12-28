@@ -100,6 +100,9 @@ const (
 	SubVerbFlowStart      = "FLOW-START"
 	SubVerbFlowStop       = "FLOW-STOP"
 	SubVerbFlowStatus     = "FLOW-STATUS"
+	SubVerbInventoryStart = "INVENTORY-START"
+	SubVerbInventoryStop  = "INVENTORY-STOP"
+	SubVerbInventoryState = "INVENTORY-STATUS"
 	SubVerbReplayStart    = "REPLAY-START"
 	SubVerbReplayStop     = "REPLAY-STOP"
 	SubVerbSecProbe       = "SEC-PROBE"  // Start the active API security baseline against the proxy's upstream
