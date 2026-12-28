@@ -22,6 +22,14 @@
   Not on Windows. See `docs/beagleterm.md`.
 
 ### Fixed
+- **`agnt --socket PATH run claude` works.** `--socket` was started as the
+  command. It now picks the daemon for the agent and everything it starts.
+- `agnt init --no-autostart` starts Claude Code, as `agnt init` does, instead of
+  failing with "command is required".
+- **Downloads are checked before they are used in two more places.** An agnt
+  installed on an SSH host from a release, and the binary the PyPI package
+  fetches, must match the release's `SHA256SUMS`. A release without that file is
+  refused there.
 - **`agnt daemon stop` no longer leaves scripts running.** The daemon could exit
   while it was still stopping its scripts, and one that had not ended by then
   kept running with nothing tracking it. `agnt daemon restart` and
