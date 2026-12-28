@@ -22,6 +22,11 @@
   Not on Windows. See `docs/beagleterm.md`.
 
 ### Fixed
+- **`agnt daemon stop` no longer leaves scripts running.** The daemon could exit
+  while it was still stopping its scripts, and one that had not ended by then
+  kept running with nothing tracking it. `agnt daemon restart` and
+  `agnt upgrade` stop the daemon the same way. The daemon now exits once its
+  scripts have stopped.
 - **Stopping the daemon during a crawl no longer cuts the app's reset off
   without a trace.** A reset could take 120 seconds, longer than `agnt daemon
   stop` or an upgrade waited, and the next daemon's start then killed the old

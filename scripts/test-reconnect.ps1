@@ -3,7 +3,10 @@
 
 param(
     [string]$AgntPath = "agnt.exe",
-    [string]$SocketPath = "$env:TEMP\agnt-test-reconnect.sock"
+    [string]$SocketPath = "$env:TEMP\agnt-test-reconnect.sock",
+    # A file for desktop heap samples taken while the tests run. Off when empty.
+    # It changes no verdict.
+    [string]$SampleDesktopHeap = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -55,7 +58,8 @@ function Invoke-AgntInfo {
             Select-Object -First 12 | ForEach-Object { "$($_.Name)=$($_.Count)" }
         Write-Info ("daemon info exited with {0} (0x{0:X8}); running: {1}" -f $code, ($running -join " "))
         Write-Host ($output | Out-String)
-        & "$PSScriptRoot\record-desktop-heap.ps1"
+        # Beside a sampler, filling the heap would show up as a shortage.
+        & "$PSScriptRoot\record-desktop-heap.ps1" -NoFill:([bool]$SampleDesktopHeap)
         throw "daemon info failed: $($output | Out-String)"
     }
     return Convert-AgntInfo $output
@@ -370,6 +374,50 @@ function Test-ClientOperationsDuringRestart {
     }
 }
 
+# Helper: Start the desktop heap sampler and wait for its first sample. Returns
+# $null when it could not start; that is printed and fails no test.
+function Start-HeapSampler {
+    $signal = "agnt-heap-$([guid]::NewGuid())"
+    $sampler = @{ Process = $null }
+    try {
+        $sampler.Ready = New-Object Threading.EventWaitHandle($false, "ManualReset", "$signal-ready")
+        $sampler.Stop = New-Object Threading.EventWaitHandle($false, "ManualReset", "$signal-stop")
+        $start = New-Object Diagnostics.ProcessStartInfo
+        $start.FileName = (Get-Process -Id $PID).Path
+        $start.Arguments = "-NoProfile -NonInteractive -File `"$PSScriptRoot\record-desktop-heap.ps1`" -SampleTo `"$SampleDesktopHeap`" -Signal $signal -ParentId $PID"
+        $start.UseShellExecute = $false
+        $sampler.Process = [Diagnostics.Process]::Start($start)
+        if (-not $sampler.Ready.WaitOne(30000)) { throw "no sample within 30 seconds" }
+        return $sampler
+    } catch {
+        Write-Info "Desktop heap is not sampled: $_"
+        Stop-HeapSampler $sampler
+        return $null
+    }
+}
+
+# Helper: Stop the desktop heap sampler and wait until its process is gone.
+function Stop-HeapSampler($sampler) {
+    try {
+        if ($sampler.Process) {
+            if ($sampler.Process.HasExited) {
+                Write-Info "The desktop heap sampler had already ended, with exit code $($sampler.Process.ExitCode)"
+            } else {
+                $sampler.Stop.Set() | Out-Null
+                if (-not $sampler.Process.WaitForExit(10000)) {
+                    Write-Info "The desktop heap sampler did not stop within 10 seconds, killing it"
+                    $sampler.Process.Kill()
+                    $sampler.Process.WaitForExit()
+                }
+            }
+        }
+    } catch {
+        Write-Info "The desktop heap sampler could not be stopped: $_"
+    } finally {
+        foreach ($part in $sampler.Process, $sampler.Ready, $sampler.Stop) { if ($part) { $part.Dispose() } }
+    }
+}
+
 # A test function's result is its pass/fail verdict only when it is exactly one
 # boolean. Stray command output turns it into an array, which is truthy even
 # when the test returned $false, so anything else counts as a failure.
@@ -396,19 +444,33 @@ if (-not (Test-Path $AgntPath)) {
     exit 1
 }
 
-# Initial cleanup
-Cleanup
+$heapSampler = $null
+if ($SampleDesktopHeap) {
+    # The sampler may run in another directory than this session's location.
+    $SampleDesktopHeap = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($SampleDesktopHeap)
+    $heapSampler = Start-HeapSampler
+}
 
-# Run tests
-$results = @()
-$results += @{ Name = "Kill daemon reconnect"; Passed = (Get-TestVerdict (Test-KillDaemonReconnect)) }
-$results += @{ Name = "Graceful restart"; Passed = (Get-TestVerdict (Test-GracefulRestart)) }
-$results += @{ Name = "Socket deletion recovery"; Passed = (Get-TestVerdict (Test-SocketDeletion)) }
-$results += @{ Name = "Rapid reconnections"; Passed = (Get-TestVerdict (Test-RapidReconnections)) }
-$results += @{ Name = "Operations during restart"; Passed = (Get-TestVerdict (Test-ClientOperationsDuringRestart)) }
+try {
+    # Initial cleanup
+    Cleanup
 
-# Final cleanup
-Cleanup
+    # Run tests
+    $results = @()
+    $results += @{ Name = "Kill daemon reconnect"; Passed = (Get-TestVerdict (Test-KillDaemonReconnect)) }
+    $results += @{ Name = "Graceful restart"; Passed = (Get-TestVerdict (Test-GracefulRestart)) }
+    $results += @{ Name = "Socket deletion recovery"; Passed = (Get-TestVerdict (Test-SocketDeletion)) }
+    $results += @{ Name = "Rapid reconnections"; Passed = (Get-TestVerdict (Test-RapidReconnections)) }
+    $results += @{ Name = "Operations during restart"; Passed = (Get-TestVerdict (Test-ClientOperationsDuringRestart)) }
+
+    # Final cleanup
+    Cleanup
+} finally {
+    if ($heapSampler) {
+        Stop-HeapSampler $heapSampler
+        & "$PSScriptRoot\record-desktop-heap.ps1" -Summarize $SampleDesktopHeap
+    }
+}
 
 # Summary
 Write-Host "`n========================================" -ForegroundColor Cyan

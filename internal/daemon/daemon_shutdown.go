@@ -404,6 +404,12 @@ func (d *Daemon) Stop(ctx context.Context) error {
 	// Shutdown agnt-specific managers
 	var errs []error
 
+	if err := d.awaitProcessesStopped(hubCtx); err != nil {
+		debug.Error("daemon", "managed processes still stopping: %v", err)
+		d.daemonStartupLog("warning", "processes_stop_timeout", fmt.Sprintf("managed processes still stopping: %v", err))
+		errs = append(errs, fmt.Errorf("process manager: %w", err))
+	}
+
 	// Stop scheduler
 	d.scheduler.Stop(ctx)
 	d.daemonStartupLog("info", "scheduler_stopped", "scheduler stopped")
@@ -548,6 +554,26 @@ func (d *Daemon) Stop(ctx context.Context) error {
 		return errors.Join(errs...)
 	}
 	return nil
+}
+
+// awaitProcessesStopped returns once the process manager has stopped every
+// managed process, whoever began that, or with ctx's error.
+//
+// On a SHUTDOWN command two callers stop the hub: the hub itself, and Stop,
+// which the command's callback wakes. The second hub.Stop returns at once while
+// the first is still stopping processes. When that was Stop's, the daemon
+// exited there and left its processes running with nothing tracking them
+// (models/races/daemon-stop-race.kdl). ProcessManager.Shutdown runs once, and a
+// second caller waits for that one run.
+func (d *Daemon) awaitProcessesStopped(ctx context.Context) error {
+	stopped := make(chan error, 1)
+	go func() { stopped <- d.hub.ProcessManager().Shutdown(ctx) }()
+	select {
+	case err := <-stopped:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (d *Daemon) Wait() {
