@@ -22,6 +22,10 @@
   Not on Windows. See `docs/beagleterm.md`.
 
 ### Fixed
+- **A component crawl that cannot be saved changes nothing.** The library kept
+  showing the unsaved pages until the daemon restarted, and the free library lost
+  the component it had shown. A route whose CSS could not be read again no longer
+  keeps the component's old states, nor counts as checked.
 - **`agnt daemon stop` no longer leaves scripts running.** The daemon could exit
   while it was still stopping its scripts, and one that had not ended by then
   kept running with nothing tracking it. `agnt daemon restart` and

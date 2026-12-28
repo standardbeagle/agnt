@@ -549,3 +549,207 @@ func TestComponent_OverFullCapValidatesAndRoundTrips(t *testing.T) {
 	g.Skipped[famA].CheckBudget = states + removals
 	require.True(t, g.Skipped[famA].Exhausted())
 }
+
+// A re-read whose CSS state extraction is nil or failed must not
+// keep the family's previous States under a fresh refresh timestamp; it must
+// clear the family's stale States (preserving other families on shared routes)
+// and mark coverage incomplete so a later stored plan cannot reuse removed rules.
+func TestComponent_FailedStateReadClearsStaleStates(t *testing.T) {
+	hoverRec := func(rule int, sel string) StateRecord {
+		return StateRecord{
+			StateWitness: StateWitness{Rule: rule, Selector: sel},
+			Matched:      1,
+			Templates:    []StateTemplate{{ID: "self.pseudo.hover", Kind: "pseudo", Anchor: "self", Values: []string{"off", "on"}, Value: "on"}},
+		}
+	}
+	focusRec := func(rule int, sel string) StateRecord {
+		return StateRecord{
+			StateWitness: StateWitness{Rule: rule, Selector: sel},
+			Matched:      1,
+			Templates:    []StateTemplate{{ID: "self.pseudo.focus", Kind: "pseudo", Anchor: "self", Values: []string{"off", "on"}, Value: "on"}},
+		}
+	}
+
+	for _, tc := range []struct {
+		name   string
+		states *StatesPage
+	}{
+		{name: "nil states", states: nil},
+		{name: "failed states", states: &StatesPage{Version: StatesVersion, Failure: "css timeout"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st, err := Open(t.TempDir())
+			require.NoError(t, err)
+			oldTime := time.Now().Add(-time.Hour).UTC().Round(time.Second)
+
+			// Shared route "/" holds famA and famB (with a rule that will be removed).
+			// Route "/b" holds famB (with a kept rule).
+			pRoot := componentPage("/", comp(famA, "aaaa1111"), comp(famB, "bbbb1111"))
+			st.AddWithStates(pRoot.Obs, oldTime, &StatesPage{
+				Version:  StatesVersion,
+				RuleKeys: []string{"rule-a", "rule-b-removed"},
+				Variants: []VariantStates{
+					{Family: famA, FP: "aaaa1111", Examples: 1, Records: []StateRecord{hoverRec(0, ".a:hover")}},
+					{Family: famB, FP: "bbbb1111", Examples: 1, Records: []StateRecord{hoverRec(1, ".b-removed:hover")}},
+				},
+			})
+			pB := componentPage("/b", comp(famB, "bbbb2222"))
+			st.AddWithStates(pB.Obs, oldTime, &StatesPage{
+				Version:  StatesVersion,
+				RuleKeys: []string{"rule-b-kept"},
+				Variants: []VariantStates{
+					{Family: famB, FP: "bbbb2222", Examples: 1, Records: []StateRecord{focusRec(0, ".b-kept:focus")}},
+				},
+			})
+			old := specGraph(familySpec{famA, 2, "#000000", false}, familySpec{famB, 2, "#000000", false})
+			require.NoError(t, st.SetStateGraph(old))
+			old = st.StateGraph()
+
+			// Component crawl re-reads "/" (CSS states failed/nil) and "/b" (CSS states OK).
+			rereadRoot := componentPage("/", comp(famB, "bbbb3333"))
+			rereadRoot.States = tc.states
+			rereadB := componentPage("/b", comp(famB, "bbbb2222"))
+			rereadB.States = &StatesPage{
+				Version:  StatesVersion,
+				RuleKeys: []string{"rule-b-kept"},
+				Variants: []VariantStates{
+					{Family: famB, FP: "bbbb2222", Examples: 1, Records: []StateRecord{focusRec(0, ".b-kept:focus")}},
+				},
+			}
+
+			freshTime := time.Now().UTC().Round(time.Second)
+			fresh := specGraph(familySpec{famB, 2, "#000000", false})
+			require.NoError(t, st.ApplyComponent(old, fresh, famB, []Page{rereadRoot, rereadB}, Refresh{
+				At: freshTime, Name: "button", Routes: 2,
+			}))
+
+			// The failed route "/" must no longer hold famB's old CSS states,
+			// while famA's CSS states on "/" stay untouched.
+			stored := map[string]Page{}
+			for _, p := range st.Pages() {
+				stored[p.Route] = p
+			}
+			require.NotNil(t, stored["/"].States, "shared page keeps other families' states")
+			var rootFamilies []string
+			for _, v := range stored["/"].States.Variants {
+				rootFamilies = append(rootFamilies, v.Family)
+			}
+			require.Equal(t, []string{famA}, rootFamilies, "famB's stale states must be cleared on failed re-read")
+
+			// A subsequent stored plan (RenderInputsFor) must not see the removed rule from "/".
+			statesSum, _ := st.RenderInputsFor([]string{"/", "/b"})
+			require.NotContains(t, statesSum.RuleKeys, "rule-b-removed", "stored plan must not reuse rules from failed route")
+			require.Contains(t, statesSum.RuleKeys, "rule-b-kept")
+			dimIDs := func(family string) []string {
+				var out []string
+				for _, f := range statesSum.Families {
+					if f.Family != family {
+						continue
+					}
+					for _, v := range f.Variants {
+						for _, d := range v.Dims {
+							out = append(out, d.ID)
+						}
+					}
+				}
+				return out
+			}
+			require.Equal(t, []string{"self.pseudo.focus"}, dimIDs(famB), "famB plan sees only rules from the route that succeeded")
+			require.Equal(t, []string{"self.pseudo.hover"}, dimIDs(famA), "famA on the shared route stays intact")
+
+			// Coverage metadata must reflect that the failed route was not checked for states.
+			g := st.StateGraph()
+			require.NotEmpty(t, g.NeedsFullCrawl(famB, Finding{Kind: "no_match"}), "failed CSS route must be flagged as unchecked/stale")
+		})
+	}
+
+	t.Run("only-family page records missing or failed states", func(t *testing.T) {
+		st, old := libraryStore(t)
+		pStory := componentPage("/story", comp(famB, "bbbb4444"))
+		pStory.States = &StatesPage{
+			Version:  StatesVersion,
+			RuleKeys: []string{"rule-story"},
+			Variants: []VariantStates{
+				{Family: famB, FP: "bbbb4444", Examples: 1, Records: []StateRecord{hoverRec(0, ".story:hover")}},
+			},
+		}
+		require.NoError(t, st.ApplyComponent(old, specGraph(familySpec{famB, 2, "#000000", false}), famB, []Page{pStory}, Refresh{At: time.Now(), Name: "button", Routes: 1}))
+		mid := st.StateGraph()
+
+		// Re-read /story with a CSS failure.
+		failedStory := componentPage("/story", comp(famB, "bbbb4444"))
+		failedStory.States = &StatesPage{Version: StatesVersion, Failure: "sheet blocked"}
+		require.NoError(t, st.ApplyComponent(mid, specGraph(familySpec{famB, 2, "#000000", false}), famB, []Page{failedStory}, Refresh{At: time.Now(), Name: "button", Routes: 1}))
+
+		var story Page
+		for _, p := range st.Pages() {
+			if p.Route == "/story" {
+				story = p
+			}
+		}
+		require.Equal(t, famB, story.Only)
+		require.NotNil(t, story.States)
+		require.Equal(t, "sheet blocked", story.States.Failure)
+		require.Empty(t, story.States.Variants)
+		statesSum, _ := st.RenderInputsFor([]string{"/story"})
+		require.NotContains(t, statesSum.RuleKeys, "rule-story")
+	})
+}
+
+// A component crawl whose save fails must leave the library as it was, in
+// memory and on disk: its pages used to stay changed until a restart, and
+// in the free store the shown component was gone.
+func TestComponent_PublishFailedSaveChangesNothing(t *testing.T) {
+	for _, replace := range []bool{false, true} {
+		t.Run(fmt.Sprintf("replace=%v", replace), func(t *testing.T) {
+			st, old := libraryStore(t)
+			shotA, shotB := renderPNG(t, 1), renderPNG(t, 2)
+			require.NoError(t, st.PutShot("aaaa1111", shotA))
+			require.NoError(t, st.PutShot("bbbb1111", shotB))
+			st.EndCrawl(Crawl{StatesRendered: true, Stopped: "done", Skipped: map[string]int{"other": 2}})
+			require.NoError(t, st.SetStateGraph(old))
+			require.NoError(t, st.Save())
+			old = st.StateGraph()
+			raw, err := json.Marshal(st.data)
+			require.NoError(t, err)
+			before := string(raw)
+
+			// A directory in its place makes replacing library.json fail.
+			library := filepath.Join(st.dir, "library.json")
+			require.NoError(t, os.Rename(library, library+".kept"))
+			require.NoError(t, os.MkdirAll(filepath.Join(library, "x"), 0o700))
+
+			publish := func() error {
+				page := componentPage("/", comp(famB, "bbbb1111"), comp(famB, "bbbb4444"))
+				page.States = &StatesPage{Version: StatesVersion}
+				return st.PublishComponent(old, specGraph(familySpec{famB, 4, "#3730a3", false}), famB, []Page{page},
+					Refresh{At: time.Now(), Name: "button", Routes: 1},
+					map[string][]byte{"bbbb1111": renderPNG(t, 9), "bbbb4444": renderPNG(t, 7)}, replace)
+			}
+			require.Error(t, publish())
+			raw, err = json.Marshal(st.data)
+			require.NoError(t, err)
+			require.JSONEq(t, before, string(raw))
+			require.Same(t, old, st.StateGraph())
+			for fp, want := range map[string][]byte{"aaaa1111": shotA, "bbbb1111": shotB} {
+				got, err := os.ReadFile(st.ShotPath(fp))
+				require.NoError(t, err, fp)
+				require.Equal(t, want, got, fp)
+			}
+			require.NoFileExists(t, filepath.Join(st.dir, "shots", "bbbb4444.png"))
+
+			// The same publish works once the disk does.
+			require.NoError(t, os.RemoveAll(library))
+			require.NoError(t, os.Rename(library+".kept", library))
+			require.NoError(t, publish())
+			require.True(t, st.HasShot("bbbb4444"))
+			require.Equal(t, !replace, st.HasShot("aaaa1111"))
+			_, statErr := os.Stat(filepath.Join(st.dir, "shots", "aaaa1111.png"))
+			require.Equal(t, replace, os.IsNotExist(statErr), "a dropped screenshot's file goes with the save")
+			reopened, err := Open(filepath.Dir(filepath.Dir(st.dir)))
+			require.NoError(t, err)
+			require.Equal(t, st.StateGraph().ID, reopened.StateGraph().ID)
+			require.Len(t, reopened.Pages(), len(st.Pages()))
+		})
+	}
+}

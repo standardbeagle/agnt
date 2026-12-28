@@ -439,6 +439,12 @@ var ErrShotBudget = errors.New("design library screenshot budget reached")
 
 // PutShot saves a variant's screenshot (PNG only) within the budgets.
 func (s *Store) PutShot(fp string, raw []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.putShotLocked(fp, raw)
+}
+
+func (s *Store) putShotLocked(fp string, raw []byte) error {
 	if !fpRe.MatchString(fp) && fp != StateShotKey(raw) {
 		return fmt.Errorf("bad fingerprint %q", fp)
 	}
@@ -448,8 +454,6 @@ func (s *Store) PutShot(fp string, raw []byte) error {
 	if len(raw) > MaxShotBytes {
 		return fmt.Errorf("%w: one shot is %d bytes, the cap is %d", ErrShotBudget, len(raw), MaxShotBytes)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	total := 0
 	for _, n := range s.data.Shots {
 		total += n
@@ -533,15 +537,21 @@ func (s *Store) ensureDirLocked() error {
 
 // Save writes library.json atomically. A library over MaxFileBytes drops its
 // state graph before dropping the oldest pages until it fits.
-func (s *Store) Save() error { return s.save(false) }
+func (s *Store) Save() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.saveLocked(false)
+}
 
 // Checkpoint saves partial crawl progress only when there is no published
 // graph to replace. The new graph isn't built until after the last visit.
-func (s *Store) Checkpoint() error { return s.save(true) }
-
-func (s *Store) save(checkpoint bool) (err error) {
+func (s *Store) Checkpoint() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.saveLocked(true)
+}
+
+func (s *Store) saveLocked(checkpoint bool) (err error) {
 	if checkpoint && s.published != nil {
 		return nil
 	}
