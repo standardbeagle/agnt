@@ -1,9 +1,10 @@
 // Edits written into a page rule in place, with the checks that they take effect.
 window.__devtool_style_editor_part('rule-edits', [
   'state', 'css-syntax', 'kit', 'change-ledger', 'visual-guards', 'rule-edit-checks', 'rule-edit-panel',
-  'editor'
+  'frame-owner-edits', 'editor'
 ], function(
-  state, cssSyntax, kit, changeLedger, visualGuards, ruleEditChecks, ruleEditPanel, editor
+  state, cssSyntax, kit, changeLedger, visualGuards, ruleEditChecks, ruleEditPanel, frameOwnerEdits,
+  editor
 ) {
   'use strict';
 
@@ -391,7 +392,7 @@ window.__devtool_style_editor_part('rule-edits', [
   function isAnySelectionFrameLocked() {
     if (state.frameClient && state.frameClient.active) return true;
     if (!state.frameSession || !state.frameSession.active || !state.frameSession.element) return false;
-    return changeLedger.activeSelection().some(editor.isElementLockedByFrame);
+    return changeLedger.activeSelection().some(frameOwnerEdits.isElementLockedByFrame);
   }
 
   function pendingRuleEdits() {
@@ -476,7 +477,7 @@ window.__devtool_style_editor_part('rule-edits', [
       return { ok: false, reason: 'rule-not-in-document' };
     }
     var sel = opts.targeted ? editor.queryPageElements(ruleMatch.resolvedSelector) : changeLedger.activeSelection();
-    if (!state.applyingFrameOp && sel.some(editor.isElementLockedByFrame)) return { ok: false, reason: 'frame-locked' };
+    if (!state.applyingFrameOp && sel.some(frameOwnerEdits.isElementLockedByFrame)) return { ok: false, reason: 'frame-locked' };
     if (sel.length === 0) return { ok: false, reason: 'no-selection' };
 
     if (!editor.scopeAvailable(state.scope, sel)) {

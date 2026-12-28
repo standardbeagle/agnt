@@ -1,8 +1,8 @@
 // Changes only the AI can finish: resizes, removals and reverts, queued to be sent.
 window.__devtool_style_editor_part('requests', [
-  'state', 'shadow-values', 'kit', 'change-ledger', 'editor'
+  'state', 'shadow-values', 'kit', 'change-ledger', 'frame-owner-edits', 'editor'
 ], function(
-  state, shadowValues, kit, changeLedger, editor
+  state, shadowValues, kit, changeLedger, frameOwnerEdits, editor
 ) {
   'use strict';
 
@@ -255,7 +255,7 @@ window.__devtool_style_editor_part('requests', [
   }
 
   function queueRemove(el) {
-    if (!state.isOpen || el !== state.selectedElement || editor.isElementLockedByFrame(el)) return false;
+    if (!state.isOpen || el !== state.selectedElement || frameOwnerEdits.isElementLockedByFrame(el)) return false;
     var excerpt = el.outerHTML.slice(0, 200);
     var selector = state.selector;
     var source = editor.authoredSourceFor(el, 'display');

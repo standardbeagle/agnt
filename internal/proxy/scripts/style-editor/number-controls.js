@@ -1,8 +1,8 @@
 // Number inputs: scrubbing, arrow keys, the unit menu and the slider.
 window.__devtool_style_editor_part('number-controls', [
-  'theme', 'state', 'number-values', 'kit', 'value-controls', 'editor'
+  'theme', 'state', 'number-values', 'kit', 'value-controls', 'frame-client', 'editor'
 ], function(
-  theme, state, numberValues, kit, valueControls, editor
+  theme, state, numberValues, kit, valueControls, frameClient, editor
 ) {
   'use strict';
 
@@ -572,7 +572,7 @@ window.__devtool_style_editor_part('number-controls', [
         return;
       }
       if (gesture && gesture.frame) {
-        editor.restoreFrameGesture();
+        frameClient.restoreFrameGesture();
         if (state.frameClient === gesture.frame && gesture.scope === editor.editScopeLabel() &&
             this.value !== '' && typeof onChange === 'function') onChange(formatOutput(numValue, currentUnit));
       }
@@ -586,7 +586,7 @@ window.__devtool_style_editor_part('number-controls', [
         return;
       }
       gesture = { frame: fc, scope: editor.editScopeLabel() };
-      editor.previewFrameGesture(property, [formatOutput(numValue, currentUnit)]);
+      frameClient.previewFrameGesture(property, [formatOutput(numValue, currentUnit)]);
     }
     function debouncedOnChange() {
       clearTimeout(debounceTimer);

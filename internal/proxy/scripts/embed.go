@@ -1000,6 +1000,10 @@ var styleEditorParts = []string{
 	"style-editor/style-edits.js",
 	"style-editor/requests.js",
 	"style-editor/undo-history.js",
+	"style-editor/frame-protocol.js",
+	"style-editor/frame-owner-edits.js",
+	"style-editor/frame-owner.js",
+	"style-editor/frame-client.js",
 	"style-editor.js",
 }
 

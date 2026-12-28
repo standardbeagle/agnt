@@ -1,10 +1,11 @@
 // Applies a style edit to the selected elements, on the base style or in a scope.
 window.__devtool_style_editor_part('style-edits', [
   'state', 'number-values', 'shadow-values', 'kit', 'change-ledger', 'visual-guards', 'shadow-control',
-  'value-controls', 'rule-edits', 'rule-edit-checks', 'rule-edit-panel', 'requests', 'editor'
+  'value-controls', 'rule-edits', 'rule-edit-checks', 'rule-edit-panel', 'requests', 'frame-owner-edits',
+  'frame-owner', 'frame-client', 'editor'
 ], function(
   state, numberValues, shadowValues, kit, changeLedger, visualGuards, shadowControl, valueControls,
-  ruleEdits, ruleEditChecks, ruleEditPanel, requests, editor
+  ruleEdits, ruleEditChecks, ruleEditPanel, requests, frameOwnerEdits, frameOwner, frameClient, editor
 ) {
   'use strict';
 
@@ -210,7 +211,7 @@ window.__devtool_style_editor_part('style-edits', [
   // as ONE history step whose subs cover every element (per-element ledgers).
   function applyMultiStyleEdit(targets, property, valuesByIndex, beforePrimary, inlineBeforePrimary, opts) {
     if (state.frameClient && state.frameClient.active) {
-      editor.commitFrameEdit(property, valuesByIndex[0], { values: valuesByIndex, scope: editor.editScopeLabel() });
+      frameClient.commitFrameEdit(property, valuesByIndex[0], { values: valuesByIndex, scope: editor.editScopeLabel() });
       return;
     }
     var label = editor.editScopeLabel();
@@ -485,7 +486,7 @@ window.__devtool_style_editor_part('style-edits', [
       return;
     }
     if (state.frameClient && state.frameClient.active && !state.applyingFramePreview) {
-      editor.commitFrameEdit(property, newValue, {
+      frameClient.commitFrameEdit(property, newValue, {
         scope: state.scope !== 'base' ? editor.editScopeLabel() : state.frameClient.scopeLabel,
         original: before
       });
@@ -493,7 +494,7 @@ window.__devtool_style_editor_part('style-edits', [
     }
     var element = state.selectedElement;
     if (!element) return;
-    if (!state.applyingFrameOp && changeLedger.activeSelection().some(editor.isElementLockedByFrame)) return;
+    if (!state.applyingFrameOp && changeLedger.activeSelection().some(frameOwnerEdits.isElementLockedByFrame)) return;
     if (state.selection.length > 1) {
       var vals = [];
       for (var mi = 0; mi < state.selection.length; mi++) vals.push(newValue);
@@ -652,14 +653,14 @@ window.__devtool_style_editor_part('style-edits', [
   // moves into the scoped rule and the inline value is put back.
   function applyScopedEdit(element, property, newValue, before, inlineBefore, opts) {
     if (state.frameClient && state.frameClient.active && !state.applyingFramePreview) {
-      editor.commitFrameEdit(property, newValue, {
+      frameClient.commitFrameEdit(property, newValue, {
         element: element,
         scope: editor.editScopeLabel(),
         original: before
       });
       return;
     }
-    if (!state.applyingFrameOp && editor.isElementLockedByFrame(element)) return;
+    if (!state.applyingFrameOp && frameOwnerEdits.isElementLockedByFrame(element)) return;
     var label = editor.editScopeLabel();
     if (inlineBefore !== undefined) {
       if (inlineBefore) element.style.setProperty(property, inlineBefore);
@@ -752,12 +753,12 @@ window.__devtool_style_editor_part('style-edits', [
   // the override and removes the entry from each element's ledger.
   function resetInlineStyleEdit(property) {
     if (state.frameClient && state.frameClient.active) {
-      editor.sendFrameBarrier('reset', { property: property });
+      frameClient.sendFrameBarrier('reset', { property: property });
       return;
     }
     var targets = changeLedger.activeSelection();
     if (targets.length === 0) return;
-    if (!state.applyingFrameOp && targets.some(editor.isElementLockedByFrame)) return;
+    if (!state.applyingFrameOp && targets.some(frameOwnerEdits.isElementLockedByFrame)) return;
 
     // In a state or width scope the row's reset undoes that scoped edit.
     var scope = editor.editScopeLabel();
@@ -858,7 +859,7 @@ window.__devtool_style_editor_part('style-edits', [
 
     editor.updateAttachButton();
     for (var bri = 0; bri < targets.length; bri++) {
-      editor.bumpFrameRevisionsForElement(targets[bri], property, scope);
+      frameOwner.bumpFrameRevisionsForElement(targets[bri], property, scope);
     }
     if (state.boxModelContainer && state.boxModelContainer.refresh) {
       state.boxModelContainer.refresh();
