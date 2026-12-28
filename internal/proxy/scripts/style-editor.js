@@ -1,9 +1,24 @@
-// Style Editor Module
-// Floating panel for inspecting and live-editing CSS variables, inline styles,
-// and viewing React props for any selected DOM element.
-
-window.__devtool_style_editor_part('editor', [], function() {
+// The style editor itself: the last part. It loads extensions, publishes
+// window.__devtool_style_editor and starts all parts (style-editor/parts.js).
+window.__devtool_style_editor_part('editor', [
+  'theme', 'state', 'css-syntax', 'color-values', 'number-values', 'shadow-values', 'gradient-values',
+  'grid-values'
+], function(
+  theme, state, cssSyntax, colorValues, numberValues, shadowValues, gradientValues, gridValues
+) {
   'use strict';
+
+  var PANEL_DEFAULT_WIDTH = theme.PANEL_DEFAULT_WIDTH;
+  var PANEL_MIN_WIDTH = theme.PANEL_MIN_WIDTH;
+  var PANEL_MAX_WIDTH = theme.PANEL_MAX_WIDTH;
+  var PANEL_NARROW_THRESHOLD = theme.PANEL_NARROW_THRESHOLD;
+  var SE_Z = theme.SE_Z;
+  var TOKENS = theme.TOKENS;
+  var ICONS = theme.ICONS;
+  var SHORTHAND_LONGHANDS = cssSyntax.SHORTHAND_LONGHANDS;
+  var GRID_OVERLAY_MAX_TRACKS = gridValues.GRID_OVERLAY_MAX_TRACKS;
+  var GRADIENT_INTERPOLATION_OPTIONS = gradientValues.GRADIENT_INTERPOLATION_OPTIONS;
+  var NUMERIC_VALUE_RE = numberValues.NUMERIC_VALUE_RE;
 
   // Use getters to ensure modules are available at call time, not at parse time
   function getCore() { return window.__devtool_core; }
@@ -11,61 +26,12 @@ window.__devtool_style_editor_part('editor', [], function() {
 
   // localStorage key for panel position and width persistence
   var STORAGE_KEY = '__devtool_style_editor_pos';
-  var PANEL_DEFAULT_WIDTH = 360;
-  var PANEL_MIN_WIDTH = 320;
-  var PANEL_MAX_WIDTH = 560;
-  var PANEL_NARROW_THRESHOLD = 400;
-
-  // Shared z-index layer scale (see ui-tokens.js) with load-failure fallbacks.
-  var SE_Z = window.__devtoolTokens ? window.__devtoolTokens.z : {
-    highlight: 2147483640,
-    overlay: 2147483642,
-    annotation: 2147483643,
-    panel: 2147483644,
-    toast: 2147483646,
-    critical: 2147483647
-  };
 
   // Numeric properties that are commonly scrubbed and keep their range slider visible.
   var ALWAYS_SLIDER_PROPERTIES = {
     'opacity': true,
     'font-weight': true,
     'line-height': true
-  };
-
-  // Design tokens matching indicator.js visual language. Colors come from the
-  // shared ui-tokens module (light/dark picked at load via
-  // prefers-color-scheme); fallback literals only cover the defensive
-  // "ui-tokens failed to load" case.
-  var TOKENS = {
-    colors: (window.__devtoolTokens && window.__devtoolTokens.theme()) || {
-      primary: '#6366f1',
-      primaryDark: '#4f46e5',
-      surface: '#ffffff',
-      surfaceAlt: '#f8fafc',
-      border: '#e2e8f0',
-      text: '#1e293b',
-      textMuted: '#64748b',
-      textInverse: '#ffffff',
-      warningFg: '#b45309',
-      warningBg: 'rgba(245, 158, 11, 0.14)',
-      warningBorder: 'rgba(245, 158, 11, 0.40)',
-      error: '#ef4444'
-    },
-    radius: {
-      sm: '6px',
-      md: '10px',
-      lg: '14px'
-    },
-    shadow: {
-      lg: '0 10px 40px rgba(0,0,0,0.15)'
-    },
-    spacing: {
-      xs: '4px',
-      sm: '8px',
-      md: '12px',
-      lg: '16px'
-    }
   };
 
   var SELECTION_CAP = 200;
@@ -83,81 +49,6 @@ window.__devtool_style_editor_part('editor', [], function() {
     'font-family': true
   };
 
-  // SVG icons (inline, matching indicator.js patterns)
-  var ICONS = {
-    pin: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 11V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v7"/><path d="M5 17h14"/><path d="M7 11l-2 6h14l-2-6"/></svg>',
-    pinFilled: '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 11V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v7"/><path d="M5 17h14"/><path d="M7 11l-2 6h14l-2-6"/></svg>',
-    selectMatching: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>',
-    reselect: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-dasharray="4 2" d="M20 9V3H3v17h6"/><path d="M10 10l11 4-5 2-2 5z"/></svg>',
-    close: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
-    chevron: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>'
-  };
-
-  // State
-  var state = {
-    isOpen: false,
-    selecting: false,
-    pinned: false,
-    selectedElement: null,
-    // Ordered list of selected DOM elements. selection[0] is the primary.
-    selection: [],
-    // Per-element change ledgers: [{element, selector, xpath, beforeScreenshotId, changes, originalValues}].
-    ledgers: [],
-    selector: null,
-    xpath: null,
-    beforeScreenshotId: null,
-    panel: null,
-    overlay: null,
-    outlineContainer: null,
-    outlineRaf: 0,
-    escapeHandler: null,
-    outsideClickHandler: null,
-    panelEscapeHandler: null,
-    changes: [],
-    originalValues: {},
-    sections: [],
-    panelPosition: null,
-    panelWidth: PANEL_DEFAULT_WIDTH,
-    activeMenuCloser: null,
-    boxModelContainer: null,
-    prevFocus: null,
-    // One undo history for every style edit made while Inspect is open,
-    // from the panel or the palette, across re-selections.
-    history: [],
-    historySeq: 1,
-    undoing: false,
-    // Steps Ctrl+Z took back, newest last, for Ctrl+Shift+Z. A new edit
-    // clears it. Entries: {kind, element, ...what to apply again}.
-    redo: [],
-    redoing: false,
-    // Base edits use inline style. States, pseudo-elements and queries
-    // use scoped preview rules.
-    scope: 'base',
-    scopeWidth: 0,
-    // Per-(element, property, scope) shadow layer models (including ids and
-    // turned-off layers) preserved across popover close/reopen and undo/redo.
-    shadowModels: [],
-    activeShadowRefresh: null,
-    activeGradientRefresh: null,
-    // §4 Narrow-only elements keyed by xpath+fingerprint:
-    // { [key]: { key, xpath, fingerprint, selector, text, changes: [], originalValues: {} } }
-    narrowOnly: {},
-    // §4 Main-window owner session when "Show at this width" is active.
-    frameSession: null,
-    // §4 Frame-side client session when running inside the responsive iframe.
-    frameClient: null,
-    // Internal flags while applying frame ops / previews.
-    applyingFrameOp: false,
-    applyingFramePreview: false,
-    // §1 In-place rule edits with their scope labels and source context.
-    editTarget: null,
-    ruleEdits: [],
-    ruleEditSeq: 1,
-    ruleEditObserver: null,
-    ruleEditPollTimer: null,
-    ruleEditVisibilityHandler: null
-  };
-
   var cssomScratchEl = null;
 
   function nextHistoryId() {
@@ -168,7 +59,7 @@ window.__devtool_style_editor_part('editor', [], function() {
     if (!el || !el.style || !prop) return;
     el.style.removeProperty(prop);
     if (prop.indexOf('--') !== 0) {
-      try { el.style[cssPropToCamel(prop)] = ''; } catch (e) { /* ignore */ }
+      try { el.style[cssSyntax.cssPropToCamel(prop)] = ''; } catch (e) { /* ignore */ }
     }
     var lhs = SHORTHAND_LONGHANDS && SHORTHAND_LONGHANDS[prop];
     if (lhs && lhs.length) {
@@ -431,13 +322,13 @@ window.__devtool_style_editor_part('editor', [], function() {
   function extensionHost() {
     return {
       load: loadExtension,
-      numericSlider: NumericSlider, numericUnit: parseNumericUnit,
+      numericSlider: NumericSlider, numericUnit: numberValues.parseNumericUnit,
       colorPicker: ColorPicker, tokenSelect: tokenSelect, fontPicker: FontPicker, shadowControl: ShadowControl, fontStatus: fontStatus,
       bindExtension: function(name, adapter) { return extensionFactories[name](adapter); },
       info: function(message) { showNotice('info', 'Inspect', message); },
       warn: function(message) { showNotice('warning', 'Inspect', message); },
       authoredInline: function(el) { return getLedger(el, true).authoredInline; },
-      rgbToHsl: rgbToHsl, hslToRgb: hslToRgb, encodeColor: formatColor,
+      rgbToHsl: colorValues.rgbToHsl, hslToRgb: colorValues.hslToRgb, encodeColor: colorValues.formatColor,
       copiedChanges: function() {
         return state.changes.filter(function(c) { return c.scope === editScopeLabel(); });
       },
@@ -445,15 +336,15 @@ window.__devtool_style_editor_part('editor', [], function() {
         return !state.editTarget && !(state.frameClient && state.frameClient.active) &&
           !getSelection().some(isElementLockedByFrame);
       },
-      overlayZ: SE_Z.panel - 1, sheetLabel: sheetLabel, parseColor: parseColor, formatColor: formatRgbOrRgba,
+      overlayZ: SE_Z.panel - 1, sheetLabel: sheetLabel, parseColor: colorValues.parseColor, formatColor: colorValues.formatRgbOrRgba,
       scopedOid: scopedOid,
       wins: declarationWins, chooseWidth: chooseWidth,
-      specificity: selectorSpecificity, declaration: readRuleDeclForProp,
+      specificity: cssSyntax.selectorSpecificity, declaration: readRuleDeclForProp,
       ruleInScope: ruleInScope, selectorForScope: selectorForScope,
       widthRules: function(el, prop, entries, visit) {
         return findWinningRuleForElement(el, prop, '', false, entries, visit).unreadable;
       },
-      dragStrip: dragStrip, ui: ui, css: cssApi, groups: groupSegmentItems, segments: splitTopLevelCommas,
+      dragStrip: dragStrip, ui: ui, css: cssApi, groups: cssSyntax.groupSegmentItems, segments: cssSyntax.splitTopLevelCommas,
       readValue: readVisualSourceValue, openGuard: runVisualOpenGuard, emitGuard: runVisualEmitGuard,
       sourceText: sourceText,
       pauseTransitions: function(el, property) {
@@ -465,7 +356,7 @@ window.__devtool_style_editor_part('editor', [], function() {
       ruleSentinels: ruleSentinels,
       scopeState: scopeState, forceToken: forceToken, rowStyle: rowStyle,
       baseSelector: function(selector) {
-        return splitSelectorList(selector).every(function(part) { return !!selectorForScope(part.trim(), ''); });
+        return cssSyntax.splitSelectorList(selector).every(function(part) { return !!selectorForScope(part.trim(), ''); });
       },
       scopeCondition: scopeCondition, scopeLabel: editScopeLabel, getScoped: getScopedValue, setScoped: setScopedValue,
       // Hover replay reuses forced-state selectors and the scoped rule map.
@@ -496,12 +387,12 @@ window.__devtool_style_editor_part('editor', [], function() {
       placeMenu: placeMenu, TOKENS: TOKENS, SE_Z: SE_Z, createSection: createSection,
       safeGenerateSelector: safeGenerateSelector, authoredSourceFor: authoredSourceFor,
       singleClass: singleClass, scanUtilities: scanUtilities,
-      walk: walkReadableRules, splitSelectors: splitSelectorList, escapeIdent: escapeCssIdent, authored: authoredSource, sheets: allPageStyleSheets,
-      longhands: SHORTHAND_LONGHANDS, shorthands: shorthandsFor,
-      normalize: normaliseCssValueViaSheet, color: parseColor,
+      walk: walkReadableRules, splitSelectors: cssSyntax.splitSelectorList, escapeIdent: cssSyntax.escapeCssIdent, authored: authoredSource, sheets: allPageStyleSheets,
+      longhands: SHORTHAND_LONGHANDS, shorthands: cssSyntax.shorthandsFor,
+      normalize: normaliseCssValueViaSheet, color: colorValues.parseColor,
       grid: {
         source: readVisualSourceValue, openGuard: runVisualOpenGuard, emitGuard: runVisualEmitGuard,
-        tracks: GridTracksControl, trackGuard: makeGridGuardOpts, addTrack: withGridTrack, sizes: parseResolvedTrackSizes, gap: readResolvedGapPx,
+        tracks: GridTracksControl, trackGuard: makeGridGuardOpts, addTrack: gridValues.withGridTrack, sizes: gridValues.parseResolvedTrackSizes, gap: gridValues.readResolvedGapPx,
         overlay: createGridOverlay, limit: GRID_OVERLAY_MAX_TRACKS
       },
       gradientStopBar: gradientStopBar,
@@ -953,14 +844,6 @@ window.__devtool_style_editor_part('editor', [], function() {
     return state.selection.slice();
   }
 
-  function parseNumericUnit(str) {
-    var s = String(str === null || str === undefined ? '' : str).trim();
-    if (!s || !NUMERIC_VALUE_RE.test(s)) return null;
-    var m = /^(-?\d+\.?\d*)(px|rem|em|%|vw|vh)?$/.exec(s);
-    if (!m) return null;
-    return { num: parseFloat(m[1]), unit: m[2] || '' };
-  }
-
   // readElementPropertyForMulti reads the most authored/current value for one
   // element so multi-select can detect mixed values and mixed units accurately.
   function readElementPropertyForMulti(el, property) {
@@ -1015,14 +898,14 @@ window.__devtool_style_editor_part('editor', [], function() {
       var decl = match && readRuleDeclForProp(match.rule, property);
       var chosen = last ? last.current : decl ? decl.value : '';
       if (chosen) {
-        var numeric = parseNumericUnit(chosen);
+        var numeric = numberValues.parseNumericUnit(chosen);
         return { mixed: false, mixedUnits: false, commonUnit: numeric ? numeric.unit : null,
           distinctCount: 1, primaryValue: chosen, values: [chosen] };
       }
     }
     if (sel.length <= 1) {
       var singleVal = sel[0] ? readElementPropertyForMulti(sel[0], property) : '';
-      var sp = parseNumericUnit(singleVal);
+      var sp = numberValues.parseNumericUnit(singleVal);
       return {
         mixed: false,
         mixedUnits: false,
@@ -1042,7 +925,7 @@ window.__devtool_style_editor_part('editor', [], function() {
     for (var i = 0; i < sel.length; i++) {
       var v = readElementPropertyForMulti(sel[i], property);
       values.push(v);
-      var parsed = parseNumericUnit(v);
+      var parsed = numberValues.parseNumericUnit(v);
       var key;
       if (!STRUCTURED_PROPERTIES[property] && parsed) {
         if (firstUnit === null) firstUnit = parsed.unit;
@@ -1070,12 +953,6 @@ window.__devtool_style_editor_part('editor', [], function() {
       primaryValue: values[0] || '',
       values: values
     };
-  }
-
-  // Select matching chooser helpers
-  function escapeCssIdent(str) {
-    if (window.CSS && typeof window.CSS.escape === 'function') return window.CSS.escape(str);
-    return String(str).replace(/([^\w-])/g, '\\$1');
   }
 
   function queryPageElements(selectorStr) {
@@ -1157,7 +1034,7 @@ window.__devtool_style_editor_part('editor', [], function() {
   function proposedSelectors(candidates) {
     var sel = activeSelection(), el = sel[0], choices = [];
     function add(s) { if (s && choices.indexOf(s) < 0) choices.push(s); }
-    function cls(name) { return '.' + escapeCssIdent(name); }
+    function cls(name) { return '.' + cssSyntax.escapeCssIdent(name); }
     var names = Array.prototype.slice.call(el.classList);
     // A generated rule is already disabled on its own. Keep it out of
     // compound suggestions too, unless there is no component class.
@@ -1376,7 +1253,7 @@ window.__devtool_style_editor_part('editor', [], function() {
       document.head.appendChild(targetStyle);
     }
     var sheet = targetStyle.sheet;
-    var written = splitSelectorList(selector).map(function(part) {
+    var written = cssSyntax.splitSelectorList(selector).map(function(part) {
       return part.trim() + scopeState(scope);
     }).join(', ');
     var css = written + ' {}';
@@ -1404,7 +1281,7 @@ window.__devtool_style_editor_part('editor', [], function() {
       if (!ruleInScope(ctx, scope)) return;
       var base = scopeSelectorForRule(ctx, scope);
       if (!base || selectorKey(base) !== key) return;
-      if (splitSelectorList(ctx.resolvedSelector).length !== splitSelectorList(base).length) return;
+      if (cssSyntax.splitSelectorList(ctx.resolvedSelector).length !== cssSyntax.splitSelectorList(base).length) return;
       found = Object.assign({}, ctx, { scope: scope, selector: ctx.writtenSelector,
         resolvedSelector: base, nestedIn: ctx.parentSelector });
     });
@@ -1459,7 +1336,7 @@ window.__devtool_style_editor_part('editor', [], function() {
       var winner = findWinningRuleForElement(el, re.property, re.scope, true);
       var inline = !re.scope && el.style.getPropertyValue(re.property) &&
         (!winner.important || el.style.getPropertyPriority(re.property) === 'important');
-      return { element: el.id ? '#' + escapeCssIdent(el.id) : safeGenerateSelector(el),
+      return { element: el.id ? '#' + cssSyntax.escapeCssIdent(el.id) : safeGenerateSelector(el),
         selector: inline ? 'inline style' : winner.rule && winner.rule !== re.rule ? winner.selector : 'unknown rule',
         sheet: inline ? 'style attribute' : winner.rule && winner.rule !== re.rule ? winner.sheetName : 'unavailable' };
     });
@@ -1578,7 +1455,7 @@ window.__devtool_style_editor_part('editor', [], function() {
 
     if (tag) addOption('tag', tag, tag);
     for (var ci = 0; ci < classes.length; ci++) {
-      addOption('class', '.' + classes[ci], '.' + escapeCssIdent(classes[ci]));
+      addOption('class', '.' + classes[ci], '.' + cssSyntax.escapeCssIdent(classes[ci]));
     }
 
     var countRow = document.createElement('div');
@@ -1939,7 +1816,7 @@ window.__devtool_style_editor_part('editor', [], function() {
     var target = element;
     var r = target.getBoundingClientRect();
     var cs = getComputedStyle(target);
-    var columns = /grid$/.test(cs.display) && parseResolvedTrackSizes(cs.gridTemplateColumns);
+    var columns = /grid$/.test(cs.display) && gridValues.parseResolvedTrackSizes(cs.gridTemplateColumns);
     var lines = [], areas = [];
     if (columns && columns.length) {
       var line = r.left + target.clientLeft + (parseFloat(cs.paddingLeft) || 0);
@@ -3076,7 +2953,7 @@ window.__devtool_style_editor_part('editor', [], function() {
     var turns = { deg: 360, grad: 400, turn: 1, rad: 2 * Math.PI };
     function convert(value, from, to, property) {
       if (turns[from] && turns[to]) return Number((value * turns[to] / turns[from]).toFixed(6));
-      return convertUnit(value, from, to, property);
+      return numberValues.convertUnit(value, from, to, property);
     }
     function field(o, inSlider) {
       var f = make('div', 'field', control + 'display:flex;align-items:baseline;overflow:hidden;padding:0;flex:1 1 96px');
@@ -4753,34 +4630,6 @@ window.__devtool_style_editor_part('editor', [], function() {
     document.addEventListener('devtool:design-state', designStateListener);
   }
 
-
-  // ---------------------------------------------------------------------------
-  // Where a value comes from: the authored declaration an edit replaces, the
-  // design token a new value equals, and what the element is. The AI writes
-  // the change into the source, so it gets the rule and stylesheet to edit,
-  // not only a computed before/after.
-  // ---------------------------------------------------------------------------
-
-  // selectorSpecificity approximates CSS specificity for one complex selector
-  // as [ids, classes/attributes/pseudo-classes, types/pseudo-elements].
-  function selectorSpecificity(sel) {
-    var s = String(sel).replace(/"[^"]*"|'[^']*'/g, '');
-    var ids = (s.match(/#[\w-]+/g) || []).length;
-    var pseudoEls = (s.match(/::[\w-]+/g) || []).length;
-    s = s.replace(/::[\w-]+/g, ' ');
-    var cls = (s.match(/\.[\w-]+|\[[^\]]*\]|:(?!not\(|is\(|where\()[\w-]+/g) || []).length;
-    var types = (s.replace(/#[\w-]+|\.[\w-]+|\[[^\]]*\]|:[\w-]+(\([^)]*\))?/g, ' ')
-      .match(/(^|[\s>+~])([a-zA-Z][\w-]*)/g) || []).length;
-    return [ids, cls, types + pseudoEls];
-  }
-
-  function compareSpecificity(a, b) {
-    for (var i = 0; i < 3; i++) {
-      if (a[i] !== b[i]) return a[i] - b[i];
-    }
-    return 0;
-  }
-
   // isAgntSheet: agnt's own stylesheets (its injected <style>/<link> and the
   // override store's preview rules) are never the source of a page value.
   function isAgntSheet(sheet) {
@@ -4828,28 +4677,6 @@ window.__devtool_style_editor_part('editor', [], function() {
     return label;
   }
 
-  // authoredSource finds the declaration that sets `property` on `element`
-  // from the page's own stylesheets: the matching rule with the highest
-  // (importance, specificity, order). inlineBefore is the element's inline
-  // value before agnt's edit, which wins over every non-important rule.
-  // Returns {selector, sheet, media, value, important} or null.
-  // A longhand can be authored through a shorthand ("background:
-  // var(--x)"); CSSOM then reads the longhand back empty. These are the
-  // shorthands to try, nearest first.
-  function shorthandsFor(property) {
-    var m;
-    if (property === 'background-color' || property === 'background-image') return ['background'];
-    if ((m = /^(padding|margin)-(top|right|bottom|left)$/.exec(property))) return [m[1]];
-    if ((m = /^border-(top|right|bottom|left)-(color|width|style)$/.exec(property))) return ['border-' + m[1], 'border-' + m[2], 'border'];
-    if (/^border-(top|bottom)-(left|right)-radius$/.test(property)) return ['border-radius'];
-    if (/^font-(size|weight|family|style|variant)$/.test(property) || property === 'line-height') return ['font'];
-    if (property === 'row-gap' || property === 'column-gap') return ['gap'];
-    if (/^flex-(grow|shrink|basis)$/.test(property)) return ['flex'];
-    if (/^grid-template-(rows|columns|areas)$/.test(property)) return ['grid-template', 'grid'];
-    if (/^(top|right|bottom|left)$/.test(property)) return ['inset'];
-    return [];
-  }
-
   function authoredSource(element, property, inlineBefore, stateScope) {
     if (inlineBefore && (!stateScope || stateScope === 'inline')) {
       return { selector: 'the element\'s style attribute', sheet: '', media: '', value: inlineBefore, important: false };
@@ -4865,32 +4692,12 @@ window.__devtool_style_editor_part('editor', [], function() {
     return findAuthored(element, property, '') || { selector: '', none: true };
   }
 
-  // splitSelectorList splits a selector list at its top-level commas (not
-  // those inside :is(), :not() or attribute values).
-  function splitSelectorList(sel) {
-    var out = [];
-    var depth = 0;
-    var quote = '';
-    var start = 0;
-    for (var i = 0; i < sel.length; i++) {
-      var c = sel.charAt(i);
-      if (c === '\\') { i++; continue; }
-      if (quote) { if (c === quote) quote = ''; continue; }
-      if (c === '"' || c === "'") quote = c;
-      else if (c === '(' || c === '[') depth++;
-      else if (c === ')' || c === ']') depth--;
-      else if (c === ',' && depth === 0) { out.push(sel.slice(start, i)); start = i + 1; }
-    }
-    out.push(sel.slice(start));
-    return out;
-  }
-
   // resolveNested turns a nested selector into the one it means: "&"
   // stands for the parent, and a selector without "&" is a descendant of
   // it (CSS Nesting). A parent list becomes :is(...).
   function resolveNested(written, parentSel) {
-    var parent = splitSelectorList(parentSel).length > 1 ? ':is(' + parentSel + ')' : parentSel;
-    return splitSelectorList(written).map(function(part) {
+    var parent = cssSyntax.splitSelectorList(parentSel).length > 1 ? ':is(' + parentSel + ')' : parentSel;
+    return cssSyntax.splitSelectorList(written).map(function(part) {
       part = part.trim();
       if (part.indexOf('&') >= 0) return part.split('&').join(parent);
       return parent + ' ' + part;
@@ -4969,17 +4776,13 @@ window.__devtool_style_editor_part('editor', [], function() {
   }
 
   function scopeSelectorForRule(ctx, scope) {
-    return splitSelectorList(ctx.resolvedSelector).map(function(part) {
+    return cssSyntax.splitSelectorList(ctx.resolvedSelector).map(function(part) {
       return selectorForScope(part.trim(), scope);
     }).filter(Boolean).join(', ');
   }
 
-  function normalizeCondition(text) {
-    return text.trim().replace(/\s+/g, ' ');
-  }
-
   function ruleInScope(ctx, scope) {
-    var target = scope.charAt(0) === '@' ? normalizeCondition(scopeCondition(scope)) : '';
+    var target = scope.charAt(0) === '@' ? cssSyntax.normalizeCondition(scopeCondition(scope)) : '';
     var matched = !target;
     for (var i = 0; i < ctx.conditions.length; i++) {
       var cond = ctx.conditions[i];
@@ -5029,7 +4832,7 @@ window.__devtool_style_editor_part('editor', [], function() {
     var out = [];
     for (var i = 0; i < vars.length; i++) {
       var v = vars[i];
-      if (isColorProp ? !looksLikeColor(v.value) : (looksLikeColor(v.value) || !hint.test(v.name))) continue;
+      if (isColorProp ? !colorValues.looksLikeColor(v.value) : (colorValues.looksLikeColor(v.value) || !hint.test(v.name))) continue;
       out.push(v);
     }
     return out;
@@ -5075,10 +4878,6 @@ window.__devtool_style_editor_part('editor', [], function() {
     [/^(width|height|min-|max-)/, /size|width|height|media|w-|h-|container|screen/]
   ];
 
-  function looksLikeColor(v) {
-    return /^#[0-9a-f]{3,8}$|^rgba?\(|^hsla?\(|^oklch\(|^[a-z]+$/i.test(String(v).trim()) && !/^\d/.test(String(v).trim());
-  }
-
   function revertLabel(ch) {
     var action = window.__devtool_style_descriptions.revert(ch, ch.selector);
     return 'revert: ' + (ch.fixedNote || action.guidance || ch.property + ' on ' + ch.selector + ' → ' + action.current) +
@@ -5096,14 +4895,14 @@ window.__devtool_style_editor_part('editor', [], function() {
     if (!want) return '';
     var vars = [];
     try { vars = discoverCSSVariables(element); } catch (e) { vars = []; }
-    var isColorProp = property ? /colou?r$|^fill$|^stroke$/.test(property) : looksLikeColor(value);
+    var isColorProp = property ? /colou?r$|^fill$|^stroke$/.test(property) : colorValues.looksLikeColor(value);
     var hint = null;
     for (var h = 0; property && h < TOKEN_HINTS.length; h++) {
       if (TOKEN_HINTS[h][0].test(property)) { hint = TOKEN_HINTS[h][1]; break; }
     }
     var computed = getComputedStyle(element);
     var candidates = vars.filter(function(v) {
-      if (normalizeTokenValue(v.value) !== want || isColorProp !== looksLikeColor(v.value)) return false;
+      if (normalizeTokenValue(v.value) !== want || isColorProp !== colorValues.looksLikeColor(v.value)) return false;
       var resolved = computed.getPropertyValue(v.name).trim();
       return !resolved || normalizeTokenValue(resolved) === want;
     });
@@ -5207,43 +5006,6 @@ window.__devtool_style_editor_part('editor', [], function() {
     return authoredSource(element, property, rec ? rec.origInline : inline, stateScope);
   }
 
-  // =========================================================================
-  // §1 In-place Rule Edits
-  // =========================================================================
-
-  var SHORTHAND_LONGHANDS = {
-    'padding': ['padding-top', 'padding-right', 'padding-bottom', 'padding-left'],
-    'margin': ['margin-top', 'margin-right', 'margin-bottom', 'margin-left'],
-    'border-width': ['border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width'],
-    'border-style': ['border-top-style', 'border-right-style', 'border-bottom-style', 'border-left-style'],
-    'border-color': ['border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color'],
-    'border-radius': ['border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius'],
-    'border-top': ['border-top-width', 'border-top-style', 'border-top-color'],
-    'border-right': ['border-right-width', 'border-right-style', 'border-right-color'],
-    'border-bottom': ['border-bottom-width', 'border-bottom-style', 'border-bottom-color'],
-    'border-left': ['border-left-width', 'border-left-style', 'border-left-color'],
-    'border': [
-      'border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width',
-      'border-top-style', 'border-right-style', 'border-bottom-style', 'border-left-style',
-      'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color'
-    ],
-    'background': [
-      'background-color', 'background-image', 'background-position', 'background-size',
-      'background-repeat', 'background-origin', 'background-clip', 'background-attachment'
-    ],
-    'inset': ['top', 'right', 'bottom', 'left'],
-    'gap': ['row-gap', 'column-gap'],
-    'grid-gap': ['row-gap', 'column-gap'],
-    'overflow': ['overflow-x', 'overflow-y'],
-    'outline': ['outline-width', 'outline-style', 'outline-color'],
-    'flex': ['flex-grow', 'flex-shrink', 'flex-basis'],
-    'font': ['font-style', 'font-variant', 'font-weight', 'font-size', 'line-height', 'font-family'],
-    'place-items': ['align-items', 'justify-items'],
-    'place-content': ['align-content', 'justify-content'],
-    'place-self': ['align-self', 'justify-self'],
-    'text-decoration': ['text-decoration-line', 'text-decoration-style', 'text-decoration-color']
-  };
-
   var STATE_PSEUDO_RE = /:(hover|focus|focus-visible|focus-within|active|checked|disabled|visited)\b/;
   var cssomScratchSheetRule = null;
 
@@ -5303,13 +5065,9 @@ window.__devtool_style_editor_part('editor', [], function() {
     return normaliseCssValue(property, raw);
   }
 
-  function normSelectorText(sel) {
-    return String(sel || '').replace(/\s+/g, ' ').trim();
-  }
-
   function matchesSelectorSafe(el, selector) {
     if (!el || el.nodeType !== 1 || !selector) return false;
-    var parts = splitSelectorList(selector);
+    var parts = cssSyntax.splitSelectorList(selector);
     for (var i = 0; i < parts.length; i++) {
       var part = parts[i].trim();
       if (!part) continue;
@@ -5366,11 +5124,11 @@ window.__devtool_style_editor_part('editor', [], function() {
       if (mCond && typeof window.matchMedia === 'function') {
         try { mActive = !!window.matchMedia(mCond).matches; } catch (e2) { mActive = true; }
       }
-      return { kind: 'media', label: '@media ' + normalizeCondition(mCond), active: mActive, isContainer: false };
+      return { kind: 'media', label: '@media ' + cssSyntax.normalizeCondition(mCond), active: mActive, isContainer: false };
     }
     if (/ContainerRule/i.test(ctorName) || /^@container\b/i.test(cssTxt)) {
       var name = r.containerName || '';
-      var query = normalizeCondition(r.containerQuery || r.conditionText || cssTxt.split('{')[0].replace(/^@container\s+/i, ''));
+      var query = cssSyntax.normalizeCondition(r.containerQuery || r.conditionText || cssTxt.split('{')[0].replace(/^@container\s+/i, ''));
       if (!name) {
         var named = /^(?!not\s)([\w-]+)\s+(.+)$/i.exec(query);
         if (named) { name = named[1]; query = named[2]; }
@@ -5428,7 +5186,7 @@ window.__devtool_style_editor_part('editor', [], function() {
           // An @import with a media list acts like an @media around the sheet.
           var importActive = !condition || !window.matchMedia || window.matchMedia(condition).matches;
           visit(imported, r.styleSheet, condition ? condParts.concat([{ kind: 'media',
-            label: '@media ' + normalizeCondition(condition), active: importActive, isContainer: false }]) : condParts,
+            label: '@media ' + cssSyntax.normalizeCondition(condition), active: importActive, isContainer: false }]) : condParts,
             active && importActive, inContainer, parentSel);
           continue;
         }
@@ -5503,7 +5261,7 @@ window.__devtool_style_editor_part('editor', [], function() {
 
   function readRuleDeclForProp(rule, property) {
     if (!rule || !rule.style) return null;
-    var shorthands = shorthandsFor(property);
+    var shorthands = cssSyntax.shorthandsFor(property);
     var value = rule.style.getPropertyValue(property);
     var via = '';
     var prioProp = property;
@@ -5546,7 +5304,7 @@ window.__devtool_style_editor_part('editor', [], function() {
       var later = i === a.length || (i < b.length && a[i] > b[i]);
       return candidate.important ? !later : later;
     }
-    return (compareSpecificity(candidate.spec, previous.spec) || (candidate.order - previous.order)) >= 0;
+    return (cssSyntax.compareSpecificity(candidate.spec, previous.spec) || (candidate.order - previous.order)) >= 0;
   }
 
   // findWinningRuleForElement finds the readable in-scope CSSRule object that
@@ -5571,14 +5329,14 @@ window.__devtool_style_editor_part('editor', [], function() {
       } else if (!ruleInScope(ctx, scope)) return;
       var decl = readRuleDeclForProp(ctx.rule, property);
       if (!decl) return;
-      var parts = splitSelectorList(ctx.resolvedSelector);
+      var parts = cssSyntax.splitSelectorList(ctx.resolvedSelector);
       var strongest = null;
-      var writtenParts = ctx.parentSelector ? splitSelectorList(ctx.writtenSelector) : parts;
+      var writtenParts = ctx.parentSelector ? cssSyntax.splitSelectorList(ctx.writtenSelector) : parts;
       for (var p = 0; p < parts.length; p++) {
         var part = parts[p].trim();
         var test = selectorForScope(part, scope);
         if (!test || !matchesSelectorSafe(element, test)) continue;
-        var spec = selectorSpecificity(part);
+        var spec = cssSyntax.selectorSpecificity(part);
         var cand = {
           rule: ctx.rule,
           sheet: ctx.sheet,
@@ -5624,7 +5382,7 @@ window.__devtool_style_editor_part('editor', [], function() {
       if (found || !ctx.conditionsActive) return;
       var decl = readRuleDeclForProp(ctx.rule, property);
       if (!decl || !decl.important) return;
-      var parts = splitSelectorList(ctx.resolvedSelector);
+      var parts = cssSyntax.splitSelectorList(ctx.resolvedSelector);
       for (var p = 0; p < parts.length; p++) {
         var part = parts[p].trim();
         if (!part || STATE_PSEUDO_RE.test(part)) continue;
@@ -5662,7 +5420,7 @@ window.__devtool_style_editor_part('editor', [], function() {
       if (style[i].indexOf('--tw-') !== 0) props.push(style[i]);
     }
     if (!props.length || props[0].indexOf('--') === 0) return false;
-    return props.length === 1 || [props[0]].concat(shorthandsFor(props[0])).some(function(prop) {
+    return props.length === 1 || [props[0]].concat(cssSyntax.shorthandsFor(props[0])).some(function(prop) {
       var allowed = SHORTHAND_LONGHANDS[prop] || [];
       return props.every(function(k) { return k === prop || allowed.indexOf(k) >= 0; });
     });
@@ -5711,7 +5469,7 @@ window.__devtool_style_editor_part('editor', [], function() {
     // authored selectors up the chain before touching the page rule.
     if (!isTargetSheet(ctx.sheet)) {
       for (var rule = ctx.rule; rule; rule = rule.parentRule) {
-        if (rule.selectorText && splitSelectorList(rule.selectorText).length > 1) return selectorListReason;
+        if (rule.selectorText && cssSyntax.splitSelectorList(rule.selectorText).length > 1) return selectorListReason;
       }
     }
     if (!info.marker || !(ctx.utilities || (info.pure && singleClass(ctx.writtenSelector, '')))) return '';
@@ -6645,8 +6403,8 @@ window.__devtool_style_editor_part('editor', [], function() {
     var loc = isRuleInDocument(re.rule);
     if (!loc) return false;
     if (scopeSelectorForRule(loc, re.scope) !== re.resolvedSelector) return false;
-    var curSel = normSelectorText(loc.writtenSelector);
-    if (curSel !== normSelectorText(re.selector)) return false;
+    var curSel = cssSyntax.normSelectorText(loc.writtenSelector);
+    if (curSel !== cssSyntax.normSelectorText(re.selector)) return false;
     if ((loc.conditionText || '') !== (re.conditionText || '')) return false;
     // Read cssText + edited property value and priority on each tick.
     var _cssText = re.rule.style.cssText;
@@ -7470,7 +7228,7 @@ window.__devtool_style_editor_part('editor', [], function() {
     var m = /^(max|min):([\d.]+)$/.exec(key);
     if (m) return '@media (' + m[1] + '-width: ' + m[2] + 'px)';
     // A page breakpoint, as the page wrote it ("(min-width: 48rem)").
-    if (key.indexOf('mq:') === 0) return '@media ' + normalizeCondition(key.slice(3));
+    if (key.indexOf('mq:') === 0) return '@media ' + cssSyntax.normalizeCondition(key.slice(3));
     if (key.indexOf('cq:') === 0) return '@container ' + key.slice(3).replace('|', ' ').trim();
     switch (key) {
       case 'max': return '@media (max-width: ' + (state.scopeWidth - 1) + 'px)';
@@ -7495,9 +7253,9 @@ window.__devtool_style_editor_part('editor', [], function() {
         if (r.media && r.conditionText) {
           // (min-width: 48rem), and the range form (width >= 768px).
           var re = /\((max|min)-width:\s*([\d.]+)(px|rem|em)\)/g, m;
-          if ((m = re.exec(r.conditionText))) add(m[1], m[2], m[3], normalizeCondition(r.conditionText));
+          if ((m = re.exec(r.conditionText))) add(m[1], m[2], m[3], cssSyntax.normalizeCondition(r.conditionText));
           var rr = /\(width\s*(<=|<|>=|>)\s*([\d.]+)(px|rem|em)\)/g;
-          if ((m = rr.exec(r.conditionText))) add(m[1].charAt(0) === '<' ? 'max' : 'min', m[2], m[3], normalizeCondition(r.conditionText));
+          if ((m = rr.exec(r.conditionText))) add(m[1].charAt(0) === '<' ? 'max' : 'min', m[2], m[3], cssSyntax.normalizeCondition(r.conditionText));
         }
         if (r.cssRules) visit(r.cssRules);
       }
@@ -7690,7 +7448,7 @@ window.__devtool_style_editor_part('editor', [], function() {
     if (info.layersOff) {
       ledger.changes.forEach(function(ch) {
         if (ch.property !== 'transform' || ch.scope !== label) return;
-        if (info.layersOff.length) ch.layersOff = cloneLayersOff(info.layersOff);
+        if (info.layersOff.length) ch.layersOff = shadowValues.cloneLayersOff(info.layersOff);
         else delete ch.layersOff;
       });
     }
@@ -8036,10 +7794,10 @@ window.__devtool_style_editor_part('editor', [], function() {
     walkReadableRules(function(ctx) {
       if (!ruleInScope(ctx, pseudo) && !ruleInScope(ctx, scopeState(pseudo))) return;
       var style = ctx.rule.style;
-      splitSelectorList(ctx.resolvedSelector).forEach(function(part) {
+      cssSyntax.splitSelectorList(ctx.resolvedSelector).forEach(function(part) {
         var selector = selectorForScope(part.trim(), subject, 'preview');
         if (!selector || !matchesSelectorSafe(element, selector)) return;
-        var spec = selectorSpecificity(part);
+        var spec = cssSyntax.selectorSpecificity(part);
         for (var k = 0; k < style.length; k++) {
           var name = style[k];
           var cand = {
@@ -8256,7 +8014,7 @@ window.__devtool_style_editor_part('editor', [], function() {
       if (!ctx.inContainer || !elements.length) return;
       // Offer the query even when its only rule has a compound suffix
       // and the designer picks the container first.
-      var selector = splitSelectorList(ctx.resolvedSelector).map(function(part) {
+      var selector = cssSyntax.splitSelectorList(ctx.resolvedSelector).map(function(part) {
         return selectorForScope(part.trim(), '', 'discover');
       }).filter(Boolean).join(', ');
       if (!selector || !elements.every(function(el) { return matchesSelectorSafe(el, selector); })) return;
@@ -8407,7 +8165,7 @@ window.__devtool_style_editor_part('editor', [], function() {
     var fontNote = opts && opts.fontNote ? String(opts.fontNote) : '';
     var tracksNote = opts && opts.tracksNote ? String(opts.tracksNote) : '';
     var hasTracksNoteOpt = !!(opts && opts.tracksNote !== undefined);
-    var nextLayersOff = (opts && opts.layersOff && opts.layersOff.length) ? cloneLayersOff(opts.layersOff) : null;
+    var nextLayersOff = (opts && opts.layersOff && opts.layersOff.length) ? shadowValues.cloneLayersOff(opts.layersOff) : null;
 
     var subs = [];
     var anyChanged = false;
@@ -8710,7 +8468,7 @@ window.__devtool_style_editor_part('editor', [], function() {
         prevFontNote = state.changes[fi].fontNote || '';
         prevTracksNote = state.changes[fi].tracksNote || '';
         if (state.changes[fi].layersOff && state.changes[fi].layersOff.length) {
-          prevLayersOff = cloneLayersOff(state.changes[fi].layersOff);
+          prevLayersOff = shadowValues.cloneLayersOff(state.changes[fi].layersOff);
         }
         break;
       }
@@ -8775,7 +8533,7 @@ window.__devtool_style_editor_part('editor', [], function() {
     var fontNote = opts && opts.fontNote ? String(opts.fontNote) : '';
     var tracksNote = opts && opts.tracksNote ? String(opts.tracksNote) : '';
     var hasTracksNoteOpt = !!(opts && opts.tracksNote !== undefined);
-    var nextLayersOff = (opts && opts.layersOff && opts.layersOff.length) ? cloneLayersOff(opts.layersOff) : null;
+    var nextLayersOff = (opts && opts.layersOff && opts.layersOff.length) ? shadowValues.cloneLayersOff(opts.layersOff) : null;
     var token = tokenFor(element, newValue, property);
     var found = false;
     for (var i = 0; i < state.changes.length; i++) {
@@ -8869,7 +8627,7 @@ window.__devtool_style_editor_part('editor', [], function() {
         prevScopedFontNote = state.changes[sfi].fontNote || '';
         prevScopedTracksNote = state.changes[sfi].tracksNote || '';
         if (state.changes[sfi].layersOff && state.changes[sfi].layersOff.length) {
-          prevScopedLayersOff = cloneLayersOff(state.changes[sfi].layersOff);
+          prevScopedLayersOff = shadowValues.cloneLayersOff(state.changes[sfi].layersOff);
         }
         break;
       }
@@ -8899,7 +8657,7 @@ window.__devtool_style_editor_part('editor', [], function() {
     var scopedFontNote = opts && opts.fontNote ? String(opts.fontNote) : '';
     var scopedTracksNote = opts && opts.tracksNote ? String(opts.tracksNote) : '';
     var hasScopedTracksNoteOpt = !!(opts && opts.tracksNote !== undefined);
-    var nextScopedLayersOff = (opts && opts.layersOff && opts.layersOff.length) ? cloneLayersOff(opts.layersOff) : null;
+    var nextScopedLayersOff = (opts && opts.layersOff && opts.layersOff.length) ? shadowValues.cloneLayersOff(opts.layersOff) : null;
     var token = tokenFor(element, newValue, property, label);
     var found = false;
     for (var i = 0; i < state.changes.length; i++) {
@@ -8949,7 +8707,7 @@ window.__devtool_style_editor_part('editor', [], function() {
     var rec = { element: element, property: property, prevInline: prevInline || '', at: now };
     if (prevFontNote) rec.prevFontNote = prevFontNote;
     if (prevTracksNote) rec.prevTracksNote = prevTracksNote;
-    if (prevLayersOff && prevLayersOff.length) rec.prevLayersOff = cloneLayersOff(prevLayersOff);
+    if (prevLayersOff && prevLayersOff.length) rec.prevLayersOff = shadowValues.cloneLayersOff(prevLayersOff);
     if (prevShadowModel !== null && prevShadowModel !== undefined) rec.prevShadowModel = cloneEditorModel(prevShadowModel);
     state.history.push(rec);
     if (state.history.length > 200) state.history.shift();
@@ -9276,7 +9034,7 @@ window.__devtool_style_editor_part('editor', [], function() {
               else delete sch.fontNote;
               if (entry.prevTracksNote) sch.tracksNote = entry.prevTracksNote;
               else delete sch.tracksNote;
-              if (prevScopedHasOff) sch.layersOff = cloneLayersOff(entry.prevLayersOff);
+              if (prevScopedHasOff) sch.layersOff = shadowValues.cloneLayersOff(entry.prevLayersOff);
               else delete sch.layersOff;
             }
             break;
@@ -9294,7 +9052,7 @@ window.__devtool_style_editor_part('editor', [], function() {
               };
               if (entry.prevFontNote) reScoped.fontNote = entry.prevFontNote;
               if (entry.prevTracksNote) reScoped.tracksNote = entry.prevTracksNote;
-              if (prevScopedHasOff) reScoped.layersOff = cloneLayersOff(entry.prevLayersOff);
+              if (prevScopedHasOff) reScoped.layersOff = shadowValues.cloneLayersOff(entry.prevLayersOff);
               if (entry.prevSeenAt) reScoped.seenAt = entry.prevSeenAt;
               scLedger.changes.push(reScoped);
             }
@@ -9336,7 +9094,7 @@ window.__devtool_style_editor_part('editor', [], function() {
             else delete ch.fontNote;
             if (entry.prevTracksNote) ch.tracksNote = entry.prevTracksNote;
             else delete ch.tracksNote;
-            if (prevHasOff) ch.layersOff = cloneLayersOff(entry.prevLayersOff);
+            if (prevHasOff) ch.layersOff = shadowValues.cloneLayersOff(entry.prevLayersOff);
             else delete ch.layersOff;
           }
           break;
@@ -9353,7 +9111,7 @@ window.__devtool_style_editor_part('editor', [], function() {
           };
           if (entry.prevFontNote) reInline.fontNote = entry.prevFontNote;
           if (entry.prevTracksNote) reInline.tracksNote = entry.prevTracksNote;
-          if (prevHasOff) reInline.layersOff = cloneLayersOff(entry.prevLayersOff);
+          if (prevHasOff) reInline.layersOff = shadowValues.cloneLayersOff(entry.prevLayersOff);
           if (entry.prevSeenAt) reInline.seenAt = entry.prevSeenAt;
           inLedger.changes.push(reInline);
         }
@@ -9474,7 +9232,7 @@ window.__devtool_style_editor_part('editor', [], function() {
           curFontNote = state.changes[ci].fontNote || '';
           curTracksNote = state.changes[ci].tracksNote || '';
           if (state.changes[ci].layersOff && state.changes[ci].layersOff.length) {
-            curLayersOff = cloneLayersOff(state.changes[ci].layersOff);
+            curLayersOff = shadowValues.cloneLayersOff(state.changes[ci].layersOff);
           }
           break;
         }
@@ -10240,7 +9998,7 @@ window.__devtool_style_editor_part('editor', [], function() {
           var isMultiNumeric = false;
           if (scrubDetected.type !== 'numeric' && !STRUCTURED_PROPERTIES[entry.property] && state.selection.length > 1) {
             for (var mni = 0; mni < multiInfo.values.length; mni++) {
-              if (parseNumericUnit(multiInfo.values[mni])) { isMultiNumeric = true; break; }
+              if (numberValues.parseNumericUnit(multiInfo.values[mni])) { isMultiNumeric = true; break; }
             }
           }
           if ((scrubDetected.type === 'numeric' && typeof scrubDetected.config.value === 'number') || isMultiNumeric) {
@@ -10259,7 +10017,7 @@ window.__devtool_style_editor_part('editor', [], function() {
                 var nums = [];
                 var commonU = null;
                 for (var si = 0; si < sel.length; si++) {
-                  var p = parseNumericUnit(readElementPropertyForMulti(sel[si], entry.property));
+                  var p = numberValues.parseNumericUnit(readElementPropertyForMulti(sel[si], entry.property));
                   if (!p) {
                     showNotice('warning', 'Cannot scrub mixed units', 'Mixed units; type a value to set all');
                     return false;
@@ -10618,255 +10376,6 @@ window.__devtool_style_editor_part('editor', [], function() {
     return sections;
   }
 
-  // ── Reusable Value Controls ──────────────────────────────────────────
-
-  // Named CSS color keywords mapped to hex values.
-  // Covers the CSS Color Level 4 named color set.
-  var NAMED_COLORS = {
-    aliceblue:'#f0f8ff',antiquewhite:'#faebd7',aqua:'#00ffff',aquamarine:'#7fffd4',
-    azure:'#f0ffff',beige:'#f5f5dc',bisque:'#ffe4c4',black:'#000000',
-    blanchedalmond:'#ffebcd',blue:'#0000ff',blueviolet:'#8a2be2',brown:'#a52a2a',
-    burlywood:'#deb887',cadetblue:'#5f9ea0',chartreuse:'#7fff00',chocolate:'#d2691e',
-    coral:'#ff7f50',cornflowerblue:'#6495ed',cornsilk:'#fff8dc',crimson:'#dc143c',
-    cyan:'#00ffff',darkblue:'#00008b',darkcyan:'#008b8b',darkgoldenrod:'#b8860b',
-    darkgray:'#a9a9a9',darkgreen:'#006400',darkgrey:'#a9a9a9',darkkhaki:'#bdb76b',
-    darkmagenta:'#8b008b',darkolivegreen:'#556b2f',darkorange:'#ff8c00',darkorchid:'#9932cc',
-    darkred:'#8b0000',darksalmon:'#e9967a',darkseagreen:'#8fbc8f',darkslateblue:'#483d8b',
-    darkslategray:'#2f4f4f',darkslategrey:'#2f4f4f',darkturquoise:'#00ced1',darkviolet:'#9400d3',
-    deeppink:'#ff1493',deepskyblue:'#00bfff',dimgray:'#696969',dimgrey:'#696969',
-    dodgerblue:'#1e90ff',firebrick:'#b22222',floralwhite:'#fffaf0',forestgreen:'#228b22',
-    fuchsia:'#ff00ff',gainsboro:'#dcdcdc',ghostwhite:'#f8f8ff',gold:'#ffd700',
-    goldenrod:'#daa520',gray:'#808080',green:'#008000',greenyellow:'#adff2f',
-    grey:'#808080',honeydew:'#f0fff0',hotpink:'#ff69b4',indianred:'#cd5c5c',
-    indigo:'#4b0082',ivory:'#fffff0',khaki:'#f0e68c',lavender:'#e6e6fa',
-    lavenderblush:'#fff0f5',lawngreen:'#7cfc00',lemonchiffon:'#fffacd',lightblue:'#add8e6',
-    lightcoral:'#f08080',lightcyan:'#e0ffff',lightgoldenrodyellow:'#fafad2',lightgray:'#d3d3d3',
-    lightgreen:'#90ee90',lightgrey:'#d3d3d3',lightpink:'#ffb6c1',lightsalmon:'#ffa07a',
-    lightseagreen:'#20b2aa',lightskyblue:'#87cefa',lightslategray:'#778899',lightslategrey:'#778899',
-    lightsteelblue:'#b0c4de',lightyellow:'#ffffe0',lime:'#00ff00',limegreen:'#32cd32',
-    linen:'#faf0e6',magenta:'#ff00ff',maroon:'#800000',mediumaquamarine:'#66cdaa',
-    mediumblue:'#0000cd',mediumorchid:'#ba55d3',mediumpurple:'#9370db',mediumseagreen:'#3cb371',
-    mediumslateblue:'#7b68ee',mediumspringgreen:'#00fa9a',mediumturquoise:'#48d1cc',mediumvioletred:'#c71585',
-    midnightblue:'#191970',mintcream:'#f5fffa',mistyrose:'#ffe4e1',moccasin:'#ffe4b5',
-    navajowhite:'#ffdead',navy:'#000080',oldlace:'#fdf5e6',olive:'#808000',
-    olivedrab:'#6b8e23',orange:'#ffa500',orangered:'#ff4500',orchid:'#da70d6',
-    palegoldenrod:'#eee8aa',palegreen:'#98fb98',paleturquoise:'#afeeee',palevioletred:'#db7093',
-    papayawhip:'#ffefd5',peachpuff:'#ffdab9',peru:'#cd853f',pink:'#ffc0cb',
-    plum:'#dda0dd',powderblue:'#b0e0e6',purple:'#800080',rebeccapurple:'#663399',
-    red:'#ff0000',rosybrown:'#bc8f8f',royalblue:'#4169e1',saddlebrown:'#8b4513',
-    salmon:'#fa8072',sandybrown:'#f4a460',seagreen:'#2e8b57',seashell:'#fff5ee',
-    sienna:'#a0522d',silver:'#c0c0c0',skyblue:'#87ceeb',slateblue:'#6a5acd',
-    slategray:'#708090',slategrey:'#708090',snow:'#fffafa',springgreen:'#00ff7f',
-    steelblue:'#4682b4',tan:'#d2b48c',teal:'#008080',thistle:'#d8bfd8',
-    tomato:'#ff6347',turquoise:'#40e0d0',violet:'#ee82ee',wheat:'#f5deb3',
-    white:'#ffffff',whitesmoke:'#f5f5f5',yellow:'#ffff00',yellowgreen:'#9acd32',
-    transparent:'#00000000'
-  };
-
-  // Detect the color format of a CSS color string.
-  // Returns one of: 'hex3', 'hex6', 'hex8', 'rgb', 'rgba', 'hsl', 'hsla', 'named', or null.
-  function detectColorFormat(value) {
-    if (!value || typeof value !== 'string') return null;
-    var v = value.trim().toLowerCase();
-    if (/^#[0-9a-f]{3}$/i.test(v)) return 'hex3';
-    if (/^#[0-9a-f]{6}$/i.test(v)) return 'hex6';
-    if (/^#[0-9a-f]{8}$/i.test(v)) return 'hex8';
-    if (/^rgba\s*\(/.test(v)) return 'rgba';
-    if (/^rgb\s*\(/.test(v)) return 'rgb';
-    if (/^hsla\s*\(/.test(v)) return 'hsla';
-    if (/^hsl\s*\(/.test(v)) return 'hsl';
-    if (NAMED_COLORS[v] !== undefined) return 'named';
-    return null;
-  }
-
-  // Clamp a number between min and max.
-  function clampNum(n, min, max) {
-    return n < min ? min : n > max ? max : n;
-  }
-
-  // Parse any supported CSS color value into {r, g, b, a} (0-255 for rgb, 0-1 for a).
-  // Returns null if the value cannot be parsed.
-  function parseColor(value) {
-    if (!value || typeof value !== 'string') return null;
-    var v = value.trim().toLowerCase();
-
-    // Named colors
-    if (NAMED_COLORS[v] !== undefined) {
-      return parseColor(NAMED_COLORS[v]);
-    }
-
-    // #rgb
-    if (/^#[0-9a-f]{3}$/i.test(v)) {
-      return {
-        r: parseInt(v[1] + v[1], 16),
-        g: parseInt(v[2] + v[2], 16),
-        b: parseInt(v[3] + v[3], 16),
-        a: 1
-      };
-    }
-
-    // #rrggbb
-    if (/^#[0-9a-f]{6}$/i.test(v)) {
-      return {
-        r: parseInt(v.substr(1, 2), 16),
-        g: parseInt(v.substr(3, 2), 16),
-        b: parseInt(v.substr(5, 2), 16),
-        a: 1
-      };
-    }
-
-    // #rrggbbaa
-    if (/^#[0-9a-f]{8}$/i.test(v)) {
-      return {
-        r: parseInt(v.substr(1, 2), 16),
-        g: parseInt(v.substr(3, 2), 16),
-        b: parseInt(v.substr(5, 2), 16),
-        a: Math.round(parseInt(v.substr(7, 2), 16) / 255 * 100) / 100
-      };
-    }
-
-    // rgb(r, g, b) or rgb(r g b)
-    var rgbMatch = v.match(/^rgb\s*\(\s*(\d+)\s*[,\s]\s*(\d+)\s*[,\s]\s*(\d+)\s*\)/);
-    if (rgbMatch) {
-      return {
-        r: clampNum(parseInt(rgbMatch[1], 10), 0, 255),
-        g: clampNum(parseInt(rgbMatch[2], 10), 0, 255),
-        b: clampNum(parseInt(rgbMatch[3], 10), 0, 255),
-        a: 1
-      };
-    }
-
-    // rgba(r, g, b, a) or rgba(r g b / a)
-    var rgbaMatch = v.match(/^rgba\s*\(\s*(\d+)\s*[,\s]\s*(\d+)\s*[,\s]\s*(\d+)\s*[,/]\s*([\d.]+)\s*\)/);
-    if (rgbaMatch) {
-      return {
-        r: clampNum(parseInt(rgbaMatch[1], 10), 0, 255),
-        g: clampNum(parseInt(rgbaMatch[2], 10), 0, 255),
-        b: clampNum(parseInt(rgbaMatch[3], 10), 0, 255),
-        a: clampNum(parseFloat(rgbaMatch[4]), 0, 1)
-      };
-    }
-
-    // hsl(h, s%, l%) or hsl(h s% l%)
-    var hslMatch = v.match(/^hsl\s*\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)%?\s*[,\s]\s*([\d.]+)%?\s*\)/);
-    if (hslMatch) {
-      var rgba = hslToRgb(parseFloat(hslMatch[1]), parseFloat(hslMatch[2]), parseFloat(hslMatch[3]));
-      rgba.a = 1;
-      return rgba;
-    }
-
-    // hsla(h, s%, l%, a) or hsla(h s% l% / a)
-    var hslaMatch = v.match(/^hsla\s*\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)%?\s*[,\s]\s*([\d.]+)%?\s*[,/]\s*([\d.]+)\s*\)/);
-    if (hslaMatch) {
-      var rgbaFromHsl = hslToRgb(parseFloat(hslaMatch[1]), parseFloat(hslaMatch[2]), parseFloat(hslaMatch[3]));
-      rgbaFromHsl.a = clampNum(parseFloat(hslaMatch[4]), 0, 1);
-      return rgbaFromHsl;
-    }
-
-    return null;
-  }
-
-  // Convert HSL values to {r, g, b} (0-255).
-  // h: 0-360, s: 0-100, l: 0-100
-  function hslToRgb(h, s, l) {
-    h = ((h % 360) + 360) % 360;
-    s = clampNum(s, 0, 100) / 100;
-    l = clampNum(l, 0, 100) / 100;
-
-    var c = (1 - Math.abs(2 * l - 1)) * s;
-    var x = c * (1 - Math.abs((h / 60) % 2 - 1));
-    var m = l - c / 2;
-    var rp, gp, bp;
-
-    if (h < 60)       { rp = c; gp = x; bp = 0; }
-    else if (h < 120) { rp = x; gp = c; bp = 0; }
-    else if (h < 180) { rp = 0; gp = c; bp = x; }
-    else if (h < 240) { rp = 0; gp = x; bp = c; }
-    else if (h < 300) { rp = x; gp = 0; bp = c; }
-    else               { rp = c; gp = 0; bp = x; }
-
-    return {
-      r: Math.round((rp + m) * 255),
-      g: Math.round((gp + m) * 255),
-      b: Math.round((bp + m) * 255)
-    };
-  }
-
-  // Convert {r, g, b} to {h, s, l} (h: 0-360, s: 0-100, l: 0-100).
-  function rgbToHsl(r, g, b) {
-    r /= 255; g /= 255; b /= 255;
-    var max = Math.max(r, g, b);
-    var min = Math.min(r, g, b);
-    var d = max - min;
-    var l = (max + min) / 2;
-    var h = 0, s = 0;
-
-    if (d > 0) {
-      s = d / (1 - Math.abs(2 * l - 1));
-      if (max === r) h = 60 * (((g - b) / d) % 6);
-      else if (max === g) h = 60 * ((b - r) / d + 2);
-      else h = 60 * ((r - g) / d + 4);
-      if (h < 0) h += 360;
-    }
-
-    return {
-      h: Math.round(h),
-      s: Math.round(s * 100),
-      l: Math.round(l * 100)
-    };
-  }
-
-  // Convert an {r, g, b, a} object to a 6-digit hex string (#rrggbb).
-  function rgbaToHex6(rgba) {
-    var rr = ('0' + rgba.r.toString(16)).slice(-2);
-    var gg = ('0' + rgba.g.toString(16)).slice(-2);
-    var bb = ('0' + rgba.b.toString(16)).slice(-2);
-    return '#' + rr + gg + bb;
-  }
-
-  // Format an {r, g, b, a} color back to the specified format string.
-  function formatColor(rgba, format) {
-    switch (format) {
-      case 'hex3': {
-        var hex = rgbaToHex6(rgba);
-        // Collapse to 3-digit if possible (each pair is identical digits)
-        if (hex[1] === hex[2] && hex[3] === hex[4] && hex[5] === hex[6]) {
-          return '#' + hex[1] + hex[3] + hex[5];
-        }
-        return hex;
-      }
-      case 'hex6':
-        return rgbaToHex6(rgba);
-      case 'hex8': {
-        var alphaHex = ('0' + Math.round(rgba.a * 255).toString(16)).slice(-2);
-        return rgbaToHex6(rgba) + alphaHex;
-      }
-      case 'rgb':
-        return 'rgb(' + rgba.r + ', ' + rgba.g + ', ' + rgba.b + ')';
-      case 'rgba':
-        return 'rgba(' + rgba.r + ', ' + rgba.g + ', ' + rgba.b + ', ' + rgba.a + ')';
-      case 'hsl': {
-        var hsl = rgbToHsl(rgba.r, rgba.g, rgba.b);
-        return 'hsl(' + hsl.h + ', ' + hsl.s + '%, ' + hsl.l + '%)';
-      }
-      case 'hsla': {
-        var hsla = rgbToHsl(rgba.r, rgba.g, rgba.b);
-        return 'hsla(' + hsla.h + ', ' + hsla.s + '%, ' + hsla.l + '%, ' + rgba.a + ')';
-      }
-      case 'named': {
-        // Reverse lookup: find named color matching this hex
-        var hexVal = rgbaToHex6(rgba);
-        var names = Object.keys(NAMED_COLORS);
-        for (var ni = 0; ni < names.length; ni++) {
-          if (NAMED_COLORS[names[ni]] === hexVal) return names[ni];
-        }
-        return hexVal;
-      }
-      default:
-        return rgbaToHex6(rgba);
-    }
-  }
-
   // ColorPicker(value, onChange) — Reusable color picker control.
   // Returns a DOM element containing a native color swatch, hex text input,
   // and an opacity slider when the original value uses rgba/hsla format.
@@ -10874,8 +10383,8 @@ window.__devtool_style_editor_part('editor', [], function() {
   function ColorPicker(value, onChange, board) {
     var original = value;
     if (board) value = board.resolved;
-    var format = detectColorFormat(value) || 'hex6';
-    var parsed = parseColor(value);
+    var format = colorValues.detectColorFormat(value) || 'hex6';
+    var parsed = colorValues.parseColor(value);
     if (!parsed) {
       parsed = { r: 0, g: 0, b: 0, a: 1 };
     }
@@ -10884,11 +10393,11 @@ window.__devtool_style_editor_part('editor', [], function() {
     var debounceTimer = null;
 
     function debouncedOnChange(newRgba) {
-      if (board) return board.preview(formatColor(newRgba, format));
+      if (board) return board.preview(colorValues.formatColor(newRgba, format));
       clearTimeout(debounceTimer);
       debounceTimer = setTimeout(function() {
         if (typeof onChange === 'function') {
-          onChange(formatColor(newRgba, format));
+          onChange(colorValues.formatColor(newRgba, format));
         }
       }, 16);
     }
@@ -10935,7 +10444,7 @@ window.__devtool_style_editor_part('editor', [], function() {
     var colorInput = document.createElement('input');
     colorInput.type = 'color';
     colorInput.setAttribute('data-color-swatch', '1');
-    colorInput.value = rgbaToHex6(parsed);
+    colorInput.value = colorValues.rgbaToHex6(parsed);
     colorInput.style.cssText = [
       'width: 24px',
       'min-width: 24px',
@@ -10958,7 +10467,7 @@ window.__devtool_style_editor_part('editor', [], function() {
     // Hex text input
     var hexInput = document.createElement('input');
     hexInput.type = 'text';
-    hexInput.value = rgbaToHex6(parsed);
+    hexInput.value = colorValues.rgbaToHex6(parsed);
     hexInput.style.cssText = [
       'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
       'font-size: 12px',
@@ -11037,8 +10546,8 @@ window.__devtool_style_editor_part('editor', [], function() {
 
     // Sync all controls from a new rgba value
     function syncControls(rgba) {
-      colorInput.value = rgbaToHex6(rgba);
-      hexInput.value = rgbaToHex6(rgba);
+      colorInput.value = colorValues.rgbaToHex6(rgba);
+      hexInput.value = colorValues.rgbaToHex6(rgba);
       if (opacitySlider) {
         opacitySlider.value = String(rgba.a);
         opacityLabel.textContent = String(rgba.a);
@@ -11047,13 +10556,13 @@ window.__devtool_style_editor_part('editor', [], function() {
 
     // Color input change
     colorInput.addEventListener('input', function() {
-      var newParsed = parseColor(colorInput.value);
+      var newParsed = colorValues.parseColor(colorInput.value);
       if (newParsed) {
         if (hasAlpha) {
           newParsed.a = parseFloat(opacitySlider.value);
         }
         parsed = newParsed;
-        hexInput.value = rgbaToHex6(parsed);
+        hexInput.value = colorValues.rgbaToHex6(parsed);
         debouncedOnChange(parsed);
       }
     });
@@ -11068,12 +10577,12 @@ window.__devtool_style_editor_part('editor', [], function() {
       // A hex typed in is sent as typed, not converted to rgb().
       var typedHex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(hexInput.value.trim()) ? hexInput.value.trim().toLowerCase() : '';
       if (typedHex && !hasAlpha) {
-        var tp = parseColor(typedHex);
+        var tp = colorValues.parseColor(typedHex);
         if (tp) { parsed = tp; syncControls(parsed); }
         if (typeof onChange === 'function') onChange(typedHex);
         return;
       }
-      var newParsed = parseColor(hexInput.value);
+      var newParsed = colorValues.parseColor(hexInput.value);
       if (newParsed) {
         if (hasAlpha) {
           newParsed.a = parseFloat(opacitySlider.value);
@@ -11083,7 +10592,7 @@ window.__devtool_style_editor_part('editor', [], function() {
         debouncedOnChange(parsed);
       } else {
         // Revert to last valid value
-        hexInput.value = rgbaToHex6(parsed);
+        hexInput.value = colorValues.rgbaToHex6(parsed);
       }
     }
 
@@ -11092,7 +10601,7 @@ window.__devtool_style_editor_part('editor', [], function() {
       hexInput.value = original;
       hexInput.setAttribute('aria-label', board.property);
       colorInput.setAttribute('aria-label', (hasAlpha ? 'Choose RGB for ' : 'Choose ') + board.property);
-      if (!parseColor(value)) {
+      if (!colorValues.parseColor(value)) {
         colorInput.remove();
         if (value) mainRow.insertBefore(ui.swatch(value, 18), hexInput);
       }
@@ -11101,15 +10610,15 @@ window.__devtool_style_editor_part('editor', [], function() {
         if (e.key === 'Enter') { e.preventDefault(); hexInput.blur(); }
       };
       colorInput.onchange = function() {
-        parsed = parseColor(colorInput.value);
+        parsed = colorValues.parseColor(colorInput.value);
         if (hasAlpha) parsed.a = Number(opacitySlider.value);
-        onChange(formatColor(parsed, format));
+        onChange(colorValues.formatColor(parsed, format));
       };
       if (opacitySlider) {
         opacitySlider.setAttribute('aria-label', board.property + ' alpha');
         opacitySlider.onchange = function() {
           parsed.a = Number(opacitySlider.value);
-          onChange(formatColor(parsed, format));
+          onChange(colorValues.formatColor(parsed, format));
         };
       }
     } else hexInput.addEventListener('keydown', function(e) {
@@ -11123,134 +10632,13 @@ window.__devtool_style_editor_part('editor', [], function() {
     // Opacity slider change
     if (opacitySlider) {
       opacitySlider.addEventListener('input', function() {
-        parsed.a = clampNum(parseFloat(opacitySlider.value), 0, 1);
+        parsed.a = colorValues.clampNum(parseFloat(opacitySlider.value), 0, 1);
         opacityLabel.textContent = String(parsed.a);
         debouncedOnChange(parsed);
       });
     }
 
     return container;
-  }
-
-  // Per-property range heuristics for the numeric slider.
-  // Maps property name patterns to {min, max, step} in px.
-  // The first matching entry wins (checked via indexOf prefix match).
-  var NUMERIC_RANGES = {
-    'font-size':     { min: 8,   max: 72,  step: 1 },
-    'border-radius': { min: 0,   max: 50,  step: 1 },
-    'padding':       { min: 0,   max: 100, step: 1 },
-    'margin':        { min: 0,   max: 100, step: 1 },
-    'gap':           { min: 0,   max: 64,  step: 1 },
-    'row-gap':       { min: 0,   max: 64,  step: 1 },
-    'column-gap':    { min: 0,   max: 64,  step: 1 },
-    'opacity':       { min: 0,   max: 1,   step: 0.01 },
-    'line-height':   { min: 0.5, max: 3,   step: 0.1 },
-    'border-width':  { min: 0,   max: 20,  step: 1 },
-    'font-weight':   { min: 100, max: 900, step: 100 },
-    'letter-spacing': { min: -10, max: 20, step: 0.5 }
-  };
-
-  // Property name order for range lookup (longest prefix first to avoid
-  // 'border-' matching before 'border-radius' or 'border-width').
-  var NUMERIC_RANGE_KEYS = [
-    'border-radius', 'border-width',
-    'font-size', 'font-weight', 'letter-spacing', 'line-height',
-    'padding', 'margin', 'row-gap', 'column-gap', 'gap', 'opacity'
-  ];
-
-  // line-height is a ratio when unitless and a length otherwise: a computed
-  // "55px" must stay 55px, never become the ratio 55.
-  var LINE_HEIGHT_LENGTH_RANGE = { min: 8, max: 160, step: 1 };
-  var LINE_HEIGHT_EM_RANGE = { min: 0.5, max: 6, step: 0.05 };
-
-  // Unit conversion factors relative to px.
-  // rem and em are approximated at 16px base.
-  var UNIT_PX_FACTORS = {
-    'px': 1,
-    'rem': 16,
-    'em': 16,
-    '%': 1
-  };
-
-  // Look up the range heuristics for a given CSS property name.
-  // For custom properties (--*), infers a range of 0 to 4x the current value
-  // (minimum range of 0-100 when the value is 0).
-  // Returns {min, max, step}.
-  // getRangeForProperty: the px ranges below, rescaled for rem/em (16px
-  // base) and % so a 1.25rem or 33.3% value keeps its precision instead of
-  // rounding to the px step.
-  function getRangeForProperty(property, currentValue, unit) {
-    var r = pxRangeForProperty(property, currentValue, unit);
-    if (property === 'line-height') return r;
-    if (unit === 'rem' || unit === 'em') {
-      return { min: r.min / 16, max: Math.max(r.max / 16, Math.abs(parseFloat(currentValue) || 0) * 2), step: 0.05 };
-    }
-    if (unit === '%') return { min: Math.min(0, r.min), max: Math.max(100, parseFloat(currentValue) || 0), step: 0.1 };
-    return r;
-  }
-
-  function pxRangeForProperty(property, currentValue, unit) {
-    if (property === 'line-height' && unit) {
-      return unit === 'px' ? LINE_HEIGHT_LENGTH_RANGE : LINE_HEIGHT_EM_RANGE;
-    }
-    // Check known properties
-    for (var i = 0; i < NUMERIC_RANGE_KEYS.length; i++) {
-      var key = NUMERIC_RANGE_KEYS[i];
-      if (property === key || property.indexOf(key) === 0) {
-        return NUMERIC_RANGES[key];
-      }
-    }
-
-    // Custom properties: infer from current value
-    if (property.indexOf('--') === 0) {
-      var num = parseFloat(currentValue);
-      if (isNaN(num) || num === 0) {
-        return { min: 0, max: 100, step: 1 };
-      }
-      var absVal = Math.abs(num);
-      return { min: 0, max: Math.round(absVal * 4), step: absVal >= 1 ? 1 : 0.01 };
-    }
-
-    // Fallback: infer from current value
-    var fallback = parseFloat(currentValue);
-    if (isNaN(fallback) || fallback === 0) {
-      return { min: 0, max: 100, step: 1 };
-    }
-    var absFb = Math.abs(fallback);
-    return { min: 0, max: Math.round(absFb * 4), step: absFb >= 1 ? 1 : 0.01 };
-  }
-
-  // Convert a numeric value from one unit to another.
-  // Both units must be keys in UNIT_PX_FACTORS.
-  // For '%' conversion, the value is kept as-is (no meaningful px equivalent).
-  // unitPx: how many px one `unit` is for the selected element and
-  // property: rem from the root's font size, em from the element's own (its
-  // parent's for font-size), % from the parent's width (its font size for
-  // font-size, its own for line-height).
-  function unitPx(unit, property, board) {
-    var el = board ? board.selectedElement() : state.selectedElement;
-    var fs = function(n) { try { return parseFloat(getComputedStyle(n).fontSize) || 16; } catch (e) { return 16; } };
-    if (unit === 'px' || !unit) return 1;
-    if (unit === 'rem') return fs(document.documentElement);
-    if (!el) return UNIT_PX_FACTORS[unit] || 1;
-    var parent = el.parentElement || document.documentElement;
-    if (unit === 'em') return property === 'font-size' ? fs(parent) : fs(el);
-    if (unit === '%') {
-      if (property === 'font-size') return fs(parent) / 100;
-      if (property === 'line-height') return fs(el) / 100;
-      var w = parent.getBoundingClientRect ? parent.getBoundingClientRect().width : 0;
-      return w > 0 ? w / 100 : 1;
-    }
-    return UNIT_PX_FACTORS[unit] || 1;
-  }
-
-  function convertUnit(value, fromUnit, toUnit, property, board) {
-    if (fromUnit === toUnit) return value;
-    // Convert to px first, then to target unit
-    var pxValue = value * unitPx(fromUnit, property, board);
-    var result = pxValue / unitPx(toUnit, property, board);
-    // Round to avoid floating point noise
-    return Math.round(result * 100) / 100;
   }
 
   // ---------------------------------------------------------------------------
@@ -11789,7 +11177,7 @@ window.__devtool_style_editor_part('editor', [], function() {
     var numValue = parseFloat(value) || 0;
 
     var currentUnit = unit || '';
-    var range = getRangeForProperty(property, numValue, currentUnit);
+    var range = numberValues.getRangeForProperty(property, numValue, currentUnit);
     var debounceTimer = null;
 
     // For unitless properties (opacity, a ratio line-height), suppress the
@@ -11931,14 +11319,14 @@ window.__devtool_style_editor_part('editor', [], function() {
 
     function applyUnitChange(newUnit) {
       if (!newUnit || slider.disabled) return;
-      numValue = convertUnit(numValue, currentUnit, newUnit, property, board);
+      numValue = numberValues.convertUnit(numValue, currentUnit, newUnit, property, board);
       if (board) return onChange(String(numValue) + newUnit);
       currentUnit = newUnit;
       if (unitSelect) unitSelect.value = currentUnit;
       if (unitBtn) unitBtn.textContent = currentUnit + ' \u25be';
 
       // Recalculate range heuristics scaled to the new unit
-      var baseRange = getRangeForProperty(property, numValue, currentUnit);
+      var baseRange = numberValues.getRangeForProperty(property, numValue, currentUnit);
       range = baseRange;
       updateRangeBounds();
       syncControls();
@@ -12020,7 +11408,7 @@ window.__devtool_style_editor_part('editor', [], function() {
   // A shared field for the collapsed four-side row. Keep mixed units,
   // auto and elliptical radii lossless. Each expanded side has its own row.
   function MultiValueInput(property, value, onChange) {
-    var single = parseNumericUnit(value);
+    var single = numberValues.parseNumericUnit(value);
     if (property === 'margin' && value === 'auto') return NumericSlider(property, value, 'px', onChange);
     if (single) return NumericSlider(property, single.num, single.unit, onChange);
     var wrap = document.createElement('div');
@@ -13746,406 +13134,13 @@ window.__devtool_style_editor_part('editor', [], function() {
     return wrap;
   }
 
-  // ---------------------------------------------------------------------------
-  // E2a: Shared visual-editor base — CSS Syntax Level 3 tokenizer, shadow
-  // parser/serialiser, open guard, emit guard, and per-element shadow models.
-  // ---------------------------------------------------------------------------
-
-  function cssIsDigit(ch) {
-    return ch >= '0' && ch <= '9';
-  }
-
-  function cssIsHexDigit(ch) {
-    return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
-  }
-
-  function cssIsWhitespace(ch) {
-    return ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f';
-  }
-
-  function cssIsNewline(ch) {
-    return ch === '\n' || ch === '\r' || ch === '\f';
-  }
-
-  function cssIsIdentStartChar(ch) {
-    if (!ch) return false;
-    var code = ch.charCodeAt(0);
-    return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95 || code >= 128;
-  }
-
-  function cssIsIdentChar(ch) {
-    if (!ch) return false;
-    return cssIsIdentStartChar(ch) || cssIsDigit(ch) || ch === '-';
-  }
-
-  function cssIsValidEscape(str, idx) {
-    if (str.charAt(idx) !== '\\') return false;
-    if (idx + 1 >= str.length) return true;
-    return !cssIsNewline(str.charAt(idx + 1));
-  }
-
-  function cssStartsIdent(str, idx) {
-    var c0 = str.charAt(idx);
-    if (!c0) return false;
-    if (c0 === '-') {
-      var c1 = str.charAt(idx + 1);
-      if (!c1) return false;
-      return cssIsIdentStartChar(c1) || c1 === '-' || cssIsValidEscape(str, idx + 1);
-    }
-    if (cssIsIdentStartChar(c0)) return true;
-    return cssIsValidEscape(str, idx);
-  }
-
-  function cssStartsNumber(str, idx) {
-    var c0 = str.charAt(idx);
-    if (cssIsDigit(c0)) return true;
-    if (c0 === '.') return cssIsDigit(str.charAt(idx + 1));
-    if (c0 === '+' || c0 === '-') {
-      var c1 = str.charAt(idx + 1);
-      if (cssIsDigit(c1)) return true;
-      if (c1 === '.' && cssIsDigit(str.charAt(idx + 2))) return true;
-    }
-    return false;
-  }
-
-  function cssCodePointToString(cp) {
-    if (cp === 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) return '\uFFFD';
-    if (cp <= 0xFFFF) return String.fromCharCode(cp);
-    cp -= 0x10000;
-    return String.fromCharCode(0xD800 + (cp >> 10), 0xDC00 + (cp & 0x3FF));
-  }
-
-  // CSS Syntax Level 3 tokenizer. Strips comments, keeps ident case, decodes
-  // escapes, and emits number/dimension/percentage/hash/string/url/function/
-  // ident/comma/whitespace/bracket/delim tokens with start/end source offsets.
-  function cssTokenize(input) {
-    var str = String(input === null || input === undefined ? '' : input);
-    var len = str.length;
-    var pos = 0;
-    var tokens = [];
-
-    function consumeEscape() {
-      // Assumes str.charAt(pos) === '\\'
-      pos++;
-      if (pos >= len) return '\uFFFD';
-      var ch = str.charAt(pos);
-      if (cssIsHexDigit(ch)) {
-        var hex = '';
-        var count = 0;
-        while (pos < len && count < 6 && cssIsHexDigit(str.charAt(pos))) {
-          hex += str.charAt(pos);
-          pos++;
-          count++;
-        }
-        // Optional single whitespace after hex escape
-        if (pos < len && cssIsWhitespace(str.charAt(pos))) {
-          if (str.charAt(pos) === '\r' && str.charAt(pos + 1) === '\n') pos += 2;
-          else pos++;
-        }
-        return cssCodePointToString(parseInt(hex, 16));
-      }
-      pos++;
-      return ch;
-    }
-
-    function consumeName() {
-      var out = '';
-      while (pos < len) {
-        var ch = str.charAt(pos);
-        if (cssIsIdentChar(ch)) {
-          out += ch;
-          pos++;
-        } else if (cssIsValidEscape(str, pos)) {
-          out += consumeEscape();
-        } else {
-          break;
-        }
-      }
-      return out;
-    }
-
-    function consumeBadUrlRemnants() {
-      while (pos < len) {
-        var ch = str.charAt(pos);
-        if (ch === ')') {
-          pos++;
-          return;
-        }
-        if (cssIsValidEscape(str, pos)) {
-          consumeEscape();
-        } else {
-          pos++;
-        }
-      }
-    }
-
-    function consumeUrl(startPos) {
-      // Skip leading whitespace
-      while (pos < len && cssIsWhitespace(str.charAt(pos))) pos++;
-      var val = '';
-      while (pos < len) {
-        var ch = str.charAt(pos);
-        if (ch === ')') {
-          pos++;
-          return { type: 'url', value: val, start: startPos, end: pos };
-        }
-        if (cssIsWhitespace(ch)) {
-          while (pos < len && cssIsWhitespace(str.charAt(pos))) pos++;
-          if (pos >= len) {
-            return { type: 'url', value: val, start: startPos, end: pos };
-          }
-          if (str.charAt(pos) === ')') {
-            pos++;
-            return { type: 'url', value: val, start: startPos, end: pos };
-          }
-          consumeBadUrlRemnants();
-          return { type: 'bad-url', value: val, start: startPos, end: pos };
-        }
-        var code = ch.charCodeAt(0);
-        if (ch === '"' || ch === '\'' || ch === '(' ||
-            (code <= 0x08) || code === 0x0B || (code >= 0x0E && code <= 0x1F) || code === 0x7F) {
-          consumeBadUrlRemnants();
-          return { type: 'bad-url', value: val, start: startPos, end: pos };
-        }
-        if (ch === '\\') {
-          if (cssIsValidEscape(str, pos)) {
-            val += consumeEscape();
-          } else {
-            consumeBadUrlRemnants();
-            return { type: 'bad-url', value: val, start: startPos, end: pos };
-          }
-        } else {
-          val += ch;
-          pos++;
-        }
-      }
-      return { type: 'url', value: val, start: startPos, end: pos };
-    }
-
-    while (pos < len) {
-      // Strip CSS comments /* ... */
-      if (str.charAt(pos) === '/' && str.charAt(pos + 1) === '*') {
-        pos += 2;
-        while (pos < len) {
-          if (str.charAt(pos) === '*' && str.charAt(pos + 1) === '/') {
-            pos += 2;
-            break;
-          }
-          pos++;
-        }
-        continue;
-      }
-
-      var start = pos;
-      var ch = str.charAt(pos);
-
-      // Whitespace
-      if (cssIsWhitespace(ch)) {
-        while (pos < len && cssIsWhitespace(str.charAt(pos))) pos++;
-        tokens.push({ type: 'whitespace', value: str.slice(start, pos), start: start, end: pos });
-        continue;
-      }
-
-      // String
-      if (ch === '"' || ch === '\'') {
-        var quote = ch;
-        pos++;
-        var sval = '';
-        var badStr = false;
-        while (pos < len) {
-          var sc = str.charAt(pos);
-          if (sc === quote) {
-            pos++;
-            break;
-          }
-          if (cssIsNewline(sc)) {
-            badStr = true;
-            break;
-          }
-          if (sc === '\\') {
-            if (pos + 1 >= len) {
-              pos++;
-              break;
-            }
-            var nextC = str.charAt(pos + 1);
-            if (cssIsNewline(nextC)) {
-              // Escaped newline is ignored
-              pos += (nextC === '\r' && str.charAt(pos + 2) === '\n') ? 3 : 2;
-            } else {
-              sval += consumeEscape();
-            }
-          } else {
-            sval += sc;
-            pos++;
-          }
-        }
-        tokens.push({ type: badStr ? 'bad-string' : 'string', value: sval, start: start, end: pos });
-        continue;
-      }
-
-      // Hash
-      if (ch === '#') {
-        pos++;
-        if (pos < len && (cssIsIdentChar(str.charAt(pos)) || cssIsValidEscape(str, pos))) {
-          var hFlag = cssStartsIdent(str, pos) ? 'id' : 'unrestricted';
-          var hVal = consumeName();
-          tokens.push({ type: 'hash', value: hVal, flag: hFlag, start: start, end: pos });
-        } else {
-          tokens.push({ type: 'delim', value: '#', start: start, end: pos });
-        }
-        continue;
-      }
-
-      // Number / Dimension / Percentage
-      if (cssStartsNumber(str, pos)) {
-        var isFloat = false;
-        if (str.charAt(pos) === '+' || str.charAt(pos) === '-') pos++;
-        while (pos < len && cssIsDigit(str.charAt(pos))) pos++;
-        if (str.charAt(pos) === '.' && cssIsDigit(str.charAt(pos + 1))) {
-          isFloat = true;
-          pos++;
-          while (pos < len && cssIsDigit(str.charAt(pos))) pos++;
-        }
-        if ((str.charAt(pos) === 'e' || str.charAt(pos) === 'E')) {
-          var expIdx = pos + 1;
-          if (str.charAt(expIdx) === '+' || str.charAt(expIdx) === '-') expIdx++;
-          if (cssIsDigit(str.charAt(expIdx))) {
-            isFloat = true;
-            pos = expIdx;
-            while (pos < len && cssIsDigit(str.charAt(pos))) pos++;
-          }
-        }
-        var repr = str.slice(start, pos);
-        var num = parseFloat(repr);
-        if (cssStartsIdent(str, pos)) {
-          var unit = consumeName();
-          tokens.push({ type: 'dimension', value: num, repr: repr, unit: unit, start: start, end: pos });
-        } else if (str.charAt(pos) === '%') {
-          pos++;
-          tokens.push({ type: 'percentage', value: num, repr: repr, start: start, end: pos });
-        } else {
-          tokens.push({ type: 'number', value: num, repr: repr, flag: isFloat ? 'number' : 'integer', start: start, end: pos });
-        }
-        continue;
-      }
-
-      // Ident / Function / URL
-      if (cssStartsIdent(str, pos)) {
-        var ident = consumeName();
-        if (str.charAt(pos) === '(') {
-          pos++;
-          if (ident.toLowerCase() === 'url') {
-            var look = pos;
-            while (look < len && cssIsWhitespace(str.charAt(look))) look++;
-            var nextCh = str.charAt(look);
-            if (nextCh === '"' || nextCh === '\'') {
-              tokens.push({ type: 'function', value: ident, start: start, end: pos });
-            } else {
-              tokens.push(consumeUrl(start));
-            }
-          } else {
-            tokens.push({ type: 'function', value: ident, start: start, end: pos });
-          }
-        } else {
-          tokens.push({ type: 'ident', value: ident, start: start, end: pos });
-        }
-        continue;
-      }
-
-      // Punctuation & delimiters
-      pos++;
-      if (ch === ',') tokens.push({ type: 'comma', value: ',', start: start, end: pos });
-      else if (ch === ':') tokens.push({ type: 'colon', value: ':', start: start, end: pos });
-      else if (ch === ';') tokens.push({ type: 'semicolon', value: ';', start: start, end: pos });
-      else if (ch === '(' || ch === ')' || ch === '[' || ch === ']' || ch === '{' || ch === '}') {
-        tokens.push({ type: ch, value: ch, start: start, end: pos });
-      } else {
-        tokens.push({ type: 'delim', value: ch, start: start, end: pos });
-      }
-    }
-
-    return tokens;
-  }
-
-  var SHADOW_LENGTH_UNITS = {
-    px: true, em: true, rem: true, ex: true, ch: true,
-    vw: true, vh: true, vmin: true, vmax: true,
-    svw: true, svh: true, lvw: true, lvh: true, dvw: true, dvh: true,
-    vi: true, vb: true, lh: true, rlh: true,
-    cqw: true, cqh: true, cqi: true, cqb: true, cqmin: true, cqmax: true,
-    cm: true, mm: true, q: true, 'in': true, pt: true, pc: true
-  };
-
-  var SHADOW_COLOR_FUNCTIONS = {
-    rgb: true, rgba: true, hsl: true, hsla: true, hwb: true,
-    lab: true, lch: true, oklab: true, oklch: true,
-    color: true, 'color-mix': true, 'light-dark': true, 'var': true
-  };
-
-  var SHADOW_NESTED_COLOR_FUNCTIONS = {
-    rgb: true, rgba: true, hsl: true, hsla: true, hwb: true,
-    lab: true, lch: true, oklab: true, oklch: true,
-    color: true, 'color-mix': true, 'light-dark': true, 'var': true,
-    calc: true
-  };
-
-  var shadowLayerSeq = 1;
-  function nextShadowLayerId() {
-    return 'sh-' + (shadowLayerSeq++);
-  }
-
-  function cloneShadowLength(len) {
-    if (!len) return { value: 0, unit: '' };
-    return { value: len.value, unit: len.unit || '' };
-  }
-
-  function cloneShadowLayer(layer) {
-    if (!layer) return null;
-    if (layer.token) {
-      var tc = { id: layer.id, on: layer.on !== false, token: layer.token };
-      if (layer.fallback) tc.fallback = layer.fallback;
-      return tc;
-    }
-    var out = {
-      id: layer.id,
-      on: layer.on !== false,
-      x: cloneShadowLength(layer.x),
-      y: cloneShadowLength(layer.y),
-      blur: cloneShadowLength(layer.blur),
-      color: layer.color || ''
-    };
-    if (Object.prototype.hasOwnProperty.call(layer, 'inset')) out.inset = !!layer.inset;
-    if (Object.prototype.hasOwnProperty.call(layer, 'spread')) out.spread = cloneShadowLength(layer.spread);
-    return out;
-  }
-
   // The history slot originally held shadow layers. Preserve the full
   // disabled list separately from the CSS in the other editors too.
   function cloneEditorModel(layers) {
-    if (layers && layers.kind === 'image') return { kind: 'image', layers: cloneBackgroundLayers(layers.layers) };
-    if (layers && layers.items) return cloneTrackModel(layers);
+    if (layers && layers.kind === 'image') return { kind: 'image', layers: gradientValues.cloneBackgroundLayers(layers.layers) };
+    if (layers && layers.items) return gridValues.cloneTrackModel(layers);
     if (layers && layers.length && layers[0].fields) return JSON.parse(JSON.stringify(layers));
-    return cloneShadowLayers(layers);
-  }
-
-  function cloneShadowLayers(layers) {
-    if (!layers || !layers.length) return [];
-    // Effects use this history slot for disabled functions only.
-    if (layers[0].css !== undefined) return cloneLayersOff(layers);
-    var res = [];
-    for (var i = 0; i < layers.length; i++) {
-      res.push(cloneShadowLayer(layers[i]));
-    }
-    return res;
-  }
-
-  function cloneLayersOff(arr) {
-    if (!arr || !arr.length) return [];
-    var res = [];
-    for (var i = 0; i < arr.length; i++) {
-      res.push({ id: arr[i].id, css: arr[i].css, index: arr[i].index });
-    }
-    return res;
+    return shadowValues.cloneShadowLayers(layers);
   }
 
   function getSavedShadowModel(element, property, scopeLabel) {
@@ -14179,1997 +13174,20 @@ window.__devtool_style_editor_part('editor', [], function() {
     }
   }
 
-  function trimTokenSlice(tokens) {
-    var s = 0;
-    var e = tokens.length;
-    while (s < e && tokens[s].type === 'whitespace') s++;
-    while (e > s && tokens[e - 1].type === 'whitespace') e--;
-    return tokens.slice(s, e);
-  }
-
-  function isCssNamedColor(ident) {
-    var low = ident.toLowerCase();
-    return low === 'currentcolor' || NAMED_COLORS[low] !== undefined;
-  }
-
-  function parseShadow(cssText, isTextShadow) {
-    var raw = String(cssText === null || cssText === undefined ? '' : cssText);
-    var tokens = cssTokenize(raw);
-    var trimmed = trimTokenSlice(tokens);
-    if (trimmed.length === 0) {
-      return { layers: [] };
-    }
-    if (trimmed.length === 1 && trimmed[0].type === 'ident' && trimmed[0].value.toLowerCase() === 'none') {
-      return { layers: [] };
-    }
-
-    // Split top-level tokens by commas, checking balanced parens/brackets/braces.
-    var segments = [];
-    var current = [];
-    var depth = 0;
-    for (var i = 0; i < trimmed.length; i++) {
-      var tk = trimmed[i];
-      if (tk.type === 'bad-string' || tk.type === 'bad-url') return null;
-      if (tk.type === 'function' || tk.type === '(' || tk.type === '[' || tk.type === '{') {
-        depth++;
-        current.push(tk);
-      } else if (tk.type === ')' || tk.type === ']' || tk.type === '}') {
-        depth--;
-        if (depth < 0) return null;
-        current.push(tk);
-      } else if (tk.type === 'comma' && depth === 0) {
-        var seg = trimTokenSlice(current);
-        if (seg.length === 0) return null;
-        segments.push(seg);
-        current = [];
-      } else {
-        current.push(tk);
-      }
-    }
-    if (depth !== 0) return null;
-    var lastSeg = trimTokenSlice(current);
-    if (lastSeg.length === 0) return null;
-    segments.push(lastSeg);
-
-    var layers = [];
-    for (var si = 0; si < segments.length; si++) {
-      var segTokens = segments[si];
-
-      // Check whole-layer var(--x[, fallback]) token layer
-      if (segTokens[0].type === 'function' && segTokens[0].value.toLowerCase() === 'var') {
-        var vDepth = 0;
-        var vCloseIdx = -1;
-        for (var vi = 0; vi < segTokens.length; vi++) {
-          var vtk = segTokens[vi];
-          if (vtk.type === 'function' || vtk.type === '(') vDepth++;
-          else if (vtk.type === ')') {
-            vDepth--;
-            if (vDepth === 0) { vCloseIdx = vi; break; }
-          }
-        }
-        if (vCloseIdx === segTokens.length - 1) {
-          var inner = trimTokenSlice(segTokens.slice(1, vCloseIdx));
-          if (inner.length === 0 || inner[0].type !== 'ident' || inner[0].value.indexOf('--') !== 0) {
-            return null;
-          }
-          var varName = inner[0].value;
-          var fallback = '';
-          if (inner.length > 1) {
-            var restIdx = 1;
-            while (restIdx < inner.length && inner[restIdx].type === 'whitespace') restIdx++;
-            if (restIdx >= inner.length || inner[restIdx].type !== 'comma') return null;
-            var fbTokens = trimTokenSlice(inner.slice(restIdx + 1));
-            if (fbTokens.length === 0) return null;
-            // Disallow env() or unknown functions in fallback
-            for (var fbi = 0; fbi < fbTokens.length; fbi++) {
-              if (fbTokens[fbi].type === 'function' && !SHADOW_NESTED_COLOR_FUNCTIONS[fbTokens[fbi].value.toLowerCase()]) {
-                return null;
-              }
-            }
-            fallback = raw.slice(fbTokens[0].start, fbTokens[fbTokens.length - 1].end);
-          }
-          var tLayer = { id: nextShadowLayerId(), on: true, token: varName };
-          if (fallback) tLayer.fallback = fallback;
-          layers.push(tLayer);
-          continue;
-        }
-      }
-
-      // Normal shadow layer: inset? && <length>{2,4} (or {2,3} for text-shadow) && <color>?
-      var inset = false;
-      var sawInset = false;
-      var color = '';
-      var sawColor = false;
-      var lengths = [];
-      var inLengths = false;
-      var lengthsDone = false;
-
-      var idx = 0;
-      while (idx < segTokens.length) {
-        var t = segTokens[idx];
-        if (t.type === 'whitespace') { idx++; continue; }
-
-        // inset keyword
-        if (t.type === 'ident' && t.value.toLowerCase() === 'inset') {
-          if (isTextShadow || sawInset) return null;
-          if (inLengths) lengthsDone = true;
-          sawInset = true;
-          inset = true;
-          idx++;
-          continue;
-        }
-
-        // Length: dimension with CSS length unit OR unitless 0
-        if (t.type === 'dimension') {
-          if (!SHADOW_LENGTH_UNITS[t.unit.toLowerCase()]) return null;
-          if (lengthsDone) return null;
-          inLengths = true;
-          lengths.push({ value: t.value, unit: t.unit });
-          if (lengths.length > (isTextShadow ? 3 : 4)) return null;
-          idx++;
-          continue;
-        }
-        if (t.type === 'number') {
-          if (t.value !== 0) return null;
-          if (lengthsDone) return null;
-          inLengths = true;
-          lengths.push({ value: 0, unit: '' });
-          if (lengths.length > (isTextShadow ? 3 : 4)) return null;
-          idx++;
-          continue;
-        }
-
-        // Color: hash
-        if (t.type === 'hash') {
-          if (sawColor) return null;
-          if (!/^([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(t.value)) return null;
-          if (inLengths) lengthsDone = true;
-          sawColor = true;
-          color = '#' + t.value;
-          idx++;
-          continue;
-        }
-
-        // Color: named keyword / currentColor
-        if (t.type === 'ident') {
-          if (!isCssNamedColor(t.value)) return null;
-          if (sawColor) return null;
-          if (inLengths) lengthsDone = true;
-          sawColor = true;
-          color = t.value;
-          idx++;
-          continue;
-        }
-
-        // Color: allowed color function (rejects env() and unknown functions)
-        if (t.type === 'function') {
-          var fnLow = t.value.toLowerCase();
-          if (!SHADOW_COLOR_FUNCTIONS[fnLow]) return null;
-          if (sawColor) return null;
-          if (inLengths) lengthsDone = true;
-          var fnStart = t.start;
-          var fnDepth = 1;
-          idx++;
-          while (idx < segTokens.length && fnDepth > 0) {
-            var ft = segTokens[idx];
-            if (ft.type === 'function') {
-              if (!SHADOW_NESTED_COLOR_FUNCTIONS[ft.value.toLowerCase()]) return null;
-              fnDepth++;
-            } else if (ft.type === '(') {
-              fnDepth++;
-            } else if (ft.type === ')') {
-              fnDepth--;
-              if (fnDepth === 0) {
-                color = raw.slice(fnStart, ft.end);
-                sawColor = true;
-                idx++;
-                break;
-              }
-            }
-            idx++;
-          }
-          if (!sawColor) return null;
-          continue;
-        }
-
-        // Any other token is invalid for a shadow layer
-        return null;
-      }
-
-      if (lengths.length < 2) return null;
-      var xLen = lengths[0];
-      var yLen = lengths[1];
-      var blurLen = lengths.length >= 3 ? lengths[2] : { value: 0, unit: '' };
-      if (blurLen.value < 0) return null;
-
-      if (isTextShadow) {
-        layers.push({
-          id: nextShadowLayerId(),
-          on: true,
-          x: xLen,
-          y: yLen,
-          blur: blurLen,
-          color: color
-        });
-      } else {
-        var spreadLen = lengths.length >= 4 ? lengths[3] : { value: 0, unit: '' };
-        layers.push({
-          id: nextShadowLayerId(),
-          on: true,
-          inset: inset,
-          x: xLen,
-          y: yLen,
-          blur: blurLen,
-          spread: spreadLen,
-          color: color
-        });
-      }
-    }
-
-    return { layers: layers };
-  }
-
-  function formatShadowLength(len) {
-    if (!len || typeof len.value !== 'number' || isNaN(len.value)) return '0';
-    var v = len.value;
-    // Avoid -0
-    if (v === 0) v = 0;
-    var u = len.unit || '';
-    if (v === 0) return u ? ('0' + u) : '0';
-    return String(v) + (u || 'px');
-  }
-
-  function serialiseShadowLayer(layer, isTextShadow) {
-    if (!layer) return '';
-    if (layer.token) {
-      return layer.fallback ? ('var(' + layer.token + ', ' + layer.fallback + ')') : ('var(' + layer.token + ')');
-    }
-    var parts = [];
-    if (!isTextShadow && layer.inset) parts.push('inset');
-    parts.push(formatShadowLength(layer.x));
-    parts.push(formatShadowLength(layer.y));
-    var hasSpread = !isTextShadow && layer.spread && (layer.spread.value !== 0 || (layer.spread.unit && layer.spread.unit !== ''));
-    var hasBlur = layer.blur && (layer.blur.value !== 0 || (layer.blur.unit && layer.blur.unit !== ''));
-    if (hasSpread) {
-      parts.push(formatShadowLength(layer.blur || { value: 0, unit: '' }));
-      parts.push(formatShadowLength(layer.spread));
-    } else if (hasBlur) {
-      parts.push(formatShadowLength(layer.blur));
-    }
-    if (layer.color) parts.push(layer.color);
-    return parts.join(' ');
-  }
-
-  function serialiseShadow(model, isTextShadow) {
-    var list = Array.isArray(model) ? model : (model && Array.isArray(model.layers) ? model.layers : []);
-    var out = [];
-    for (var i = 0; i < list.length; i++) {
-      if (list[i] && list[i].on !== false) {
-        var s = serialiseShadowLayer(list[i], isTextShadow);
-        if (s) out.push(s);
-      }
-    }
-    return out.length > 0 ? out.join(', ') : 'none';
-  }
-
-  function computeLayersOff(layers, isTextShadow) {
-    var off = [];
-    if (!layers) return off;
-    for (var i = 0; i < layers.length; i++) {
-      if (layers[i] && layers[i].on === false) {
-        off.push({
-          id: layers[i].id,
-          css: serialiseShadowLayer(layers[i], isTextShadow),
-          index: i
-        });
-      }
-    }
-    return off;
-  }
-
-  function shadowLengthsEqual(a, b) {
-    var av = a ? a.value : 0;
-    var bv = b ? b.value : 0;
-    if (av !== bv) return false;
-    var au = (a && a.unit ? a.unit : '').toLowerCase();
-    var bu = (b && b.unit ? b.unit : '').toLowerCase();
-    if (av === 0) {
-      // CSSOM normalizes unitless 0 to 0px; treat '' and 'px' as equivalent for zero.
-      if (au === '') au = 'px';
-      if (bu === '') bu = 'px';
-    }
-    return au === bu;
-  }
-
-  function shadowColorsEqual(a, b) {
-    var sa = String(a || '').trim();
-    var sb = String(b || '').trim();
-    if (sa === sb) return true;
-    if (!sa || !sb) return false;
-    var pa = parseColor(sa);
-    var pb = parseColor(sb);
-    if (pa && pb) {
-      return pa.r === pb.r && pa.g === pb.g && pa.b === pb.b &&
-        Math.round(pa.a * 1000) === Math.round(pb.a * 1000);
-    }
-    return sa.replace(/\s+/g, ' ') === sb.replace(/\s+/g, ' ');
-  }
-
-  function shadowModelsEqual(a, b, isTextShadow) {
-    if (!a || !b) return false;
-    var la = (Array.isArray(a) ? a : a.layers || []).filter(function(l) { return l && l.on !== false; });
-    var lb = (Array.isArray(b) ? b : b.layers || []).filter(function(l) { return l && l.on !== false; });
-    if (la.length !== lb.length) return false;
-    for (var i = 0; i < la.length; i++) {
-      var x = la[i], y = lb[i];
-      if (!!x.token !== !!y.token) return false;
-      if (x.token) {
-        if (x.token !== y.token) return false;
-        if ((x.fallback || '') !== (y.fallback || '')) return false;
-        continue;
-      }
-      if (!isTextShadow && !!x.inset !== !!y.inset) return false;
-      if (!shadowLengthsEqual(x.x, y.x)) return false;
-      if (!shadowLengthsEqual(x.y, y.y)) return false;
-      if (!shadowLengthsEqual(x.blur, y.blur)) return false;
-      if (!isTextShadow && !shadowLengthsEqual(x.spread, y.spread)) return false;
-      if (!shadowColorsEqual(x.color, y.color)) return false;
-    }
-    return true;
-  }
-
-  // ---------------------------------------------------------------------------
-  // E3: background-image & gradient parser / serialiser (CSS Images 3 & 4)
-  // ---------------------------------------------------------------------------
-
-  var GRADIENT_ANGLE_UNITS = { deg: true, rad: true, grad: true, turn: true };
-
-  var GRADIENT_RECT_SPACES = {
-    srgb: true, 'srgb-linear': true, 'display-p3': true, 'a98-rgb': true,
-    'prophoto-rgb': true, rec2020: true, lab: true, oklab: true,
-    xyz: true, 'xyz-d50': true, 'xyz-d65': true
-  };
-
-  var GRADIENT_POLAR_SPACES = {
-    hsl: true, hwb: true, lch: true, oklch: true
-  };
-
-  var GRADIENT_HUE_METHODS = {
-    shorter: true, longer: true, increasing: true, decreasing: true
-  };
-
-  var GRADIENT_RADIAL_SIZES = {
-    'closest-side': true, 'closest-corner': true,
-    'farthest-side': true, 'farthest-corner': true
-  };
-
-  var GRADIENT_POS_KEYWORDS = {
-    left: true, right: true, top: true, bottom: true, center: true
-  };
-
-  var GRADIENT_MATH_FUNCTIONS = {
-    calc: true, min: true, max: true, clamp: true
-  };
-
-  var GRADIENT_OTHER_IMAGE_FUNCTIONS = {
-    'image-set': true, '-webkit-image-set': true,
-    'cross-fade': true, image: true, element: true, paint: true, 'var': true
-  };
-
-  var GRADIENT_OTHER_NESTED_FUNCTIONS = {
-    url: true, type: true, 'image-set': true, '-webkit-image-set': true,
-    'cross-fade': true, image: true, element: true, paint: true, 'var': true,
-    'linear-gradient': true, 'repeating-linear-gradient': true,
-    'radial-gradient': true, 'repeating-radial-gradient': true,
-    'conic-gradient': true, 'repeating-conic-gradient': true,
-    rgb: true, rgba: true, hsl: true, hsla: true, hwb: true,
-    lab: true, lch: true, oklab: true, oklch: true,
-    color: true, 'color-mix': true, 'light-dark': true,
-    calc: true, min: true, max: true, clamp: true
-  };
-
-  var GRADIENT_FUNCTION_MAP = {
-    'linear-gradient': { type: 'linear', repeating: false },
-    'repeating-linear-gradient': { type: 'linear', repeating: true },
-    'radial-gradient': { type: 'radial', repeating: false },
-    'repeating-radial-gradient': { type: 'radial', repeating: true },
-    'conic-gradient': { type: 'conic', repeating: false },
-    'repeating-conic-gradient': { type: 'conic', repeating: true }
-  };
-
-  function splitTopLevelCommas(tokens) {
-    var segments = [];
-    var current = [];
-    var depth = 0;
-    for (var i = 0; i < tokens.length; i++) {
-      var tk = tokens[i];
-      if (tk.type === 'bad-string' || tk.type === 'bad-url') return null;
-      if (tk.type === 'function' || tk.type === '(' || tk.type === '[' || tk.type === '{') {
-        depth++;
-        current.push(tk);
-      } else if (tk.type === ')' || tk.type === ']' || tk.type === '}') {
-        depth--;
-        if (depth < 0) return null;
-        current.push(tk);
-      } else if (tk.type === 'comma' && depth === 0) {
-        var seg = trimTokenSlice(current);
-        if (seg.length === 0) return null;
-        segments.push(seg);
-        current = [];
-      } else {
-        current.push(tk);
-      }
-    }
-    if (depth !== 0) return null;
-    var lastSeg = trimTokenSlice(current);
-    if (lastSeg.length === 0) return null;
-    segments.push(lastSeg);
-    return segments;
-  }
-
-  // Group top-level tokens of a segment (stripping whitespace), keeping each
-  // function call together as { kind:'fn', name, tokens, start, end }.
-  function groupSegmentItems(tokens) {
-    var items = [];
-    var i = 0;
-    while (i < tokens.length) {
-      var t = tokens[i];
-      if (t.type === 'whitespace') { i++; continue; }
-      if (t.type === 'bad-string' || t.type === 'bad-url') return null;
-      if (t.type === 'function') {
-        var fnStart = i;
-        var depth = 1;
-        i++;
-        while (i < tokens.length && depth > 0) {
-          var ft = tokens[i];
-          if (ft.type === 'bad-string' || ft.type === 'bad-url') return null;
-          if (ft.type === 'function' || ft.type === '(') depth++;
-          else if (ft.type === ')') depth--;
-          i++;
-        }
-        if (depth !== 0) return null;
-        var slice = tokens.slice(fnStart, i);
-        items.push({
-          kind: 'fn',
-          name: t.value.toLowerCase(),
-          rawName: t.value,
-          tokens: slice,
-          start: slice[0].start,
-          end: slice[slice.length - 1].end
-        });
-        continue;
-      }
-      if (t.type === '(' || t.type === ')' || t.type === '[' || t.type === ']' || t.type === '{' || t.type === '}') {
-        return null;
-      }
-      items.push({ kind: 'tok', token: t, start: t.start, end: t.end });
-      i++;
-    }
-    return items;
-  }
-
-  function validateNestedFunctions(tokens, allowedMap) {
-    for (var i = 0; i < tokens.length; i++) {
-      var tk = tokens[i];
-      if (tk.type === 'bad-string' || tk.type === 'bad-url') return false;
-      if (tk.type === 'function') {
-        var low = tk.value.toLowerCase();
-        if (low === 'env' || !allowedMap[low]) return false;
-      }
-    }
-    return true;
-  }
-
-  function isGradientAngleItem(item, raw) {
-    if (!item) return false;
-    if (item.kind === 'tok') {
-      var t = item.token;
-      if (t.type === 'dimension' && GRADIENT_ANGLE_UNITS[t.unit.toLowerCase()]) return true;
-      if (t.type === 'number' && t.value === 0) return true;
-      return false;
-    }
-    if (item.kind === 'fn' && GRADIENT_MATH_FUNCTIONS[item.name]) {
-      return validateNestedFunctions(item.tokens, GRADIENT_MATH_FUNCTIONS);
-    }
-    return false;
-  }
-
-  function isGradientLengthItem(item) {
-    if (!item) return false;
-    if (item.kind === 'tok') {
-      var t = item.token;
-      if (t.type === 'dimension' && SHADOW_LENGTH_UNITS[t.unit.toLowerCase()]) return true;
-      if (t.type === 'number' && t.value === 0) return true;
-      return false;
-    }
-    if (item.kind === 'fn' && GRADIENT_MATH_FUNCTIONS[item.name]) {
-      return validateNestedFunctions(item.tokens, GRADIENT_MATH_FUNCTIONS);
-    }
-    return false;
-  }
-
-  function isGradientLengthPctItem(item) {
-    if (!item) return false;
-    if (item.kind === 'tok' && item.token.type === 'percentage') return true;
-    return isGradientLengthItem(item);
-  }
-
-  function isGradientAnglePctItem(item, raw) {
-    if (!item) return false;
-    if (item.kind === 'tok' && item.token.type === 'percentage') return true;
-    return isGradientAngleItem(item, raw);
-  }
-
-  function isGradientColorItem(item) {
-    if (!item) return false;
-    if (item.kind === 'tok') {
-      var t = item.token;
-      if (t.type === 'hash') {
-        return /^([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(t.value);
-      }
-      if (t.type === 'ident') {
-        return isCssNamedColor(t.value);
-      }
-      return false;
-    }
-    if (item.kind === 'fn') {
-      if (!SHADOW_COLOR_FUNCTIONS[item.name]) return false;
-      return validateNestedFunctions(item.tokens, SHADOW_NESTED_COLOR_FUNCTIONS);
-    }
-    return false;
-  }
-
-  function itemRaw(item, raw) {
-    return raw.slice(item.start, item.end);
-  }
-
-  function tryConsumeInterpolation(items, idx) {
-    if (idx >= items.length) return null;
-    var cur = items[idx];
-    if (cur.kind !== 'tok' || cur.token.type !== 'ident' || cur.token.value.toLowerCase() !== 'in') {
-      return null;
-    }
-    if (idx + 1 >= items.length) return { error: true };
-    var sp = items[idx + 1];
-    if (sp.kind !== 'tok' || sp.token.type !== 'ident') return { error: true };
-    var spLow = sp.token.value.toLowerCase();
-    var parts = ['in', sp.token.value];
-    var nextIdx = idx + 2;
-    if (GRADIENT_RECT_SPACES[spLow]) {
-      return { value: parts.join(' '), nextIdx: nextIdx };
-    }
-    if (GRADIENT_POLAR_SPACES[spLow]) {
-      if (nextIdx + 1 < items.length &&
-          items[nextIdx].kind === 'tok' && items[nextIdx].token.type === 'ident' &&
-          GRADIENT_HUE_METHODS[items[nextIdx].token.value.toLowerCase()] &&
-          items[nextIdx + 1].kind === 'tok' && items[nextIdx + 1].token.type === 'ident' &&
-          items[nextIdx + 1].token.value.toLowerCase() === 'hue') {
-        parts.push(items[nextIdx].token.value);
-        parts.push(items[nextIdx + 1].token.value);
-        nextIdx += 2;
-      }
-      return { value: parts.join(' '), nextIdx: nextIdx };
-    }
-    return { error: true };
-  }
-
-  function tryConsumeAtPosition(items, idx, raw) {
-    if (idx >= items.length) return null;
-    var cur = items[idx];
-    if (cur.kind !== 'tok' || cur.token.type !== 'ident' || cur.token.value.toLowerCase() !== 'at') {
-      return null;
-    }
-    var posParts = [];
-    var nextIdx = idx + 1;
-    while (nextIdx < items.length && posParts.length < 4) {
-      var it = items[nextIdx];
-      if (it.kind === 'tok' && it.token.type === 'ident') {
-        var low = it.token.value.toLowerCase();
-        if (low === 'in') break;
-        if (!GRADIENT_POS_KEYWORDS[low]) return { error: true };
-        posParts.push(it.token.value);
-        nextIdx++;
-      } else if (isGradientLengthPctItem(it)) {
-        posParts.push(itemRaw(it, raw));
-        nextIdx++;
-      } else {
-        break;
-      }
-    }
-    if (posParts.length === 0) return { error: true };
-    return { value: posParts.join(' '), nextIdx: nextIdx };
-  }
-
-  function parseLinearPrelude(items, raw) {
-    var angle = '';
-    var interpolation = '';
-    var idx = 0;
-    while (idx < items.length) {
-      var interp = tryConsumeInterpolation(items, idx);
-      if (interp) {
-        if (interp.error || interpolation) return { error: true };
-        interpolation = interp.value;
-        idx = interp.nextIdx;
-        continue;
-      }
-      var it = items[idx];
-      if (it.kind === 'tok' && it.token.type === 'ident' && it.token.value.toLowerCase() === 'to') {
-        if (angle) return { error: true };
-        idx++;
-        if (idx >= items.length || items[idx].kind !== 'tok' || items[idx].token.type !== 'ident') {
-          return { error: true };
-        }
-        var d1 = items[idx].token.value;
-        var d1Low = d1.toLowerCase();
-        var isH1 = (d1Low === 'left' || d1Low === 'right');
-        var isV1 = (d1Low === 'top' || d1Low === 'bottom');
-        if (!isH1 && !isV1) return { error: true };
-        idx++;
-        var dirParts = ['to', d1];
-        if (idx < items.length && items[idx].kind === 'tok' && items[idx].token.type === 'ident') {
-          var d2 = items[idx].token.value;
-          var d2Low = d2.toLowerCase();
-          var isH2 = (d2Low === 'left' || d2Low === 'right');
-          var isV2 = (d2Low === 'top' || d2Low === 'bottom');
-          if ((isH1 && isV2) || (isV1 && isH2)) {
-            dirParts.push(d2);
-            idx++;
-          } else if (d2Low !== 'in') {
-            return { error: true };
-          }
-        }
-        angle = dirParts.join(' ');
-        continue;
-      }
-      if (isGradientAngleItem(it, raw)) {
-        if (angle) return { error: true };
-        angle = itemRaw(it, raw);
-        idx++;
-        continue;
-      }
-      // If we already parsed part of a prelude, an unexpected trailing item is a syntax error.
-      if (angle || interpolation) return { error: true };
-      return null;
-    }
-    if (!angle && !interpolation) return null;
-    return { angle: angle, interpolation: interpolation };
-  }
-
-  function parseRadialPrelude(items, raw) {
-    var shape = '';
-    var size = '';
-    var position = '';
-    var interpolation = '';
-    var sawSpatial = false;
-    var sawAt = false;
-    var idx = 0;
-
-    while (idx < items.length) {
-      var interp = tryConsumeInterpolation(items, idx);
-      if (interp) {
-        if (interp.error || interpolation) return { error: true };
-        interpolation = interp.value;
-        idx = interp.nextIdx;
-        continue;
-      }
-      var atPos = tryConsumeAtPosition(items, idx, raw);
-      if (atPos) {
-        if (atPos.error || position) return { error: true };
-        position = atPos.value;
-        sawAt = true;
-        sawSpatial = true;
-        idx = atPos.nextIdx;
-        continue;
-      }
-      if (sawAt) return { error: true };
-
-      var it = items[idx];
-      if (it.kind === 'tok' && it.token.type === 'ident') {
-        var low = it.token.value.toLowerCase();
-        if (low === 'circle' || low === 'ellipse') {
-          if (shape) return { error: true };
-          shape = low;
-          sawSpatial = true;
-          idx++;
-          continue;
-        }
-        if (GRADIENT_RADIAL_SIZES[low]) {
-          if (size) return { error: true };
-          size = low;
-          sawSpatial = true;
-          idx++;
-          continue;
-        }
-      }
-      if (isGradientLengthPctItem(it)) {
-        if (size) return { error: true };
-        var sParts = [itemRaw(it, raw)];
-        idx++;
-        if (idx < items.length && isGradientLengthPctItem(items[idx])) {
-          sParts.push(itemRaw(items[idx], raw));
-          idx++;
-        }
-        // Single percentage without second length-percentage is invalid as a circle radius
-        if (sParts.length === 1 && it.kind === 'tok' && it.token.type === 'percentage') {
-          return { error: true };
-        }
-        size = sParts.join(' ');
-        sawSpatial = true;
-        continue;
-      }
-      if (sawSpatial || interpolation) return { error: true };
-      return null;
-    }
-
-    if (!shape && !size && !position && !interpolation) return null;
-    return { shape: shape, size: size, position: position, interpolation: interpolation };
-  }
-
-  function parseConicPrelude(items, raw) {
-    var from = '';
-    var position = '';
-    var interpolation = '';
-    var sawFromOrAt = false;
-    var idx = 0;
-
-    while (idx < items.length) {
-      var interp = tryConsumeInterpolation(items, idx);
-      if (interp) {
-        if (interp.error || interpolation) return { error: true };
-        // CSS Images 4: `in <space>` cannot appear between `from` and `at`.
-        interpolation = interp.value;
-        idx = interp.nextIdx;
-        continue;
-      }
-      var it = items[idx];
-      if (it.kind === 'tok' && it.token.type === 'ident' && it.token.value.toLowerCase() === 'from') {
-        if (from || position) return { error: true };
-        if (idx + 1 >= items.length || !isGradientAngleItem(items[idx + 1], raw)) return { error: true };
-        from = itemRaw(items[idx + 1], raw);
-        sawFromOrAt = true;
-        idx += 2;
-        continue;
-      }
-      var atPos = tryConsumeAtPosition(items, idx, raw);
-      if (atPos) {
-        if (atPos.error || position) return { error: true };
-        // `in` between `from` and `at` is invalid in CSS Images 4.
-        if (from && interpolation) return { error: true };
-        position = atPos.value;
-        sawFromOrAt = true;
-        idx = atPos.nextIdx;
-        continue;
-      }
-      if (sawFromOrAt || interpolation) return { error: true };
-      return null;
-    }
-
-    if (!from && !position && !interpolation) return null;
-    return { from: from, position: position, interpolation: interpolation };
-  }
-
-  function parseGradientFunction(fnItem, raw) {
-    var meta = GRADIENT_FUNCTION_MAP[fnItem.name];
-    if (!meta) return null;
-    var innerTokens = trimTokenSlice(fnItem.tokens.slice(1, fnItem.tokens.length - 1));
-    if (innerTokens.length === 0) return null;
-
-    var argSegments = splitTopLevelCommas(innerTokens);
-    if (!argSegments || argSegments.length < 2) return null;
-
-    var layer = {
-      kind: 'gradient',
-      type: meta.type,
-      repeating: meta.repeating,
-      angle: '',
-      shape: '',
-      size: '',
-      position: '',
-      from: '',
-      interpolation: '',
-      stops: []
-    };
-
-    var firstItems = groupSegmentItems(argSegments[0]);
-    if (!firstItems || firstItems.length === 0) return null;
-
-    var startIdx = 0;
-    var prelude = null;
-    if (meta.type === 'linear') prelude = parseLinearPrelude(firstItems, raw);
-    else if (meta.type === 'radial') prelude = parseRadialPrelude(firstItems, raw);
-    else if (meta.type === 'conic') prelude = parseConicPrelude(firstItems, raw);
-
-    if (prelude) {
-      if (prelude.error) return null;
-      if (prelude.angle) layer.angle = prelude.angle;
-      if (prelude.shape) layer.shape = prelude.shape;
-      if (prelude.size) layer.size = prelude.size;
-      if (prelude.position) layer.position = prelude.position;
-      if (prelude.from) layer.from = prelude.from;
-      if (prelude.interpolation) layer.interpolation = prelude.interpolation;
-      startIdx = 1;
-    }
-
-    var isConic = meta.type === 'conic';
-    var pendingHint = '';
-
-    for (var ai = startIdx; ai < argSegments.length; ai++) {
-      var segItems = groupSegmentItems(argSegments[ai]);
-      if (!segItems || segItems.length === 0) return null;
-
-      // Colour hint: a bare single position between two colour stops
-      if (segItems.length === 1 && !isGradientColorItem(segItems[0])) {
-        var isHintPos = isConic ? isGradientAnglePctItem(segItems[0], raw) : isGradientLengthPctItem(segItems[0]);
-        if (!isHintPos) return null;
-        if (layer.stops.length === 0 || pendingHint) return null;
-        pendingHint = itemRaw(segItems[0], raw);
-        continue;
-      }
-
-      // Colour stop: <color> [ <pos> [ <pos2> ]? ]?
-      if (!isGradientColorItem(segItems[0])) return null;
-      if (segItems.length > 3) return null;
-
-      var stop = { color: itemRaw(segItems[0], raw) };
-      if (segItems.length >= 2) {
-        var ok1 = isConic ? isGradientAnglePctItem(segItems[1], raw) : isGradientLengthPctItem(segItems[1]);
-        if (!ok1) return null;
-        stop.pos = itemRaw(segItems[1], raw);
-      }
-      if (segItems.length === 3) {
-        var ok2 = isConic ? isGradientAnglePctItem(segItems[2], raw) : isGradientLengthPctItem(segItems[2]);
-        if (!ok2) return null;
-        stop.pos2 = itemRaw(segItems[2], raw);
-      }
-      if (pendingHint) {
-        stop.hint = pendingHint;
-        pendingHint = '';
-      }
-      layer.stops.push(stop);
-    }
-
-    if (pendingHint || layer.stops.length < 2) return null;
-    return layer;
-  }
-
-  function parseBackgroundImage(cssText) {
-    var raw = String(cssText === null || cssText === undefined ? '' : cssText);
-    var tokens = cssTokenize(raw);
-    var trimmed = trimTokenSlice(tokens);
-    if (trimmed.length === 0) {
-      return { layers: [] };
-    }
-    if (trimmed.length === 1 && trimmed[0].type === 'ident' && trimmed[0].value.toLowerCase() === 'none') {
-      return { layers: [] };
-    }
-
-    var segments = splitTopLevelCommas(trimmed);
-    if (!segments) return null;
-
-    var layers = [];
-    for (var si = 0; si < segments.length; si++) {
-      var seg = segments[si];
-      var items = groupSegmentItems(seg);
-      if (!items || items.length !== 1) return null;
-      var item = items[0];
-
-      // Multi-layer `none`
-      if (item.kind === 'tok' && item.token.type === 'ident' && item.token.value.toLowerCase() === 'none') {
-        layers.push({ kind: 'other', raw: 'none' });
-        continue;
-      }
-
-      // Unquoted url(...)
-      if (item.kind === 'tok' && item.token.type === 'url') {
-        layers.push({
-          kind: 'url',
-          raw: itemRaw(item, raw),
-          url: item.token.value
-        });
-        continue;
-      }
-
-      // Quoted url("...") or url('...')
-      if (item.kind === 'fn' && item.name === 'url') {
-        var urlInner = trimTokenSlice(item.tokens.slice(1, item.tokens.length - 1));
-        if (urlInner.length !== 1 || urlInner[0].type !== 'string') return null;
-        layers.push({
-          kind: 'url',
-          raw: itemRaw(item, raw),
-          url: urlInner[0].value
-        });
-        continue;
-      }
-
-      // Gradient function
-      if (item.kind === 'fn' && GRADIENT_FUNCTION_MAP[item.name]) {
-        var grad = parseGradientFunction(item, raw);
-        if (!grad) return null;
-        layers.push(grad);
-        continue;
-      }
-
-      // Other standard CSS <image> functions (rejecting env() and unknown functions)
-      if (item.kind === 'fn' && GRADIENT_OTHER_IMAGE_FUNCTIONS[item.name]) {
-        if (!validateNestedFunctions(item.tokens, GRADIENT_OTHER_NESTED_FUNCTIONS)) return null;
-        if (item.name === 'var') {
-          var vInner = trimTokenSlice(item.tokens.slice(1, item.tokens.length - 1));
-          if (vInner.length === 0 || vInner[0].type !== 'ident' || vInner[0].value.indexOf('--') !== 0) {
-            return null;
-          }
-        }
-        layers.push({
-          kind: 'other',
-          raw: itemRaw(item, raw)
-        });
-        continue;
-      }
-
-      // Reject unknown functions, env(), or arbitrary tokens
-      return null;
-    }
-
-    return { layers: layers };
-  }
-
-  function serialiseGradientLayer(layer) {
-    if (!layer) return '';
-    if (layer.kind === 'url') {
-      if (layer.raw) return layer.raw;
-      return 'url("' + String(layer.url || '').replace(/"/g, '\\"') + '")';
-    }
-    if (layer.kind === 'other') {
-      return String(layer.raw || '');
-    }
-    if (layer.kind !== 'gradient') return '';
-
-    var fnName = (layer.repeating ? 'repeating-' : '') + layer.type + '-gradient';
-    var preludeParts = [];
-    if (layer.type === 'linear') {
-      if (layer.angle) preludeParts.push(String(layer.angle).trim());
-      if (layer.interpolation) preludeParts.push(String(layer.interpolation).trim());
-    } else if (layer.type === 'radial') {
-      if (layer.shape) preludeParts.push(String(layer.shape).trim());
-      if (layer.size) preludeParts.push(String(layer.size).trim());
-      if (layer.position) preludeParts.push('at ' + String(layer.position).trim());
-      if (layer.interpolation) preludeParts.push(String(layer.interpolation).trim());
-    } else if (layer.type === 'conic') {
-      if (layer.from) preludeParts.push('from ' + String(layer.from).trim());
-      if (layer.position) preludeParts.push('at ' + String(layer.position).trim());
-      if (layer.interpolation) preludeParts.push(String(layer.interpolation).trim());
-    }
-
-    var args = [];
-    if (preludeParts.length > 0) {
-      args.push(preludeParts.join(' '));
-    }
-    var stops = layer.stops || [];
-    for (var i = 0; i < stops.length; i++) {
-      var st = stops[i];
-      if (!st) continue;
-      if (i > 0 && st.hint) {
-        args.push(String(st.hint).trim());
-      }
-      var stopStr = String(st.color || '').trim();
-      if (st.pos) stopStr += ' ' + String(st.pos).trim();
-      if (st.pos2) stopStr += ' ' + String(st.pos2).trim();
-      args.push(stopStr);
-    }
-
-    return fnName + '(' + args.join(', ') + ')';
-  }
-
-  function serialiseBackgroundImage(model) {
-    var list = Array.isArray(model) ? model : (model && Array.isArray(model.layers) ? model.layers : []);
-    if (list.length === 0) return 'none';
-    var out = [];
-    for (var i = 0; i < list.length; i++) {
-      var s = serialiseGradientLayer(list[i]);
-      if (s) out.push(s);
-    }
-    return out.length > 0 ? out.join(', ') : 'none';
-  }
-
-  function cloneBackgroundLayers(layers) {
-    if (!layers || !layers.length) return [];
-    var res = [];
-    for (var i = 0; i < layers.length; i++) {
-      var l = layers[i];
-      if (!l) continue;
-      if (l.kind === 'url') {
-        res.push({ kind: 'url', raw: l.raw || '', url: l.url || '' });
-      } else if (l.kind === 'other') {
-        res.push({ kind: 'other', raw: l.raw || '' });
-      } else if (l.kind === 'gradient') {
-        var stopsCopy = [];
-        var srcStops = l.stops || [];
-        for (var si = 0; si < srcStops.length; si++) {
-          var sc = { color: srcStops[si].color };
-          if (srcStops[si].off) sc.off = true;
-          if (srcStops[si].pos !== undefined && srcStops[si].pos !== '') sc.pos = srcStops[si].pos;
-          if (srcStops[si].pos2 !== undefined && srcStops[si].pos2 !== '') sc.pos2 = srcStops[si].pos2;
-          if (srcStops[si].hint !== undefined && srcStops[si].hint !== '') sc.hint = srcStops[si].hint;
-          stopsCopy.push(sc);
-        }
-        res.push({
-          kind: 'gradient',
-          type: l.type,
-          repeating: !!l.repeating,
-          angle: l.angle || '',
-          shape: l.shape || '',
-          size: l.size || '',
-          position: l.position || '',
-          from: l.from || '',
-          interpolation: l.interpolation || '',
-          stops: stopsCopy
-        });
-      }
-      if (l.off) res[res.length - 1].off = true;
-      if (l.settings) res[res.length - 1].settings = JSON.parse(JSON.stringify(l.settings));
-    }
-    return res;
-  }
-
-  function normGradSpace(s) {
-    return String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
-  }
-
-  function normLinearAngle(a) {
-    var v = normGradSpace(a);
-    if (!v || v === 'to bottom' || v === '180deg') return '180deg';
-    return v;
-  }
-
-  function normGradPosition(p) {
-    var v = normGradSpace(p);
-    if (!v || v === 'center' || v === 'center center' || v === '50% 50%') return '50% 50%';
-    return v;
-  }
-
-  function normConicFrom(f) {
-    var v = normGradSpace(f);
-    if (!v || v === '0deg' || v === '0') return '0deg';
-    return v;
-  }
-
-  function normStopPos(p) {
-    var v = normGradSpace(p);
-    if (v === '0px') return '0px';
-    return v;
-  }
-
-  function gradientModelsEqual(a, b) {
-    if (!a || !b) return false;
-    var la = Array.isArray(a) ? a : (a.layers || []);
-    var lb = Array.isArray(b) ? b : (b.layers || []);
-    if (la.length !== lb.length) return false;
-    for (var i = 0; i < la.length; i++) {
-      var x = la[i], y = lb[i];
-      if (!x || !y || x.kind !== y.kind) return false;
-      if (x.kind === 'url') {
-        if ((x.url || '') !== (y.url || '')) return false;
-        continue;
-      }
-      if (x.kind === 'other') {
-        if (normGradSpace(x.raw) !== normGradSpace(y.raw)) return false;
-        continue;
-      }
-      if (x.type !== y.type) return false;
-      if (!!x.repeating !== !!y.repeating) return false;
-      if (normGradSpace(x.interpolation) !== normGradSpace(y.interpolation)) return false;
-      if (x.type === 'linear') {
-        if (normLinearAngle(x.angle) !== normLinearAngle(y.angle)) return false;
-      } else if (x.type === 'radial') {
-        var sx = normGradSpace(x.shape) || 'ellipse';
-        var sy = normGradSpace(y.shape) || 'ellipse';
-        if (sx !== sy) return false;
-        var zx = normGradSpace(x.size) || 'farthest-corner';
-        var zy = normGradSpace(y.size) || 'farthest-corner';
-        if (zx !== zy) return false;
-        if (normGradPosition(x.position) !== normGradPosition(y.position)) return false;
-      } else if (x.type === 'conic') {
-        if (normConicFrom(x.from) !== normConicFrom(y.from)) return false;
-        if (normGradPosition(x.position) !== normGradPosition(y.position)) return false;
-      }
-      var xStops = x.stops || [];
-      var yStops = y.stops || [];
-      if (xStops.length !== yStops.length) return false;
-      for (var si = 0; si < xStops.length; si++) {
-        var xs = xStops[si], ys = yStops[si];
-        if (!shadowColorsEqual(xs.color, ys.color)) return false;
-        if (normStopPos(xs.pos) !== normStopPos(ys.pos)) return false;
-        if (normStopPos(xs.pos2) !== normStopPos(ys.pos2)) return false;
-        if (normStopPos(xs.hint) !== normStopPos(ys.hint)) return false;
-      }
-    }
-    return true;
-  }
-
-  function pickGradientSentinel(c0, s0) {
-    var a = 'linear-gradient(red, red)';
-    var aNorm = 'linear-gradient(rgb(255, 0, 0), rgb(255, 0, 0))';
-    var lc = normGradSpace(c0);
-    var ls = normGradSpace(s0);
-    if (lc === a || lc === aNorm || ls === a || ls === aNorm) {
-      return 'none';
-    }
-    return a;
-  }
-
-  // ---------------------------------------------------------------------------
-  // E4: Grid track list parser, serialiser, expansion and drag math
-  // ---------------------------------------------------------------------------
-
-  var GRID_OVERLAY_MAX_TRACKS = 48;
-
-  function formatGridNum(n) {
-    var rounded = Math.round(n * 10000) / 10000;
-    if (rounded === 0) rounded = 0;
-    return String(rounded);
-  }
-
-  function cloneTrackSize(t) {
-    if (!t) return null;
-    if (t.type === 'length') return { type: 'length', value: t.value, unit: t.unit || '' };
-    if (t.type === 'percentage') return { type: 'percentage', value: t.value, unit: '%' };
-    if (t.type === 'fr') return { type: 'fr', value: t.value, unit: 'fr' };
-    if (t.type === 'auto' || t.type === 'min-content' || t.type === 'max-content') {
-      return { type: t.type };
-    }
-    if (t.type === 'fit-content') {
-      return { type: 'fit-content', limit: cloneTrackSize(t.limit) };
-    }
-    if (t.type === 'minmax') {
-      return { type: 'minmax', min: cloneTrackSize(t.min), max: cloneTrackSize(t.max) };
-    }
-    return null;
-  }
-
-  function cloneTrackItem(item) {
-    if (!item) return null;
-    if (item.kind === 'track') {
-      return {
-        kind: 'track',
-        names: item.names ? item.names.slice() : [],
-        track: cloneTrackSize(item.track)
-      };
-    }
-    if (item.kind === 'repeat') {
-      var sub = [];
-      for (var i = 0; i < item.tracks.length; i++) {
-        sub.push(cloneTrackItem(item.tracks[i]));
-      }
-      return {
-        kind: 'repeat',
-        names: item.names ? item.names.slice() : [],
-        count: item.count,
-        tracks: sub,
-        trailingNames: item.trailingNames ? item.trailingNames.slice() : []
-      };
-    }
-    return null;
-  }
-
-  function cloneTrackModel(m) {
-    if (!m) return null;
-    if (m.kind === 'none') return { kind: 'none', items: [], trailingNames: [] };
-    if (m.kind === 'subgrid') {
-      return { kind: 'subgrid', items: [], trailingNames: [], raw: m.raw || 'subgrid' };
-    }
-    var items = [];
-    for (var i = 0; i < m.items.length; i++) {
-      var item = cloneTrackItem(m.items[i]);
-      if (m.items[i].off) item.off = true;
-      items.push(item);
-    }
-    return {
-      kind: 'tracks',
-      items: items,
-      trailingNames: m.trailingNames ? m.trailingNames.slice() : []
-    };
-  }
-
-  function collectBalancedParenTokens(tokens, startIdx) {
-    var inner = [];
-    var depth = 1;
-    var i = startIdx;
-    while (i < tokens.length) {
-      var tok = tokens[i];
-      if (tok.type === 'bad-string' || tok.type === 'bad-url') return null;
-      if (tok.type === 'function' || tok.type === '(') {
-        depth++;
-        inner.push(tok);
-      } else if (tok.type === ')') {
-        depth--;
-        if (depth === 0) {
-          return { tokens: inner, nextIdx: i + 1 };
-        }
-        inner.push(tok);
-      } else {
-        inner.push(tok);
-      }
-      i++;
-    }
-    return null;
-  }
-
-  // splitTopLevelCommasRaw: the grid parser splits on top-level
-  // commas without trimming and keeps empty groups; the gradient parser's
-  // splitTopLevelCommas trims and refuses empty segments. Two functions
-  // with one name would let the later silently replace the earlier.
-  function splitTopLevelCommasRaw(tokens) {
-    var groups = [];
-    var cur = [];
-    var depth = 0;
-    for (var i = 0; i < tokens.length; i++) {
-      var tok = tokens[i];
-      if (tok.type === 'function' || tok.type === '(' || tok.type === '[') {
-        depth++;
-        cur.push(tok);
-      } else if (tok.type === ')' || tok.type === ']') {
-        depth--;
-        if (depth < 0) return null;
-        cur.push(tok);
-      } else if (tok.type === ',' || tok.type === 'comma') {
-        if (depth === 0) {
-          groups.push(cur);
-          cur = [];
-        } else {
-          cur.push(tok);
-        }
-      } else {
-        cur.push(tok);
-      }
-    }
-    if (depth !== 0) return null;
-    groups.push(cur);
-    return groups;
-  }
-
-  function stripWsTokens(tokens) {
-    var out = [];
-    for (var i = 0; i < tokens.length; i++) {
-      if (tokens[i].type !== 'whitespace') out.push(tokens[i]);
-    }
-    return out;
-  }
-
-  function parseLineNamesBracket(tokens, startIdx) {
-    // Assumes tokens[startIdx].type === '['
-    var names = [];
-    var i = startIdx + 1;
-    while (i < tokens.length) {
-      var tok = tokens[i];
-      if (tok.type === 'whitespace') {
-        i++;
-        continue;
-      }
-      if (tok.type === ']') {
-        return { names: names, nextIdx: i + 1 };
-      }
-      if (tok.type === 'ident') {
-        // CSS Grid forbids the keyword "span" (case-insensitive) as a custom line name.
-        if (tok.value.toLowerCase() === 'span') return null;
-        names.push(tok.value);
-        i++;
-        continue;
-      }
-      return null;
-    }
-    return null;
-  }
-
-  function parseSingleTrackArg(argTokens, mode) {
-    var trimmed = [];
-    var s = 0;
-    var e = argTokens.length - 1;
-    while (s <= e && argTokens[s].type === 'whitespace') s++;
-    while (e >= s && argTokens[e].type === 'whitespace') e--;
-    for (var i = s; i <= e; i++) trimmed.push(argTokens[i]);
-    if (trimmed.length === 0) return null;
-    var res = parseTrackSizeAt(trimmed, 0, mode);
-    if (!res) return null;
-    var rest = res.nextIdx;
-    while (rest < trimmed.length && trimmed[rest].type === 'whitespace') rest++;
-    if (rest !== trimmed.length) return null;
-    return res.track;
-  }
-
-  // mode: 'full' | 'minmax-min' | 'minmax-max' | 'fit-limit'
-  function parseTrackSizeAt(tokens, idx, mode) {
-    var tok = tokens[idx];
-    if (!tok) return null;
-
-    if (tok.type === 'ident') {
-      var lc = tok.value.toLowerCase();
-      if (mode !== 'fit-limit' && (lc === 'auto' || lc === 'min-content' || lc === 'max-content')) {
-        return { track: { type: lc }, nextIdx: idx + 1 };
-      }
-      return null;
-    }
-
-    if (tok.type === 'number') {
-      if (tok.value === 0) {
-        return { track: { type: 'length', value: 0, unit: '' }, nextIdx: idx + 1 };
-      }
-      return null;
-    }
-
-    if (tok.type === 'percentage') {
-      if (tok.value < 0) return null;
-      return { track: { type: 'percentage', value: tok.value, unit: '%' }, nextIdx: idx + 1 };
-    }
-
-    if (tok.type === 'dimension') {
-      if (tok.value < 0) return null;
-      var unitLc = tok.unit.toLowerCase();
-      if (unitLc === 'fr') {
-        if (mode === 'minmax-min' || mode === 'fit-limit') return null;
-        return { track: { type: 'fr', value: tok.value, unit: 'fr' }, nextIdx: idx + 1 };
-      }
-      if (SHADOW_LENGTH_UNITS[unitLc]) {
-        return { track: { type: 'length', value: tok.value, unit: unitLc }, nextIdx: idx + 1 };
-      }
-      return null;
-    }
-
-    if (tok.type === 'function') {
-      var fnLc = tok.value.toLowerCase();
-      var collected = collectBalancedParenTokens(tokens, idx + 1);
-      if (!collected) return null;
-
-      if (fnLc === 'minmax' && mode === 'full') {
-        var parts = splitTopLevelCommasRaw(collected.tokens);
-        if (!parts || parts.length !== 2) return null;
-        var minSide = parseSingleTrackArg(parts[0], 'minmax-min');
-        var maxSide = parseSingleTrackArg(parts[1], 'minmax-max');
-        if (!minSide || !maxSide) return null;
-        return { track: { type: 'minmax', min: minSide, max: maxSide }, nextIdx: collected.nextIdx };
-      }
-
-      if (fnLc === 'fit-content' && mode === 'full') {
-        var lim = parseSingleTrackArg(collected.tokens, 'fit-limit');
-        if (!lim) return null;
-        return { track: { type: 'fit-content', limit: lim }, nextIdx: collected.nextIdx };
-      }
-
-      // env(), calc(), var(), or any unknown function -> refuse
-      return null;
-    }
-
-    return null;
-  }
-
-  function parseRepeatBody(bodyTokens) {
-    var tracks = [];
-    var pendingNames = null;
-    var i = 0;
-    while (i < bodyTokens.length) {
-      var tok = bodyTokens[i];
-      if (tok.type === 'whitespace') { i++; continue; }
-      if (tok.type === 'bad-string' || tok.type === 'bad-url') return null;
-      if (tok.type === '[') {
-        if (pendingNames !== null) return null;
-        var ln = parseLineNamesBracket(bodyTokens, i);
-        if (!ln) return null;
-        pendingNames = ln.names;
-        i = ln.nextIdx;
-        continue;
-      }
-      // Nested repeat() is invalid in CSS Grid
-      if (tok.type === 'function' && tok.value.toLowerCase() === 'repeat') return null;
-      var ts = parseTrackSizeAt(bodyTokens, i, 'full');
-      if (!ts) return null;
-      tracks.push({
-        kind: 'track',
-        names: pendingNames || [],
-        track: ts.track
-      });
-      pendingNames = null;
-      i = ts.nextIdx;
-    }
-    if (tracks.length === 0) return null;
-    return {
-      tracks: tracks,
-      trailingNames: pendingNames || []
-    };
-  }
-
-  function parseSubgridRemainder(tokens, startIdx) {
-    // Subgrid allows optional line-name brackets and repeat(n|auto-fill, [names]+)
-    var parts = ['subgrid'];
-    var i = startIdx;
-    while (i < tokens.length) {
-      var tok = tokens[i];
-      if (tok.type === 'whitespace') { i++; continue; }
-      if (tok.type === '[') {
-        var ln = parseLineNamesBracket(tokens, i);
-        if (!ln) return null;
-        parts.push('[' + ln.names.join(' ') + ']');
-        i = ln.nextIdx;
-        continue;
-      }
-      if (tok.type === 'function' && tok.value.toLowerCase() === 'repeat') {
-        var col = collectBalancedParenTokens(tokens, i + 1);
-        if (!col) return null;
-        var segs = splitTopLevelCommasRaw(col.tokens);
-        if (!segs || segs.length !== 2) return null;
-        var cntToks = stripWsTokens(segs[0]);
-        if (cntToks.length !== 1) return null;
-        var cntStr = '';
-        if (cntToks[0].type === 'number' && cntToks[0].flag === 'integer' && cntToks[0].value >= 1) {
-          cntStr = String(cntToks[0].value);
-        } else if (cntToks[0].type === 'ident' && cntToks[0].value.toLowerCase() === 'auto-fill') {
-          cntStr = 'auto-fill';
-        } else {
-          return null;
-        }
-        var bParts = [];
-        var bi = 0;
-        while (bi < segs[1].length) {
-          var bt = segs[1][bi];
-          if (bt.type === 'whitespace') { bi++; continue; }
-          if (bt.type === '[') {
-            var bln = parseLineNamesBracket(segs[1], bi);
-            if (!bln) return null;
-            bParts.push('[' + bln.names.join(' ') + ']');
-            bi = bln.nextIdx;
-            continue;
-          }
-          return null;
-        }
-        if (bParts.length === 0) return null;
-        parts.push('repeat(' + cntStr + ', ' + bParts.join(' ') + ')');
-        i = col.nextIdx;
-        continue;
-      }
-      return null;
-    }
-    return parts.join(' ');
-  }
-
-  function parseTrackList(input) {
-    var str = String(input === null || input === undefined ? '' : input).trim();
-    if (!str) return { kind: 'none', items: [], trailingNames: [] };
-
-    var tokens = cssTokenize(str);
-    var nonWs = stripWsTokens(tokens);
-    if (nonWs.length === 0) return { kind: 'none', items: [], trailingNames: [] };
-
-    if (nonWs.length === 1 && nonWs[0].type === 'ident' && nonWs[0].value.toLowerCase() === 'none') {
-      return { kind: 'none', items: [], trailingNames: [] };
-    }
-
-    if (nonWs[0].type === 'ident' && nonWs[0].value.toLowerCase() === 'subgrid') {
-      // Find index of first non-whitespace token in original tokens
-      var firstIdx = 0;
-      while (firstIdx < tokens.length && tokens[firstIdx].type === 'whitespace') firstIdx++;
-      var subRaw = parseSubgridRemainder(tokens, firstIdx + 1);
-      if (!subRaw) return null;
-      return { kind: 'subgrid', items: [], trailingNames: [], raw: subRaw };
-    }
-
-    var items = [];
-    var pendingNames = null;
-    var i = 0;
-    while (i < tokens.length) {
-      var tok = tokens[i];
-      if (tok.type === 'whitespace') { i++; continue; }
-      if (tok.type === 'bad-string' || tok.type === 'bad-url') return null;
-
-      if (tok.type === '[') {
-        if (pendingNames !== null) return null;
-        var ln = parseLineNamesBracket(tokens, i);
-        if (!ln) return null;
-        pendingNames = ln.names;
-        i = ln.nextIdx;
-        continue;
-      }
-
-      if (tok.type === 'function' && tok.value.toLowerCase() === 'repeat') {
-        var collected = collectBalancedParenTokens(tokens, i + 1);
-        if (!collected) return null;
-        var args = splitTopLevelCommasRaw(collected.tokens);
-        if (!args || args.length !== 2) return null;
-        var countToks = stripWsTokens(args[0]);
-        if (countToks.length !== 1) return null;
-        var countVal = null;
-        if (countToks[0].type === 'number' && countToks[0].flag === 'integer' && countToks[0].value >= 1) {
-          countVal = countToks[0].value;
-        } else if (countToks[0].type === 'ident') {
-          var clc = countToks[0].value.toLowerCase();
-          if (clc === 'auto-fill' || clc === 'auto-fit') countVal = clc;
-        }
-        if (countVal === null) return null;
-
-        var repBody = parseRepeatBody(args[1]);
-        if (!repBody) return null;
-
-        items.push({
-          kind: 'repeat',
-          names: pendingNames || [],
-          count: countVal,
-          tracks: repBody.tracks,
-          trailingNames: repBody.trailingNames
-        });
-        pendingNames = null;
-        i = collected.nextIdx;
-        continue;
-      }
-
-      var ts = parseTrackSizeAt(tokens, i, 'full');
-      if (!ts) return null;
-      items.push({
-        kind: 'track',
-        names: pendingNames || [],
-        track: ts.track
-      });
-      pendingNames = null;
-      i = ts.nextIdx;
-    }
-
-    if (items.length === 0) return null;
-    return {
-      kind: 'tracks',
-      items: items,
-      trailingNames: pendingNames || []
-    };
-  }
-
-  function serialiseTrackSize(t) {
-    if (!t) return '';
-    if (t.type === 'length') {
-      if (t.value === 0 && !t.unit) return '0';
-      return formatGridNum(t.value) + (t.unit || 'px');
-    }
-    if (t.type === 'percentage') return formatGridNum(t.value) + '%';
-    if (t.type === 'fr') return formatGridNum(t.value) + 'fr';
-    if (t.type === 'auto' || t.type === 'min-content' || t.type === 'max-content') return t.type;
-    if (t.type === 'fit-content') return 'fit-content(' + serialiseTrackSize(t.limit) + ')';
-    if (t.type === 'minmax') return 'minmax(' + serialiseTrackSize(t.min) + ', ' + serialiseTrackSize(t.max) + ')';
-    return '';
-  }
-
-  function serialiseRepeatOnly(rep) {
-    var inner = [];
-    for (var i = 0; i < rep.tracks.length; i++) {
-      var tr = rep.tracks[i];
-      if (tr.names && tr.names.length) inner.push('[' + tr.names.join(' ') + ']');
-      inner.push(serialiseTrackSize(tr.track));
-    }
-    if (rep.trailingNames && rep.trailingNames.length) {
-      inner.push('[' + rep.trailingNames.join(' ') + ']');
-    }
-    return 'repeat(' + rep.count + ', ' + inner.join(' ') + ')';
-  }
-
-  function serialiseTrackList(model) {
-    if (!model || model.kind === 'none') return 'none';
-    if (model.kind === 'subgrid') return model.raw || 'subgrid';
-    if (!model.items || model.items.length === 0) return 'none';
-
-    var parts = [];
-    for (var i = 0; i < model.items.length; i++) {
-      var it = model.items[i];
-      if (it.names && it.names.length) parts.push('[' + it.names.join(' ') + ']');
-      if (it.kind === 'track') {
-        parts.push(serialiseTrackSize(it.track));
-      } else if (it.kind === 'repeat') {
-        parts.push(serialiseRepeatOnly(it));
-      }
-    }
-    if (model.trailingNames && model.trailingNames.length) {
-      parts.push('[' + model.trailingNames.join(' ') + ']');
-    }
-    return parts.join(' ');
-  }
-
-  function arraysEqualExact(a, b) {
-    var la = a ? a.length : 0;
-    var lb = b ? b.length : 0;
-    if (la !== lb) return false;
-    for (var i = 0; i < la; i++) {
-      if (a[i] !== b[i]) return false;
-    }
-    return true;
-  }
-
-  function trackSizesEqual(a, b) {
-    if (!a || !b || a.type !== b.type) return false;
-    if (a.type === 'auto' || a.type === 'min-content' || a.type === 'max-content') return true;
-    if (a.type === 'length') {
-      if (Math.abs(a.value - b.value) > 1e-6) return false;
-      if (a.value === 0 && b.value === 0) {
-        var ua = a.unit || '';
-        var ub = b.unit || '';
-        if ((ua === '' || ua === 'px') && (ub === '' || ub === 'px')) return true;
-      }
-      return (a.unit || '') === (b.unit || '');
-    }
-    if (a.type === 'percentage' || a.type === 'fr') {
-      return Math.abs(a.value - b.value) <= 1e-6;
-    }
-    if (a.type === 'fit-content') {
-      return trackSizesEqual(a.limit, b.limit);
-    }
-    if (a.type === 'minmax') {
-      return trackSizesEqual(a.min, b.min) && trackSizesEqual(a.max, b.max);
-    }
-    return false;
-  }
-
-  function trackItemsEqual(a, b) {
-    if (!a || !b || a.kind !== b.kind) return false;
-    if (!arraysEqualExact(a.names, b.names)) return false;
-    if (a.kind === 'track') return trackSizesEqual(a.track, b.track);
-    if (a.kind === 'repeat') {
-      if (a.count !== b.count) return false;
-      if (!arraysEqualExact(a.trailingNames, b.trailingNames)) return false;
-      if (a.tracks.length !== b.tracks.length) return false;
-      for (var i = 0; i < a.tracks.length; i++) {
-        if (!trackItemsEqual(a.tracks[i], b.tracks[i])) return false;
-      }
-      return true;
-    }
-    return false;
-  }
-
-  function trackModelsEqual(a, b) {
-    if (!a || !b || a.kind !== b.kind) return false;
-    if (a.kind === 'none') return true;
-    if (a.kind === 'subgrid') return (a.raw || 'subgrid') === (b.raw || 'subgrid');
-    if (!arraysEqualExact(a.trailingNames, b.trailingNames)) return false;
-    if (a.items.length !== b.items.length) return false;
-    for (var i = 0; i < a.items.length; i++) {
-      if (!trackItemsEqual(a.items[i], b.items[i])) return false;
-    }
-    return true;
-  }
-
-  function normaliseGridSpecifiedTokens(cssStr) {
-    var toks = cssTokenize(String(cssStr || ''));
-    var out = [];
-    var inBracket = false;
-    for (var i = 0; i < toks.length; i++) {
-      var t = toks[i];
-      if (t.type === 'whitespace') continue;
-      if (t.type === '[') { inBracket = true; out.push('['); continue; }
-      if (t.type === ']') { inBracket = false; out.push(']'); continue; }
-      if (t.type === 'ident') {
-        out.push('I:' + (inBracket ? t.value : t.value.toLowerCase()));
-      } else if (t.type === 'function') {
-        out.push('F:' + t.value.toLowerCase() + '(');
-      } else if (t.type === 'dimension') {
-        var u = t.unit.toLowerCase();
-        if (t.value === 0 && (u === 'px' || SHADOW_LENGTH_UNITS[u])) {
-          out.push('L:0');
-        } else {
-          out.push('D:' + formatGridNum(t.value) + u);
-        }
-      } else if (t.type === 'number') {
-        if (t.value === 0) out.push('L:0');
-        else out.push('N:' + formatGridNum(t.value));
-      } else if (t.type === 'percentage') {
-        out.push('P:' + formatGridNum(t.value) + '%');
-      } else {
-        out.push('T:' + t.type + ':' + t.value);
-      }
-    }
-    return out.join('|');
-  }
-
-  function gridSpecifiedMatches(S0, specifiedAfter) {
-    var s0Trim = String(S0 || '').trim();
-    var afterTrim = String(specifiedAfter || '').trim();
-    if (!afterTrim) return false;
-    if ((!s0Trim || s0Trim.toLowerCase() === 'none') && afterTrim.toLowerCase() === 'none') {
-      return true;
-    }
-    return normaliseGridSpecifiedTokens(s0Trim) === normaliseGridSpecifiedTokens(afterTrim);
-  }
-
-  function pickGridSentinel(c0, s0) {
-    var a = '13px';
-    var b = '29px';
-    var cNorm = String(c0 || '').trim();
-    var sNorm = String(s0 || '').trim();
-    if (cNorm === a || sNorm === a) return b;
-    return a;
-  }
-
-  function expandTrackList(model) {
-    if (!model || model.kind !== 'tracks') {
-      return { expandable: false, reason: model ? model.kind : 'none', tracks: [] };
-    }
-    var out = [];
-    for (var i = 0; i < model.items.length; i++) {
-      var it = model.items[i];
-      if (it.kind === 'track') {
-        out.push({
-          index: out.length,
-          track: it.track,
-          itemIdx: i,
-          inRepeat: false
-        });
-      } else if (it.kind === 'repeat') {
-        if (typeof it.count !== 'number') {
-          return { expandable: false, reason: 'auto-repeat', tracks: [] };
-        }
-        var repRaw = serialiseRepeatOnly(it);
-        var startExpanded = out.length;
-        for (var r = 0; r < it.count; r++) {
-          for (var j = 0; j < it.tracks.length; j++) {
-            out.push({
-              index: out.length,
-              track: it.tracks[j].track,
-              itemIdx: i,
-              inRepeat: true,
-              repeatIter: r,
-              repeatSubIdx: j,
-              repeatCount: it.count,
-              repeatTracksLen: it.tracks.length,
-              repeatRaw: repRaw,
-              repeatStartExpandedIdx: startExpanded
-            });
-          }
-        }
-      }
-    }
-    return { expandable: true, reason: '', tracks: out };
-  }
-
-  function concatLineNames(a, b) {
-    var res = [];
-    if (a && a.length) {
-      for (var i = 0; i < a.length; i++) res.push(a[i]);
-    }
-    if (b && b.length) {
-      for (var j = 0; j < b.length; j++) res.push(b[j]);
-    }
-    return res;
-  }
-
-  // Expand a single integer repeat() item in place, preserving all line names
-  // across iterations and merging adjacent bracket lists per CSS Grid §7.2.3.1.
-  function expandRepeatInModel(model, itemIdx) {
-    var next = cloneTrackModel(model);
-    var rep = next.items[itemIdx];
-    if (!rep || rep.kind !== 'repeat' || typeof rep.count !== 'number') return null;
-
-    var origRepeatRaw = serialiseRepeatOnly(rep);
-    var expandedItems = [];
-    for (var r = 0; r < rep.count; r++) {
-      for (var j = 0; j < rep.tracks.length; j++) {
-        var sub = rep.tracks[j];
-        var names;
-        if (r === 0 && j === 0) {
-          names = concatLineNames(rep.names, sub.names);
-        } else if (r > 0 && j === 0) {
-          names = concatLineNames(rep.trailingNames, sub.names);
-        } else {
-          names = sub.names ? sub.names.slice() : [];
-        }
-        expandedItems.push({
-          kind: 'track',
-          names: names,
-          track: cloneTrackSize(sub.track)
-        });
-      }
-    }
-
-    var args = [itemIdx, 1].concat(expandedItems);
-    Array.prototype.splice.apply(next.items, args);
-
-    if (rep.trailingNames && rep.trailingNames.length) {
-      var afterIdx = itemIdx + expandedItems.length;
-      if (afterIdx < next.items.length) {
-        next.items[afterIdx].names = concatLineNames(rep.trailingNames, next.items[afterIdx].names);
-      } else {
-        next.trailingNames = concatLineNames(rep.trailingNames, next.trailingNames);
-      }
-    }
-
-    return {
-      model: next,
-      startItemIdx: itemIdx,
-      expandedCount: expandedItems.length,
-      origRepeatRaw: origRepeatRaw
-    };
-  }
-
-  function formatRepeatTracksNote(origRepeatRaw, expandedCount, changedSpecs) {
-    if (!origRepeatRaw || !changedSpecs || !changedSpecs.length) return '';
-    if (changedSpecs.length === 1) {
-      return origRepeatRaw + ' written out as ' + expandedCount + ' tracks to change track ' +
-        changedSpecs[0].num + ' to ' + changedSpecs[0].css;
-    }
-    return origRepeatRaw + ' written out as ' + expandedCount + ' tracks to change tracks ' +
-      changedSpecs[0].num + ' and ' + changedSpecs[1].num + ' to ' +
-      changedSpecs[0].css + ' and ' + changedSpecs[1].css;
-  }
-
-  // Classify a track size for boundary dragging per spec §2c.
-  // minmax(0, Nfr) counts as Nfr and remembers its form so it writes back the same way.
-  function classifyTrackForDrag(track) {
-    if (!track) return { category: 'intrinsic' };
-    if (track.type === 'length') {
-      return { category: 'length', value: track.value, unit: track.unit || 'px' };
-    }
-    if (track.type === 'percentage') {
-      return { category: 'percentage', value: track.value };
-    }
-    if (track.type === 'fr') {
-      return { category: 'fr', value: track.value, isFlexMinmax: false, minUnit: '' };
-    }
-    if (track.type === 'minmax' &&
-        track.min && track.min.type === 'length' && track.min.value === 0 &&
-        track.max && track.max.type === 'fr') {
-      return { category: 'fr', value: track.max.value, isFlexMinmax: true, minUnit: track.min.unit || '' };
-    }
-    return { category: 'intrinsic' };
-  }
-
-  function writeFrTrackSize(frValue, isFlexMinmax, minUnit) {
-    var frObj = { type: 'fr', value: frValue, unit: 'fr' };
-    if (isFlexMinmax) {
-      return {
-        type: 'minmax',
-        min: { type: 'length', value: 0, unit: minUnit || '' },
-        max: frObj
-      };
-    }
-    return frObj;
-  }
-
-  // Evaluate the spec §2c pair-rule table for boundary between track i and track i+1.
-  function evaluateBoundaryRule(leftTrack, rightTrack, wLeft, wRight) {
-    var lc = classifyTrackForDrag(leftTrack);
-    var rc = classifyTrackForDrag(rightTrack);
-
-    if (lc.category === 'intrinsic' || rc.category === 'intrinsic') {
-      return { mode: 'locked', reason: 'intrinsic', message: 'intrinsic track; edit it in the list' };
-    }
-    if (lc.category === 'length') {
-      return { mode: 'left-length', unit: lc.unit || 'px', startVal: lc.value };
-    }
-    if (lc.category === 'percentage') {
-      return { mode: 'left-percentage', startVal: lc.value };
-    }
-    if (lc.category === 'fr' && rc.category === 'length') {
-      return { mode: 'right-length', unit: rc.unit || 'px', startVal: rc.value };
-    }
-    if (lc.category === 'fr' && rc.category === 'percentage') {
-      return { mode: 'right-percentage', startVal: rc.value };
-    }
-    if (lc.category === 'fr' && rc.category === 'fr') {
-      var rawQi = lc.value * 4;
-      var rawQj = rc.value * 4;
-      if (Math.abs(rawQi - Math.round(rawQi)) > 1e-6 || Math.abs(rawQj - Math.round(rawQj)) > 1e-6) {
-        return { mode: 'locked', reason: 'non-quarter', message: 'edit these in the list' };
-      }
-      var qi = Math.round(rawQi);
-      var qj = Math.round(rawQj);
-      var Q = qi + qj;
-      if (Q < 2) {
-        return { mode: 'locked', reason: 'too-small', message: 'too small to split' };
-      }
-      var W = wLeft + wRight;
-      var expectedLeft = W * (qi / Q);
-      if (W <= 0 || Math.abs(wLeft - expectedLeft) > 1) {
-        return { mode: 'locked', reason: 'content-holding', message: 'content is holding these tracks; edit them in the list' };
-      }
-      return {
-        mode: 'fr-fr',
-        qi: qi,
-        qj: qj,
-        Q: Q,
-        wLeft: wLeft,
-        wRight: wRight,
-        leftFlexMinmax: lc.isFlexMinmax,
-        leftMinUnit: lc.minUnit,
-        rightFlexMinmax: rc.isFlexMinmax,
-        rightMinUnit: rc.minUnit
-      };
-    }
-    return { mode: 'locked', reason: 'intrinsic', message: 'edit it in the list' };
-  }
-
-  function computeFrFrSplit(rule, deltaLeftPx) {
-    var W = rule.wLeft + rule.wRight;
-    var wNewLeft = rule.wLeft + deltaLeftPx;
-    var rawQi = Math.round(rule.Q * (wNewLeft / W));
-    var nextQi = Math.max(1, Math.min(rule.Q - 1, rawQi));
-    var nextQj = rule.Q - nextQi;
-    return {
-      qi: nextQi,
-      qj: nextQj,
-      leftFr: nextQi / 4,
-      rightFr: nextQj / 4
-    };
-  }
-
-  // Parse computed grid-template-columns / grid-template-rows into resolved px track sizes.
-  // Returns [] for 'none'/empty, or null if non-px values are present.
-  function parseResolvedTrackSizes(computedStr) {
-    var s = String(computedStr || '').trim();
-    if (!s || s.toLowerCase() === 'none') return [];
-    var toks = cssTokenize(s);
-    var sizes = [];
-    var i = 0;
-    while (i < toks.length) {
-      var tok = toks[i];
-      if (tok.type === 'whitespace') { i++; continue; }
-      if (tok.type === '[') {
-        var ln = parseLineNamesBracket(toks, i);
-        if (!ln) return null;
-        i = ln.nextIdx;
-        continue;
-      }
-      if (tok.type === 'dimension' && tok.unit.toLowerCase() === 'px' && tok.value >= 0) {
-        sizes.push(tok.value);
-        i++;
-        continue;
-      }
-      if (tok.type === 'number' && tok.value === 0) {
-        sizes.push(0);
-        i++;
-        continue;
-      }
-      return null;
-    }
-    return sizes;
-  }
-
-  function readResolvedGapPx(element, gapProp) {
-    if (!element) return 0;
-    var cs = rowStyle(element);
-    var raw = cs.getPropertyValue(gapProp).trim();
-    var num = parseFloat(raw);
-    if (!isNaN(num)) return Math.max(0, num);
-    // Fallback to gap shorthand (e.g. JSDOM when gap is authored via shorthand)
-    var sh = cs.getPropertyValue('gap').trim();
-    if (sh && sh.toLowerCase() !== 'normal') {
-      var parts = sh.split(/\s+/);
-      var pick = (gapProp === 'column-gap' && parts.length >= 2) ? parts[1] : parts[0];
-      var pnum = parseFloat(pick);
-      if (!isNaN(pnum)) return Math.max(0, pnum);
-    }
-    return 0;
-  }
-
-  function gridUnitPxFactor(unit, element) {
-    var u = String(unit || 'px').toLowerCase();
-    if (u === 'px' || u === '') return 1;
-    if (u === 'rem') {
-      try { return parseFloat(getComputedStyle(document.documentElement).fontSize) || 16; } catch (e) { return 16; }
-    }
-    if (u === 'em') {
-      try { return parseFloat(getComputedStyle(element).fontSize) || 16; } catch (e2) { return 16; }
-    }
-    if (u === 'vw') return (window.innerWidth || 1000) / 100;
-    if (u === 'vh') return (window.innerHeight || 800) / 100;
-    if (u === 'ch') return 8;
-    return UNIT_PX_FACTORS[u] || 1;
-  }
-
   // Exported for tests on window.__devtool_style_editor._css
   var cssApi = {
-    tokenize: cssTokenize,
-    parseShadow: parseShadow,
-    serialiseShadow: serialiseShadow,
-    parseBackgroundImage: parseBackgroundImage,
-    serialiseBackgroundImage: serialiseBackgroundImage,
-    parseTrackList: parseTrackList,
-    serialiseTrackList: serialiseTrackList
+    tokenize: cssSyntax.cssTokenize,
+    parseShadow: shadowValues.parseShadow,
+    serialiseShadow: shadowValues.serialiseShadow,
+    parseBackgroundImage: gradientValues.parseBackgroundImage,
+    serialiseBackgroundImage: gradientValues.serialiseBackgroundImage,
+    parseTrackList: gridValues.parseTrackList,
+    serialiseTrackList: gridValues.serialiseTrackList
   };
-
-  function cssPropToCamel(prop) {
-    return String(prop || '').replace(/-([a-z])/g, function(_, c) { return c.toUpperCase(); });
-  }
 
   function transitionProperties(element) {
     var list = getComputedStyle(element).getPropertyValue('transition-property') || 'all';
-    return splitSelectorList(list).map(function(p) { return p.trim(); });
+    return cssSyntax.splitSelectorList(list).map(function(p) { return p.trim(); });
   }
 
   function probeWouldInterruptAnimation(element, property, transitions) {
@@ -16177,7 +13195,7 @@ window.__devtool_style_editor_part('editor', [], function() {
     var anims;
     try { anims = element.getAnimations(); } catch (e) { return true; }
     if (!anims || !anims.length) return false;
-    var camel = cssPropToCamel(property);
+    var camel = cssSyntax.cssPropToCamel(property);
     for (var i = 0; i < anims.length; i++) {
       var a = anims[i];
       if (!a) continue;
@@ -16256,13 +13274,6 @@ window.__devtool_style_editor_part('editor', [], function() {
     return getComputedStyle(element).getPropertyValue(property).trim();
   }
 
-  function pickShadowSentinel(c0, s0) {
-    var a = '0 1px 1px rgb(1, 2, 3)';
-    var b = '1px 2px 3px rgb(4, 5, 6)';
-    if (c0 === a || s0 === a) return b;
-    return a;
-  }
-
   function verifyCssomSpecified(property, value) {
     try {
       var scratch = document.createElement('div');
@@ -16326,7 +13337,7 @@ window.__devtool_style_editor_part('editor', [], function() {
 
     var sentinel = (opts && typeof opts.pickSentinel === 'function')
       ? opts.pickSentinel(C0, S0)
-      : pickShadowSentinel(C0, S0);
+      : shadowValues.pickShadowSentinel(C0, S0);
     var result;
     var resumeTransitions = pauseTransitions(element, property, transitions);
 
@@ -16388,7 +13399,7 @@ window.__devtool_style_editor_part('editor', [], function() {
   // Shorter lists cycle against transition-property, including across a
   // removed slot. Keep functional easings containing commas intact.
   function pauseTransitions(element, property, props) {
-    var matches = [property, 'all'].concat(shorthandsFor(property));
+    var matches = [property, 'all'].concat(cssSyntax.shorthandsFor(property));
     if (/^grid-(area|column|row)$/.test(property)) {
       matches.push('grid-area');
       ['grid-column', 'grid-row'].forEach(function(axis) {
@@ -16416,7 +13427,7 @@ window.__devtool_style_editor_part('editor', [], function() {
       var name = 'transition-' + field;
       var value = computed.getPropertyValue(name);
       if (!value && field !== 'property') return;
-      var list = splitSelectorList(value);
+      var list = cssSyntax.splitSelectorList(value);
       changes.push({
         name: name,
         next: keep.length ? keep.map(function(index) { return list[index % list.length].trim(); }).join(', ') : 'none'
@@ -16463,7 +13474,7 @@ window.__devtool_style_editor_part('editor', [], function() {
     var cBefore = rowStyle(element).getPropertyValue(property).trim();
     var sentinel = (opts && typeof opts.pickSentinel === 'function')
       ? opts.pickSentinel(cBefore, out)
-      : pickShadowSentinel(cBefore, out);
+      : shadowValues.pickShadowSentinel(cBefore, out);
     var result;
     var resumeTransitions = pauseTransitions(element, property, transitions);
 
@@ -16524,7 +13535,7 @@ window.__devtool_style_editor_part('editor', [], function() {
     if (!board && !textCol && document.body) {
       try { textCol = getComputedStyle(document.body).getPropertyValue('color').trim(); } catch (e2) { textCol = ''; }
     }
-    var parsed = parseColor(textCol) || { r: 0, g: 0, b: 0, a: 1 };
+    var parsed = colorValues.parseColor(textCol) || { r: 0, g: 0, b: 0, a: 1 };
     return 'rgba(' + parsed.r + ', ' + parsed.g + ', ' + parsed.b + ', 0.2)';
   }
 
@@ -16532,7 +13543,7 @@ window.__devtool_style_editor_part('editor', [], function() {
     var col = defaultShadowColorForElement(element, board);
     if (isTextShadow) {
       return {
-        id: nextShadowLayerId(),
+        id: shadowValues.nextShadowLayerId(),
         on: true,
         x: { value: 0, unit: '' },
         y: { value: 2, unit: 'px' },
@@ -16541,7 +13552,7 @@ window.__devtool_style_editor_part('editor', [], function() {
       };
     }
     return {
-      id: nextShadowLayerId(),
+      id: shadowValues.nextShadowLayerId(),
       on: true,
       inset: false,
       x: { value: 0, unit: '' },
@@ -16557,17 +13568,17 @@ window.__devtool_style_editor_part('editor', [], function() {
   function loadShadowLayersForSession(element, property, parsedActive, isTextShadow, board) {
     if (board) {
       var previous = board.shadowModel(property);
-      return cloneShadowLayers(previous && shadowModelsEqual(previous.layers, parsedActive, isTextShadow) ?
+      return shadowValues.cloneShadowLayers(previous && shadowValues.shadowModelsEqual(previous.layers, parsedActive, isTextShadow) ?
         previous.layers : parsedActive.layers);
     }
     var scopeLabel = editScopeLabel();
     var saved = element ? getSavedShadowModel(element, property, scopeLabel) : null;
-    if (saved && shadowModelsEqual(saved, parsedActive, isTextShadow)) {
+    if (saved && shadowValues.shadowModelsEqual(saved, parsedActive, isTextShadow)) {
       return saved;
     }
 
     // Merge active layers with any layersOff stored on the current change entry
-    var active = parsedActive && parsedActive.layers ? cloneShadowLayers(parsedActive.layers) : [];
+    var active = parsedActive && parsedActive.layers ? shadowValues.cloneShadowLayers(parsedActive.layers) : [];
     var offList = null;
     for (var i = 0; i < state.changes.length; i++) {
       if (state.changes[i].property === property && state.changes[i].scope === scopeLabel) {
@@ -16600,7 +13611,7 @@ window.__devtool_style_editor_part('editor', [], function() {
     return {
       parse: function(s) { return cssApi.parseShadow(s, isTextShadow); },
       serialise: function(m) { return cssApi.serialiseShadow(m, isTextShadow); },
-      equals: function(a, b) { return shadowModelsEqual(a, b, isTextShadow); }
+      equals: function(a, b) { return shadowValues.shadowModelsEqual(a, b, isTextShadow); }
     };
   }
 
@@ -16957,7 +13968,7 @@ window.__devtool_style_editor_part('editor', [], function() {
           if (!emitRes.ok) {
             showPopoverNotice(emitRes.notice);
             // Revert UI to previous committed layers
-            currentLayers = cloneShadowLayers(prevLayersSnapshot);
+            currentLayers = shadowValues.cloneShadowLayers(prevLayersSnapshot);
             renderLayers();
             return false;
           }
@@ -16965,7 +13976,7 @@ window.__devtool_style_editor_part('editor', [], function() {
           else showPopoverNotice('');
         }
 
-        currentLayers = cloneShadowLayers(nextLayers);
+        currentLayers = shadowValues.cloneShadowLayers(nextLayers);
         lastApplied = out;
         input.value = out;
         input.title = out;
@@ -16975,13 +13986,13 @@ window.__devtool_style_editor_part('editor', [], function() {
             if (layer.on && layer.id === activeShadowId) visual.expand(i);
           });
         }
-        var layersOff = computeLayersOff(currentLayers, isTextShadow);
+        var layersOff = shadowValues.computeLayersOff(currentLayers, isTextShadow);
         if (typeof onChange === 'function') {
           onChange(out, {
             commitStep: true,
             layersOff: layersOff,
-            shadowModel: cloneShadowLayers(currentLayers),
-            prevShadowModel: cloneShadowLayers(prevLayersSnapshot)
+            shadowModel: shadowValues.cloneShadowLayers(currentLayers),
+            prevShadowModel: shadowValues.cloneShadowLayers(prevLayersSnapshot)
           });
         }
         if (!board) renderLayers();
@@ -16990,8 +14001,8 @@ window.__devtool_style_editor_part('editor', [], function() {
 
       addBtn.addEventListener('click', function(ev) {
         ev.stopPropagation();
-        var prev = cloneShadowLayers(currentLayers);
-        var next = cloneShadowLayers(currentLayers);
+        var prev = shadowValues.cloneShadowLayers(currentLayers);
+        var next = shadowValues.cloneShadowLayers(currentLayers);
         next.push(makeDefaultShadowLayer(session.selectedElement, isTextShadow, board));
         activeShadowId = next[next.length - 1].id;
         commitLayers(next, prev);
@@ -17024,7 +14035,7 @@ window.__devtool_style_editor_part('editor', [], function() {
         ].join(';');
 
         function recolor(newColor) {
-          var next = cloneShadowLayers(currentLayers);
+          var next = shadowValues.cloneShadowLayers(currentLayers);
           for (var li = 0; li < next.length; li++) {
             if (next[li].id === layerId) {
               next[li].color = newColor;
@@ -17084,9 +14095,9 @@ window.__devtool_style_editor_part('editor', [], function() {
           board: visual, label: labelText, value: lenObj.value, unit: unit, units: units,
           onUnit: function(u) {
             if (u === unit) return;
-            var next = cloneShadowLayers(currentLayers);
+            var next = shadowValues.cloneShadowLayers(currentLayers);
             next.forEach(function(item) {
-              if (item.id === layer.id) item[fieldKey] = { value: convertUnit(lenObj.value, unit, u, property, board), unit: u };
+              if (item.id === layer.id) item[fieldKey] = { value: numberValues.convertUnit(lenObj.value, unit, u, property, board), unit: u };
             });
             commitLayers(next, currentLayers);
           }
@@ -17108,8 +14119,8 @@ window.__devtool_style_editor_part('editor', [], function() {
           if (minVal !== null && minVal !== undefined && rawNum < minVal) rawNum = minVal;
           numInput.value = String(rawNum);
           if (rawNum === lenObj.value) return;
-          var prev = cloneShadowLayers(currentLayers);
-          var next = cloneShadowLayers(currentLayers);
+          var prev = shadowValues.cloneShadowLayers(currentLayers);
+          var next = shadowValues.cloneShadowLayers(currentLayers);
           for (var i = 0; i < next.length; i++) {
             if (next[i].id === layer.id) {
               var keptUnit = (next[i][fieldKey] && next[i][fieldKey].unit) ? next[i][fieldKey].unit : (rawNum === 0 ? '' : 'px');
@@ -17136,7 +14147,7 @@ window.__devtool_style_editor_part('editor', [], function() {
           var startX = ev.clientX;
           var startVal = lenObj.value;
           var startUnit = lenObj.unit || '';
-          var prevSnapshot = cloneShadowLayers(currentLayers);
+          var prevSnapshot = shadowValues.cloneShadowLayers(currentLayers);
           var draftVal = startVal;
           var moved = false;
 
@@ -17171,7 +14182,7 @@ window.__devtool_style_editor_part('editor', [], function() {
             if (minVal !== null && minVal !== undefined && nextVal < minVal) nextVal = minVal;
             draftVal = nextVal;
             numInput.value = String(draftVal);
-            var live = cloneShadowLayers(prevSnapshot);
+            var live = shadowValues.cloneShadowLayers(prevSnapshot);
             for (var i = 0; i < live.length; i++) {
               if (live[i].id === layer.id) {
                 live[i][fieldKey] = { value: draftVal, unit: startUnit || (draftVal === 0 ? '' : 'px') };
@@ -17187,7 +14198,7 @@ window.__devtool_style_editor_part('editor', [], function() {
               restorePreview();
               return;
             }
-            var finalLayers = cloneShadowLayers(prevSnapshot);
+            var finalLayers = shadowValues.cloneShadowLayers(prevSnapshot);
             for (var i = 0; i < finalLayers.length; i++) {
               if (finalLayers[i].id === layer.id) {
                 finalLayers[i][fieldKey] = { value: draftVal, unit: startUnit || (draftVal === 0 ? '' : 'px') };
@@ -17232,7 +14243,7 @@ window.__devtool_style_editor_part('editor', [], function() {
         for (var i = 0; i < currentLayers.length; i++) {
           (function(layer, idx) {
             var card = ui.layerCard({
-              title: serialiseShadowLayer(layer, isTextShadow).replace(/(^| )0(?= |$)/g, '$10px')
+              title: shadowValues.serialiseShadowLayer(layer, isTextShadow).replace(/(^| )0(?= |$)/g, '$10px')
                 .replace(/ (?!inset)(?=[a-z#])/i, ' · '),
               expanded: layer.id === activeShadowId,
               select: function() {
@@ -17243,19 +14254,19 @@ window.__devtool_style_editor_part('editor', [], function() {
               },
               color: layer.token ? null : layer.color || 'currentColor',
               grip: { index: idx, count: currentLayers.length, move: function(from, to) {
-                var next = cloneShadowLayers(currentLayers);
+                var next = shadowValues.cloneShadowLayers(currentLayers);
                 next.splice(to, 0, next.splice(from, 1)[0]);
                 commitLayers(next, currentLayers);
               } },
               on: layer.on !== false,
               toggle: function() {
-                var next = cloneShadowLayers(currentLayers);
+                var next = shadowValues.cloneShadowLayers(currentLayers);
                 next[idx].on = layer.on === false;
                 if (next[idx].on) activeShadowId = layer.id;
                 commitLayers(next, currentLayers);
               },
               remove: function() {
-                var next = cloneShadowLayers(currentLayers);
+                var next = shadowValues.cloneShadowLayers(currentLayers);
                 next.splice(idx, 1);
                 commitLayers(next, currentLayers);
               }
@@ -17289,7 +14300,7 @@ window.__devtool_style_editor_part('editor', [], function() {
               ].join(';');
               var chipName = document.createElement('span');
               chipName.style.cssText = 'color: ' + TOKENS.colors.primary + '; font-weight: 600;';
-              chipName.textContent = serialiseShadowLayer(layer, isTextShadow);
+              chipName.textContent = shadowValues.serialiseShadowLayer(layer, isTextShadow);
               chip.appendChild(chipName);
               if (resolvedVal) {
                 var chipResolved = document.createElement('span');
@@ -17321,7 +14332,7 @@ window.__devtool_style_editor_part('editor', [], function() {
               metaRow.appendChild(colorBtn);
               if (!isTextShadow) {
                 var inset = ui.segmented(['Outset', 'Inset'], layer.inset ? 'Inset' : 'Outset', function(v) {
-                  var next = cloneShadowLayers(currentLayers);
+                  var next = shadowValues.cloneShadowLayers(currentLayers);
                   next[idx].inset = v === 'Inset';
                   commitLayers(next, currentLayers);
                 });
@@ -17422,105 +14433,14 @@ window.__devtool_style_editor_part('editor', [], function() {
     return outer;
   }
 
-  // ---------------------------------------------------------------------------
-  // E3: Gradient visual editor (background-image)
-  // ---------------------------------------------------------------------------
-
-  var GRADIENT_INTERPOLATION_OPTIONS = [
-    { value: '', label: 'Default' },
-    { value: 'in srgb', label: 'in srgb' },
-    { value: 'in srgb-linear', label: 'in srgb-linear' },
-    { value: 'in display-p3', label: 'in display-p3' },
-    { value: 'in a98-rgb', label: 'in a98-rgb' },
-    { value: 'in prophoto-rgb', label: 'in prophoto-rgb' },
-    { value: 'in rec2020', label: 'in rec2020' },
-    { value: 'in lab', label: 'in lab' },
-    { value: 'in oklab', label: 'in oklab' },
-    { value: 'in xyz', label: 'in xyz' },
-    { value: 'in xyz-d50', label: 'in xyz-d50' },
-    { value: 'in xyz-d65', label: 'in xyz-d65' },
-    { value: 'in hsl', label: 'in hsl' },
-    { value: 'in hsl shorter hue', label: 'in hsl shorter hue' },
-    { value: 'in hsl longer hue', label: 'in hsl longer hue' },
-    { value: 'in hsl increasing hue', label: 'in hsl increasing hue' },
-    { value: 'in hsl decreasing hue', label: 'in hsl decreasing hue' },
-    { value: 'in hwb', label: 'in hwb' },
-    { value: 'in lch', label: 'in lch' },
-    { value: 'in oklch', label: 'in oklch' },
-    { value: 'in oklch shorter hue', label: 'in oklch shorter hue' },
-    { value: 'in oklch longer hue', label: 'in oklch longer hue' },
-    { value: 'in oklch increasing hue', label: 'in oklch increasing hue' },
-    { value: 'in oklch decreasing hue', label: 'in oklch decreasing hue' }
-  ];
-
-  function formatRgbOrRgba(r, g, b, a) {
-    if (a !== undefined && a < 1) {
-      var cleanA = Math.round(a * 1000) / 1000;
-      return 'rgba(' + r + ', ' + g + ', ' + b + ', ' + cleanA + ')';
-    }
-    return 'rgb(' + r + ', ' + g + ', ' + b + ')';
-  }
-
-  // Empty-start default gradient per spec §2b:
-  // linear-gradient(180deg, <bg colour>, <bg colour darkened 10%>)
-  // If background colour is transparent, use element text colour at 15% and 30% alpha.
-  function makeDefaultGradientLayer(element) {
-    var bgCol = '';
-    if (element) {
-      try { bgCol = rowStyle(element).getPropertyValue('background-color').trim(); } catch (e) { bgCol = ''; }
-    }
-    var parsedBg = parseColor(bgCol);
-    var c1 = '';
-    var c2 = '';
-
-    if (parsedBg && parsedBg.a > 0) {
-      c1 = formatRgbOrRgba(parsedBg.r, parsedBg.g, parsedBg.b, parsedBg.a);
-      var hsl = rgbToHsl(parsedBg.r, parsedBg.g, parsedBg.b);
-      var darkRgb = hslToRgb(hsl.h, hsl.s, Math.max(0, hsl.l - 10));
-      c2 = formatRgbOrRgba(darkRgb.r, darkRgb.g, darkRgb.b, parsedBg.a);
-    } else {
-      var textCol = '';
-      if (element) {
-        try { textCol = rowStyle(element).getPropertyValue('color').trim(); } catch (e2) { textCol = ''; }
-      }
-      if (!textCol && document.body) {
-        try { textCol = getComputedStyle(document.body).getPropertyValue('color').trim(); } catch (e3) { textCol = ''; }
-      }
-      var pt = parseColor(textCol) || { r: 0, g: 0, b: 0, a: 1 };
-      c1 = 'rgba(' + pt.r + ', ' + pt.g + ', ' + pt.b + ', 0.15)';
-      c2 = 'rgba(' + pt.r + ', ' + pt.g + ', ' + pt.b + ', 0.3)';
-    }
-
-    return {
-      kind: 'gradient',
-      type: 'linear',
-      repeating: false,
-      angle: '180deg',
-      shape: '',
-      size: '',
-      position: '',
-      from: '',
-      interpolation: '',
-      stops: [
-        { color: c1 },
-        { color: c2 }
-      ]
-    };
-  }
-
   function makeGradientGuardOpts() {
     return {
       parse: function(s) { return cssApi.parseBackgroundImage(s); },
       serialise: function(m) { return cssApi.serialiseBackgroundImage(m); },
-      equals: function(a, b) { return gradientModelsEqual(a, b); },
-      pickSentinel: pickGradientSentinel,
+      equals: function(a, b) { return gradientValues.gradientModelsEqual(a, b); },
+      pickSentinel: gradientValues.pickGradientSentinel,
       rejectNotice: 'the browser rejected this gradient value'
     };
-  }
-
-  function gradientSummary(layer) {
-    var angle = layer.type === 'linear' ? ' ' + gradientAngleToDeg(layer.angle) + '°' : '';
-    return layer.type + angle + ' · ' + layer.stops.filter(function(stop) { return !stop.off; }).length + ' stops';
   }
 
   // Keep the full description for assistive technology and live panel resizing.
@@ -17530,106 +14450,6 @@ window.__devtool_style_editor_part('editor', [], function() {
     var card = label.closest('[data-ui-kit=card]');
     var compact = card ? (card.offsetWidth || state.panelWidth - 28) < 260 : state.panelWidth < PANEL_NARROW_THRESHOLD;
     label.textContent = compact ? full.replace(/ stops$/, '') : full;
-  }
-
-  function gradientAngleToDeg(angleStr) {
-    var s = normGradSpace(angleStr);
-    if (!s || s === 'to bottom') return 180;
-    if (s === 'to top') return 0;
-    if (s === 'to right') return 90;
-    if (s === 'to left') return 270;
-    if (s === 'to top right' || s === 'to right top') return 45;
-    if (s === 'to bottom right' || s === 'to right bottom') return 135;
-    if (s === 'to bottom left' || s === 'to left bottom') return 225;
-    if (s === 'to top left' || s === 'to left top') return 315;
-    var m = /^(-?\d+(?:\.\d+)?|\.\d+)(deg|rad|grad|turn)?$/i.exec(s);
-    if (!m) return 180;
-    var num = parseFloat(m[1]);
-    var unit = (m[2] || 'deg').toLowerCase();
-    if (unit === 'rad') return Math.round(num * 180 / Math.PI);
-    if (unit === 'grad') return Math.round(num * 0.9);
-    if (unit === 'turn') return Math.round(num * 360);
-    return Math.round(num);
-  }
-
-  function parseStopPercent(posStr, isConic) {
-    if (!posStr) return null;
-    var s = String(posStr).trim();
-    var pctMatch = /^(-?\d+(?:\.\d+)?|\.\d+)%$/.exec(s);
-    if (pctMatch) return clampNum(parseFloat(pctMatch[1]), 0, 100);
-    if (isConic) {
-      var degMatch = /^(-?\d+(?:\.\d+)?|\.\d+)(deg|rad|grad|turn)$/i.exec(s);
-      if (degMatch) {
-        var v = parseFloat(degMatch[1]);
-        var u = degMatch[2].toLowerCase();
-        var d = u === 'turn' ? v * 360 : (u === 'rad' ? v * 180 / Math.PI : (u === 'grad' ? v * 0.9 : v));
-        return clampNum((d / 360) * 100, 0, 100);
-      }
-    }
-    return null;
-  }
-
-  // Compute display percentages (0..100) for every stop in a gradient layer
-  // following CSS Images stop-position distribution without mutating authored stops.
-  function computeStopDisplayPercents(stops, isConic) {
-    var n = stops.length;
-    var vals = [];
-    for (var i = 0; i < n; i++) {
-      vals.push(parseStopPercent(stops[i].pos, isConic));
-    }
-    if (n > 0 && vals[0] === null) vals[0] = 0;
-    if (n > 1 && vals[n - 1] === null) vals[n - 1] = 100;
-    var idx = 0;
-    while (idx < n) {
-      if (vals[idx] !== null) { idx++; continue; }
-      var start = idx - 1;
-      var end = idx;
-      while (end < n && vals[end] === null) end++;
-      var vStart = vals[start];
-      var vEnd = vals[end];
-      var span = end - start;
-      for (var k = 1; k < span; k++) {
-        vals[start + k] = vStart + (vEnd - vStart) * (k / span);
-      }
-      idx = end;
-    }
-    return vals;
-  }
-
-  function parsePositionToPercent(posStr) {
-    var s = normGradSpace(posStr);
-    if (!s || s === 'center' || s === 'center center') return { x: 50, y: 50 };
-    var parts = s.split(' ');
-    var x = 50;
-    var y = 50;
-    function kwToPct(k) {
-      if (k === 'left' || k === 'top') return 0;
-      if (k === 'right' || k === 'bottom') return 100;
-      if (k === 'center') return 50;
-      var pm = /^(-?\d+(?:\.\d+)?)%$/.exec(k);
-      if (pm) return clampNum(parseFloat(pm[1]), 0, 100);
-      return null;
-    }
-    if (parts.length === 1) {
-      if (parts[0] === 'top' || parts[0] === 'bottom') {
-        y = kwToPct(parts[0]);
-      } else {
-        var px1 = kwToPct(parts[0]);
-        if (px1 !== null) x = px1;
-      }
-    } else if (parts.length >= 2) {
-      var a = parts[0], b = parts[1];
-      if ((a === 'top' || a === 'bottom') && (b === 'left' || b === 'right' || b === 'center')) {
-        y = kwToPct(a);
-        x = kwToPct(b);
-      } else {
-        var px = kwToPct(a);
-        var py = kwToPct(b);
-        if (px !== null) x = px;
-        if (py !== null) y = py;
-      }
-    }
-    return { x: x, y: y };
   }
 
   function buildGradientTextFallbackRow(value, noticeText, onChange) {
@@ -17683,7 +14503,7 @@ window.__devtool_style_editor_part('editor', [], function() {
     ].join(';');
 
     var enabledStops = layer.stops.filter(function(stop) { return !stop.off; }).length;
-    var displayPcts = computeStopDisplayPercents(layer.stops, isConic);
+    var displayPcts = gradientValues.computeStopDisplayPercents(layer.stops, isConic);
 
     // Clicking empty space on the stop bar adds a stop
     stopBar.addEventListener('click', function(ev) {
@@ -17691,7 +14511,7 @@ window.__devtool_style_editor_part('editor', [], function() {
       ev.stopPropagation();
       var bRect = stopBar.getBoundingClientRect();
       var pct = bRect.width > 0
-        ? clampNum(Math.round(((ev.clientX - bRect.left) / bRect.width) * 100), 0, 100)
+        ? colorValues.clampNum(Math.round(((ev.clientX - bRect.left) / bRect.width) * 100), 0, 100)
         : 50;
       var insertIdx = layer.stops.length;
       for (var si = 0; si < displayPcts.length; si++) {
@@ -17699,8 +14519,8 @@ window.__devtool_style_editor_part('editor', [], function() {
       }
       var sampleStop = layer.stops[Math.max(0, insertIdx - 1)] || layer.stops[0];
       var newColor = sampleStop ? sampleStop.color : '#888888';
-      var prev = cloneBackgroundLayers(currentLayers);
-      var next = cloneBackgroundLayers(currentLayers);
+      var prev = gradientValues.cloneBackgroundLayers(currentLayers);
+      var next = gradientValues.cloneBackgroundLayers(currentLayers);
       next[layerIdx].stops.splice(insertIdx, 0, { color: newColor, pos: pct + '%' });
       selectedStopIdx = insertIdx;
       commit(next, prev);
@@ -17715,7 +14535,7 @@ window.__devtool_style_editor_part('editor', [], function() {
         var bRect = stopBar.getBoundingClientRect();
         var startX = ev.clientX;
         var startY = ev.clientY;
-        var prevSnapshot = cloneBackgroundLayers(currentLayers);
+        var prevSnapshot = gradientValues.cloneBackgroundLayers(currentLayers);
         var restorePreview = capturePreviewState();
         var draftPct = Math.round(startPct);
         var moved = false;
@@ -17724,9 +14544,9 @@ window.__devtool_style_editor_part('editor', [], function() {
 
         function computePct(clientX) {
           if (bRect.width > 0) {
-            return clampNum(Math.round(((clientX - bRect.left) / bRect.width) * 100), 0, 100);
+            return colorValues.clampNum(Math.round(((clientX - bRect.left) / bRect.width) * 100), 0, 100);
           }
-          return clampNum(Math.round(startPct + (clientX - startX)), 0, 100);
+          return colorValues.clampNum(Math.round(startPct + (clientX - startX)), 0, 100);
         }
 
         function isOffBar(clientY) {
@@ -17737,7 +14557,7 @@ window.__devtool_style_editor_part('editor', [], function() {
         }
 
         function buildDraftLayers() {
-          var draft = cloneBackgroundLayers(prevSnapshot);
+          var draft = gradientValues.cloneBackgroundLayers(prevSnapshot);
           var stList = draft[layerIdx].stops;
           if (removing && canRemove) {
             stList.splice(stopIdx, 1);
@@ -17812,7 +14632,7 @@ window.__devtool_style_editor_part('editor', [], function() {
 
         // Colour hint diamond between stop (sIdx - 1) and sIdx
         if (sIdx > 0 && stopObj.hint) {
-          var hintPct = parseStopPercent(stopObj.hint, isConic);
+          var hintPct = gradientValues.parseStopPercent(stopObj.hint, isConic);
           if (hintPct === null) hintPct = (displayPcts[sIdx - 1] + p1) / 2;
           var diamond = document.createElement('div');
           diamond.setAttribute('data-gradient-hint', String(sIdx));
@@ -17837,7 +14657,7 @@ window.__devtool_style_editor_part('editor', [], function() {
             var bRect = stopBar.getBoundingClientRect();
             var startX = ev.clientX;
             var startY = ev.clientY;
-            var prevSnapshot = cloneBackgroundLayers(currentLayers);
+            var prevSnapshot = gradientValues.cloneBackgroundLayers(currentLayers);
             var restorePreview = capturePreviewState();
             var draftPct = Math.round(hintPct);
             var moved = false;
@@ -17850,7 +14670,7 @@ window.__devtool_style_editor_part('editor', [], function() {
               hooks.drag(null);
             }
             function buildDraft() {
-              var d = cloneBackgroundLayers(prevSnapshot);
+              var d = gradientValues.cloneBackgroundLayers(prevSnapshot);
               if (removingHint) delete d[layerIdx].stops[sIdx].hint;
               else d[layerIdx].stops[sIdx].hint = draftPct + '%';
               return d;
@@ -17858,8 +14678,8 @@ window.__devtool_style_editor_part('editor', [], function() {
             function onMove(me) {
               moved = true;
               draftPct = bRect.width > 0
-                ? clampNum(Math.round(((me.clientX - bRect.left) / bRect.width) * 100), 0, 100)
-                : clampNum(Math.round(hintPct + (me.clientX - startX)), 0, 100);
+                ? colorValues.clampNum(Math.round(((me.clientX - bRect.left) / bRect.width) * 100), 0, 100)
+                : colorValues.clampNum(Math.round(hintPct + (me.clientX - startX)), 0, 100);
               removingHint = bRect.height > 0
                 ? (me.clientY < bRect.top - 24 || me.clientY > bRect.bottom + 24)
                 : (Math.abs(me.clientY - startY) > 36);
@@ -17922,7 +14742,7 @@ window.__devtool_style_editor_part('editor', [], function() {
 
         // Double-position stop renders a second handle for the same stop
         if (stopObj.pos2) {
-          var p2 = parseStopPercent(stopObj.pos2, isConic);
+          var p2 = gradientValues.parseStopPercent(stopObj.pos2, isConic);
           if (p2 === null) p2 = p1;
           stopBar.appendChild(makeHandle(p2, 2, 'pos2'));
         }
@@ -18126,7 +14946,7 @@ window.__devtool_style_editor_part('editor', [], function() {
 
     // Preserve off layers and stops in the editor, outside the guarded CSS model.
     function activeImage(layers) {
-      var active = cloneBackgroundLayers(layers).filter(function(l) { return !l.off; });
+      var active = gradientValues.cloneBackgroundLayers(layers).filter(function(l) { return !l.off; });
       active.forEach(function(l) {
         if (!l.stops) return;
         l.stops = l.stops.filter(function(stop) { return !stop.off; });
@@ -18136,8 +14956,8 @@ window.__devtool_style_editor_part('editor', [], function() {
     }
     function loadImage(parsed) {
       var saved = getSavedShadowModel(state.selectedElement, property, editScopeLabel());
-      var loaded = saved && saved.kind === 'image' && gradientModelsEqual(activeImage(saved.layers), parsed)
-        ? saved.layers : cloneBackgroundLayers(parsed.layers);
+      var loaded = saved && saved.kind === 'image' && gradientValues.gradientModelsEqual(activeImage(saved.layers), parsed)
+        ? saved.layers : gradientValues.cloneBackgroundLayers(parsed.layers);
       return loaded;
     }
 
@@ -18308,7 +15128,7 @@ window.__devtool_style_editor_part('editor', [], function() {
           var emitRes = runVisualEmitGuard(target, property, nextModel, out, guardOpts);
           if (!emitRes.ok) {
             showPopoverNotice(emitRes.notice);
-            currentLayers = cloneBackgroundLayers(prevLayersSnapshot);
+            currentLayers = gradientValues.cloneBackgroundLayers(prevLayersSnapshot);
             ensureSelectedIndices();
             renderBody();
             return false;
@@ -18317,7 +15137,7 @@ window.__devtool_style_editor_part('editor', [], function() {
           else showPopoverNotice('');
         }
 
-        currentLayers = cloneBackgroundLayers(nextLayers);
+        currentLayers = gradientValues.cloneBackgroundLayers(nextLayers);
         ensureSelectedIndices();
         lastApplied = out;
         input.value = out;
@@ -18338,9 +15158,9 @@ window.__devtool_style_editor_part('editor', [], function() {
 
       addBtn.addEventListener('click', function(ev) {
         ev.stopPropagation();
-        var prev = cloneBackgroundLayers(currentLayers);
-        var next = cloneBackgroundLayers(currentLayers);
-        next.push(makeDefaultGradientLayer(state.selectedElement));
+        var prev = gradientValues.cloneBackgroundLayers(currentLayers);
+        var next = gradientValues.cloneBackgroundLayers(currentLayers);
+        next.push(gradientValues.makeDefaultGradientLayer(state.selectedElement));
         selectedLayerIdx = next.length - 1;
         selectedStopIdx = -1;
         commitLayers(next, prev);
@@ -18369,8 +15189,8 @@ window.__devtool_style_editor_part('editor', [], function() {
         ].join(';');
 
         var cp = ColorPicker(initialColor, function(newColor) {
-          var prev = cloneBackgroundLayers(currentLayers);
-          var next = cloneBackgroundLayers(currentLayers);
+          var prev = gradientValues.cloneBackgroundLayers(currentLayers);
+          var next = gradientValues.cloneBackgroundLayers(currentLayers);
           if (next[layerIndex] && next[layerIndex].stops && next[layerIndex].stops[stopIndex]) {
             next[layerIndex].stops[stopIndex].color = newColor;
             commitLayers(next, prev);
@@ -18438,7 +15258,7 @@ window.__devtool_style_editor_part('editor', [], function() {
           'box-sizing: border-box'
         ].join(';');
 
-        var curPct = parsePositionToPercent(layer.position);
+        var curPct = gradientValues.parsePositionToPercent(layer.position);
         var dot = document.createElement('div');
         dot.setAttribute('data-gradient-crosshair-dot', '1');
         dot.style.cssText = [
@@ -18458,22 +15278,22 @@ window.__devtool_style_editor_part('editor', [], function() {
         chEl.appendChild(dot);
 
         function coordsToPct(clientX, clientY) {
-          var xp = clampNum(Math.round(((clientX - padLeft) / padW) * 100), 0, 100);
-          var yp = clampNum(Math.round(((clientY - padTop) / padH) * 100), 0, 100);
+          var xp = colorValues.clampNum(Math.round(((clientX - padLeft) / padW) * 100), 0, 100);
+          var yp = colorValues.clampNum(Math.round(((clientY - padTop) / padH) * 100), 0, 100);
           return { x: xp, y: yp, text: xp + '% ' + yp + '%' };
         }
 
         chEl.addEventListener('pointerdown', function(ev) {
           ev.preventDefault();
           ev.stopPropagation();
-          var prevSnapshot = cloneBackgroundLayers(currentLayers);
+          var prevSnapshot = gradientValues.cloneBackgroundLayers(currentLayers);
           var restorePreview = capturePreviewState();
           var latest = coordsToPct(ev.clientX, ev.clientY);
 
           function applyLive(p) {
             dot.style.left = p.x + '%';
             dot.style.top = p.y + '%';
-            var live = cloneBackgroundLayers(prevSnapshot);
+            var live = gradientValues.cloneBackgroundLayers(prevSnapshot);
             if (live[layerIndex]) live[layerIndex].position = p.text;
             previewLive(live);
           }
@@ -18497,7 +15317,7 @@ window.__devtool_style_editor_part('editor', [], function() {
             if (typeof ue.clientX === 'number' && typeof ue.clientY === 'number') {
               latest = coordsToPct(ue.clientX, ue.clientY);
             }
-            var finalLayers = cloneBackgroundLayers(prevSnapshot);
+            var finalLayers = gradientValues.cloneBackgroundLayers(prevSnapshot);
             if (finalLayers[layerIndex]) finalLayers[layerIndex].position = latest.text;
             commitLayers(finalLayers, prevSnapshot, restorePreview);
           }
@@ -18505,7 +15325,7 @@ window.__devtool_style_editor_part('editor', [], function() {
           function onCancel() {
             cleanup();
             restorePreview();
-            var origPct = parsePositionToPercent(prevSnapshot[layerIndex] ? prevSnapshot[layerIndex].position : '');
+            var origPct = gradientValues.parsePositionToPercent(prevSnapshot[layerIndex] ? prevSnapshot[layerIndex].position : '');
             dot.style.left = origPct.x + '%';
             dot.style.top = origPct.y + '%';
             input.value = lastApplied;
@@ -18564,7 +15384,7 @@ window.__devtool_style_editor_part('editor', [], function() {
         dial.addEventListener('pointerdown', function(ev) {
           ev.preventDefault();
           ev.stopPropagation();
-          var prevSnapshot = cloneBackgroundLayers(currentLayers);
+          var prevSnapshot = gradientValues.cloneBackgroundLayers(currentLayers);
           var restorePreview = capturePreviewState();
           var rect = dial.getBoundingClientRect();
           var cx = rect.width > 0 ? rect.left + rect.width / 2 : ev.clientX;
@@ -18628,7 +15448,7 @@ window.__devtool_style_editor_part('editor', [], function() {
         currentLayers.forEach(function(l, idx) { if (l.kind === 'gradient') slots.push(idx); });
         function moveLayer(from, to) {
           closeCrosshair();
-          var next = cloneBackgroundLayers(currentLayers);
+          var next = gradientValues.cloneBackgroundLayers(currentLayers);
           var gradients = slots.map(function(idx) { return next[idx]; });
           gradients.splice(to, 0, gradients.splice(from, 1)[0]);
           slots.forEach(function(idx, i) { next[idx] = gradients[i]; });
@@ -18649,9 +15469,9 @@ window.__devtool_style_editor_part('editor', [], function() {
             return;
           }
           var n = slots.indexOf(idx), selected = selectedLayerIdx === idx;
-          var gradient = serialiseGradientLayer(l);
+          var gradient = gradientValues.serialiseGradientLayer(l);
           var card = tabs.appendChild(ui.layerCard({
-            title: gradientSummary(l),
+            title: gradientValues.gradientSummary(l),
             color: l.kind === 'url' ? '' : gradient,
             expanded: selected,
             grip: { index: n, count: slots.length, move: moveLayer },
@@ -18664,14 +15484,14 @@ window.__devtool_style_editor_part('editor', [], function() {
             on: !l.off,
             toggle: function() {
               closeCrosshair();
-              var next = cloneBackgroundLayers(currentLayers);
+              var next = gradientValues.cloneBackgroundLayers(currentLayers);
               next[idx].off = !l.off;
               selectedLayerIdx = idx;
               commitLayers(next, currentLayers);
             },
             remove: function() {
               closeCrosshair();
-              var next = cloneBackgroundLayers(currentLayers);
+              var next = gradientValues.cloneBackgroundLayers(currentLayers);
               next.splice(idx, 1);
               selectedLayerIdx = -1;
               selectedStopIdx = -1;
@@ -18715,8 +15535,8 @@ window.__devtool_style_editor_part('editor', [], function() {
           var nt = v.toLowerCase();
           if (nt === layer.type) return;
           closeCrosshair();
-          var prev = cloneBackgroundLayers(currentLayers);
-          var next = cloneBackgroundLayers(currentLayers);
+          var prev = gradientValues.cloneBackgroundLayers(currentLayers);
+          var next = gradientValues.cloneBackgroundLayers(currentLayers);
           var l = next[layerIdx];
           l.type = nt;
           l.angle = nt === 'linear' ? '180deg' : '';
@@ -18737,8 +15557,8 @@ window.__devtool_style_editor_part('editor', [], function() {
         repBtn.style.cssText = ui.control + 'cursor:pointer;' + (layer.repeating ? 'background:' + TOKENS.colors.primaryDark + ';color:white' : '');
         repBtn.addEventListener('click', function(ev) {
           ev.stopPropagation();
-          var prev = cloneBackgroundLayers(currentLayers);
-          var next = cloneBackgroundLayers(currentLayers);
+          var prev = gradientValues.cloneBackgroundLayers(currentLayers);
+          var next = gradientValues.cloneBackgroundLayers(currentLayers);
           next[layerIdx].repeating = !next[layerIdx].repeating;
           commitLayers(next, prev);
         });
@@ -18755,7 +15575,7 @@ window.__devtool_style_editor_part('editor', [], function() {
             label: key, value: value, unit: unit, units: Object.keys(ui.turns),
             onUnit: function(u) {
               if (unit === u) return;
-              var next = cloneBackgroundLayers(currentLayers);
+              var next = gradientValues.cloneBackgroundLayers(currentLayers);
               next[layerIdx][key] = ui.convertUnit(value, unit, u) + u;
               commitLayers(next, currentLayers);
             }
@@ -18770,7 +15590,7 @@ window.__devtool_style_editor_part('editor', [], function() {
         paramsRow.style.cssText = 'display: flex; align-items: center; gap: 6px; flex-wrap: wrap;';
 
         if (layer.type === 'linear') {
-          var curDeg = gradientAngleToDeg(layer.angle);
+          var curDeg = gradientValues.gradientAngleToDeg(layer.angle);
           var angleField = angleInput('angle', curDeg);
           var angleNum = angleField.input;
           angleNum.setAttribute('data-gradient-angle-input', '1');
@@ -18780,12 +15600,12 @@ window.__devtool_style_editor_part('editor', [], function() {
             'data-gradient-angle-dial',
             function(deg, prevSnap) {
               angleNum.value = String(ui.convertUnit(deg, 'deg', angleField.unit));
-              var live = cloneBackgroundLayers(prevSnap);
+              var live = gradientValues.cloneBackgroundLayers(prevSnap);
               if (live[layerIdx]) live[layerIdx].angle = deg + 'deg';
               previewLive(live);
             },
             function(deg, prevSnap, restorePreview) {
-              var next = cloneBackgroundLayers(prevSnap);
+              var next = gradientValues.cloneBackgroundLayers(prevSnap);
               if (next[layerIdx]) next[layerIdx].angle = deg + 'deg';
               commitLayers(next, prevSnap, restorePreview);
             }
@@ -18799,8 +15619,8 @@ window.__devtool_style_editor_part('editor', [], function() {
             }
             var nextAngle = (angleField.unit === 'deg' ? Math.round(v) : v) + angleField.unit;
             if (nextAngle === layer.angle) return;
-            var prev = cloneBackgroundLayers(currentLayers);
-            var next = cloneBackgroundLayers(currentLayers);
+            var prev = gradientValues.cloneBackgroundLayers(currentLayers);
+            var next = gradientValues.cloneBackgroundLayers(currentLayers);
             next[layerIdx].angle = nextAngle;
             commitLayers(next, prev);
           }
@@ -18830,8 +15650,8 @@ window.__devtool_style_editor_part('editor', [], function() {
             shapeSel.appendChild(sopt);
           }
           shapeSel.addEventListener('change', function() {
-            var prev = cloneBackgroundLayers(currentLayers);
-            var next = cloneBackgroundLayers(currentLayers);
+            var prev = gradientValues.cloneBackgroundLayers(currentLayers);
+            var next = gradientValues.cloneBackgroundLayers(currentLayers);
             next[layerIdx].shape = shapeSel.value;
             commitLayers(next, prev);
           });
@@ -18850,14 +15670,14 @@ window.__devtool_style_editor_part('editor', [], function() {
             sizeSel.appendChild(zopt);
           }
           sizeSel.addEventListener('change', function() {
-            var prev = cloneBackgroundLayers(currentLayers);
-            var next = cloneBackgroundLayers(currentLayers);
+            var prev = gradientValues.cloneBackgroundLayers(currentLayers);
+            var next = gradientValues.cloneBackgroundLayers(currentLayers);
             next[layerIdx].size = sizeSel.value;
             commitLayers(next, prev);
           });
           paramsRow.appendChild(sizeSel);
         } else if (layer.type === 'conic') {
-          var curFrom = layer.from ? gradientAngleToDeg(layer.from) : 0;
+          var curFrom = layer.from ? gradientValues.gradientAngleToDeg(layer.from) : 0;
           var fromField = angleInput('from', curFrom);
           var fromNum = fromField.input;
           fromNum.setAttribute('data-gradient-from-input', '1');
@@ -18867,12 +15687,12 @@ window.__devtool_style_editor_part('editor', [], function() {
             'data-gradient-from-dial',
             function(deg, prevSnap) {
               fromNum.value = String(ui.convertUnit(deg, 'deg', fromField.unit));
-              var live = cloneBackgroundLayers(prevSnap);
+              var live = gradientValues.cloneBackgroundLayers(prevSnap);
               if (live[layerIdx]) live[layerIdx].from = deg + 'deg';
               previewLive(live);
             },
             function(deg, prevSnap, restorePreview) {
-              var next = cloneBackgroundLayers(prevSnap);
+              var next = gradientValues.cloneBackgroundLayers(prevSnap);
               if (next[layerIdx]) next[layerIdx].from = deg + 'deg';
               commitLayers(next, prevSnap, restorePreview);
             }
@@ -18886,8 +15706,8 @@ window.__devtool_style_editor_part('editor', [], function() {
             }
             var nextFrom = (fromField.unit === 'deg' ? Math.round(v) : v) + fromField.unit;
             if (nextFrom === layer.from) return;
-            var prev = cloneBackgroundLayers(currentLayers);
-            var next = cloneBackgroundLayers(currentLayers);
+            var prev = gradientValues.cloneBackgroundLayers(currentLayers);
+            var next = gradientValues.cloneBackgroundLayers(currentLayers);
             next[layerIdx].from = nextFrom;
             commitLayers(next, prev);
           }
@@ -18915,8 +15735,8 @@ window.__devtool_style_editor_part('editor', [], function() {
           function commitPosInput() {
             var nv = String(posInput.value || '').trim();
             if (nv === (layer.position || '')) return;
-            var prev = cloneBackgroundLayers(currentLayers);
-            var next = cloneBackgroundLayers(currentLayers);
+            var prev = gradientValues.cloneBackgroundLayers(currentLayers);
+            var next = gradientValues.cloneBackgroundLayers(currentLayers);
             next[layerIdx].position = nv;
             commitLayers(next, prev);
           }
@@ -18973,8 +15793,8 @@ window.__devtool_style_editor_part('editor', [], function() {
         interpSel.addEventListener('change', function() {
           var nv = interpSel.value;
           if (nv === (layer.interpolation || '')) return;
-          var prev = cloneBackgroundLayers(currentLayers);
-          var next = cloneBackgroundLayers(currentLayers);
+          var prev = gradientValues.cloneBackgroundLayers(currentLayers);
+          var next = gradientValues.cloneBackgroundLayers(currentLayers);
           next[layerIdx].interpolation = nv;
           commitLayers(next, prev);
         });
@@ -18997,7 +15817,7 @@ window.__devtool_style_editor_part('editor', [], function() {
 
         layer.stops.forEach(function(stop, index) {
           function editStop(edit) {
-            var next = cloneBackgroundLayers(currentLayers);
+            var next = gradientValues.cloneBackgroundLayers(currentLayers);
             var stops = next[layerIdx].stops;
             edit(stops);
             delete stops[0].hint;
@@ -19068,7 +15888,7 @@ window.__devtool_style_editor_part('editor', [], function() {
               if (!restore) restore = capturePreviewState();
               activeDragCancel = cancelPosition;
               exact.value = wrap.slider.value;
-              var draft = cloneBackgroundLayers(currentLayers);
+              var draft = gradientValues.cloneBackgroundLayers(currentLayers);
               draft[layerIdx].stops[index][key] = exact.value + (unit || '%');
               previewLive(draft);
             };
@@ -19175,10 +15995,10 @@ window.__devtool_style_editor_part('editor', [], function() {
     return {
       parse: function(s) { return cssApi.parseTrackList(s); },
       serialise: function(m) { return cssApi.serialiseTrackList(m); },
-      equals: function(a, b) { return trackModelsEqual(a, b); },
-      pickSentinel: pickGridSentinel,
+      equals: function(a, b) { return gridValues.trackModelsEqual(a, b); },
+      pickSentinel: gridValues.pickGridSentinel,
       rejectNotice: 'the browser rejected this grid track value',
-      specifiedMatches: gridSpecifiedMatches
+      specifiedMatches: gridValues.gridSpecifiedMatches
     };
   }
 
@@ -19201,175 +16021,6 @@ window.__devtool_style_editor_part('editor', [], function() {
       fallbackWrap.appendChild(notice);
     }
     return fallbackWrap;
-  }
-
-  function parseLineNamesInput(raw) {
-    var s = String(raw || '').trim();
-    if (!s) return { ok: true, names: [] };
-    if (s.charAt(0) === '[' && s.charAt(s.length - 1) === ']') {
-      s = s.slice(1, -1).trim();
-    }
-    if (!s) return { ok: true, names: [] };
-    var toks = cssTokenize('[' + s + ']');
-    if (!toks.length || toks[0].type !== '[') return { ok: false, names: [] };
-    var res = parseLineNamesBracket(toks, 0);
-    if (!res) return { ok: false, names: [] };
-    var rest = res.nextIdx;
-    while (rest < toks.length && toks[rest].type === 'whitespace') rest++;
-    if (rest !== toks.length) return { ok: false, names: [] };
-    return { ok: true, names: res.names };
-  }
-
-  function makeDefaultTrackSizeForType(typeName) {
-    if (typeName === 'length') return { type: 'length', value: 100, unit: 'px' };
-    if (typeName === 'percentage') return { type: 'percentage', value: 50, unit: '%' };
-    if (typeName === 'fr') return { type: 'fr', value: 1, unit: 'fr' };
-    if (typeName === 'auto' || typeName === 'min-content' || typeName === 'max-content') {
-      return { type: typeName };
-    }
-    if (typeName === 'fit-content') {
-      return { type: 'fit-content', limit: { type: 'length', value: 200, unit: 'px' } };
-    }
-    if (typeName === 'minmax') {
-      return {
-        type: 'minmax',
-        min: { type: 'length', value: 0, unit: '' },
-        max: { type: 'fr', value: 1, unit: 'fr' }
-      };
-    }
-    return { type: 'fr', value: 1, unit: 'fr' };
-  }
-
-  // Apply one or more edits specified by expanded track index onto baseModel.
-  // If any edited track lies inside an integer repeat(), expands that repeat
-  // in full, preserving line names per track, and produces the tracksNote string.
-  function applyExpandedTrackEdits(baseModel, edits) {
-    var exp = expandTrackList(baseModel);
-    if (!exp.expandable) return null;
-
-    var repeatItemIndices = {};
-    var repeatOrder = [];
-    for (var ei = 0; ei < edits.length; ei++) {
-      var entry = exp.tracks[edits[ei].expandedIdx];
-      if (!entry) return null;
-      if (entry.inRepeat && !repeatItemIndices[entry.itemIdx]) {
-        repeatItemIndices[entry.itemIdx] = true;
-        repeatOrder.push(entry.itemIdx);
-      }
-    }
-
-    // Build mapping from original expanded index -> target item index in nextModel
-    var nextModel = cloneTrackModel(baseModel);
-    var expandedToItemIdx = [];
-    for (var k = 0; k < exp.tracks.length; k++) {
-      expandedToItemIdx.push(exp.tracks[k].itemIdx);
-    }
-
-    var notes = [];
-    // Expand repeats from highest itemIdx downward so earlier indices stay valid
-    repeatOrder.sort(function(a, b) { return b - a; });
-    for (var ri = 0; ri < repeatOrder.length; ri++) {
-      var rItemIdx = repeatOrder[ri];
-      var expRes = expandRepeatInModel(nextModel, rItemIdx);
-      if (!expRes) return null;
-      nextModel = expRes.model;
-      var delta = expRes.expandedCount - 1;
-
-      var changedInThisRepeat = [];
-      for (var ti = 0; ti < exp.tracks.length; ti++) {
-        var tr = exp.tracks[ti];
-        if (tr.itemIdx === rItemIdx) {
-          var offsetInRep = ti - tr.repeatStartExpandedIdx;
-          expandedToItemIdx[ti] = rItemIdx + offsetInRep;
-        } else if (tr.itemIdx > rItemIdx) {
-          expandedToItemIdx[ti] += delta;
-        }
-      }
-      for (var ce = 0; ce < edits.length; ce++) {
-        var edEntry = exp.tracks[edits[ce].expandedIdx];
-        if (edEntry && edEntry.itemIdx === rItemIdx) {
-          changedInThisRepeat.push({
-            num: edits[ce].expandedIdx + 1,
-            css: serialiseTrackSize(edits[ce].newTrack)
-          });
-        }
-      }
-      changedInThisRepeat.sort(function(a, b) { return a.num - b.num; });
-      var noteStr = formatRepeatTracksNote(expRes.origRepeatRaw, expRes.expandedCount, changedInThisRepeat);
-      if (noteStr) notes.push(noteStr);
-    }
-
-    for (var ai = 0; ai < edits.length; ai++) {
-      var targetItemIdx = expandedToItemIdx[edits[ai].expandedIdx];
-      if (!nextModel.items[targetItemIdx] || nextModel.items[targetItemIdx].kind !== 'track') return null;
-      nextModel.items[targetItemIdx].track = cloneTrackSize(edits[ai].newTrack);
-    }
-
-    notes.reverse();
-    return {
-      model: nextModel,
-      tracksNote: notes.join('; ')
-    };
-  }
-
-  function buildBoundaryDragResult(baseModel, boundaryIdx, rule, deltaLeftPx, containerSize, element) {
-    if (!rule || rule.mode === 'locked') return null;
-
-    if (rule.mode === 'left-length') {
-      var uL = rule.unit || 'px';
-      var fL = gridUnitPxFactor(uL, element);
-      var rawL = rule.startVal + (deltaLeftPx / fL);
-      var valL = uL === 'px' ? Math.max(0, Math.round(rawL)) : Math.max(0, Math.round(rawL * 100) / 100);
-      return applyExpandedTrackEdits(baseModel, [
-        { expandedIdx: boundaryIdx, newTrack: { type: 'length', value: valL, unit: uL } }
-      ]);
-    }
-
-    if (rule.mode === 'left-percentage') {
-      var basePctSize = containerSize > 0 ? containerSize : 100;
-      var rawPctL = rule.startVal + (deltaLeftPx / basePctSize) * 100;
-      var valPctL = Math.max(0, Math.round(rawPctL * 100) / 100);
-      return applyExpandedTrackEdits(baseModel, [
-        { expandedIdx: boundaryIdx, newTrack: { type: 'percentage', value: valPctL, unit: '%' } }
-      ]);
-    }
-
-    if (rule.mode === 'right-length') {
-      var uR = rule.unit || 'px';
-      var fR = gridUnitPxFactor(uR, element);
-      var rawR = rule.startVal - (deltaLeftPx / fR);
-      var valR = uR === 'px' ? Math.max(0, Math.round(rawR)) : Math.max(0, Math.round(rawR * 100) / 100);
-      return applyExpandedTrackEdits(baseModel, [
-        { expandedIdx: boundaryIdx + 1, newTrack: { type: 'length', value: valR, unit: uR } }
-      ]);
-    }
-
-    if (rule.mode === 'right-percentage') {
-      var basePctSizeR = containerSize > 0 ? containerSize : 100;
-      var rawPctR = rule.startVal - (deltaLeftPx / basePctSizeR) * 100;
-      var valPctR = Math.max(0, Math.round(rawPctR * 100) / 100);
-      return applyExpandedTrackEdits(baseModel, [
-        { expandedIdx: boundaryIdx + 1, newTrack: { type: 'percentage', value: valPctR, unit: '%' } }
-      ]);
-    }
-
-    if (rule.mode === 'fr-fr') {
-      var split = computeFrFrSplit(rule, deltaLeftPx);
-      var leftNew = writeFrTrackSize(split.leftFr, rule.leftFlexMinmax, rule.leftMinUnit);
-      var rightNew = writeFrTrackSize(split.rightFr, rule.rightFlexMinmax, rule.rightMinUnit);
-      return applyExpandedTrackEdits(baseModel, [
-        { expandedIdx: boundaryIdx, newTrack: leftNew },
-        { expandedIdx: boundaryIdx + 1, newTrack: rightNew }
-      ]);
-    }
-
-    return null;
-  }
-
-  function withGridTrack(model) {
-    var next = model.kind === 'none' ? { kind: 'tracks', items: [], trailingNames: [] } : cloneTrackModel(model);
-    next.items.push({ kind: 'track', names: [], track: { type: 'fr', value: 1, unit: 'fr' } });
-    return next;
   }
 
   function createGridOverlay(property, readOnly, isRtl, capped) {
@@ -19542,13 +16193,13 @@ window.__devtool_style_editor_part('editor', [], function() {
 
     function activeTracks(model) {
       if (model.kind !== 'tracks') return model;
-      var active = cloneTrackModel(model);
+      var active = gridValues.cloneTrackModel(model);
       active.items = active.items.filter(function(item) { return !item.off; });
       return active.items.length ? active : { kind: 'none', items: [], trailingNames: [] };
     }
 
     function loadTracks(parsed) {
-      return cloneTrackModel(parsed);
+      return gridValues.cloneTrackModel(parsed);
     }
 
     function removeGridOverlay() {
@@ -19660,7 +16311,7 @@ window.__devtool_style_editor_part('editor', [], function() {
       var autoBtn = hdrActions.appendChild(ui.button('Auto repeat', function() {
         loadExtension('autorepeat').then(function(api) {
           if (!popover.isConnected) return;
-          var next = withGridTrack(currentModel);
+          var next = gridValues.withGridTrack(currentModel);
           next.items[next.items.length - 1] = api.create();
           commitModel(next, currentModel);
         }, function() {});
@@ -19737,7 +16388,7 @@ window.__devtool_style_editor_part('editor', [], function() {
           var emitRes = emitGuard(target, property, active, out, guardOpts);
           if (!emitRes.ok) {
             showPopoverNotice(emitRes.notice);
-            currentModel = cloneTrackModel(prevModelSnapshot);
+            currentModel = gridValues.cloneTrackModel(prevModelSnapshot);
             renderBody();
             renderOverlay();
             return false;
@@ -19753,7 +16404,7 @@ window.__devtool_style_editor_part('editor', [], function() {
           showPopoverNotice(tracksNote);
         }
 
-        currentModel = cloneTrackModel(nextModel);
+        currentModel = gridValues.cloneTrackModel(nextModel);
         lastApplied = out;
         input.value = out;
         input.title = out;
@@ -19769,8 +16420,8 @@ window.__devtool_style_editor_part('editor', [], function() {
       addBtn.addEventListener('click', function(ev) {
         ev.stopPropagation();
         if (currentModel.kind === 'subgrid') return;
-        var prev = cloneTrackModel(currentModel);
-        var next = withGridTrack(currentModel);
+        var prev = gridValues.cloneTrackModel(currentModel);
+        var next = gridValues.withGridTrack(currentModel);
         commitModel(next, prev);
       });
 
@@ -19803,7 +16454,7 @@ window.__devtool_style_editor_part('editor', [], function() {
             return;
           }
           if (nt === trackSize.type) return;
-          onSizeChange(makeDefaultTrackSizeForType(nt));
+          onSizeChange(gridValues.makeDefaultTrackSizeForType(nt));
         });
         wrapEd.appendChild(typeSel);
 
@@ -19815,7 +16466,7 @@ window.__devtool_style_editor_part('editor', [], function() {
           if (units && units.indexOf(unit) < 0) units.push(unit);
           var prefix = dataPrefix + (fit ? '-fit' : '');
           var field = wrapEd.appendChild(ui.field({
-            label: fit ? 'Fit limit' : 'Track size', value: formatGridNum(size.value), unit: unit === 'fr' ? '' : unit, units: units,
+            label: fit ? 'Fit limit' : 'Track size', value: gridValues.formatGridNum(size.value), unit: unit === 'fr' ? '' : unit, units: units,
             onUnit: function(u) { unit = u; commitSize(); }
           }));
           if (units) field.suffix.setAttribute(prefix + '-unit', '1');
@@ -19826,7 +16477,7 @@ window.__devtool_style_editor_part('editor', [], function() {
           var commitSize = function() {
             var v = parseFloat(num.value);
             if (isNaN(v) || v < 0) {
-              num.value = formatGridNum(size.value);
+              num.value = gridValues.formatGridNum(size.value);
               return;
             }
             var next = { type: unit === '%' ? 'percentage' : unit === 'fr' ? 'fr' : 'length',
@@ -19848,7 +16499,7 @@ window.__devtool_style_editor_part('editor', [], function() {
           minLbl.style.cssText = 'font-size: 11px; color: #59677b; width: 24px;';
           minRow.appendChild(minLbl);
           minRow.appendChild(buildSizeEditor(trackSize.min, false, false, function(newMin) {
-            onSizeChange({ type: 'minmax', min: newMin, max: cloneTrackSize(trackSize.max) });
+            onSizeChange({ type: 'minmax', min: newMin, max: gridValues.cloneTrackSize(trackSize.max) });
           }, dataPrefix + '-min'));
           mmBox.appendChild(minRow);
 
@@ -19859,7 +16510,7 @@ window.__devtool_style_editor_part('editor', [], function() {
           maxLbl.style.cssText = 'font-size: 11px; color: #59677b; width: 24px;';
           maxRow.appendChild(maxLbl);
           maxRow.appendChild(buildSizeEditor(trackSize.max, true, false, function(newMax) {
-            onSizeChange({ type: 'minmax', min: cloneTrackSize(trackSize.min), max: newMax });
+            onSizeChange({ type: 'minmax', min: gridValues.cloneTrackSize(trackSize.min), max: newMax });
           }, dataPrefix + '-max'));
           mmBox.appendChild(maxRow);
 
@@ -19878,13 +16529,13 @@ window.__devtool_style_editor_part('editor', [], function() {
         lnInput.style.cssText = ui.control + 'width:100%;font-family:' + ui.mono;
         lnInput.setAttribute('aria-label', lnInput.placeholder);
         function commitNames() {
-          var parsed = parseLineNamesInput(lnInput.value);
+          var parsed = gridValues.parseLineNamesInput(lnInput.value);
           if (!parsed.ok) {
             showPopoverNotice('invalid line name (use space-separated CSS idents, not "span")');
             lnInput.value = namesArr && namesArr.length ? namesArr.join(' ') : '';
             return;
           }
-          if (arraysEqualExact(parsed.names, namesArr || [])) return;
+          if (cssSyntax.arraysEqualExact(parsed.names, namesArr || [])) return;
           onCommitNames(parsed.names);
         }
         lnInput.addEventListener('change', commitNames);
@@ -19936,7 +16587,7 @@ window.__devtool_style_editor_part('editor', [], function() {
           return;
         }
 
-        var expInfo = expandTrackList(currentModel);
+        var expInfo = gridValues.expandTrackList(currentModel);
         var expCursor = 0;
 
         for (var idx = 0; idx < currentModel.items.length; idx++) {
@@ -19946,17 +16597,17 @@ window.__devtool_style_editor_part('editor', [], function() {
               title: item.kind === 'track' ? 'Track ' + (itemIdx + 1) : typeof item.count === 'string' ? 'Auto repeat' : 'Repeat × ' + item.count,
               on: !item.off,
               grip: { index: itemIdx, count: currentModel.items.length, move: function(from, to) {
-                var next = cloneTrackModel(currentModel);
+                var next = gridValues.cloneTrackModel(currentModel);
                 next.items.splice(to, 0, next.items.splice(from, 1)[0]);
                 commitModel(next, currentModel);
               } },
               toggle: function() {
-                var next = cloneTrackModel(currentModel);
+                var next = gridValues.cloneTrackModel(currentModel);
                 next.items[itemIdx].off = !item.off;
                 commitModel(next, currentModel);
               },
               remove: function() {
-                var next = cloneTrackModel(currentModel);
+                var next = gridValues.cloneTrackModel(currentModel);
                 next.items.splice(itemIdx, 1);
                 if (!next.items.length) next = { kind: 'none', items: [], trailingNames: [] };
                 commitModel(next, currentModel);
@@ -19974,8 +16625,8 @@ window.__devtool_style_editor_part('editor', [], function() {
                 itemIdx,
                 '[line names before track]',
                 function(newNames) {
-                  var prev = cloneTrackModel(currentModel);
-                  var next = cloneTrackModel(currentModel);
+                  var prev = gridValues.cloneTrackModel(currentModel);
+                  var next = gridValues.cloneTrackModel(currentModel);
                   next.items[itemIdx].names = newNames;
                   commitModel(next, prev);
                 }, card
@@ -19984,12 +16635,12 @@ window.__devtool_style_editor_part('editor', [], function() {
               var ctrlRow = document.createElement('div');
               ctrlRow.style.cssText = 'display: flex; align-items: flex-start; gap: 4px;';
               ctrlRow.appendChild(buildSizeEditor(item.track, true, true, function(newSize) {
-                var prev = cloneTrackModel(currentModel);
-                var next = cloneTrackModel(currentModel);
+                var prev = gridValues.cloneTrackModel(currentModel);
+                var next = gridValues.cloneTrackModel(currentModel);
                 next.items[itemIdx].track = newSize;
                 commitModel(next, prev);
               }, 'data-grid-track', function(api) {
-                var next = cloneTrackModel(currentModel);
+                var next = gridValues.cloneTrackModel(currentModel);
                 next.items[itemIdx] = api.create(next.items[itemIdx]);
                 commitModel(next, currentModel);
               }));
@@ -20006,8 +16657,8 @@ window.__devtool_style_editor_part('editor', [], function() {
                 itemIdx,
                 '[line names before repeat]',
                 function(newNames) {
-                  var prev = cloneTrackModel(currentModel);
-                  var next = cloneTrackModel(currentModel);
+                  var prev = gridValues.cloneTrackModel(currentModel);
+                  var next = gridValues.cloneTrackModel(currentModel);
                   next.items[itemIdx].names = newNames;
                   commitModel(next, prev);
                 }, card
@@ -20015,7 +16666,7 @@ window.__devtool_style_editor_part('editor', [], function() {
 
               if (typeof item.count === 'string') {
                 var modelFor = function(mode, size) {
-                  var next = cloneTrackModel(currentModel);
+                  var next = gridValues.cloneTrackModel(currentModel);
                   next.items[itemIdx].count = mode;
                   next.items[itemIdx].tracks[0].track = size;
                   return next;
@@ -20056,8 +16707,8 @@ window.__devtool_style_editor_part('editor', [], function() {
                     instRow.appendChild(idxLbl);
 
                     instRow.appendChild(buildSizeEditor(item.tracks[subIdx].track, true, true, function(newSize) {
-                      var prev = cloneTrackModel(currentModel);
-                      var editRes = applyExpandedTrackEdits(currentModel, [
+                      var prev = gridValues.cloneTrackModel(currentModel);
+                      var editRes = gridValues.applyExpandedTrackEdits(currentModel, [
                         { expandedIdx: expTrackIdx, newTrack: newSize }
                       ]);
                       if (editRes) {
@@ -20088,15 +16739,15 @@ window.__devtool_style_editor_part('editor', [], function() {
                       itemIdx + ':' + subIdx,
                       '[line names]',
                       function(newNames) {
-                        var prev = cloneTrackModel(currentModel);
-                        var next = cloneTrackModel(currentModel);
+                        var prev = gridValues.cloneTrackModel(currentModel);
+                        var next = gridValues.cloneTrackModel(currentModel);
                         next.items[itemIdx].tracks[subIdx].names = newNames;
                         commitModel(next, prev);
                       }
                     ));
                     subRow.appendChild(buildSizeEditor(item.tracks[subIdx].track, true, true, function(newSize) {
-                      var prev = cloneTrackModel(currentModel);
-                      var next = cloneTrackModel(currentModel);
+                      var prev = gridValues.cloneTrackModel(currentModel);
+                      var next = gridValues.cloneTrackModel(currentModel);
                       next.items[itemIdx].tracks[subIdx].track = newSize;
                       commitModel(next, prev);
                     }, 'data-grid-track'));
@@ -20122,8 +16773,8 @@ window.__devtool_style_editor_part('editor', [], function() {
           '1',
           '[trailing line names]',
           function(newNames) {
-            var prev = cloneTrackModel(currentModel);
-            var next = cloneTrackModel(currentModel);
+            var prev = gridValues.cloneTrackModel(currentModel);
+            var next = gridValues.cloneTrackModel(currentModel);
             next.trailingNames = newNames;
             commitModel(next, prev);
           }
@@ -20138,8 +16789,8 @@ window.__devtool_style_editor_part('editor', [], function() {
         if (!target || !target.isConnected) return;
 
         var cs = getComputedStyle(target);
-        var resolved = parseResolvedTrackSizes(cs.getPropertyValue(property));
-        var expanded = expandTrackList(currentModel);
+        var resolved = gridValues.parseResolvedTrackSizes(cs.getPropertyValue(property));
+        var expanded = gridValues.expandTrackList(currentModel);
         var isRtl = !isRows && (String(cs.direction || '').toLowerCase() === 'rtl');
         var dirSign = isRtl ? -1 : 1;
 
@@ -20166,7 +16817,7 @@ window.__devtool_style_editor_part('editor', [], function() {
         var contentH = Math.max(0, (rect.bottom - bb - pb) - contentTop);
         var containerAxisSize = isRows ? contentH : contentW;
 
-        var gapPx = readResolvedGapPx(target, gapProp);
+        var gapPx = gridValues.readResolvedGapPx(target, gapProp);
 
         var readOnly = false;
         var overlayNotice = '';
@@ -20281,7 +16932,7 @@ window.__devtool_style_editor_part('editor', [], function() {
               'pointer-events: none'
             ].join(';');
             if (!readOnly && expanded.tracks[i]) {
-              var pill = tEl.appendChild(ui.caption(serialiseTrackSize(expanded.tracks[i].track)));
+              var pill = tEl.appendChild(ui.caption(gridValues.serialiseTrackSize(expanded.tracks[i].track)));
               pill.dataset.trackSize = '';
               pill.style.cssText += ';position:absolute;top:0;left:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:1px 4px;background:#3730a3;color:white;border-radius:4px';
             }
@@ -20314,7 +16965,7 @@ window.__devtool_style_editor_part('editor', [], function() {
 
               var rule = null;
               if (!readOnly && expanded.expandable && expanded.tracks[bIdx] && expanded.tracks[bIdx + 1]) {
-                rule = evaluateBoundaryRule(
+                rule = gridValues.evaluateBoundaryRule(
                   expanded.tracks[bIdx].track,
                   expanded.tracks[bIdx + 1].track,
                   trackSizes[bIdx],
@@ -20381,7 +17032,7 @@ window.__devtool_style_editor_part('editor', [], function() {
                   ev.preventDefault();
                   ev.stopPropagation();
                   var startPos = axis(ev);
-                  var prevSnap = cloneTrackModel(currentModel);
+                  var prevSnap = gridValues.cloneTrackModel(currentModel);
                   var restorePreview = capturePreviewStateFor(property);
                   var latestDelta = 0;
                   var strip = stripFor(target, property + ' ' + lastApplied, onCancel);
@@ -20397,7 +17048,7 @@ window.__devtool_style_editor_part('editor', [], function() {
                   function onMove(mv) {
                     var curPos = axis(mv);
                     latestDelta = (curPos - startPos) * dirSign;
-                    var res = buildBoundaryDragResult(prevSnap, bIdx, rule, latestDelta, containerAxisSize, target);
+                    var res = gridValues.buildBoundaryDragResult(prevSnap, bIdx, rule, latestDelta, containerAxisSize, target);
                     if (res) {
                       var next = cssApi.serialiseTrackList(res.model);
                       previewLiveProp(property, next);
@@ -20409,8 +17060,8 @@ window.__devtool_style_editor_part('editor', [], function() {
                     cleanup();
                     var curPos = axis(up);
                     var finalDelta = (curPos - startPos) * dirSign;
-                    var res = buildBoundaryDragResult(prevSnap, bIdx, rule, finalDelta, containerAxisSize, target);
-                    if (!res || trackModelsEqual(prevSnap, res.model)) {
+                    var res = gridValues.buildBoundaryDragResult(prevSnap, bIdx, rule, finalDelta, containerAxisSize, target);
+                    if (!res || gridValues.trackModelsEqual(prevSnap, res.model)) {
                       restorePreview();
                       input.value = lastApplied;
                       input.title = lastApplied;
@@ -20422,7 +17073,7 @@ window.__devtool_style_editor_part('editor', [], function() {
                   function onCancel() {
                     cleanup();
                     restorePreview();
-                    currentModel = cloneTrackModel(prevSnap);
+                    currentModel = gridValues.cloneTrackModel(prevSnap);
                     input.value = lastApplied;
                     input.title = lastApplied;
                   }
@@ -20475,7 +17126,7 @@ window.__devtool_style_editor_part('editor', [], function() {
                 ev.preventDefault();
                 ev.stopPropagation();
                 var startPos = axis(ev);
-                var startGap = readResolvedGapPx(target, gapProp);
+                var startGap = gridValues.readResolvedGapPx(target, gapProp);
                 var restoreGap = capturePreviewStateFor(gapProp);
                 var strip = stripFor(target, gapProp + ' ' + startGap + 'px', onGapCancel);
 
@@ -20596,9 +17247,6 @@ window.__devtool_style_editor_part('editor', [], function() {
     'opacity', 'line-height'
   ];
 
-  // Regex for numeric values with optional CSS unit.
-  var NUMERIC_VALUE_RE = /^-?\d+\.?\d*(px|rem|em|%|vw|vh)?$/;
-
   function redesignTool(prop) {
     if (/^grid-(column|row|area)(-|$)/.test(prop)) return prop.split('-').slice(0, 2).join('-');
     if (/^grid-template-(columns|rows|areas)$/.test(prop)) return prop;
@@ -20672,8 +17320,8 @@ window.__devtool_style_editor_part('editor', [], function() {
     }
 
     // 3. Color values -> ColorPicker
-    if (detectColorFormat(v) || /^oklch\(/i.test(v)) {
-      return { type: 'color', config: { format: detectColorFormat(v) } };
+    if (colorValues.detectColorFormat(v) || /^oklch\(/i.test(v)) {
+      return { type: 'color', config: { format: colorValues.detectColorFormat(v) } };
     }
 
     // Keep CSS keywords intact until the first numeric edit.
@@ -20688,7 +17336,7 @@ window.__devtool_style_editor_part('editor', [], function() {
       var numMatch = v.match(/^(-?\d+\.?\d*)(px|rem|em|%|vw|vh)?$/);
       var numVal = parseFloat(numMatch[1]);
       var numUnit = numMatch[2] || '';
-      var numRange = getRangeForProperty(property, numVal, numUnit);
+      var numRange = numberValues.getRangeForProperty(property, numVal, numUnit);
       return { type: 'numeric', config: { value: numVal, unit: numUnit, range: numRange } };
     }
 
@@ -20696,7 +17344,7 @@ window.__devtool_style_editor_part('editor', [], function() {
     //    Checked after unit regex so "24px" still gets the unit path above.
     for (var fi = 0; fi < UNITLESS_FLOAT_PROPERTIES.length; fi++) {
       if (property === UNITLESS_FLOAT_PROPERTIES[fi]) {
-        var floatRange = getRangeForProperty(property, v);
+        var floatRange = numberValues.getRangeForProperty(property, v);
         return { type: 'numeric', config: { value: parseFloat(v) || 0, unit: '', range: floatRange } };
       }
     }
@@ -20723,7 +17371,7 @@ window.__devtool_style_editor_part('editor', [], function() {
       case 'color':
         var authored = state.selectedElement && readVisualSourceValue(state.selectedElement, property) || value;
         var picker;
-        if (/^(oklch|hsla?)\(/i.test(authored) || !parseColor(value) ||
+        if (/^(oklch|hsla?)\(/i.test(authored) || !colorValues.parseColor(value) ||
             state.selectedElement && /hsla?\(/i.test(getLedger(state.selectedElement, true).authoredInline) && /^rgb/.test(authored)) {
           picker = document.createElement('div');
           picker.style.cssText = ui.row + 'width:100%';
@@ -20751,7 +17399,7 @@ window.__devtool_style_editor_part('editor', [], function() {
 
   function compoundSummary(property, raw) {
     if (!raw || raw === 'none') return 'None';
-    var parts = splitSelectorList(raw);
+    var parts = cssSyntax.splitSelectorList(raw);
     function count(noun) { return parts.length + ' ' + noun + (parts.length > 1 ? 's' : ''); }
     if (property === 'clip-path') {
       var shape = raw.match(/([a-z-]+)\(/i);
@@ -20760,9 +17408,9 @@ window.__devtool_style_editor_part('editor', [], function() {
     if (/shadow$/.test(property)) return count('shadow');
     if (property === 'background-image' || property === 'mask-image') {
       if (parts.length > 1) return count('layer');
-      var model = parseBackgroundImage(raw);
+      var model = gradientValues.parseBackgroundImage(raw);
       var layer = model && model.layers[0];
-      if (layer && layer.stops) return gradientSummary(layer);
+      if (layer && layer.stops) return gradientValues.gradientSummary(layer);
       if (/^url\(/.test(raw)) return 'Image';
     }
     if (property === 'font-family') return stripFontQuotes(parts[0].trim()) + (parts.length > 1 ? ' + ' + (parts.length - 1) : '');
@@ -20777,11 +17425,11 @@ window.__devtool_style_editor_part('editor', [], function() {
       if (rows) return rows.length + ' × ' + rows[0].slice(1, -1).trim().split(/\s+/).length + ' grid';
     }
     if (/^grid-template-(columns|rows)$/.test(property)) {
-      var tracks = parseTrackList(raw);
+      var tracks = gridValues.parseTrackList(raw);
       if (tracks && tracks.items && tracks.items.length > 2) return tracks.items.length + ' tracks';
     }
     if (/filter$|^transform$/.test(property)) {
-      var items = groupSegmentItems(cssTokenize(raw));
+      var items = cssSyntax.groupSegmentItems(cssSyntax.cssTokenize(raw));
       if (items) return items.map(function(item) {
         return raw.slice(item.start, item.end).replace(/^([\w-]+)\((.*)\)$/, '$1 $2');
       }).join(' · ');
@@ -25267,5 +21915,9 @@ window.__devtool_style_editor_part('editor', [], function() {
     refreshRowForProperty('width');
     refreshRowForProperty('height');
   });
+
+  return {
+    rowStyle: rowStyle
+  };
 });
 window.__devtool_style_editor_part.start();

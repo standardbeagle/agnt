@@ -973,6 +973,14 @@ func GetImpeccableDetect() string {
 // jstest/load-bundle.js reads this list.
 var styleEditorParts = []string{
 	"style-editor/parts.js",
+	"style-editor/theme.js",
+	"style-editor/state.js",
+	"style-editor/css-syntax.js",
+	"style-editor/color-values.js",
+	"style-editor/number-values.js",
+	"style-editor/shadow-values.js",
+	"style-editor/gradient-values.js",
+	"style-editor/grid-values.js",
 	"style-editor.js",
 }
 
