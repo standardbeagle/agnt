@@ -1,4 +1,7 @@
 async function audit(ctx) {
+  // The page fills its banner a moment after it loads. An audit on the wrong
+  // side of that scores a different page.
+  while (!ctx.app().document.querySelector('#announce p')) await new Promise((r) => setTimeout(r, 50));
   const r = await ctx.app().__devtool.audit.auditDesign();
   ctx.heard(JSON.stringify(r, null, 1));
   return r;
