@@ -108,7 +108,7 @@ export default async function run(d) {
     await vo0;
 
     const vo1 = d.say('n1', {wait: false});
-    await d.badge('agnt', 'wraps your AI coding tools · gives them your live browser', {mode: 'stamp', at: 'bottom', holdMs: 3000, sfx: false});
+    await d.badge('agnt', 'wraps your AI coding tools · gives them an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3000, sfx: false});
     await d.unfocus({ms: 600});
     await d.sleep(2600);
     await press(d, d.page.locator('#__devtool-indicator [aria-label="Toggle agnt developer panel"]'), 400);
