@@ -63,6 +63,11 @@
   needed.** Instead of failing with `Cannot find module 'stream/promises'`, the
   postinstall script prints the running Node version and states that Node >=18
   is required.
+- **A misspelt screenshot viewport is refused.** `automation {action:
+  "screenshot"}` guessed at a name it did not know: `p` gave the mobile size and
+  `not-a-tablet` the tablet size. It now takes a preset, an alias such as
+  `phone`, or the start of exactly one preset name, and otherwise lists the
+  valid names.
 
 ## [0.19.0] - 2026-12-25
 

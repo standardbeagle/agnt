@@ -20,7 +20,7 @@ type AutomationInput struct {
 	Type      string  `json:"type,omitempty" jsonschema:"Screenshot type: viewport, fullpage, element, clip"`
 	Label     string  `json:"label,omitempty" jsonschema:"Label for screenshot filename"`
 	Selector  string  `json:"selector,omitempty" jsonschema:"CSS selector for element screenshot"`
-	Viewport  string  `json:"viewport,omitempty" jsonschema:"Viewport preset: desktop, mobile, tablet"`
+	Viewport  string  `json:"viewport,omitempty" jsonschema:"Viewport preset: desktop, desktop-large, tablet, tablet-landscape, mobile, mobile-landscape"`
 	X         float64 `json:"x,omitempty" jsonschema:"Clip X coordinate"`
 	Y         float64 `json:"y,omitempty" jsonschema:"Clip Y coordinate"`
 	Width     float64 `json:"width,omitempty" jsonschema:"Clip width"`
@@ -111,9 +111,10 @@ Screenshot Types:
   clip: Capture specific region (requires x, y, width, height)
 
 Viewport Presets:
-  desktop: 1920x1080
-  tablet: 768x1024
-  mobile: 375x667
+  desktop: 1280x800 (desktop-large: 1920x1080)
+  tablet: 768x1024 (tablet-landscape: 1024x768)
+  mobile: 375x667 (mobile-landscape: 667x375)
+  Any other name is refused with the list of valid ones.
 
 Requirements:
   - Chrome or Chromium must be installed
