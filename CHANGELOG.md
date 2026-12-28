@@ -24,7 +24,8 @@
 ### Fixed
 - **A component crawl that cannot be saved changes nothing.** The library kept
   showing the unsaved pages until the daemon restarted, and the free library lost
-  the component it had shown. A route whose CSS could not be read again no longer
+  the component it had shown. A crawl that would take the library over its 16 MB
+  limit is refused; it used to drop every component's states. A route whose CSS could not be read again no longer
   keeps the component's old states, nor counts as checked.
 - **`agnt --socket PATH run claude` works.** `--socket` was started as the
   command. It now picks the daemon for the agent and everything it starts.
