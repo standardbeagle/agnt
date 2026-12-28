@@ -13,6 +13,7 @@ const loaded = (frame) => new Promise((r) => frame.addEventListener('load', r, {
 
 export default {
   app: 'larkfield',
+  uses: ['library'],
   appTitle: 'Larkfield, the sample site',
   docs: { href: '../features/design-library', text: 'Read about the design library' },
   panels: ['library', 'files'],

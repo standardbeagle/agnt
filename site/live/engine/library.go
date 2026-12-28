@@ -18,24 +18,25 @@ import (
 // a headless Chrome.
 type library struct {
 	name  string
+	paths paths
 	store *designlib.Store
 	crawl designlib.Crawl
 	snaps map[string]designlib.Snapshot
 	want  []string
 }
 
-func (l *library) open(name string) (err error) {
-	l.name = name
-	l.store, err = designlib.Open(projectDir)
-	return err
-}
-
-func (l *library) hooks() *proxy.DesignLibraryHooks {
-	return &proxy.DesignLibraryHooks{
+func startLibrary(e *engine) (map[string]call, error) {
+	store, err := designlib.Open(projectDir)
+	if err != nil {
+		return nil, err
+	}
+	l := &library{name: e.app.name, paths: e.paths, store: store}
+	e.ps.SetDesignLibrary(&proxy.DesignLibraryHooks{
 		Name:    l.name,
 		Open:    func() (*designlib.Store, error) { return l.store, nil },
 		Allowed: func() bool { return true },
-	}
+	})
+	return map[string]call{"libBegin": l.begin, "libPage": l.page, "libSnaps": l.snapshots, "libEnd": l.end}, nil
 }
 
 func (l *library) begin([]js.Value) (any, error) {
@@ -45,17 +46,16 @@ func (l *library) begin([]js.Value) (any, error) {
 	return nil, nil
 }
 
-// libPage takes one page's reading and answers with its links and the
+// page takes one page's reading and answers with its links and the
 // components still without a picture: {links, shots: [{fp, sel}]}.
-func (e *engine) libPage(args []js.Value) (any, error) {
+func (l *library) page(args []js.Value) (any, error) {
 	var obs designlib.PageObs
-	if err := json.Unmarshal([]byte(e.paths.strip(args[0].String(), args[1].String())), &obs); err != nil {
+	if err := json.Unmarshal([]byte(l.paths.strip(args[0].String(), args[1].String())), &obs); err != nil {
 		return nil, fmt.Errorf("page reading: %w", err)
 	}
 	if err := obs.Validate(); err != nil {
 		return nil, err
 	}
-	l := &e.lib
 	if obs.Status >= 400 {
 		l.crawl.Failed++
 		return nil, fmt.Errorf("HTTP %d: not added to the library", obs.Status)
@@ -75,10 +75,9 @@ func (e *engine) libPage(args []js.Value) (any, error) {
 	return map[string]any{"links": links, "shots": shots}, nil
 }
 
-// libSnaps answers with the elements spaced unlike their kind, by page, whose
+// snapshots answers with the elements spaced unlike their kind, by page, whose
 // HTML and CSS the page half copies next: {path: [{fp, sel}]}.
-func (e *engine) libSnaps(args []js.Value) (any, error) {
-	l := &e.lib
+func (l *library) snapshots(args []js.Value) (any, error) {
 	if len(args) == 0 {
 		walk := l.crawl
 		walk.EndedAt = time.Now()
@@ -97,7 +96,7 @@ func (e *engine) libSnaps(args []js.Value) (any, error) {
 		return out, nil
 	}
 	var sn designlib.Snapshot
-	raw := e.paths.strip(args[1].String(), args[2].String())
+	raw := l.paths.strip(args[1].String(), args[2].String())
 	if len(raw) > designlib.MaxSnapshotBytes {
 		return nil, nil
 	}

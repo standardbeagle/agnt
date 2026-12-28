@@ -1,5 +1,6 @@
 // The workbench every live demo shares: a guide, the sample app behind agnt,
-// and a side panel. A demo module supplies the app's name and the steps.
+// and a side panel. A demo module supplies the app's name, the engine's features
+// it uses (engine/main.go) and the steps.
 import { start, call, onEngine, runURL } from './engine.js';
 import { demos } from './demos.js';
 
@@ -184,7 +185,7 @@ const wait = $('.wait');
 try {
   for (const p of demo.panels) makers[p]();
   show(demo.panels[0]);
-  await start(demo.app, (f) => {
+  await start(demo.app, demo.uses || [], (f) => {
     wait.style.setProperty('--got', 0.15 + 0.85 * f);
     if (f === 1) wait.querySelector('p').textContent = 'Starting agnt in this tab…';
   });
