@@ -82,6 +82,19 @@ Page telemetry from an untrusted connection is recorded marked `untrusted` (`pro
 
 The first three listeners are hardened to public standard in every posture: read-header and idle timeouts, `MaxHeaderBytes`, a concurrent-connection cap, and a request-rate cap. The two publish listeners also bound the whole request read and response write. The dev proxy streams, so it has no whole-request deadline; instead a captured request body gets a 30s read deadline and a streamed one a 30s idle deadline per read (`request_body_idle.go`). Its residual: a client that stops reading a streamed response holds that connection until it disconnects. Unbounded is a defect. Every share route is rate-capped. Known residuals: upstream fetches are not cached (the outbound bounds are a per-origin rate cap and a plane-wide concurrency ceiling), and per-client limits are keyed on the socket peer except behind a tunnel `agnt publish serve --tunnel` started itself (client address from the tunnel's forwarding header; captured live for Cloudflare, tailscale and ngrok), so behind an operator's own reverse proxy, and on the daemon's `AGNT_PUBLIC_ADDR` listener, every viewer shares that hop's address.
 
+## Project profile (operator decision, 2026-12-27)
+
+How much each quality matters here: baseline, product (the project has its own standard for it) or centred (agnt is judged on it). Build to the level; raising or lowering one is the operator's decision.
+
+| Quality | Level | Standard |
+|---|---|---|
+| Security | security: centred | "Exposure posture" above; `docs/design/2026-07-13-public-walkthrough-publish-security.md`; the `security-boundary-review` skill for any boundary change |
+| Design | design: product | not written yet; the shared tokens and parts are `ui-tokens.js` and `ui-kit.js` in `internal/proxy/scripts/` |
+| Accessibility | accessibility: product | not written yet |
+| Performance | performance: product | hook latency in `docs/hook-dispatcher.md`, agent cost in `docs/agent-efficiency-benchmark.md`; the rest not written yet |
+| Testing | testing: product | `.claude/rules/testing-tiers.md`, `.claude/rules/testing-conventions.md` |
+| Operations | baseline | "No silent failures" above |
+
 ## Conventions
 
 - One word per concept, from `docs/glossary.md`, in screens, tool texts, docs and new names. A new concept gets its entry in the same change; renaming existing code is a change of its own.
