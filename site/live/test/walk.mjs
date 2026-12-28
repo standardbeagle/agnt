@@ -28,7 +28,8 @@ export async function walk(demo, steps) {
     heard: (re) => page.waitForFunction((s) => new RegExp(s).test(document.querySelector('.feed')?.textContent || ''), re.source, { timeout: 20_000 }),
   };
   try {
-    await page.goto(`http://127.0.0.1:${server.address().port}/agnt/live/${demo}`);
+    // BASE=https://dev.standardbeagle.com walks the published site instead.
+    await page.goto(`${process.env.BASE || 'http://127.0.0.1:' + server.address().port}/agnt/live/${demo}`);
     await page.waitForSelector('body[data-state]', { timeout: 60_000 });
     t.check(await page.getAttribute('body', 'data-state') === 'ready', 'the demo starts');
     await t.app().waitForFunction(() => window.__devtool_core?.isConnected(), null, { timeout: 15_000 });
