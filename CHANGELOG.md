@@ -22,6 +22,14 @@
   Not on Windows. See `docs/beagleterm.md`.
 
 ### Fixed
+- **On Windows, agnt no longer kills a process that only got the PID of one it
+  meant.** Windows gives a dead process's PID to a new one quickly, and agnt
+  killed by PID alone. When you answered a port-conflict question after the
+  program had exited, or a lifecycle hook ran out of time, an unrelated program
+  could die, also when agnt runs under WSL. agnt now checks that it is still the
+  same process, or still holds the port. Clearing a port
+  for autostart also ends the children of the program that held it. Ctrl+C in
+  `agnt ai` has the same check on every system.
 - **A component crawl that cannot be saved changes nothing.** The library kept
   showing the unsaved pages until the daemon restarted, and the free library lost
   the component it had shown. A crawl that would take the library over its 16 MB
