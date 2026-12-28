@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -25,6 +26,7 @@ import (
 	cdp "github.com/chromedp/chromedp"
 	"github.com/standardbeagle/agnt/internal/license"
 	"github.com/standardbeagle/agnt/internal/proxy"
+	"github.com/standardbeagle/agnt/internal/testutil/chromecheck"
 	"github.com/standardbeagle/agnt/internal/uiinventory"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -163,14 +165,15 @@ func startApp(t *testing.T, fixed *atomic.Bool) *httptest.Server {
 
 func chrome(t *testing.T) context.Context {
 	t.Helper()
-	opts := append(cdp.DefaultExecAllocatorOptions[:], cdp.Flag("headless", true), cdp.Flag("no-sandbox", true), cdp.Flag("disable-gpu", true), cdp.WindowSize(1280, 900))
-	if p := os.Getenv("AGNT_CHROME"); p != "" {
-		opts = append(opts, cdp.ExecPath(p))
-	} else if _, err := exec.LookPath("google-chrome"); err != nil {
+	if os.Getenv("SKIP_BROWSER_TESTS") != "" {
+		t.Skip("SKIP_BROWSER_TESTS is set")
+	}
+	if _, err := exec.LookPath("google-chrome"); err != nil {
 		if _, err := exec.LookPath("chromium"); err != nil {
-			t.Skip("no Chrome found: set AGNT_CHROME")
+			t.Skip("no Chrome on PATH; scripts/with-chrome.sh finds one")
 		}
 	}
+	opts := slices.Concat(cdp.DefaultExecAllocatorOptions[:], chromecheck.SandboxOptions(), []cdp.ExecAllocatorOption{cdp.WindowSize(1280, 900)})
 	alloc, stop := cdp.NewExecAllocator(context.Background(), opts...)
 	t.Cleanup(stop)
 	ctx, stop2 := cdp.NewContext(alloc)
@@ -178,6 +181,12 @@ func chrome(t *testing.T) context.Context {
 	ctx, stop3 := context.WithTimeout(ctx, 3*time.Minute)
 	t.Cleanup(stop3)
 	return ctx
+}
+
+// TestMain starts Chrome once: where it cannot start, no test starts another.
+func TestMain(m *testing.M) {
+	chromecheck.Require(chromecheck.SandboxOptions()...)
+	os.Exit(m.Run())
 }
 
 func startProxy(t *testing.T, target, project string) *proxy.ProxyServer {
