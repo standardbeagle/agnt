@@ -136,7 +136,7 @@ window.__devtool_style_editor_part('editor', [
     var primary = state.selection.length > 0 ? state.selection[0] : null;
     if (primary !== state.selectedElement) {
       clearPanelNotice();
-      widthProperty = 'padding';
+      state.widthProperty = 'padding';
     }
     state.selectedElement = primary;
     if (!primary) {
@@ -1931,8 +1931,16 @@ window.__devtool_style_editor_part('editor', [
   // The gesture owns rollback. Undo cancels just this preview, never history.
   var activeStrip;
   var undoLine = 'flex:none;white-space:nowrap;box-sizing:border-box;height:24px;line-height:22px;padding-block:0;border-width:1px';
-  function dragStrip(target, initial, cancel) {
+  function isDragStripOpen() {
+    return !!activeStrip;
+  }
+
+  function cancelDragStrip() {
     if (activeStrip) activeStrip.cancel();
+  }
+
+  function dragStrip(target, initial, cancel) {
+    cancelDragStrip();
     var panel = state.panel, bounds = panel.getBoundingClientRect();
     var left = panelGripSide(bounds.left) === 'right';
     var visibility = panel.style.visibility;
@@ -2024,7 +2032,7 @@ window.__devtool_style_editor_part('editor', [
   // cover can be hovered and picked. Restored when the pick ends.
   function setSurfacesPassThrough(on, opacity) {
     var root = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document;
-    var els = [activeStrip ? null : state.panel, root.querySelector ? root.querySelector('#__devtool-palette') : null];
+    var els = [isDragStripOpen() ? null : state.panel, root.querySelector ? root.querySelector('#__devtool-palette') : null];
     for (var i = 0; i < els.length; i++) {
       var el = els[i];
       if (!el) continue;
@@ -2271,6 +2279,9 @@ window.__devtool_style_editor_part('editor', [
     keyboardFocus = e.type === 'keydown';
     if (state.panel) state.panel.toggleAttribute('data-keyboard-focus', keyboardFocus);
   }
+  function isKeyboardFocus() {
+    return keyboardFocus;
+  }
   window.addEventListener('keydown', trackFocusInput, true);
   window.addEventListener('pointerdown', trackFocusInput, true);
 
@@ -2398,7 +2409,7 @@ window.__devtool_style_editor_part('editor', [
       'user-select: none'
     ].join(';');
 
-    if (keyboardFocus) panel.setAttribute('data-keyboard-focus', '');
+    if (isKeyboardFocus()) panel.setAttribute('data-keyboard-focus', '');
     // Inject panel layout stylesheet inside the panel root so it applies
     // inside the devtool shadow root as well as the light DOM.
     var layoutStyle = document.createElement('style');
@@ -2582,8 +2593,8 @@ window.__devtool_style_editor_part('editor', [
     header.appendChild(ladder);
     function inspectProperty(e) {
       var row = e.target.closest('[data-property-row]');
-      if (row && row.dataset.propertyRow !== widthProperty) {
-        widthProperty = row.dataset.propertyRow;
+      if (row && row.dataset.propertyRow !== state.widthProperty) {
+        state.widthProperty = row.dataset.propertyRow;
         refreshWidths();
       }
     }
@@ -12920,6 +12931,495 @@ window.__devtool_style_editor_part('editor', [
     return displayPcts;
   }
 
+  // The pad laid over the selected element to place a gradient's centre. Returns
+  // the pad, or null when there is no element or gradient to place.
+  function gradientCrosshair(layerIndex, hooks) {
+    var target = state.selectedElement;
+    if (!target || !target.isConnected) return null;
+    var layer = hooks.layers()[layerIndex];
+    if (!layer || layer.kind !== 'gradient') return null;
+
+    var rect = target.getBoundingClientRect();
+    var cs = getComputedStyle(target);
+    var bl = parseFloat(cs.borderLeftWidth) || 0;
+    var bt = parseFloat(cs.borderTopWidth) || 0;
+    var br = parseFloat(cs.borderRightWidth) || 0;
+    var bb = parseFloat(cs.borderBottomWidth) || 0;
+    var padLeft = rect.left + bl;
+    var padTop = rect.top + bt;
+    var padW = Math.max(1, rect.width - bl - br);
+    var padH = Math.max(1, rect.height - bt - bb);
+
+    var chEl = document.createElement('div');
+    chEl.setAttribute('data-gradient-crosshair', '1');
+    chEl.style.cssText = [
+      'position: fixed',
+      'left: ' + padLeft + 'px',
+      'top: ' + padTop + 'px',
+      'width: ' + padW + 'px',
+      'height: ' + padH + 'px',
+      'z-index: ' + (SE_Z.panel + 1),
+      'cursor: crosshair',
+      'border: 1px dashed ' + TOKENS.colors.primary,
+      'background: rgba(99, 102, 241, 0.06)',
+      'box-sizing: border-box'
+    ].join(';');
+
+    var curPct = gradientValues.parsePositionToPercent(layer.position);
+    var dot = document.createElement('div');
+    dot.setAttribute('data-gradient-crosshair-dot', '1');
+    dot.style.cssText = [
+      'position: absolute',
+      'width: 12px',
+      'height: 12px',
+      'margin-left: -6px',
+      'margin-top: -6px',
+      'border-radius: 50%',
+      'border: 2px solid ' + TOKENS.colors.primary,
+      'background: #ffffff',
+      'left: ' + curPct.x + '%',
+      'top: ' + curPct.y + '%',
+      'pointer-events: none',
+      'box-sizing: border-box'
+    ].join(';');
+    chEl.appendChild(dot);
+
+    function coordsToPct(clientX, clientY) {
+      var xp = colorValues.clampNum(Math.round(((clientX - padLeft) / padW) * 100), 0, 100);
+      var yp = colorValues.clampNum(Math.round(((clientY - padTop) / padH) * 100), 0, 100);
+      return { x: xp, y: yp, text: xp + '% ' + yp + '%' };
+    }
+
+    chEl.addEventListener('pointerdown', function(ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      var prevSnapshot = gradientValues.cloneBackgroundLayers(hooks.layers());
+      var restorePreview = hooks.capture();
+      var latest = coordsToPct(ev.clientX, ev.clientY);
+
+      function applyLive(p) {
+        dot.style.left = p.x + '%';
+        dot.style.top = p.y + '%';
+        var live = gradientValues.cloneBackgroundLayers(prevSnapshot);
+        if (live[layerIndex]) live[layerIndex].position = p.text;
+        hooks.preview(live);
+      }
+
+      applyLive(latest);
+
+      function cleanup() {
+        document.removeEventListener('pointermove', onMove);
+        document.removeEventListener('pointerup', onUp);
+        document.removeEventListener('pointercancel', onCancel);
+        hooks.dragEnd(onCancel);
+      }
+
+      function onMove(me) {
+        latest = coordsToPct(me.clientX, me.clientY);
+        applyLive(latest);
+      }
+
+      function onUp(ue) {
+        cleanup();
+        if (typeof ue.clientX === 'number' && typeof ue.clientY === 'number') {
+          latest = coordsToPct(ue.clientX, ue.clientY);
+        }
+        var finalLayers = gradientValues.cloneBackgroundLayers(prevSnapshot);
+        if (finalLayers[layerIndex]) finalLayers[layerIndex].position = latest.text;
+        hooks.commit(finalLayers, prevSnapshot, restorePreview);
+      }
+
+      function onCancel() {
+        cleanup();
+        restorePreview();
+        var origPct = gradientValues.parsePositionToPercent(prevSnapshot[layerIndex] ? prevSnapshot[layerIndex].position : '');
+        dot.style.left = origPct.x + '%';
+        dot.style.top = origPct.y + '%';
+        hooks.reset();
+      }
+
+      hooks.drag(onCancel);
+      document.addEventListener('pointermove', onMove);
+      document.addEventListener('pointerup', onUp);
+      document.addEventListener('pointercancel', onCancel);
+    });
+
+    var mountRoot = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body;
+    mountRoot.appendChild(chEl);
+    return chEl;
+  }
+
+  // hooks.commit and the callbacks get the layers as they were when the drag began.
+  function gradientAngleDial(degValue, dataAttr, hooks, onLiveDeg, onCommitDeg) {
+    var dial = document.createElement('div');
+    dial.setAttribute(dataAttr, '1');
+    dial.title = 'Drag to set angle';
+    dial.style.cssText = [
+      'position: relative',
+      'width: 28px',
+      'height: 28px',
+      'border-radius: 50%',
+      'border: 1px solid ' + TOKENS.colors.border,
+      'background: ' + TOKENS.colors.surface,
+      'cursor: grab',
+      'flex-shrink: 0',
+      'user-select: none',
+      'box-sizing: border-box'
+    ].join(';');
+
+    var hand = document.createElement('div');
+    hand.style.cssText = [
+      'position: absolute',
+      'left: 50%',
+      'top: 2px',
+      'width: 2px',
+      'height: 11px',
+      'margin-left: -1px',
+      'background: ' + TOKENS.colors.primary,
+      'transform-origin: 50% 11px',
+      'transform: rotate(' + degValue + 'deg)',
+      'pointer-events: none'
+    ].join(';');
+    dial.appendChild(hand);
+
+    dial.addEventListener('pointerdown', function(ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      var prevSnapshot = gradientValues.cloneBackgroundLayers(hooks.layers());
+      var restorePreview = hooks.capture();
+      var rect = dial.getBoundingClientRect();
+      var cx = rect.width > 0 ? rect.left + rect.width / 2 : ev.clientX;
+      var cy = rect.height > 0 ? rect.top + rect.height / 2 : ev.clientY;
+      var draftDeg = degValue;
+      var moved = false;
+
+      function angleFromEvent(e) {
+        var dx = e.clientX - cx;
+        var dy = e.clientY - cy;
+        if (dx === 0 && dy === 0) return draftDeg;
+        return Math.round(((Math.atan2(dx, -dy) * 180 / Math.PI) + 360) % 360);
+      }
+
+      function cleanup() {
+        document.removeEventListener('pointermove', onMove);
+        document.removeEventListener('pointerup', onUp);
+        document.removeEventListener('pointercancel', onCancel);
+        hooks.dragEnd(onCancel);
+      }
+
+      function onMove(me) {
+        moved = true;
+        draftDeg = angleFromEvent(me);
+        hand.style.transform = 'rotate(' + draftDeg + 'deg)';
+        onLiveDeg(draftDeg, prevSnapshot);
+      }
+
+      function onUp(ue) {
+        cleanup();
+        if (moved) {
+          draftDeg = angleFromEvent(ue);
+          onCommitDeg(draftDeg, prevSnapshot, restorePreview);
+        } else {
+          restorePreview();
+        }
+      }
+
+      function onCancel() {
+        cleanup();
+        restorePreview();
+        hand.style.transform = 'rotate(' + degValue + 'deg)';
+        hooks.reset();
+      }
+
+      hooks.drag(onCancel);
+      document.addEventListener('pointermove', onMove);
+      document.addEventListener('pointerup', onUp);
+      document.addEventListener('pointercancel', onCancel);
+    });
+
+    return dial;
+  }
+
+  // Type, repeat, angle, shape, size, position and colour space of one layer.
+  function gradientLayerSettings(editorBox, layerIdx, hooks) {
+    var layer = hooks.layers()[layerIdx];
+    var layerBar = document.createElement('div');
+    layerBar.style.cssText = ui.row + 'flex-wrap:wrap';
+    var typeSel = ui.segmented(['Linear', 'Radial', 'Conic'], layer.type.charAt(0).toUpperCase() + layer.type.slice(1), function(v) {
+      var nt = v.toLowerCase();
+      if (nt === layer.type) return;
+      hooks.closeCrosshair();
+      var prev = gradientValues.cloneBackgroundLayers(hooks.layers());
+      var next = gradientValues.cloneBackgroundLayers(hooks.layers());
+      var l = next[layerIdx];
+      l.type = nt;
+      l.angle = nt === 'linear' ? '180deg' : '';
+      l.shape = '';
+      l.size = '';
+      l.position = '';
+      l.from = '';
+      hooks.commit(next, prev);
+    });
+    typeSel.setAttribute('data-gradient-type', '1');
+    layerBar.appendChild(typeSel);
+
+    var repBtn = document.createElement('button');
+    repBtn.type = 'button';
+    repBtn.setAttribute('data-gradient-repeating', '1');
+    repBtn.setAttribute('aria-pressed', layer.repeating ? 'true' : 'false');
+    repBtn.textContent = 'Repeat';
+    repBtn.style.cssText = ui.control + 'cursor:pointer;' + (layer.repeating ? 'background:' + TOKENS.colors.primaryDark + ';color:white' : '');
+    repBtn.addEventListener('click', function(ev) {
+      ev.stopPropagation();
+      var prev = gradientValues.cloneBackgroundLayers(hooks.layers());
+      var next = gradientValues.cloneBackgroundLayers(hooks.layers());
+      next[layerIdx].repeating = !next[layerIdx].repeating;
+      hooks.commit(next, prev);
+    });
+    layerBar.appendChild(repBtn);
+
+    editorBox.appendChild(layerBar);
+
+    function angleInput(key, degrees) {
+      var angle = layer[key] || '';
+      var match = /^([+-]?(?:[0-9]*\.)?[0-9]+)(deg|turn|grad|rad)$/i.exec(angle);
+      var unit = match ? match[2].toLowerCase() : 'deg';
+      var value = match ? Number(match[1]) : degrees;
+      var field = ui.field({
+        label: key, value: value, unit: unit, units: Object.keys(ui.turns),
+        onUnit: function(u) {
+          if (unit === u) return;
+          var next = gradientValues.cloneBackgroundLayers(hooks.layers());
+          next[layerIdx][key] = ui.convertUnit(value, unit, u) + u;
+          hooks.commit(next, hooks.layers());
+        }
+      });
+      field.unit = unit;
+      field.input.step = unit === 'deg' ? '1' : 'any';
+      return field;
+    }
+
+    // Type-specific controls row
+    var paramsRow = document.createElement('div');
+    paramsRow.style.cssText = 'display: flex; align-items: center; gap: 6px; flex-wrap: wrap;';
+
+    if (layer.type === 'linear') {
+      var curDeg = gradientValues.gradientAngleToDeg(layer.angle);
+      var angleField = angleInput('angle', curDeg);
+      var angleNum = angleField.input;
+      angleNum.setAttribute('data-gradient-angle-input', '1');
+
+      var dial = gradientAngleDial(
+        curDeg,
+        'data-gradient-angle-dial',
+        hooks,
+        function(deg, prevSnap) {
+          angleNum.value = String(ui.convertUnit(deg, 'deg', angleField.unit));
+          var live = gradientValues.cloneBackgroundLayers(prevSnap);
+          if (live[layerIdx]) live[layerIdx].angle = deg + 'deg';
+          hooks.preview(live);
+        },
+        function(deg, prevSnap, restorePreview) {
+          var next = gradientValues.cloneBackgroundLayers(prevSnap);
+          if (next[layerIdx]) next[layerIdx].angle = deg + 'deg';
+          hooks.commit(next, prevSnap, restorePreview);
+        }
+      );
+
+      function commitAngleNum() {
+        var v = parseFloat(angleNum.value);
+        if (isNaN(v)) {
+          angleNum.value = String(ui.convertUnit(curDeg, 'deg', angleField.unit));
+          return;
+        }
+        var nextAngle = (angleField.unit === 'deg' ? Math.round(v) : v) + angleField.unit;
+        if (nextAngle === layer.angle) return;
+        var prev = gradientValues.cloneBackgroundLayers(hooks.layers());
+        var next = gradientValues.cloneBackgroundLayers(hooks.layers());
+        next[layerIdx].angle = nextAngle;
+        hooks.commit(next, prev);
+      }
+      angleNum.addEventListener('change', commitAngleNum);
+      angleNum.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') { e.preventDefault(); commitAngleNum(); }
+      });
+
+      paramsRow.appendChild(dial);
+      angleField.style.maxWidth = '96px';
+      paramsRow.appendChild(angleField);
+      if (/^to\s/i.test(layer.angle)) paramsRow.appendChild(ui.caption(layer.angle));
+    } else if (layer.type === 'radial') {
+      var shapeSel = document.createElement('select');
+      shapeSel.setAttribute('data-gradient-shape', '1');
+      shapeSel.style.cssText = ui.control + 'flex:1 1 90px';
+      var shapes = [
+        { value: '', label: 'Shape (auto)' },
+        { value: 'ellipse', label: 'ellipse' },
+        { value: 'circle', label: 'circle' }
+      ];
+      for (var shi = 0; shi < shapes.length; shi++) {
+        var sopt = document.createElement('option');
+        sopt.value = shapes[shi].value;
+        sopt.textContent = shapes[shi].label;
+        if ((layer.shape || '') === shapes[shi].value) sopt.selected = true;
+        shapeSel.appendChild(sopt);
+      }
+      shapeSel.addEventListener('change', function() {
+        var prev = gradientValues.cloneBackgroundLayers(hooks.layers());
+        var next = gradientValues.cloneBackgroundLayers(hooks.layers());
+        next[layerIdx].shape = shapeSel.value;
+        hooks.commit(next, prev);
+      });
+      paramsRow.appendChild(shapeSel);
+
+      var sizeSel = document.createElement('select');
+      sizeSel.setAttribute('data-gradient-size', '1');
+      sizeSel.style.cssText = ui.control + 'flex:1 1 90px';
+      var sizes = ['', 'farthest-corner', 'closest-side', 'closest-corner', 'farthest-side'];
+      if (layer.size && sizes.indexOf(layer.size) === -1) sizes.push(layer.size);
+      for (var szi = 0; szi < sizes.length; szi++) {
+        var zopt = document.createElement('option');
+        zopt.value = sizes[szi];
+        zopt.textContent = sizes[szi] || 'Size (auto)';
+        if ((layer.size || '') === sizes[szi]) zopt.selected = true;
+        sizeSel.appendChild(zopt);
+      }
+      sizeSel.addEventListener('change', function() {
+        var prev = gradientValues.cloneBackgroundLayers(hooks.layers());
+        var next = gradientValues.cloneBackgroundLayers(hooks.layers());
+        next[layerIdx].size = sizeSel.value;
+        hooks.commit(next, prev);
+      });
+      paramsRow.appendChild(sizeSel);
+    } else if (layer.type === 'conic') {
+      var curFrom = layer.from ? gradientValues.gradientAngleToDeg(layer.from) : 0;
+      var fromField = angleInput('from', curFrom);
+      var fromNum = fromField.input;
+      fromNum.setAttribute('data-gradient-from-input', '1');
+
+      var fromDial = gradientAngleDial(
+        curFrom,
+        'data-gradient-from-dial',
+        hooks,
+        function(deg, prevSnap) {
+          fromNum.value = String(ui.convertUnit(deg, 'deg', fromField.unit));
+          var live = gradientValues.cloneBackgroundLayers(prevSnap);
+          if (live[layerIdx]) live[layerIdx].from = deg + 'deg';
+          hooks.preview(live);
+        },
+        function(deg, prevSnap, restorePreview) {
+          var next = gradientValues.cloneBackgroundLayers(prevSnap);
+          if (next[layerIdx]) next[layerIdx].from = deg + 'deg';
+          hooks.commit(next, prevSnap, restorePreview);
+        }
+      );
+
+      function commitFromNum() {
+        var v = parseFloat(fromNum.value);
+        if (isNaN(v)) {
+          fromNum.value = String(ui.convertUnit(curFrom, 'deg', fromField.unit));
+          return;
+        }
+        var nextFrom = (fromField.unit === 'deg' ? Math.round(v) : v) + fromField.unit;
+        if (nextFrom === layer.from) return;
+        var prev = gradientValues.cloneBackgroundLayers(hooks.layers());
+        var next = gradientValues.cloneBackgroundLayers(hooks.layers());
+        next[layerIdx].from = nextFrom;
+        hooks.commit(next, prev);
+      }
+      fromNum.addEventListener('change', commitFromNum);
+      fromNum.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') { e.preventDefault(); commitFromNum(); }
+      });
+
+      var fromLbl = document.createElement('span');
+      fromLbl.textContent = 'from';
+      fromLbl.style.cssText = 'font-size: 11px; color: ' + TOKENS.colors.textMuted + ';';
+      paramsRow.appendChild(fromLbl);
+      paramsRow.appendChild(fromDial);
+      paramsRow.appendChild(fromField);
+    }
+
+    // Position + on-page crosshair for radial & conic
+    if (layer.type === 'radial' || layer.type === 'conic') {
+      var posInput = document.createElement('input');
+      posInput.type = 'text';
+      posInput.value = layer.position || '';
+      posInput.placeholder = '50% 50%';
+      posInput.setAttribute('data-gradient-position-input', '1');
+      posInput.style.cssText = ui.control + 'flex:1 1 90px';
+      function commitPosInput() {
+        var nv = String(posInput.value || '').trim();
+        if (nv === (layer.position || '')) return;
+        var prev = gradientValues.cloneBackgroundLayers(hooks.layers());
+        var next = gradientValues.cloneBackgroundLayers(hooks.layers());
+        next[layerIdx].position = nv;
+        hooks.commit(next, prev);
+      }
+      posInput.addEventListener('change', commitPosInput);
+      posInput.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') { e.preventDefault(); commitPosInput(); }
+      });
+
+      var chBtn = document.createElement('button');
+      chBtn.type = 'button';
+      chBtn.setAttribute('data-gradient-crosshair-btn', '1');
+      chBtn.textContent = '\u2316';
+      chBtn.title = 'Set position on page';
+      chBtn.style.cssText = ui.control + 'width:28px;padding:0;cursor:pointer';
+      chBtn.addEventListener('click', function(ev) {
+        ev.stopPropagation();
+        hooks.toggleCrosshair(layerIdx);
+      });
+
+      paramsRow.appendChild(posInput);
+      paramsRow.appendChild(chBtn);
+    }
+
+    editorBox.appendChild(paramsRow);
+
+    // Interpolation menu (CSS Color 4 spaces)
+    var interpRow = document.createElement('div');
+    interpRow.style.cssText = 'display: flex; align-items: center; gap: 6px;';
+    var interpLbl = document.createElement('span');
+    interpLbl.textContent = 'Space';
+    interpLbl.style.cssText = 'font-size: 11px; color: ' + TOKENS.colors.textMuted + '; flex-shrink: 0;';
+    var interpSel = document.createElement('select');
+    interpSel.setAttribute('data-gradient-interpolation', '1');
+    interpSel.style.cssText = ui.control + 'flex:1';
+    var hasCurrentInterp = false;
+    for (var ii = 0; ii < GRADIENT_INTERPOLATION_OPTIONS.length; ii++) {
+      var optDef = GRADIENT_INTERPOLATION_OPTIONS[ii];
+      var iopt = document.createElement('option');
+      iopt.value = optDef.value;
+      iopt.textContent = optDef.label;
+      if ((layer.interpolation || '') === optDef.value) {
+        iopt.selected = true;
+        hasCurrentInterp = true;
+      }
+      interpSel.appendChild(iopt);
+    }
+    if (!hasCurrentInterp && layer.interpolation) {
+      var customOpt = document.createElement('option');
+      customOpt.value = layer.interpolation;
+      customOpt.textContent = layer.interpolation;
+      customOpt.selected = true;
+      interpSel.appendChild(customOpt);
+    }
+    interpSel.addEventListener('change', function() {
+      var nv = interpSel.value;
+      if (nv === (layer.interpolation || '')) return;
+      var prev = gradientValues.cloneBackgroundLayers(hooks.layers());
+      var next = gradientValues.cloneBackgroundLayers(hooks.layers());
+      next[layerIdx].interpolation = nv;
+      hooks.commit(next, prev);
+    });
+    interpRow.appendChild(interpLbl);
+    interpRow.appendChild(interpSel);
+    interpRow.style.flex = '1 1 110px';
+    (layer.type === 'linear' ? paramsRow : editorBox).appendChild(interpRow);
+  }
+
   function GradientControl(property, value, onChange) {
     var guardOpts = makeGradientGuardOpts();
     var el = state.selectedElement;
@@ -13392,218 +13892,22 @@ window.__devtool_style_editor_part('editor', [
           closeCrosshair();
           return;
         }
-        var target = state.selectedElement;
-        if (!target || !target.isConnected) return;
-        var layer = currentLayers[layerIndex];
-        if (!layer || layer.kind !== 'gradient') return;
-
-        var rect = target.getBoundingClientRect();
-        var cs = getComputedStyle(target);
-        var bl = parseFloat(cs.borderLeftWidth) || 0;
-        var bt = parseFloat(cs.borderTopWidth) || 0;
-        var br = parseFloat(cs.borderRightWidth) || 0;
-        var bb = parseFloat(cs.borderBottomWidth) || 0;
-        var padLeft = rect.left + bl;
-        var padTop = rect.top + bt;
-        var padW = Math.max(1, rect.width - bl - br);
-        var padH = Math.max(1, rect.height - bt - bb);
-
-        var chEl = document.createElement('div');
-        chEl.setAttribute('data-gradient-crosshair', '1');
-        chEl.style.cssText = [
-          'position: fixed',
-          'left: ' + padLeft + 'px',
-          'top: ' + padTop + 'px',
-          'width: ' + padW + 'px',
-          'height: ' + padH + 'px',
-          'z-index: ' + (SE_Z.panel + 1),
-          'cursor: crosshair',
-          'border: 1px dashed ' + TOKENS.colors.primary,
-          'background: rgba(99, 102, 241, 0.06)',
-          'box-sizing: border-box'
-        ].join(';');
-
-        var curPct = gradientValues.parsePositionToPercent(layer.position);
-        var dot = document.createElement('div');
-        dot.setAttribute('data-gradient-crosshair-dot', '1');
-        dot.style.cssText = [
-          'position: absolute',
-          'width: 12px',
-          'height: 12px',
-          'margin-left: -6px',
-          'margin-top: -6px',
-          'border-radius: 50%',
-          'border: 2px solid ' + TOKENS.colors.primary,
-          'background: #ffffff',
-          'left: ' + curPct.x + '%',
-          'top: ' + curPct.y + '%',
-          'pointer-events: none',
-          'box-sizing: border-box'
-        ].join(';');
-        chEl.appendChild(dot);
-
-        function coordsToPct(clientX, clientY) {
-          var xp = colorValues.clampNum(Math.round(((clientX - padLeft) / padW) * 100), 0, 100);
-          var yp = colorValues.clampNum(Math.round(((clientY - padTop) / padH) * 100), 0, 100);
-          return { x: xp, y: yp, text: xp + '% ' + yp + '%' };
-        }
-
-        chEl.addEventListener('pointerdown', function(ev) {
-          ev.preventDefault();
-          ev.stopPropagation();
-          var prevSnapshot = gradientValues.cloneBackgroundLayers(currentLayers);
-          var restorePreview = capturePreviewState();
-          var latest = coordsToPct(ev.clientX, ev.clientY);
-
-          function applyLive(p) {
-            dot.style.left = p.x + '%';
-            dot.style.top = p.y + '%';
-            var live = gradientValues.cloneBackgroundLayers(prevSnapshot);
-            if (live[layerIndex]) live[layerIndex].position = p.text;
-            previewLive(live);
-          }
-
-          applyLive(latest);
-
-          function cleanup() {
-            document.removeEventListener('pointermove', onMove);
-            document.removeEventListener('pointerup', onUp);
-            document.removeEventListener('pointercancel', onCancel);
-            if (activeDragCancel === onCancel) activeDragCancel = null;
-          }
-
-          function onMove(me) {
-            latest = coordsToPct(me.clientX, me.clientY);
-            applyLive(latest);
-          }
-
-          function onUp(ue) {
-            cleanup();
-            if (typeof ue.clientX === 'number' && typeof ue.clientY === 'number') {
-              latest = coordsToPct(ue.clientX, ue.clientY);
-            }
-            var finalLayers = gradientValues.cloneBackgroundLayers(prevSnapshot);
-            if (finalLayers[layerIndex]) finalLayers[layerIndex].position = latest.text;
-            commitLayers(finalLayers, prevSnapshot, restorePreview);
-          }
-
-          function onCancel() {
-            cleanup();
-            restorePreview();
-            var origPct = gradientValues.parsePositionToPercent(prevSnapshot[layerIndex] ? prevSnapshot[layerIndex].position : '');
-            dot.style.left = origPct.x + '%';
-            dot.style.top = origPct.y + '%';
-            input.value = lastApplied;
-            input.title = lastApplied;
-          }
-
-          activeDragCancel = onCancel;
-          document.addEventListener('pointermove', onMove);
-          document.addEventListener('pointerup', onUp);
-          document.addEventListener('pointercancel', onCancel);
-        });
-
-        var mountRoot = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body;
-        mountRoot.appendChild(chEl);
-        crosshairOverlay = chEl;
-
-        if (window.__devtoolOverlayStack) {
+        crosshairOverlay = gradientCrosshair(layerIndex, layerHooks);
+        if (crosshairOverlay && window.__devtoolOverlayStack) {
           window.__devtoolOverlayStack.push('style-editor-gradient-crosshair', function() {
             closeCrosshair();
           });
         }
       }
 
-      function createAngleDial(degValue, dataAttr, onLiveDeg, onCommitDeg) {
-        var dial = document.createElement('div');
-        dial.setAttribute(dataAttr, '1');
-        dial.title = 'Drag to set angle';
-        dial.style.cssText = [
-          'position: relative',
-          'width: 28px',
-          'height: 28px',
-          'border-radius: 50%',
-          'border: 1px solid ' + TOKENS.colors.border,
-          'background: ' + TOKENS.colors.surface,
-          'cursor: grab',
-          'flex-shrink: 0',
-          'user-select: none',
-          'box-sizing: border-box'
-        ].join(';');
-
-        var hand = document.createElement('div');
-        hand.style.cssText = [
-          'position: absolute',
-          'left: 50%',
-          'top: 2px',
-          'width: 2px',
-          'height: 11px',
-          'margin-left: -1px',
-          'background: ' + TOKENS.colors.primary,
-          'transform-origin: 50% 11px',
-          'transform: rotate(' + degValue + 'deg)',
-          'pointer-events: none'
-        ].join(';');
-        dial.appendChild(hand);
-
-        dial.addEventListener('pointerdown', function(ev) {
-          ev.preventDefault();
-          ev.stopPropagation();
-          var prevSnapshot = gradientValues.cloneBackgroundLayers(currentLayers);
-          var restorePreview = capturePreviewState();
-          var rect = dial.getBoundingClientRect();
-          var cx = rect.width > 0 ? rect.left + rect.width / 2 : ev.clientX;
-          var cy = rect.height > 0 ? rect.top + rect.height / 2 : ev.clientY;
-          var draftDeg = degValue;
-          var moved = false;
-
-          function angleFromEvent(e) {
-            var dx = e.clientX - cx;
-            var dy = e.clientY - cy;
-            if (dx === 0 && dy === 0) return draftDeg;
-            return Math.round(((Math.atan2(dx, -dy) * 180 / Math.PI) + 360) % 360);
-          }
-
-          function cleanup() {
-            document.removeEventListener('pointermove', onMove);
-            document.removeEventListener('pointerup', onUp);
-            document.removeEventListener('pointercancel', onCancel);
-            if (activeDragCancel === onCancel) activeDragCancel = null;
-          }
-
-          function onMove(me) {
-            moved = true;
-            draftDeg = angleFromEvent(me);
-            hand.style.transform = 'rotate(' + draftDeg + 'deg)';
-            onLiveDeg(draftDeg, prevSnapshot);
-          }
-
-          function onUp(ue) {
-            cleanup();
-            if (moved) {
-              draftDeg = angleFromEvent(ue);
-              onCommitDeg(draftDeg, prevSnapshot, restorePreview);
-            } else {
-              restorePreview();
-            }
-          }
-
-          function onCancel() {
-            cleanup();
-            restorePreview();
-            hand.style.transform = 'rotate(' + degValue + 'deg)';
-            input.value = lastApplied;
-            input.title = lastApplied;
-          }
-
-          activeDragCancel = onCancel;
-          document.addEventListener('pointermove', onMove);
-          document.addEventListener('pointerup', onUp);
-          document.addEventListener('pointercancel', onCancel);
-        });
-
-        return dial;
-      }
+      var layerHooks = {
+        layers: function() { return currentLayers; },
+        capture: capturePreviewState, preview: previewLive, commit: commitLayers,
+        drag: function(cancel) { activeDragCancel = cancel; },
+        dragEnd: function(cancel) { if (activeDragCancel === cancel) activeDragCancel = null; },
+        reset: function() { input.value = input.title = lastApplied; },
+        closeCrosshair: closeCrosshair, toggleCrosshair: toggleCrosshairForLayer
+      };
 
       function renderBody() {
         bodyEl.innerHTML = '';
@@ -13691,288 +13995,13 @@ window.__devtool_style_editor_part('editor', [
 
         var layerIdx = selectedLayerIdx;
         var layer = currentLayers[layerIdx];
-        var isConic = layer.type === 'conic';
-
         if (layer.off) return;
-        var layerBar = document.createElement('div');
-        layerBar.style.cssText = ui.row + 'flex-wrap:wrap';
-        var typeSel = ui.segmented(['Linear', 'Radial', 'Conic'], layer.type.charAt(0).toUpperCase() + layer.type.slice(1), function(v) {
-          var nt = v.toLowerCase();
-          if (nt === layer.type) return;
-          closeCrosshair();
-          var prev = gradientValues.cloneBackgroundLayers(currentLayers);
-          var next = gradientValues.cloneBackgroundLayers(currentLayers);
-          var l = next[layerIdx];
-          l.type = nt;
-          l.angle = nt === 'linear' ? '180deg' : '';
-          l.shape = '';
-          l.size = '';
-          l.position = '';
-          l.from = '';
-          commitLayers(next, prev);
-        });
-        typeSel.setAttribute('data-gradient-type', '1');
-        layerBar.appendChild(typeSel);
-
-        var repBtn = document.createElement('button');
-        repBtn.type = 'button';
-        repBtn.setAttribute('data-gradient-repeating', '1');
-        repBtn.setAttribute('aria-pressed', layer.repeating ? 'true' : 'false');
-        repBtn.textContent = 'Repeat';
-        repBtn.style.cssText = ui.control + 'cursor:pointer;' + (layer.repeating ? 'background:' + TOKENS.colors.primaryDark + ';color:white' : '');
-        repBtn.addEventListener('click', function(ev) {
-          ev.stopPropagation();
-          var prev = gradientValues.cloneBackgroundLayers(currentLayers);
-          var next = gradientValues.cloneBackgroundLayers(currentLayers);
-          next[layerIdx].repeating = !next[layerIdx].repeating;
-          commitLayers(next, prev);
-        });
-        layerBar.appendChild(repBtn);
-
-        editorBox.appendChild(layerBar);
-
-        function angleInput(key, degrees) {
-          var angle = layer[key] || '';
-          var match = /^([+-]?(?:[0-9]*\.)?[0-9]+)(deg|turn|grad|rad)$/i.exec(angle);
-          var unit = match ? match[2].toLowerCase() : 'deg';
-          var value = match ? Number(match[1]) : degrees;
-          var field = ui.field({
-            label: key, value: value, unit: unit, units: Object.keys(ui.turns),
-            onUnit: function(u) {
-              if (unit === u) return;
-              var next = gradientValues.cloneBackgroundLayers(currentLayers);
-              next[layerIdx][key] = ui.convertUnit(value, unit, u) + u;
-              commitLayers(next, currentLayers);
-            }
-          });
-          field.unit = unit;
-          field.input.step = unit === 'deg' ? '1' : 'any';
-          return field;
-        }
-
-        // Type-specific controls row
-        var paramsRow = document.createElement('div');
-        paramsRow.style.cssText = 'display: flex; align-items: center; gap: 6px; flex-wrap: wrap;';
-
-        if (layer.type === 'linear') {
-          var curDeg = gradientValues.gradientAngleToDeg(layer.angle);
-          var angleField = angleInput('angle', curDeg);
-          var angleNum = angleField.input;
-          angleNum.setAttribute('data-gradient-angle-input', '1');
-
-          var dial = createAngleDial(
-            curDeg,
-            'data-gradient-angle-dial',
-            function(deg, prevSnap) {
-              angleNum.value = String(ui.convertUnit(deg, 'deg', angleField.unit));
-              var live = gradientValues.cloneBackgroundLayers(prevSnap);
-              if (live[layerIdx]) live[layerIdx].angle = deg + 'deg';
-              previewLive(live);
-            },
-            function(deg, prevSnap, restorePreview) {
-              var next = gradientValues.cloneBackgroundLayers(prevSnap);
-              if (next[layerIdx]) next[layerIdx].angle = deg + 'deg';
-              commitLayers(next, prevSnap, restorePreview);
-            }
-          );
-
-          function commitAngleNum() {
-            var v = parseFloat(angleNum.value);
-            if (isNaN(v)) {
-              angleNum.value = String(ui.convertUnit(curDeg, 'deg', angleField.unit));
-              return;
-            }
-            var nextAngle = (angleField.unit === 'deg' ? Math.round(v) : v) + angleField.unit;
-            if (nextAngle === layer.angle) return;
-            var prev = gradientValues.cloneBackgroundLayers(currentLayers);
-            var next = gradientValues.cloneBackgroundLayers(currentLayers);
-            next[layerIdx].angle = nextAngle;
-            commitLayers(next, prev);
-          }
-          angleNum.addEventListener('change', commitAngleNum);
-          angleNum.addEventListener('keydown', function(e) {
-            if (e.key === 'Enter') { e.preventDefault(); commitAngleNum(); }
-          });
-
-          paramsRow.appendChild(dial);
-          angleField.style.maxWidth = '96px';
-          paramsRow.appendChild(angleField);
-          if (/^to\s/i.test(layer.angle)) paramsRow.appendChild(ui.caption(layer.angle));
-        } else if (layer.type === 'radial') {
-          var shapeSel = document.createElement('select');
-          shapeSel.setAttribute('data-gradient-shape', '1');
-          shapeSel.style.cssText = ui.control + 'flex:1 1 90px';
-          var shapes = [
-            { value: '', label: 'Shape (auto)' },
-            { value: 'ellipse', label: 'ellipse' },
-            { value: 'circle', label: 'circle' }
-          ];
-          for (var shi = 0; shi < shapes.length; shi++) {
-            var sopt = document.createElement('option');
-            sopt.value = shapes[shi].value;
-            sopt.textContent = shapes[shi].label;
-            if ((layer.shape || '') === shapes[shi].value) sopt.selected = true;
-            shapeSel.appendChild(sopt);
-          }
-          shapeSel.addEventListener('change', function() {
-            var prev = gradientValues.cloneBackgroundLayers(currentLayers);
-            var next = gradientValues.cloneBackgroundLayers(currentLayers);
-            next[layerIdx].shape = shapeSel.value;
-            commitLayers(next, prev);
-          });
-          paramsRow.appendChild(shapeSel);
-
-          var sizeSel = document.createElement('select');
-          sizeSel.setAttribute('data-gradient-size', '1');
-          sizeSel.style.cssText = ui.control + 'flex:1 1 90px';
-          var sizes = ['', 'farthest-corner', 'closest-side', 'closest-corner', 'farthest-side'];
-          if (layer.size && sizes.indexOf(layer.size) === -1) sizes.push(layer.size);
-          for (var szi = 0; szi < sizes.length; szi++) {
-            var zopt = document.createElement('option');
-            zopt.value = sizes[szi];
-            zopt.textContent = sizes[szi] || 'Size (auto)';
-            if ((layer.size || '') === sizes[szi]) zopt.selected = true;
-            sizeSel.appendChild(zopt);
-          }
-          sizeSel.addEventListener('change', function() {
-            var prev = gradientValues.cloneBackgroundLayers(currentLayers);
-            var next = gradientValues.cloneBackgroundLayers(currentLayers);
-            next[layerIdx].size = sizeSel.value;
-            commitLayers(next, prev);
-          });
-          paramsRow.appendChild(sizeSel);
-        } else if (layer.type === 'conic') {
-          var curFrom = layer.from ? gradientValues.gradientAngleToDeg(layer.from) : 0;
-          var fromField = angleInput('from', curFrom);
-          var fromNum = fromField.input;
-          fromNum.setAttribute('data-gradient-from-input', '1');
-
-          var fromDial = createAngleDial(
-            curFrom,
-            'data-gradient-from-dial',
-            function(deg, prevSnap) {
-              fromNum.value = String(ui.convertUnit(deg, 'deg', fromField.unit));
-              var live = gradientValues.cloneBackgroundLayers(prevSnap);
-              if (live[layerIdx]) live[layerIdx].from = deg + 'deg';
-              previewLive(live);
-            },
-            function(deg, prevSnap, restorePreview) {
-              var next = gradientValues.cloneBackgroundLayers(prevSnap);
-              if (next[layerIdx]) next[layerIdx].from = deg + 'deg';
-              commitLayers(next, prevSnap, restorePreview);
-            }
-          );
-
-          function commitFromNum() {
-            var v = parseFloat(fromNum.value);
-            if (isNaN(v)) {
-              fromNum.value = String(ui.convertUnit(curFrom, 'deg', fromField.unit));
-              return;
-            }
-            var nextFrom = (fromField.unit === 'deg' ? Math.round(v) : v) + fromField.unit;
-            if (nextFrom === layer.from) return;
-            var prev = gradientValues.cloneBackgroundLayers(currentLayers);
-            var next = gradientValues.cloneBackgroundLayers(currentLayers);
-            next[layerIdx].from = nextFrom;
-            commitLayers(next, prev);
-          }
-          fromNum.addEventListener('change', commitFromNum);
-          fromNum.addEventListener('keydown', function(e) {
-            if (e.key === 'Enter') { e.preventDefault(); commitFromNum(); }
-          });
-
-          var fromLbl = document.createElement('span');
-          fromLbl.textContent = 'from';
-          fromLbl.style.cssText = 'font-size: 11px; color: ' + TOKENS.colors.textMuted + ';';
-          paramsRow.appendChild(fromLbl);
-          paramsRow.appendChild(fromDial);
-          paramsRow.appendChild(fromField);
-        }
-
-        // Position + on-page crosshair for radial & conic
-        if (layer.type === 'radial' || layer.type === 'conic') {
-          var posInput = document.createElement('input');
-          posInput.type = 'text';
-          posInput.value = layer.position || '';
-          posInput.placeholder = '50% 50%';
-          posInput.setAttribute('data-gradient-position-input', '1');
-          posInput.style.cssText = ui.control + 'flex:1 1 90px';
-          function commitPosInput() {
-            var nv = String(posInput.value || '').trim();
-            if (nv === (layer.position || '')) return;
-            var prev = gradientValues.cloneBackgroundLayers(currentLayers);
-            var next = gradientValues.cloneBackgroundLayers(currentLayers);
-            next[layerIdx].position = nv;
-            commitLayers(next, prev);
-          }
-          posInput.addEventListener('change', commitPosInput);
-          posInput.addEventListener('keydown', function(e) {
-            if (e.key === 'Enter') { e.preventDefault(); commitPosInput(); }
-          });
-
-          var chBtn = document.createElement('button');
-          chBtn.type = 'button';
-          chBtn.setAttribute('data-gradient-crosshair-btn', '1');
-          chBtn.textContent = '\u2316';
-          chBtn.title = 'Set position on page';
-          chBtn.style.cssText = ui.control + 'width:28px;padding:0;cursor:pointer';
-          chBtn.addEventListener('click', function(ev) {
-            ev.stopPropagation();
-            toggleCrosshairForLayer(layerIdx);
-          });
-
-          paramsRow.appendChild(posInput);
-          paramsRow.appendChild(chBtn);
-        }
-
-        editorBox.appendChild(paramsRow);
-
-        // Interpolation menu (CSS Color 4 spaces)
-        var interpRow = document.createElement('div');
-        interpRow.style.cssText = 'display: flex; align-items: center; gap: 6px;';
-        var interpLbl = document.createElement('span');
-        interpLbl.textContent = 'Space';
-        interpLbl.style.cssText = 'font-size: 11px; color: ' + TOKENS.colors.textMuted + '; flex-shrink: 0;';
-        var interpSel = document.createElement('select');
-        interpSel.setAttribute('data-gradient-interpolation', '1');
-        interpSel.style.cssText = ui.control + 'flex:1';
-        var hasCurrentInterp = false;
-        for (var ii = 0; ii < GRADIENT_INTERPOLATION_OPTIONS.length; ii++) {
-          var optDef = GRADIENT_INTERPOLATION_OPTIONS[ii];
-          var iopt = document.createElement('option');
-          iopt.value = optDef.value;
-          iopt.textContent = optDef.label;
-          if ((layer.interpolation || '') === optDef.value) {
-            iopt.selected = true;
-            hasCurrentInterp = true;
-          }
-          interpSel.appendChild(iopt);
-        }
-        if (!hasCurrentInterp && layer.interpolation) {
-          var customOpt = document.createElement('option');
-          customOpt.value = layer.interpolation;
-          customOpt.textContent = layer.interpolation;
-          customOpt.selected = true;
-          interpSel.appendChild(customOpt);
-        }
-        interpSel.addEventListener('change', function() {
-          var nv = interpSel.value;
-          if (nv === (layer.interpolation || '')) return;
-          var prev = gradientValues.cloneBackgroundLayers(currentLayers);
-          var next = gradientValues.cloneBackgroundLayers(currentLayers);
-          next[layerIdx].interpolation = nv;
-          commitLayers(next, prev);
-        });
-        interpRow.appendChild(interpLbl);
-        interpRow.appendChild(interpSel);
-        interpRow.style.flex = '1 1 110px';
-        (layer.type === 'linear' ? paramsRow : editorBox).appendChild(interpRow);
+        gradientLayerSettings(editorBox, layerIdx, layerHooks);
 
         var enabledStops = layer.stops.filter(function(stop) { return !stop.off; }).length;
         var displayPcts = gradientStopBar(editorBox, currentLayers, layerIdx, selectedStopIdx, {
           capture: capturePreviewState, preview: previewLive,
-          drag: function(cancel) { activeDragCancel = cancel; },
-          reset: function() { input.value = input.title = lastApplied; },
+          drag: layerHooks.drag, reset: layerHooks.reset,
           select: function(index) { selectedStopIdx = index; renderBody(); },
           commit: function(next, prev, restore, index) {
             selectedStopIdx = index;
@@ -14213,15 +14242,432 @@ window.__devtool_style_editor_part('editor', [
 
   var autoPlacementReason = 'Place is unavailable because auto-repeat changes grid line numbers with the available space.';
 
+  // The tracks drawn on the page while the grid popover is open, with handles
+  // that drag a track boundary or a gap.
+  function gridTrackOverlay(property, selectedElement, board, popover, hooks) {
+    var isRows = property === 'grid-template-rows';
+    var gapProp = isRows ? 'row-gap' : 'column-gap';
+    var gridOverlay = null, gridNotice = null;
+
+    function remove() {
+      if (gridNotice) gridNotice.remove();
+      gridNotice = null;
+      if (!gridOverlay) return;
+      var ov = gridOverlay;
+      gridOverlay = null;
+      if (ov.parentNode) ov.parentNode.removeChild(ov);
+    }
+
+    function render() {
+      remove();
+      if (board.handlesLocked) return;
+      var target = selectedElement;
+      if (!target || !target.isConnected) return;
+
+      var cs = getComputedStyle(target);
+      var resolved = gridValues.parseResolvedTrackSizes(cs.getPropertyValue(property));
+      var expanded = gridValues.expandTrackList(hooks.model());
+      var isRtl = !isRows && (String(cs.direction || '').toLowerCase() === 'rtl');
+      var dirSign = isRtl ? -1 : 1;
+
+      var rect = board.canvas.rect(target);
+      function axis(event) { return board.canvas.point(event)[isRows ? 1 : 0]; }
+      function effBorder(side) {
+        var bs = String(cs['border' + side + 'Style'] || '').toLowerCase();
+        if (!bs || bs === 'none' || bs === 'hidden') return 0;
+        return parseFloat(cs['border' + side + 'Width']) || 0;
+      }
+      var bl = effBorder('Left');
+      var bt = effBorder('Top');
+      var br = effBorder('Right');
+      var bb = effBorder('Bottom');
+      var pl = parseFloat(cs.paddingLeft) || 0;
+      var pt = parseFloat(cs.paddingTop) || 0;
+      var pr = parseFloat(cs.paddingRight) || 0;
+      var pb = parseFloat(cs.paddingBottom) || 0;
+
+      var contentLeft = rect.left + bl + pl;
+      var contentRight = rect.right - br - pr;
+      var contentTop = rect.top + bt + pt;
+      var contentW = Math.max(0, contentRight - contentLeft);
+      var contentH = Math.max(0, (rect.bottom - bb - pb) - contentTop);
+      var containerAxisSize = isRows ? contentH : contentW;
+
+      var gapPx = gridValues.readResolvedGapPx(target, gapProp);
+
+      var readOnly = false;
+      var overlayNotice = '';
+      var capped = false;
+      var totalTracks = 0;
+
+      if (hooks.model().kind === 'subgrid') {
+        readOnly = true;
+        overlayNotice = 'Read-only overlay: subgrid tracks cannot be dragged';
+      } else if (hooks.model().items.some(function(item) { return item.off; })) {
+        readOnly = true;
+        overlayNotice = 'Read-only overlay: enable all tracks to drag boundaries';
+      } else if (!expanded.expandable) {
+        readOnly = true;
+        overlayNotice = expanded.reason === 'auto-repeat'
+          ? 'Read-only overlay: auto-fill/auto-fit tracks can only be edited in the list'
+          : 'Read-only overlay: no explicit tracks';
+      } else if (!resolved) {
+        readOnly = true;
+        overlayNotice = 'Read-only overlay: computed track sizes are unavailable';
+      } else if (expanded.tracks.length !== resolved.length) {
+        readOnly = true;
+        overlayNotice = 'Read-only overlay: authored track count (' + expanded.tracks.length +
+          ') does not match resolved explicit tracks (' + resolved.length + ')';
+      }
+
+      if (expanded.reason === 'auto-repeat' && resolved && (board || !isWidthScopeInactive())) {
+        hooks.model().items.forEach(function(it) {
+          if (typeof it.count === 'string' && !it.off)
+            overlayNotice = it.count + ' · ' + resolved.length + (resolved.length === 1 ? ' track' : ' tracks') + ' at this width';
+        });
+      }
+      if (resolved && resolved.length > 0) {
+        totalTracks = resolved.length;
+      } else if (expanded.expandable) {
+        totalTracks = expanded.tracks.length;
+      }
+
+      var visibleCount = totalTracks;
+      if (totalTracks > GRID_OVERLAY_MAX_TRACKS) {
+        capped = true;
+        visibleCount = GRID_OVERLAY_MAX_TRACKS;
+        var capMsg = 'Overlay capped at ' + GRID_OVERLAY_MAX_TRACKS + ' of ' + totalTracks + ' tracks';
+        overlayNotice = overlayNotice ? (overlayNotice + ' \u00B7 ' + capMsg) : capMsg;
+      }
+
+      var ov = createGridOverlay(property, readOnly, isRtl, capped);
+      var autoPlacementBlocked = expanded.reason === 'auto-repeat';
+      if (autoPlacementBlocked && !overlayNotice) overlayNotice = 'Auto repeat';
+
+      if (overlayNotice) {
+        var ovNotice = document.createElement('div');
+        ovNotice.setAttribute('data-grid-overlay-notice', '1');
+        ovNotice.textContent = overlayNotice;
+        ovNotice.style.cssText = [
+          'position: absolute',
+          'z-index: 2',
+          'box-sizing: border-box',
+          'padding: 2px 6px',
+          'font-size: 11px',
+          'background: #1e293b',
+          'color: #ffffff',
+          'border-radius: 4px',
+          'white-space: nowrap',
+          'pointer-events: none'
+        ].join(';');
+        if (autoPlacementBlocked) {
+          ovNotice.title = autoPlacementReason;
+          ovNotice.style.pointerEvents = 'auto';
+        }
+        // Both the overlay and frame clip their contents. Use the
+        // unscaled wrapper so a root grid can put its count below it.
+        var wrapper = board.canvas.wrapper;
+        var origin = wrapper.getBoundingClientRect(), gridBox = target.getBoundingClientRect();
+        gridNotice = wrapper.appendChild(ovNotice);
+        var above = gridBox.top - origin.top - ovNotice.offsetHeight;
+        ovNotice.style.left = Math.max(0, gridBox.left - origin.left) + 'px';
+        ovNotice.style.top = (above >= 0 ? above : gridBox.bottom - origin.top) + 'px';
+      }
+
+      // Compute visible track boxes when resolved pixel widths exist
+      var trackSizes = resolved && resolved.length ? resolved : null;
+      if (trackSizes && visibleCount > 0) {
+        var boxes = [];
+        var cursor = isRows ? contentTop : (isRtl ? contentRight : contentLeft);
+        for (var i = 0; i < visibleCount; i++) {
+          var sz = trackSizes[i];
+          var box;
+          if (isRows) {
+            box = { left: contentLeft, top: cursor, width: Math.max(1, contentW), height: sz };
+            cursor += sz + gapPx;
+          } else if (isRtl) {
+            box = { left: cursor - sz, top: contentTop, width: sz, height: Math.max(1, contentH) };
+            cursor -= (sz + gapPx);
+          } else {
+            box = { left: cursor, top: contentTop, width: sz, height: Math.max(1, contentH) };
+            cursor += sz + gapPx;
+          }
+          boxes.push(box);
+
+          var tEl = document.createElement('div');
+          tEl.setAttribute('data-grid-track-box', String(i));
+          tEl.style.cssText = [
+            'position: fixed',
+            'left: ' + box.left + 'px',
+            'top: ' + box.top + 'px',
+            'width: ' + box.width + 'px',
+            'height: ' + box.height + 'px',
+            'border: 1px dashed rgba(99, 102, 241, 0.55)',
+            'background: rgba(99, 102, 241, 0.05)',
+            'box-sizing: border-box',
+            'pointer-events: none'
+          ].join(';');
+          if (!readOnly && expanded.tracks[i]) {
+            var pill = tEl.appendChild(ui.caption(gridValues.serialiseTrackSize(expanded.tracks[i].track)));
+            pill.dataset.trackSize = '';
+            pill.style.cssText += ';position:absolute;top:0;left:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:1px 4px;background:#3730a3;color:white;border-radius:4px';
+          }
+          ov.appendChild(tEl);
+        }
+
+        // Boundaries and gap handles between track i and track i+1
+        for (var b = 0; b < visibleCount - 1; b++) {
+          (function(bIdx) {
+            var bLeft = boxes[b];
+            var bRight = boxes[bIdx + 1];
+
+            var boundaryPos;
+            var gapStart;
+            var gapHitSize = Math.max(8, gapPx);
+            if (isRows) {
+              boundaryPos = bLeft.top + bLeft.height;
+              gapStart = boundaryPos + (gapPx / 2) - (gapHitSize / 2);
+            } else if (isRtl) {
+              boundaryPos = bLeft.left;
+              gapStart = (boundaryPos - (gapPx / 2)) - (gapHitSize / 2);
+            } else {
+              boundaryPos = bLeft.left + bLeft.width;
+              gapStart = boundaryPos + (gapPx / 2) - (gapHitSize / 2);
+            }
+
+            // Boundary handle
+            var bHandle = document.createElement('div');
+            bHandle.setAttribute('data-grid-boundary', String(bIdx));
+
+            var rule = null;
+            if (!readOnly && expanded.expandable && expanded.tracks[bIdx] && expanded.tracks[bIdx + 1]) {
+              rule = gridValues.evaluateBoundaryRule(
+                expanded.tracks[bIdx].track,
+                expanded.tracks[bIdx + 1].track,
+                trackSizes[bIdx],
+                trackSizes[bIdx + 1]
+              );
+            }
+
+            if (readOnly) {
+              bHandle.setAttribute('data-grid-boundary-readonly', '1');
+              bHandle.setAttribute('data-grid-boundary-locked', '1');
+              bHandle.title = overlayNotice;
+            } else if (rule && rule.mode === 'locked') {
+              bHandle.setAttribute('data-grid-boundary-locked', '1');
+              bHandle.setAttribute('data-grid-lock-reason', rule.reason);
+              bHandle.title = rule.message;
+              var pad = document.createElement('span');
+              pad.setAttribute('data-grid-padlock', '1');
+              pad.textContent = '\uD83D\uDD12';
+              pad.title = rule.message;
+              pad.style.cssText = 'font-size: 10px; line-height: 1; background: #1e293b; color: #ffffff; padding: 1px 3px; border-radius: 3px; pointer-events: none;';
+              bHandle.appendChild(pad);
+              bHandle.addEventListener('click', function(ev) {
+                ev.stopPropagation();
+                hooks.notice(rule.message);
+              });
+            } else if (rule) {
+              bHandle.setAttribute('data-grid-boundary-locked', '0');
+              bHandle.setAttribute('data-grid-boundary-mode', rule.mode);
+              bHandle.title = 'Drag to resize track boundary';
+            }
+
+            if (isRows) {
+              bHandle.style.cssText = [
+                'position: fixed',
+                'left: ' + contentLeft + 'px',
+                'top: ' + (boundaryPos - 3) + 'px',
+                'width: ' + Math.max(8, contentW) + 'px',
+                'height: 6px',
+                'display: flex',
+                'align-items: center',
+                'justify-content: center',
+                'cursor: ' + (readOnly || (rule && rule.mode === 'locked') ? 'not-allowed' : 'row-resize'),
+                'background: ' + (readOnly ? 'rgba(100,116,139,0.35)' : (rule && rule.mode === 'locked' ? 'rgba(239,68,68,0.35)' : 'rgba(99,102,241,0.45)')),
+                'pointer-events: auto'
+              ].join(';');
+            } else {
+              bHandle.style.cssText = [
+                'position: fixed',
+                'left: ' + (boundaryPos - 3) + 'px',
+                'top: ' + contentTop + 'px',
+                'width: 6px',
+                'height: ' + Math.max(8, contentH) + 'px',
+                'display: flex',
+                'align-items: center',
+                'justify-content: center',
+                'cursor: ' + (readOnly || (rule && rule.mode === 'locked') ? 'not-allowed' : 'col-resize'),
+                'background: ' + (readOnly ? 'rgba(100,116,139,0.35)' : (rule && rule.mode === 'locked' ? 'rgba(239,68,68,0.35)' : 'rgba(99,102,241,0.45)')),
+                'pointer-events: auto'
+              ].join(';');
+            }
+
+            if (!readOnly && rule && rule.mode !== 'locked') {
+              bHandle.addEventListener('pointerdown', function(ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                var startPos = axis(ev);
+                var prevSnap = gridValues.cloneTrackModel(hooks.model());
+                var restorePreview = hooks.capture(property);
+                var latestDelta = 0;
+                var strip = board.dragStrip(target, property + ' ' + hooks.lastApplied(), onCancel);
+
+                function cleanup() {
+                  document.removeEventListener('pointermove', onMove);
+                  document.removeEventListener('pointerup', onUp);
+                  document.removeEventListener('pointercancel', onCancel);
+                  strip.end();
+                  hooks.dragEnd(onCancel);
+                }
+
+                function onMove(mv) {
+                  var curPos = axis(mv);
+                  latestDelta = (curPos - startPos) * dirSign;
+                  var res = gridValues.buildBoundaryDragResult(prevSnap, bIdx, rule, latestDelta, containerAxisSize, target);
+                  if (res) {
+                    var next = cssApi.serialiseTrackList(res.model);
+                    hooks.preview(property, next);
+                    strip.update(property + ' ' + hooks.lastApplied() + ' → ' + next);
+                  }
+                }
+
+                function onUp(up) {
+                  cleanup();
+                  var curPos = axis(up);
+                  var finalDelta = (curPos - startPos) * dirSign;
+                  var res = gridValues.buildBoundaryDragResult(prevSnap, bIdx, rule, finalDelta, containerAxisSize, target);
+                  if (!res || gridValues.trackModelsEqual(prevSnap, res.model)) {
+                    restorePreview();
+                    hooks.reset();
+                    return;
+                  }
+                  hooks.commit(res.model, prevSnap, restorePreview, res.tracksNote);
+                }
+
+                function onCancel() {
+                  cleanup();
+                  restorePreview();
+                  hooks.reset(gridValues.cloneTrackModel(prevSnap));
+                }
+
+                hooks.drag(onCancel);
+                document.addEventListener('pointermove', onMove);
+                document.addEventListener('pointerup', onUp);
+                document.addEventListener('pointercancel', onCancel);
+              });
+            }
+
+            ov.appendChild(bHandle);
+
+            // Gap handle in each gap: minimum 8px hit width even at gap 0
+            var gHandle = document.createElement('div');
+            gHandle.setAttribute('data-grid-gap-handle', String(bIdx));
+            gHandle.setAttribute('data-grid-gap-prop', gapProp);
+            gHandle.title = 'Drag to adjust ' + gapProp;
+            if (isRows) {
+              gHandle.style.cssText = [
+                'position: fixed',
+                'left: ' + (contentLeft + Math.max(0, contentW / 2 - 20)) + 'px',
+                'top: ' + gapStart + 'px',
+                'width: 40px',
+                'height: ' + gapHitSize + 'px',
+                'cursor: ns-resize',
+                'background: rgba(16, 185, 129, 0.35)',
+                'border: 1px solid rgba(16, 185, 129, 0.7)',
+                'border-radius: 3px',
+                'box-sizing: border-box',
+                'pointer-events: auto'
+              ].join(';');
+            } else {
+              gHandle.style.cssText = [
+                'position: fixed',
+                'left: ' + gapStart + 'px',
+                'top: ' + (contentTop + Math.max(0, contentH / 2 - 20)) + 'px',
+                'width: ' + gapHitSize + 'px',
+                'height: 40px',
+                'cursor: ew-resize',
+                'background: rgba(16, 185, 129, 0.35)',
+                'border: 1px solid rgba(16, 185, 129, 0.7)',
+                'border-radius: 3px',
+                'box-sizing: border-box',
+                'pointer-events: auto'
+              ].join(';');
+            }
+
+            gHandle.addEventListener('pointerdown', function(ev) {
+              ev.preventDefault();
+              ev.stopPropagation();
+              var startPos = axis(ev);
+              var startGap = gridValues.readResolvedGapPx(target, gapProp);
+              var restoreGap = hooks.capture(gapProp);
+              var strip = board.dragStrip(target, gapProp + ' ' + startGap + 'px', onGapCancel);
+
+              function cleanupGap() {
+                strip.end();
+                document.removeEventListener('pointermove', onGapMove);
+                document.removeEventListener('pointerup', onGapUp);
+                document.removeEventListener('pointercancel', onGapCancel);
+                hooks.dragEnd(onGapCancel);
+              }
+
+              function calcGap(pos) {
+                var delta = (pos - startPos) * dirSign;
+                return Math.max(0, Math.round(startGap + delta));
+              }
+
+              function onGapMove(mv) {
+                var nextG = calcGap(axis(mv));
+                hooks.preview(gapProp, nextG + 'px');
+                strip.update(gapProp + ' ' + startGap + 'px → ' + nextG + 'px');
+              }
+
+              function onGapUp(up) {
+                cleanupGap();
+                var nextG = calcGap(axis(up));
+                restoreGap();
+                if (nextG === Math.round(startGap)) return;
+                // Always emit longhand (column-gap or row-gap); authoredSource names gap shorthand
+                board.commit(gapProp, nextG + 'px');
+                render();
+              }
+
+              function onGapCancel() {
+                cleanupGap();
+                restoreGap();
+              }
+
+              hooks.drag(onGapCancel);
+              document.addEventListener('pointermove', onGapMove);
+              document.addEventListener('pointerup', onGapUp);
+              document.addEventListener('pointercancel', onGapCancel);
+            });
+
+            ov.appendChild(gHandle);
+          })(b);
+        }
+      }
+
+      ov.style.left = rect.left + 'px';
+      ov.style.top = rect.top + 'px';
+      ov.style.width = rect.width + 'px';
+      ov.style.height = rect.height + 'px';
+      board.overlayRoot.appendChild(ov);
+      board.canvas.crop(ov, target);
+      gridOverlay = ov;
+      if (popover._syncGrid) popover._syncGrid();
+    }
+
+    return { render: render, remove: remove };
+  }
+
   function GridTracksControl(property, value, onChange, board) {
     // The board owns its frame and menu. Never borrow live Inspect's
     // selection, scope, placement shortcuts or pending changes.
     var gridState = { selectedElement: board.selectedElement(), panel: board.panel() };
     var openGuard = board.openGuard, emitGuard = board.emitGuard;
-    var source = board.readValue, stripFor = board.dragStrip;
+    var source = board.readValue;
     var releaseBoard;
-    var isRows = property === 'grid-template-rows';
-    var gapProp = isRows ? 'row-gap' : 'column-gap';
     var guardOpts = makeGridGuardOpts();
     var el = gridState.selectedElement;
 
@@ -14351,7 +14797,7 @@ window.__devtool_style_editor_part('editor', [
     });
 
     var openPopover = null;
-    var gridOverlay = null, gridNotice = null;
+    var trackOverlay = null;
     var activeDragCancel = null;
     var currentModel = { kind: 'none', items: [], trailingNames: [] };
     var popoverNoticeEl = null;
@@ -14368,12 +14814,7 @@ window.__devtool_style_editor_part('editor', [
     }
 
     function removeGridOverlay() {
-      if (gridNotice) gridNotice.remove();
-      gridNotice = null;
-      if (!gridOverlay) return;
-      var ov = gridOverlay;
-      gridOverlay = null;
-      if (ov.parentNode) ov.parentNode.removeChild(ov);
+      if (trackOverlay) trackOverlay.remove();
     }
 
     var autoObserver, restoreAuto;
@@ -14947,407 +15388,21 @@ window.__devtool_style_editor_part('editor', [
         bodyEl.appendChild(trailWrap);
       }
 
+      trackOverlay = gridTrackOverlay(property, gridState.selectedElement, board, popover, {
+        model: function() { return currentModel; },
+        lastApplied: function() { return lastApplied; },
+        capture: capturePreviewStateFor, preview: previewLiveProp, commit: commitModel, notice: showPopoverNotice,
+        drag: function(cancel) { activeDragCancel = cancel; },
+        dragEnd: function(cancel) { if (activeDragCancel === cancel) activeDragCancel = null; },
+        reset: function(model) {
+          if (model) currentModel = model;
+          input.value = lastApplied;
+          input.title = lastApplied;
+        }
+      });
+
       function renderOverlay() {
-        removeGridOverlay();
-        if (board.handlesLocked) return;
-        var target = gridState.selectedElement;
-        if (!target || !target.isConnected) return;
-
-        var cs = getComputedStyle(target);
-        var resolved = gridValues.parseResolvedTrackSizes(cs.getPropertyValue(property));
-        var expanded = gridValues.expandTrackList(currentModel);
-        var isRtl = !isRows && (String(cs.direction || '').toLowerCase() === 'rtl');
-        var dirSign = isRtl ? -1 : 1;
-
-        var rect = board.canvas.rect(target);
-        function axis(event) { return board.canvas.point(event)[isRows ? 1 : 0]; }
-        function effBorder(side) {
-          var bs = String(cs['border' + side + 'Style'] || '').toLowerCase();
-          if (!bs || bs === 'none' || bs === 'hidden') return 0;
-          return parseFloat(cs['border' + side + 'Width']) || 0;
-        }
-        var bl = effBorder('Left');
-        var bt = effBorder('Top');
-        var br = effBorder('Right');
-        var bb = effBorder('Bottom');
-        var pl = parseFloat(cs.paddingLeft) || 0;
-        var pt = parseFloat(cs.paddingTop) || 0;
-        var pr = parseFloat(cs.paddingRight) || 0;
-        var pb = parseFloat(cs.paddingBottom) || 0;
-
-        var contentLeft = rect.left + bl + pl;
-        var contentRight = rect.right - br - pr;
-        var contentTop = rect.top + bt + pt;
-        var contentW = Math.max(0, contentRight - contentLeft);
-        var contentH = Math.max(0, (rect.bottom - bb - pb) - contentTop);
-        var containerAxisSize = isRows ? contentH : contentW;
-
-        var gapPx = gridValues.readResolvedGapPx(target, gapProp);
-
-        var readOnly = false;
-        var overlayNotice = '';
-        var capped = false;
-        var totalTracks = 0;
-
-        if (currentModel.kind === 'subgrid') {
-          readOnly = true;
-          overlayNotice = 'Read-only overlay: subgrid tracks cannot be dragged';
-        } else if (currentModel.items.some(function(item) { return item.off; })) {
-          readOnly = true;
-          overlayNotice = 'Read-only overlay: enable all tracks to drag boundaries';
-        } else if (!expanded.expandable) {
-          readOnly = true;
-          overlayNotice = expanded.reason === 'auto-repeat'
-            ? 'Read-only overlay: auto-fill/auto-fit tracks can only be edited in the list'
-            : 'Read-only overlay: no explicit tracks';
-        } else if (!resolved) {
-          readOnly = true;
-          overlayNotice = 'Read-only overlay: computed track sizes are unavailable';
-        } else if (expanded.tracks.length !== resolved.length) {
-          readOnly = true;
-          overlayNotice = 'Read-only overlay: authored track count (' + expanded.tracks.length +
-            ') does not match resolved explicit tracks (' + resolved.length + ')';
-        }
-
-        if (expanded.reason === 'auto-repeat' && resolved && (board || !isWidthScopeInactive())) {
-          currentModel.items.forEach(function(it) {
-            if (typeof it.count === 'string' && !it.off)
-              overlayNotice = it.count + ' · ' + resolved.length + (resolved.length === 1 ? ' track' : ' tracks') + ' at this width';
-          });
-        }
-        if (resolved && resolved.length > 0) {
-          totalTracks = resolved.length;
-        } else if (expanded.expandable) {
-          totalTracks = expanded.tracks.length;
-        }
-
-        var visibleCount = totalTracks;
-        if (totalTracks > GRID_OVERLAY_MAX_TRACKS) {
-          capped = true;
-          visibleCount = GRID_OVERLAY_MAX_TRACKS;
-          var capMsg = 'Overlay capped at ' + GRID_OVERLAY_MAX_TRACKS + ' of ' + totalTracks + ' tracks';
-          overlayNotice = overlayNotice ? (overlayNotice + ' \u00B7 ' + capMsg) : capMsg;
-        }
-
-        var ov = createGridOverlay(property, readOnly, isRtl, capped);
-        var autoPlacementBlocked = expanded.reason === 'auto-repeat';
-        if (autoPlacementBlocked && !overlayNotice) overlayNotice = 'Auto repeat';
-
-        if (overlayNotice) {
-          var ovNotice = document.createElement('div');
-          ovNotice.setAttribute('data-grid-overlay-notice', '1');
-          ovNotice.textContent = overlayNotice;
-          ovNotice.style.cssText = [
-            'position: absolute',
-            'z-index: 2',
-            'box-sizing: border-box',
-            'padding: 2px 6px',
-            'font-size: 11px',
-            'background: #1e293b',
-            'color: #ffffff',
-            'border-radius: 4px',
-            'white-space: nowrap',
-            'pointer-events: none'
-          ].join(';');
-          if (autoPlacementBlocked) {
-            ovNotice.title = autoPlacementReason;
-            ovNotice.style.pointerEvents = 'auto';
-          }
-          // Both the overlay and frame clip their contents. Use the
-          // unscaled wrapper so a root grid can put its count below it.
-          var wrapper = board.canvas.wrapper;
-          var origin = wrapper.getBoundingClientRect(), gridBox = target.getBoundingClientRect();
-          gridNotice = wrapper.appendChild(ovNotice);
-          var above = gridBox.top - origin.top - ovNotice.offsetHeight;
-          ovNotice.style.left = Math.max(0, gridBox.left - origin.left) + 'px';
-          ovNotice.style.top = (above >= 0 ? above : gridBox.bottom - origin.top) + 'px';
-        }
-
-        // Compute visible track boxes when resolved pixel widths exist
-        var trackSizes = resolved && resolved.length ? resolved : null;
-        if (trackSizes && visibleCount > 0) {
-          var boxes = [];
-          var cursor = isRows ? contentTop : (isRtl ? contentRight : contentLeft);
-          for (var i = 0; i < visibleCount; i++) {
-            var sz = trackSizes[i];
-            var box;
-            if (isRows) {
-              box = { left: contentLeft, top: cursor, width: Math.max(1, contentW), height: sz };
-              cursor += sz + gapPx;
-            } else if (isRtl) {
-              box = { left: cursor - sz, top: contentTop, width: sz, height: Math.max(1, contentH) };
-              cursor -= (sz + gapPx);
-            } else {
-              box = { left: cursor, top: contentTop, width: sz, height: Math.max(1, contentH) };
-              cursor += sz + gapPx;
-            }
-            boxes.push(box);
-
-            var tEl = document.createElement('div');
-            tEl.setAttribute('data-grid-track-box', String(i));
-            tEl.style.cssText = [
-              'position: fixed',
-              'left: ' + box.left + 'px',
-              'top: ' + box.top + 'px',
-              'width: ' + box.width + 'px',
-              'height: ' + box.height + 'px',
-              'border: 1px dashed rgba(99, 102, 241, 0.55)',
-              'background: rgba(99, 102, 241, 0.05)',
-              'box-sizing: border-box',
-              'pointer-events: none'
-            ].join(';');
-            if (!readOnly && expanded.tracks[i]) {
-              var pill = tEl.appendChild(ui.caption(gridValues.serialiseTrackSize(expanded.tracks[i].track)));
-              pill.dataset.trackSize = '';
-              pill.style.cssText += ';position:absolute;top:0;left:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:1px 4px;background:#3730a3;color:white;border-radius:4px';
-            }
-            ov.appendChild(tEl);
-          }
-
-          // Boundaries and gap handles between track i and track i+1
-          for (var b = 0; b < visibleCount - 1; b++) {
-            (function(bIdx) {
-              var bLeft = boxes[b];
-              var bRight = boxes[bIdx + 1];
-
-              var boundaryPos;
-              var gapStart;
-              var gapHitSize = Math.max(8, gapPx);
-              if (isRows) {
-                boundaryPos = bLeft.top + bLeft.height;
-                gapStart = boundaryPos + (gapPx / 2) - (gapHitSize / 2);
-              } else if (isRtl) {
-                boundaryPos = bLeft.left;
-                gapStart = (boundaryPos - (gapPx / 2)) - (gapHitSize / 2);
-              } else {
-                boundaryPos = bLeft.left + bLeft.width;
-                gapStart = boundaryPos + (gapPx / 2) - (gapHitSize / 2);
-              }
-
-              // Boundary handle
-              var bHandle = document.createElement('div');
-              bHandle.setAttribute('data-grid-boundary', String(bIdx));
-
-              var rule = null;
-              if (!readOnly && expanded.expandable && expanded.tracks[bIdx] && expanded.tracks[bIdx + 1]) {
-                rule = gridValues.evaluateBoundaryRule(
-                  expanded.tracks[bIdx].track,
-                  expanded.tracks[bIdx + 1].track,
-                  trackSizes[bIdx],
-                  trackSizes[bIdx + 1]
-                );
-              }
-
-              if (readOnly) {
-                bHandle.setAttribute('data-grid-boundary-readonly', '1');
-                bHandle.setAttribute('data-grid-boundary-locked', '1');
-                bHandle.title = overlayNotice;
-              } else if (rule && rule.mode === 'locked') {
-                bHandle.setAttribute('data-grid-boundary-locked', '1');
-                bHandle.setAttribute('data-grid-lock-reason', rule.reason);
-                bHandle.title = rule.message;
-                var pad = document.createElement('span');
-                pad.setAttribute('data-grid-padlock', '1');
-                pad.textContent = '\uD83D\uDD12';
-                pad.title = rule.message;
-                pad.style.cssText = 'font-size: 10px; line-height: 1; background: #1e293b; color: #ffffff; padding: 1px 3px; border-radius: 3px; pointer-events: none;';
-                bHandle.appendChild(pad);
-                bHandle.addEventListener('click', function(ev) {
-                  ev.stopPropagation();
-                  showPopoverNotice(rule.message);
-                });
-              } else if (rule) {
-                bHandle.setAttribute('data-grid-boundary-locked', '0');
-                bHandle.setAttribute('data-grid-boundary-mode', rule.mode);
-                bHandle.title = 'Drag to resize track boundary';
-              }
-
-              if (isRows) {
-                bHandle.style.cssText = [
-                  'position: fixed',
-                  'left: ' + contentLeft + 'px',
-                  'top: ' + (boundaryPos - 3) + 'px',
-                  'width: ' + Math.max(8, contentW) + 'px',
-                  'height: 6px',
-                  'display: flex',
-                  'align-items: center',
-                  'justify-content: center',
-                  'cursor: ' + (readOnly || (rule && rule.mode === 'locked') ? 'not-allowed' : 'row-resize'),
-                  'background: ' + (readOnly ? 'rgba(100,116,139,0.35)' : (rule && rule.mode === 'locked' ? 'rgba(239,68,68,0.35)' : 'rgba(99,102,241,0.45)')),
-                  'pointer-events: auto'
-                ].join(';');
-              } else {
-                bHandle.style.cssText = [
-                  'position: fixed',
-                  'left: ' + (boundaryPos - 3) + 'px',
-                  'top: ' + contentTop + 'px',
-                  'width: 6px',
-                  'height: ' + Math.max(8, contentH) + 'px',
-                  'display: flex',
-                  'align-items: center',
-                  'justify-content: center',
-                  'cursor: ' + (readOnly || (rule && rule.mode === 'locked') ? 'not-allowed' : 'col-resize'),
-                  'background: ' + (readOnly ? 'rgba(100,116,139,0.35)' : (rule && rule.mode === 'locked' ? 'rgba(239,68,68,0.35)' : 'rgba(99,102,241,0.45)')),
-                  'pointer-events: auto'
-                ].join(';');
-              }
-
-              if (!readOnly && rule && rule.mode !== 'locked') {
-                bHandle.addEventListener('pointerdown', function(ev) {
-                  ev.preventDefault();
-                  ev.stopPropagation();
-                  var startPos = axis(ev);
-                  var prevSnap = gridValues.cloneTrackModel(currentModel);
-                  var restorePreview = capturePreviewStateFor(property);
-                  var latestDelta = 0;
-                  var strip = stripFor(target, property + ' ' + lastApplied, onCancel);
-
-                  function cleanup() {
-                    document.removeEventListener('pointermove', onMove);
-                    document.removeEventListener('pointerup', onUp);
-                    document.removeEventListener('pointercancel', onCancel);
-                    strip.end();
-                    if (activeDragCancel === onCancel) activeDragCancel = null;
-                  }
-
-                  function onMove(mv) {
-                    var curPos = axis(mv);
-                    latestDelta = (curPos - startPos) * dirSign;
-                    var res = gridValues.buildBoundaryDragResult(prevSnap, bIdx, rule, latestDelta, containerAxisSize, target);
-                    if (res) {
-                      var next = cssApi.serialiseTrackList(res.model);
-                      previewLiveProp(property, next);
-                      strip.update(property + ' ' + lastApplied + ' → ' + next);
-                    }
-                  }
-
-                  function onUp(up) {
-                    cleanup();
-                    var curPos = axis(up);
-                    var finalDelta = (curPos - startPos) * dirSign;
-                    var res = gridValues.buildBoundaryDragResult(prevSnap, bIdx, rule, finalDelta, containerAxisSize, target);
-                    if (!res || gridValues.trackModelsEqual(prevSnap, res.model)) {
-                      restorePreview();
-                      input.value = lastApplied;
-                      input.title = lastApplied;
-                      return;
-                    }
-                    commitModel(res.model, prevSnap, restorePreview, res.tracksNote);
-                  }
-
-                  function onCancel() {
-                    cleanup();
-                    restorePreview();
-                    currentModel = gridValues.cloneTrackModel(prevSnap);
-                    input.value = lastApplied;
-                    input.title = lastApplied;
-                  }
-
-                  activeDragCancel = onCancel;
-                  document.addEventListener('pointermove', onMove);
-                  document.addEventListener('pointerup', onUp);
-                  document.addEventListener('pointercancel', onCancel);
-                });
-              }
-
-              ov.appendChild(bHandle);
-
-              // Gap handle in each gap: minimum 8px hit width even at gap 0
-              var gHandle = document.createElement('div');
-              gHandle.setAttribute('data-grid-gap-handle', String(bIdx));
-              gHandle.setAttribute('data-grid-gap-prop', gapProp);
-              gHandle.title = 'Drag to adjust ' + gapProp;
-              if (isRows) {
-                gHandle.style.cssText = [
-                  'position: fixed',
-                  'left: ' + (contentLeft + Math.max(0, contentW / 2 - 20)) + 'px',
-                  'top: ' + gapStart + 'px',
-                  'width: 40px',
-                  'height: ' + gapHitSize + 'px',
-                  'cursor: ns-resize',
-                  'background: rgba(16, 185, 129, 0.35)',
-                  'border: 1px solid rgba(16, 185, 129, 0.7)',
-                  'border-radius: 3px',
-                  'box-sizing: border-box',
-                  'pointer-events: auto'
-                ].join(';');
-              } else {
-                gHandle.style.cssText = [
-                  'position: fixed',
-                  'left: ' + gapStart + 'px',
-                  'top: ' + (contentTop + Math.max(0, contentH / 2 - 20)) + 'px',
-                  'width: ' + gapHitSize + 'px',
-                  'height: 40px',
-                  'cursor: ew-resize',
-                  'background: rgba(16, 185, 129, 0.35)',
-                  'border: 1px solid rgba(16, 185, 129, 0.7)',
-                  'border-radius: 3px',
-                  'box-sizing: border-box',
-                  'pointer-events: auto'
-                ].join(';');
-              }
-
-              gHandle.addEventListener('pointerdown', function(ev) {
-                ev.preventDefault();
-                ev.stopPropagation();
-                var startPos = axis(ev);
-                var startGap = gridValues.readResolvedGapPx(target, gapProp);
-                var restoreGap = capturePreviewStateFor(gapProp);
-                var strip = stripFor(target, gapProp + ' ' + startGap + 'px', onGapCancel);
-
-                function cleanupGap() {
-                  strip.end();
-                  document.removeEventListener('pointermove', onGapMove);
-                  document.removeEventListener('pointerup', onGapUp);
-                  document.removeEventListener('pointercancel', onGapCancel);
-                  if (activeDragCancel === onGapCancel) activeDragCancel = null;
-                }
-
-                function calcGap(pos) {
-                  var delta = (pos - startPos) * dirSign;
-                  return Math.max(0, Math.round(startGap + delta));
-                }
-
-                function onGapMove(mv) {
-                  var nextG = calcGap(axis(mv));
-                  previewLiveProp(gapProp, nextG + 'px');
-                  strip.update(gapProp + ' ' + startGap + 'px → ' + nextG + 'px');
-                }
-
-                function onGapUp(up) {
-                  cleanupGap();
-                  var nextG = calcGap(axis(up));
-                  restoreGap();
-                  if (nextG === Math.round(startGap)) return;
-                  // Always emit longhand (column-gap or row-gap); authoredSource names gap shorthand
-                  board.commit(gapProp, nextG + 'px');
-                  renderOverlay();
-                }
-
-                function onGapCancel() {
-                  cleanupGap();
-                  restoreGap();
-                }
-
-                activeDragCancel = onGapCancel;
-                document.addEventListener('pointermove', onGapMove);
-                document.addEventListener('pointerup', onGapUp);
-                document.addEventListener('pointercancel', onGapCancel);
-              });
-
-              ov.appendChild(gHandle);
-            })(b);
-          }
-        }
-
-        ov.style.left = rect.left + 'px';
-        ov.style.top = rect.top + 'px';
-        ov.style.width = rect.width + 'px';
-        ov.style.height = rect.height + 'px';
-        board.overlayRoot.appendChild(ov);
-        board.canvas.crop(ov, target);
-        gridOverlay = ov;
-        if (popover._syncGrid) popover._syncGrid();
+        trackOverlay.render();
       }
 
       renderBody();
@@ -16760,8 +16815,6 @@ window.__devtool_style_editor_part('editor', [
     return { ready: ready, stop: stop, slots: slots };
   }
 
-  var widthProperty = 'padding';
-
   function refreshWidths() {
     if (!extensions.widths || !state.panel) return;
     // Width buttons switch to a base or media scope. Neither can keep
@@ -16770,7 +16823,7 @@ window.__devtool_style_editor_part('editor', [
       state.panel.querySelector('[data-width-ladder]').style.display = 'none';
       return;
     }
-    extensions.widths.render(state.panel, state.selectedElement, widthProperty,
+    extensions.widths.render(state.panel, state.selectedElement, state.widthProperty,
       state.frameSession ? state.frameSession.width : window.innerWidth,
       (state.frameClient ? state.frameClient.syncedChanges : state.changes).concat(pendingRuleEdits().filter(function(re) {
         return re.members.indexOf(state.selectedElement) >= 0;
@@ -16943,7 +16996,7 @@ window.__devtool_style_editor_part('editor', [
   }
 
   function finishClose(attached) {
-    if (activeStrip) activeStrip.cancel();
+    cancelDragStrip();
     if (!state.isOpen) return;
     clearRuleLosingBanner();
     if (state.frameSession && state.frameSession.active) {
@@ -17842,6 +17895,10 @@ window.__devtool_style_editor_part('editor', [
   var ruleEditMatcherOverride = null;
   var frameNavHookInstalled = false;
   var frameWindowMsgListenerInstalled = false;
+
+  function setRuleEditMatcher(fn) {
+    ruleEditMatcherOverride = fn || null;
+  }
 
   // §1: returns true if any unattached rule edit's selector matches element
   // (whether or not element is selected). A test hook override is kept for
@@ -20038,7 +20095,7 @@ window.__devtool_style_editor_part('editor', [
       chooseWidthCandidates: widthCandidatesForCondition,
       verifyCondition: verifyConditionInWindow,
       hasUnattachedRuleEditMatching: hasUnattachedRuleEditMatching,
-      setRuleEditMatcher: function(fn) { ruleEditMatcherOverride = fn || null; },
+      setRuleEditMatcher: setRuleEditMatcher,
       makeFingerprint: makeElementFingerprint,
       fingerprintMatches: fingerprintMatches,
       serializeElementRef: serializeElementRef,

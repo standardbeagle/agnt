@@ -30,6 +30,8 @@ window.__devtool_style_editor_part('state', ['theme'], function(theme) {
     panelPosition: null,
     panelWidth: PANEL_DEFAULT_WIDTH,
     activeMenuCloser: null,
+    // The property whose widths the width ladder shows.
+    widthProperty: 'padding',
     boxModelContainer: null,
     prevFocus: null,
     // The property whose field is making the current edit.
