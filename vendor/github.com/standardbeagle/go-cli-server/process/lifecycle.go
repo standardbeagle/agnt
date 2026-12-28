@@ -77,19 +77,34 @@ func (pm *ProcessManager) Start(ctx context.Context, proc *ManagedProcess) error
 	// stop instead of the exec default (immediate SIGKILL of the root only). The
 	// hook snapshots the descendant tree while it is still intact — after the root
 	// is reaped the /proc PPID chain is gone and grandchildren (e.g. dotnet
-	// watch → app) would be un-findable, left orphaned holding ports. WaitDelay
-	// then escalates to SIGKILL if the group does not exit in time.
-	proc.cmd.WaitDelay = pm.gracefulTimeout()
+	// watch → app) would be un-findable, left orphaned holding ports.
+	// Give the tree kill time to find new descendants before os/exec kills
+	// just the root and breaks that chain. No more than that: WaitDelay is also
+	// how long a program that ended by itself counts as running while a
+	// descendant holds its output.
+	grace := pm.gracefulTimeout()
+	proc.cmd.WaitDelay = grace + time.Second
 	proc.cmd.Cancel = func() error {
 		if !proc.stopAsked.CompareAndSwap(false, true) {
 			return nil // a stop has asked already; a second signal would end the clean-up
 		}
 		pm.snapshotDescendants(proc)
 		if proc.cmd.Process != nil {
-			err := pm.signalProcessGroup(proc.cmd.Process.Pid, syscall.SIGTERM)
+			err := pm.signalProcess(proc, syscall.SIGTERM)
 			if err != nil {
 				proc.stopAsked.Store(false) // it was not: a stop tries again
 			}
+			timer := time.NewTimer(grace)
+			go func() {
+				defer timer.Stop()
+				select {
+				case <-proc.done:
+				case <-timer.C:
+					if !pm.isGone(proc) {
+						_ = pm.signalProcess(proc, syscall.SIGKILL)
+					}
+				}
+			}()
 			return err
 		}
 		return nil
@@ -135,6 +150,10 @@ func (pm *ProcessManager) Start(ctx context.Context, proc *ManagedProcess) error
 		return fmt.Errorf("failed to start process %s: %w", proc.ID, err)
 	}
 
+	// Before anything can Wait: until the process is reaped, its pid is its own.
+	identity := pm.identity(proc.cmd.Process.Pid)
+	proc.identity.Store(&identity)
+
 	if pm.postSpawnHook != nil {
 		pm.postSpawnHook()
 	}
@@ -142,14 +161,14 @@ func (pm *ProcessManager) Start(ctx context.Context, proc *ManagedProcess) error
 	// Setup platform-specific process group management (non-fatal if it fails).
 	// On Windows the child is still suspended here (setProcAttr), so the job
 	// is in place before it can create a process of its own.
-	_ = SetupJobObject(proc.cmd)
+	_ = proc.job.assign(proc.cmd)
 
 	// Let the child run. A child that cannot be resumed would sit suspended
 	// forever, reported as running: kill it and fail the start instead.
 	if err := resumeStartedProcess(proc.cmd); err != nil {
 		_ = proc.cmd.Process.Kill()
 		_ = proc.cmd.Wait()
-		CleanupJobObject(proc.cmd.Process.Pid)
+		proc.job.close()
 		pm.startMu.Unlock()
 		pm.failStart(proc)
 		return fmt.Errorf("failed to start process %s: %w", proc.ID, err)
@@ -188,18 +207,6 @@ func (pm *ProcessManager) failStart(proc *ManagedProcess) {
 func (pm *ProcessManager) waitForProcess(proc *ManagedProcess) {
 	defer pm.wg.Done()
 
-	// Save PGID before Wait — the PID equals the PGID since Setpgid/
-	// CREATE_NEW_PROCESS_GROUP makes the child the group leader. We need
-	// this after Wait because Getpgid fails on a dead process.
-	pgid := 0
-	rootIdentity := ""
-	if proc.cmd != nil && proc.cmd.Process != nil {
-		pgid = proc.cmd.Process.Pid
-		// UPSTREAM: capture before Wait; afterward this numeric PID can name an
-		// unrelated process and must not be treated as ownership evidence.
-		rootIdentity = processIdentity(pgid)
-	}
-
 	err := proc.cmd.Wait()
 	if pm.reapedHook != nil {
 		pm.reapedHook(proc)
@@ -222,9 +229,13 @@ func (pm *ProcessManager) waitForProcess(proc *ManagedProcess) {
 			descendantIDs[pid] = identity
 		}
 	}
-	if dt, ok := pm.pidTracker.(VerifiedDescendantTracker); ok {
+	tracker := pm.pidTracker
+	if pm.pidReused(proc) {
+		tracker = nil // it goes by the pid: its answer may be about the other process
+	}
+	if dt, ok := tracker.(VerifiedDescendantTracker); ok {
 		descendants = mergeVerifiedDescendants(descendants, descendantIDs, dt.GetVerifiedDescendants(proc.PID()))
-	} else if dt, ok := pm.pidTracker.(DescendantTracker); ok {
+	} else if dt, ok := tracker.(DescendantTracker); ok {
 		descendants = append(descendants, dt.GetDescendants(proc.PID())...)
 	}
 
@@ -236,16 +247,12 @@ func (pm *ProcessManager) waitForProcess(proc *ManagedProcess) {
 	// to abnormal exits must cover the group kill too. A clean exit means the
 	// process managed its own lifetime; its group is already empty.
 	if err != nil {
-		if pgid > 0 {
-			cleanupReapedProcessGroup(pgid, rootIdentity)
-		}
+		pm.cleanupReapedProcessGroup(proc)
 		killStoredDescendants(descendants, descendantIDs)
 	}
 
 	// Cleanup platform-specific resources
-	if proc.cmd != nil && proc.cmd.Process != nil {
-		CleanupJobObject(proc.cmd.Process.Pid)
-	}
+	proc.job.close()
 
 	// Close stdin if open
 	if proc.stdin != nil {
@@ -401,6 +408,11 @@ func (pm *ProcessManager) snapshotDescendants(proc *ManagedProcess) {
 	for descendant, identity := range descendantIdentities(descendants) {
 		identities[descendant] = identity
 	}
+	// Asked after the walk, so that the answer holds for all of it.
+	reused := pm.pidReused(proc)
+	if reused {
+		descendants, identities = nil, make(map[int]string) // the other process's
+	}
 	// Keep what an earlier snapshot found: a time limit's signal may have ended
 	// its parent since, and this walk no longer sees it.
 	if stored, ok := pm.cleanupIdentities.Load(proc); ok {
@@ -417,7 +429,7 @@ func (pm *ProcessManager) snapshotDescendants(proc *ManagedProcess) {
 	// Mirror the snapshot into the persistent tracker if available so that
 	// the SIGKILL escalation path (which runs after Wait() reaps the root)
 	// still has something to kill.
-	if pm.pidTracker != nil {
+	if pm.pidTracker != nil && !reused {
 		if dt, ok := pm.pidTracker.(DescendantTracker); ok {
 			_ = dt.UpdateDescendants(pid, descendants)
 		}
@@ -426,15 +438,21 @@ func (pm *ProcessManager) snapshotDescendants(proc *ManagedProcess) {
 
 // StopProcess terminates the given process.
 func (pm *ProcessManager) StopProcess(ctx context.Context, proc *ManagedProcess) error {
-	if !proc.CompareAndSwapState(StateRunning, StateStopping) {
-		switch proc.State() {
+	for !proc.CompareAndSwapState(StateRunning, StateStopping) {
+		if pm.stopRetryHook != nil {
+			pm.stopRetryHook()
+		}
+		state := proc.State()
+		switch state {
+		case StateRunning:
+			continue
 		case StateStopped, StateFailed:
 			return nil
 		case StateStopping:
 			return pm.waitForStop(ctx, proc)
 		}
 		return fmt.Errorf("%w: cannot stop process %s (state: %s)",
-			ErrInvalidState, proc.ID, proc.State())
+			ErrInvalidState, proc.ID, state)
 	}
 
 	// Snapshot descendants while the tree is still intact (before any kill).
@@ -456,7 +474,7 @@ func (pm *ProcessManager) StopProcess(ctx context.Context, proc *ManagedProcess)
 	// where CTRL_BREAK fails; or a group that is already gone), escalate now instead
 	// of idling the full GracefulTimeout waiting for a signal the process never got.
 	if proc.cmd != nil && proc.cmd.Process != nil && proc.stopAsked.CompareAndSwap(false, true) {
-		if gerr := pm.signalProcessGroup(proc.cmd.Process.Pid, syscall.SIGTERM); gerr != nil {
+		if gerr := pm.signalProcess(proc, syscall.SIGTERM); gerr != nil {
 			return pm.forceKill(proc)
 		}
 	}
@@ -538,7 +556,7 @@ func (pm *ProcessManager) isGone(proc *ManagedProcess) bool {
 			return false
 		}
 		pid := proc.PID()
-		return pid <= 0 || pm.released(pid)
+		return pid <= 0 || pm.released(pid) || pm.pidReused(proc)
 	}
 }
 
@@ -559,7 +577,7 @@ func (pm *ProcessManager) kill(proc *ManagedProcess) error {
 
 	// Escalation: SIGKILL the whole group, then cancel the exec context so the
 	// runtime's own killer fires and pipes/resources are released.
-	killErr := pm.signalProcessGroup(proc.cmd.Process.Pid, syscall.SIGKILL)
+	killErr := pm.signalProcess(proc, syscall.SIGKILL)
 	proc.Cancel()
 	if killErr != nil {
 		return fmt.Errorf("failed to force kill process %s: %w", proc.ID, killErr)
