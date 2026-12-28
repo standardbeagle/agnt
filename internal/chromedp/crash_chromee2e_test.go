@@ -4,11 +4,12 @@ package chromedp
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
-	"github.com/chromedp/cdproto/browser"
-	"github.com/chromedp/cdproto/cdp"
-	"github.com/chromedp/chromedp"
+	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 
 	"github.com/standardbeagle/agnt/internal/testutil/chromecheck"
@@ -28,16 +29,13 @@ func TestRealChrome_EndingOnItsOwnIsReported(t *testing.T) {
 			require.NoError(t, s.proc.Load().Process.Kill())
 		}, true, "signal: killed"},
 		"closed": {func(t *testing.T, s *AutomationSession) {
-			// The connection can drop before the answer arrives.
-			_ = s.Run(chromedp.ActionFunc(func(ctx context.Context) error {
-				return browser.Close().Do(cdp.WithExecutor(ctx, chromedp.FromContext(ctx).Browser))
-			}))
+			closeFromOutside(t, s.config.UserDataDir)
 		}, false, "exit status 0"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := NewSessionManager()
 			reported := onExit(m)
-			s, err := m.Start(context.Background(), name, SessionConfig{ID: name, URL: "about:blank", Headless: true, NoSandbox: chromecheck.NoSandbox()})
+			s, err := m.Start(context.Background(), name, SessionConfig{ID: name, UserDataDir: t.TempDir(), URL: "about:blank", Headless: true, NoSandbox: chromecheck.NoSandbox()})
 			require.NoError(t, err)
 			tc.end(t, s)
 			require.Same(t, s, wait.For(t, "the exit report", reported))
@@ -46,4 +44,19 @@ func TestRealChrome_EndingOnItsOwnIsReported(t *testing.T) {
 			require.Equal(t, tc.status, s.Exit().Status)
 		})
 	}
+}
+
+// closeFromOutside asks Chrome to quit over a connection of its own, as a user
+// closing the last window does. chromedp refuses to send Browser.close.
+func closeFromOutside(t *testing.T, userDataDir string) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(userDataDir, "DevToolsActivePort"))
+	require.NoError(t, err)
+	port, path, ok := strings.Cut(strings.TrimSpace(string(raw)), "\n")
+	require.True(t, ok, "DevToolsActivePort: %q", raw)
+	conn, resp, err := websocket.DefaultDialer.Dial("ws://127.0.0.1:"+port+path, nil)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	defer conn.Close()
+	require.NoError(t, conn.WriteJSON(map[string]any{"id": 1, "method": "Browser.close"}))
 }
