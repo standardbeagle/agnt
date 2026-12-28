@@ -7,6 +7,13 @@ description: "Write, voice, render and review a narrated agnt demo video with th
 
 The engine lives in `site/screenshots/engine/` and is documented in `site/screenshots/README.md` (read it for the driver API). A demo is `site/screenshots/demos/<name>/demo.json` plus `segments/*.mjs`. Docs embed `/video/<name>.webm`, so keep directory names. This skill covers making a demo good, not the API.
 
+## Before you film: the user's rules
+
+- **Fix it, don't film it** (2026-12-17: "don't demo anything that is fixable so fix it"). Close every fixable gap in agnt first, say honestly what can't be fixed, and never film a feature that doesn't exist.
+- **The user sees it first** (2026-12-16). Make a new showcase with them, and the promotional cut after. Publishing a film needs their yes.
+- **Their taste outranks the judges' score.** Don't shorten the narration to please a panel (2026-12-24: the conciseness "is killing the phrasing").
+- **No internal remarks** on screen or in the narration (2026-12-23). Replace them with text written by astra or neon.
+
 ## 1. The script: assume the viewer knows nothing
 
 Every video gets shared alone, muted or not, by someone who has never heard of agnt. Write for that viewer.
