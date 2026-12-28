@@ -36,7 +36,7 @@ claude mcp add agnt -s user -- agnt mcp
 
 ### Config File
 
-Add agnt directly to your `claude_desktop_config.json`:
+To share the setup with your team, commit a `.mcp.json` at the root of the project:
 
 ```json
 {
@@ -49,7 +49,7 @@ Add agnt directly to your `claude_desktop_config.json`:
 }
 ```
 
-Restart Claude Code after editing the config file.
+Restart Claude Code after editing the file. It asks you to approve a project's servers the first time.
 
 ## What Claude Code Gets
 
