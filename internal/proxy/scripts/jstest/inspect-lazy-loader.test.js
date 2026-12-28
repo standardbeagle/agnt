@@ -13,7 +13,7 @@ vi.setConfig({ testTimeout: 30000 });
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });
 
-const BASE = ['frames', 'core', 'ui-tokens', 'shadow-root', 'ui-kit', 'utils', 'page-dom', 'toast'];
+const BASE = ['frames', 'core', 'ui-tokens', 'shadow-root', 'ui-kit', 'utils', 'page-dom', 'react-component', 'toast'];
 
 function boot(extra = [], opts = {}) {
   const want = new Set([...BASE, 'style-editor-loader', ...extra]);
