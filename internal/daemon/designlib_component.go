@@ -360,15 +360,8 @@ func (cc *componentCrawl) run(ctx context.Context, v *designVisitor, guard *craw
 		if len(cc.paths) == 1 {
 			info.StartPath = cc.paths[0]
 		}
-		apply := st.ApplyComponent
-		if cc.free && holdsOtherComponent(st, cc.family) {
-			apply = st.ReplaceComponent
-		}
-		if err := apply(cc.previous, graph, cc.family, pages, info); err != nil {
-			return err
-		}
-		importShots(read, st, cc.family)
-		return st.Save()
+		replace := cc.free && holdsOtherComponent(st, cc.family)
+		return st.PublishComponent(cc.previous, graph, cc.family, pages, info, variantShots(read, cc.family), replace)
 	}
 	if err := v.renderPlan(ctx, guard, plan, left, nil); err != nil {
 		return err
@@ -396,9 +389,10 @@ func holdsOtherComponent(st *designlib.Store, family string) bool {
 	return false
 }
 
-// importShots moves the family's variant screenshots from the temporary
-// store, within the real store's budgets; one that does not fit is left out.
-func importShots(from, to *designlib.Store, family string) {
+// variantShots reads the family's variant screenshots from the temporary
+// store, by fingerprint.
+func variantShots(from *designlib.Store, family string) map[string][]byte {
+	shots := map[string][]byte{}
 	for _, p := range from.Pages() {
 		for _, c := range p.Obs.Components {
 			if c.Family != family {
@@ -409,10 +403,11 @@ func importShots(from, to *designlib.Store, family string) {
 				continue
 			}
 			if png, err := os.ReadFile(file); err == nil {
-				_ = to.PutShot(c.FP, png)
+				shots[c.FP] = png
 			}
 		}
 	}
+	return shots
 }
 
 func plannedStates(plan statePlan) int {

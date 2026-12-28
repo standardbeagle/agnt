@@ -41,13 +41,15 @@ func TestHookTimeout_KillsChildProcessesWindows(t *testing.T) {
 		return false
 	}, wait.Within(30*time.Second))
 	require.NotZero(t, childPID, "hook never reported its child PID")
-	t.Cleanup(func() { _ = platform.KillPID(childPID, 0) })
+	child, ok := platform.IdentifyProcess(childPID)
+	require.True(t, ok, "cannot identify hook child %d", childPID)
+	t.Cleanup(func() { _ = platform.KillProcess(child, 0) })
 
 	cancel() // what the hook timeout does
 	_ = c.Wait()
 
 	wait.Until(t, "hook child exit", func() bool {
-		_, alive := hookProcessBirth(childPID)
-		return !alive
+		birth, alive := platform.ProcessBirthID(child.PID)
+		return !alive || birth != child.Birth
 	}, wait.Within(2*time.Second))
 }
