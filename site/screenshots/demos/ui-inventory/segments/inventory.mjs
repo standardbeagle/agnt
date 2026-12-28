@@ -57,9 +57,12 @@ async function measured(st, d, act) {
     await d.sleep(150);
   }
 }
+// until waits for the word that is spoken ms after the line began at t0.
+const until = (d, t0, ms) => d.sleep(Math.max(0, t0 + ms - Date.now()));
 const heading = (d, text) => d.waitFor((t) => document.querySelector('h1')?.textContent === t, text, {timeout: 15000});
-async function walk(st, d) {
-  for (const [sel, title] of [['article.card a.name', 'Birch'], ['nav a[href="/team"]', 'Team'], ['nav a[href="/billing"]', 'Billing']]) {
+async function walk(st, d, t0 = 0, words = []) {
+  for (const [i, [sel, title]] of [['article.card a.name', 'Birch'], ['nav a[href="/team"]', 'Team'], ['nav a[href="/billing"]', 'Billing']].entries()) {
+    if (words[i]) await until(d, t0, words[i]);
     await measured(st, d, async () => { await d.click(sel, {frame: 'content', ms: 420}); await heading(d, title); });
   }
 }
@@ -126,10 +129,10 @@ export default async function run(d) {
     await vo1;
 
     d.beat('walk');
-    const vo2 = d.say('n2', {wait: false});
+    const t2 = Date.now(), vo2 = d.say('n2', {wait: false});
     await measured(st, d, () => press(d, card(d).locator('button', {hasText: 'Start'}), 200));
     await press(d, card(d).locator('button[aria-label="Close UI inventory"]'), 100);
-    await walk(st, d);
+    await walk(st, d, t2, [4300, 6300, 8300]); // "open one", "team page", "billing"
     await vo2;
 
     d.beat('report');
@@ -183,23 +186,24 @@ export default async function run(d) {
     await d.clearLabels();
 
     d.beat('fonts');
-    const vo5 = d.say('n5', {wait: false});
+    const t5 = Date.now(), vo5 = d.say('n5', {wait: false});
     await catalogue(st, d, 'fonts.html');
     const fell = d.page.locator('td', {has: d.page.locator('.warn')}).first();
     await centre(d, fell);
-    await d.label(fell, 'brand font asked for, not drawn', {tone: 'bad'});
+    await until(d, t5, 3400); // "The billing page asks for"
+    await d.label(fell, 'brand font asked for, not drawn', {tone: 'bad', side: 'bottom'});
     await vo5;
     await d.clearLabels();
 
     d.beat('trace');
-    const vo6 = d.say('n6', {wait: false});
+    const t6 = Date.now(), vo6 = d.say('n6', {wait: false});
     await catalogue(st, d, `buttons.html#${pay.id}`);
     const where = d.page.locator(`#${pay.id} details`).last();
     await centre(d, where, 400);
     await d.click(where.locator('summary'), {ms: 480, after: 100});
     await centre(d, where.locator('table'), 500);
     await d.label(where.locator('table tr:nth-child(2) td:nth-child(3)'), 'the component', {tone: 'good'});
-    await d.sleep(900);
+    await until(d, t6, 4000);
     await d.clearLabels();
     const link = where.locator('a', {hasText: 'Show on the page'}).first();
     await d.moveTo(link, {ms: 480});
@@ -221,7 +225,7 @@ export default async function run(d) {
 
     // Claude reads the same inventory, and edits the working copy.
     d.beat('fix');
-    const vo7 = d.say('n7', {wait: false});
+    const t7 = Date.now(), vo7 = d.say('n7', {wait: false});
     // Scaled, not reflowed: both inventories must see the same window width.
     await d.lane(LANE, {ms: 600, fit: 'scale'});
     const owners = inv.findings.find((f) => f.kind === 'own_drawing' && /button/.test(f.title));
@@ -229,11 +233,10 @@ export default async function run(d) {
     await inventory(st, {action: 'show', name: st.name, what: 'PayButton'});
     await show(d, {t: 'call', s: `inventory show ${st.name}`}, {t: 'warn', s: owners.title},
       {t: 'call', s: 'inventory show PayButton'}, {t: 'out', s: `${pay.name} on ${pay.pages.map((p) => p.page).join(', ')}`});
-    await d.sleep(1500);
-    for (const fix of FIXES) {
+    for (const [i, fix] of FIXES.entries()) {
+      await until(d, t7, [8000, 10800][i] ?? 0); // "one shared button", "the brand font"
       applyFix(APP, fix);
       await show(d, ...fix.hud.map((s) => ({t: 'ok', s})));
-      await d.sleep(700);
     }
     await vo7;
 
@@ -258,10 +261,12 @@ export default async function run(d) {
     need(b.before === 7 && b.after === 2, 'button styles 7 to 2', b);
     need(f.before === 3 && f.after === 1, 'fonts 3 to 1', f);
     d.beat('compare');
-    const vo9 = d.say('n9', {wait: false});
+    const t9 = Date.now(), vo9 = d.say('n9', {wait: false});
     await show(d, {t: 'call', s: `inventory compare ${st.name} inventory-2`},
-      {t: 'ok', s: `button styles: ${b.before} → ${b.after}`}, {t: 'ok', s: `fonts: ${f.before} → ${f.after}`});
+      {t: 'ok', s: `button styles: ${b.before} → ${b.after}`});
     await d.badge(`${b.before} → ${b.after}`, 'button styles in the whole app', {tone: 'good', mode: 'stamp', at: 'middle', holdMs: 3000});
+    await until(d, t9, 5600); // "three fonts"
+    await show(d, {t: 'ok', s: `fonts: ${f.before} → ${f.after}`});
     await vo9;
 
     // Tagline: first words on the last shot; the cut is the pause before "style."
