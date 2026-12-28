@@ -439,6 +439,12 @@ var ErrShotBudget = errors.New("design library screenshot budget reached")
 
 // PutShot saves a variant's screenshot (PNG only) within the budgets.
 func (s *Store) PutShot(fp string, raw []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.putShotLocked(fp, raw)
+}
+
+func (s *Store) putShotLocked(fp string, raw []byte) error {
 	if !fpRe.MatchString(fp) && fp != StateShotKey(raw) {
 		return fmt.Errorf("bad fingerprint %q", fp)
 	}
@@ -448,8 +454,6 @@ func (s *Store) PutShot(fp string, raw []byte) error {
 	if len(raw) > MaxShotBytes {
 		return fmt.Errorf("%w: one shot is %d bytes, the cap is %d", ErrShotBudget, len(raw), MaxShotBytes)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	total := 0
 	for _, n := range s.data.Shots {
 		total += n
@@ -533,16 +537,35 @@ func (s *Store) ensureDirLocked() error {
 
 // Save writes library.json atomically. A library over MaxFileBytes drops its
 // state graph before dropping the oldest pages until it fits.
-func (s *Store) Save() error { return s.save(false) }
+func (s *Store) Save() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.saveLocked(saveShedding)
+}
 
 // Checkpoint saves partial crawl progress only when there is no published
 // graph to replace. The new graph isn't built until after the last visit.
-func (s *Store) Checkpoint() error { return s.save(true) }
-
-func (s *Store) save(checkpoint bool) (err error) {
+func (s *Store) Checkpoint() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if checkpoint && s.published != nil {
+	return s.saveLocked(saveCheckpoint)
+}
+
+// saveMode says what saveLocked does beyond writing the library.
+type saveMode int
+
+const (
+	// saveShedding drops the state graph, then the oldest pages, until the
+	// library fits MaxFileBytes.
+	saveShedding saveMode = iota
+	// saveCheckpoint is saveShedding, skipped while a published graph stands.
+	saveCheckpoint
+	// saveWhole drops nothing: a library that does not fit is an error.
+	saveWhole
+)
+
+func (s *Store) saveLocked(mode saveMode) (err error) {
+	if mode == saveCheckpoint && s.published != nil {
 		return nil
 	}
 	defer func() {
@@ -571,6 +594,9 @@ func (s *Store) save(checkpoint bool) (err error) {
 		raw, err := json.Marshal(s.data)
 		if err != nil {
 			return err
+		}
+		if len(raw) > MaxFileBytes && mode == saveWhole {
+			return fmt.Errorf("the design library would exceed its limit of %d MB", MaxFileBytes>>20)
 		}
 		// A recheck that does not fit is refused. An earlier crawl's graph that
 		// no longer fits beside the new pages must not fail their save.

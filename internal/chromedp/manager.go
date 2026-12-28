@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/standardbeagle/agnt/internal/pathutil"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	"github.com/standardbeagle/agnt/internal/browserexit"
+	"github.com/standardbeagle/agnt/internal/pathutil"
 )
 
 var (
@@ -54,10 +57,29 @@ type SessionManager struct {
 
 	// projectQuotas holds each connected project's own ceiling, keyed by
 	// normalized project path (map[string]*projectQuota). Read by Start on every
-	// admission; written by SetProjectMaxSessions / ClearProjectMaxSessions on
-	// session connect and project teardown. Not user-visible on its own — the
-	// refusal message in Start is where a quota surfaces.
+	// admission and by ProjectMaxSessions; written by SetProjectMaxSessions /
+	// ClearProjectMaxSessions on session connect and project teardown, and
+	// retired by the last session release of a cleared project. User-visible
+	// through Start's refusal message and ProjectMaxSessions.
 	projectQuotas sync.Map
+
+	// quotaMu serializes the writes that create, clear and retire a
+	// projectQuotas entry, so a retirement can never delete an entry another
+	// writer has just given a quota.
+	quotaMu sync.Mutex
+
+	// ended holds sessions whose Chrome went away without a requested stop,
+	// keyed by id, for browserexit.DefaultTombstoneTTL (at most
+	// DefaultTombstoneMax). Read by Get/GetWithPathFilter, List and
+	// ListByPath, so AUTOMATION STATUS and LIST — user-visible — report
+	// "crashed: …" instead of "not found". Retired by Stop (dismissal), a new
+	// Start under the same id, the project's teardown (StopByProjectPath) and
+	// StopAll.
+	ended *browserexit.Tombstones[*AutomationSession]
+
+	// onUnexpectedExit is called once for every session whose Chrome went
+	// away without a requested stop, after its entry has moved to ended.
+	onUnexpectedExit atomic.Pointer[func(*AutomationSession)]
 
 	// startSession launches the browser for an already-reserved session.
 	// Overridable in tests so the concurrency cap can be exercised without
@@ -78,12 +100,24 @@ func NewSessionManagerWithMax(max int) *SessionManager {
 		startSession: func(ctx context.Context, s *AutomationSession) error {
 			return s.Start(ctx)
 		},
+		ended: browserexit.NewTombstones[*AutomationSession](browserexit.DefaultTombstoneTTL, browserexit.DefaultTombstoneMax),
 	}
 	m.SetMaxSessions(max)
 	return m
 }
 
-// projectQuota is one project's ceiling and its live session count.
+// OnUnexpectedExit registers fn to be called for each session whose Chrome
+// went away without a requested stop. s.Exit() describes how it ended. fn runs
+// on the session's exit goroutine and must not block.
+func (m *SessionManager) OnUnexpectedExit(fn func(s *AutomationSession)) {
+	m.onUnexpectedExit.Store(&fn)
+}
+
+// projectQuota is one project's ceiling and its live session count. A max of
+// 0 marks a project whose last session has left while some of its automation
+// sessions were still running: it declares no quota any more (its sessions are
+// held to the daemon-wide ceiling alone, which is what ProjectMaxSessions
+// reports), and the entry is retired when its last automation session exits.
 type projectQuota struct {
 	max    atomic.Int32
 	active atomic.Int32
@@ -118,29 +152,69 @@ func (m *SessionManager) SetProjectMaxSessions(projectPath string, max int) {
 	if max <= 0 {
 		max = DefaultMaxSessions
 	}
+	m.quotaMu.Lock()
 	q, _ := m.projectQuotas.LoadOrStore(key, &projectQuota{})
 	q.(*projectQuota).max.Store(int32(max))
+	m.quotaMu.Unlock()
 	m.recomputeCeiling()
 }
 
 // ClearProjectMaxSessions drops a project's declared quota when the project's
 // last session leaves, so a departed project stops propping up the daemon-wide
-// ceiling. The entry is kept while the project still has live sessions (their
-// exit goroutines release against it); it then reverts to the default quota.
+// ceiling. An entry with no running sessions is removed at once. One that still
+// counts sessions (a stopped session's slot is released on its exit goroutine,
+// after Stop has returned; a stop can also fail) keeps counting them with no
+// quota of its own, and is removed by the release of the last of them
+// (releaseProjectQuota) — it never lingers.
 func (m *SessionManager) ClearProjectMaxSessions(projectPath string) {
 	key := projectQuotaKey(projectPath)
 	if key == "" {
 		return
 	}
+	m.quotaMu.Lock()
 	if v, ok := m.projectQuotas.Load(key); ok {
 		q := v.(*projectQuota)
-		if q.active.Load() > 0 {
-			q.max.Store(0)
-		} else {
+		q.max.Store(0)
+		if q.active.Load() <= 0 {
 			m.projectQuotas.CompareAndDelete(key, v)
 		}
 	}
+	m.quotaMu.Unlock()
 	m.recomputeCeiling()
+}
+
+// reserveProjectQuota counts a new session against its project's entry, if
+// the project has one, refusing it when the project's declared quota is full.
+// It returns the entry reserved against (nil when there is none) and the
+// quota that refused it. A cleared entry (max 0) imposes no limit but still
+// counts, so the entry is retired only after its last session exits.
+//
+// It holds quotaMu: a reservation racing a retirement could otherwise land on
+// an entry already removed from the map, and count against nothing. Admission
+// precedes a Chrome launch, so the lock costs nothing that matters.
+func (m *SessionManager) reserveProjectQuota(key string) (q *projectQuota, refusedAt int32) {
+	m.quotaMu.Lock()
+	defer m.quotaMu.Unlock()
+	v, ok := m.projectQuotas.Load(key)
+	if !ok {
+		return nil, 0
+	}
+	q = v.(*projectQuota)
+	if max := q.max.Load(); max > 0 && q.active.Load() >= max {
+		return nil, max
+	}
+	q.active.Add(1)
+	return q, 0
+}
+
+// releaseProjectQuota gives back one reservation and retires a cleared entry
+// once nothing counts against it.
+func (m *SessionManager) releaseProjectQuota(key string, q *projectQuota) {
+	m.quotaMu.Lock()
+	defer m.quotaMu.Unlock()
+	if q.active.Add(-1) <= 0 && q.max.Load() <= 0 {
+		m.projectQuotas.CompareAndDelete(key, q)
+	}
 }
 
 // ProjectMaxSessions returns the quota a project's sessions are held to: its
@@ -219,32 +293,20 @@ func (m *SessionManager) Start(ctx context.Context, id string, config SessionCon
 	//
 	// The project's own quota is reserved first, then the daemon-wide ceiling;
 	// a refusal at the second releases the first.
-	var quota *projectQuota
-	if v, ok := m.projectQuotas.Load(projectQuotaKey(config.Path)); ok {
-		quota = v.(*projectQuota)
-		projectMax := quota.max.Load()
-		if projectMax <= 0 {
-			projectMax = DefaultMaxSessions
-		}
-		for {
-			cur := quota.active.Load()
-			if cur >= projectMax {
-				m.sessions.CompareAndDelete(id, session)
-				return nil, fmt.Errorf(
-					"cannot start browser automation session %q: %w of %d for this project "+
-						"(each session is a full Chrome process using hundreds of MB). "+
-						"Stop an existing session (browser/automation stop) or raise "+
-						"automation.max-sessions in .agnt.kdl",
-					id, ErrSessionCapReached, projectMax)
-			}
-			if quota.active.CompareAndSwap(cur, cur+1) {
-				break
-			}
-		}
+	quotaKey := projectQuotaKey(config.Path)
+	quota, projectMax := m.reserveProjectQuota(quotaKey)
+	if projectMax > 0 {
+		m.sessions.CompareAndDelete(id, session)
+		return nil, fmt.Errorf(
+			"cannot start browser automation session %q: %w of %d for this project "+
+				"(each session is a full Chrome process using hundreds of MB). "+
+				"Stop an existing session (browser/automation stop) or raise "+
+				"automation.max-sessions in .agnt.kdl",
+			id, ErrSessionCapReached, projectMax)
 	}
 	releaseProject := func() {
 		if quota != nil {
-			quota.active.Add(-1)
+			m.releaseProjectQuota(quotaKey, quota)
 		}
 	}
 
@@ -275,27 +337,62 @@ func (m *SessionManager) Start(ctx context.Context, id string, config SessionCon
 	}
 
 	m.totalStarted.Add(1)
+	// A new session under this id replaces the record of an earlier one.
+	m.ended.Delete(id)
 
-	// Clean up when session exits
+	// Clean up when session exits. One whose Chrome went away on its own is
+	// recorded in ended first, so there is no moment at which STATUS finds
+	// nothing.
 	go func() {
 		<-session.Done()
+		unexpected := session.Exit() != nil
+		if unexpected {
+			m.ended.Put(id, session)
+		}
 		m.sessions.CompareAndDelete(id, session)
 		m.active.Add(-1)
 		releaseProject()
+		if unexpected {
+			if fn := m.onUnexpectedExit.Load(); fn != nil {
+				(*fn)(session)
+			}
+		}
 	}()
 
 	return session, nil
 }
 
-// Stop stops a session by ID.
+// Stop stops a session by ID. Stopping a session whose Chrome already went
+// away dismisses its exit record.
 func (m *SessionManager) Stop(ctx context.Context, id string) error {
 	value, ok := m.sessions.Load(id)
 	if !ok {
+		if s, ok := m.ended.Get(id); ok {
+			m.ended.CompareAndDelete(id, s)
+			return nil
+		}
 		return ErrSessionNotFound
 	}
 
 	session := value.(*AutomationSession)
 	return session.Stop(ctx)
+}
+
+// all returns the running sessions and the ended ones still on record. A
+// running session hides an ended record under the same id.
+func (m *SessionManager) all() map[string]*AutomationSession {
+	out := m.ended.Snapshot()
+	maps.Copy(out, m.running())
+	return out
+}
+
+func (m *SessionManager) running() map[string]*AutomationSession {
+	out := map[string]*AutomationSession{}
+	m.sessions.Range(func(key, value any) bool {
+		out[key.(string)] = value.(*AutomationSession)
+		return true
+	})
+	return out
 }
 
 // Get returns a session by ID with fuzzy matching support.
@@ -309,40 +406,34 @@ func (m *SessionManager) Get(id string) (*AutomationSession, error) {
 // If pathFilter is non-empty, only sessions with matching Path are considered for fuzzy lookup.
 // Exact matches are always returned regardless of path filter.
 func (m *SessionManager) GetWithPathFilter(id, pathFilter string) (*AutomationSession, error) {
-	// First try exact match (lock-free read) - always works regardless of path
-	if val, ok := m.sessions.Load(id); ok {
-		return val.(*AutomationSession), nil
+	// A running session wins over the record of an ended one: the record must
+	// not hide it, nor make its short name ambiguous.
+	found, err := matchAutomationSession(m.running(), id, pathFilter)
+	if errors.Is(err, ErrSessionNotFound) {
+		return matchAutomationSession(m.ended.Snapshot(), id, pathFilter)
+	}
+	return found, err
+}
+
+func matchAutomationSession(entries map[string]*AutomationSession, id, pathFilter string) (*AutomationSession, error) {
+	// An exact match works regardless of path.
+	if found, ok := entries[id]; ok {
+		return found, nil
 	}
 
-	// Normalize path filter for comparison
-	normalizedFilter := pathutil.NormalizeTrailingSlash(pathFilter)
-
-	// Fuzzy match: look for session where the ID contains the search string as a component
+	// Fuzzy match: the ID contains the search string as a component.
 	// Compound ID format: {project-hash}:{session-name}
+	normalizedFilter := pathutil.NormalizeTrailingSlash(pathFilter)
 	var matches []*AutomationSession
-	m.sessions.Range(func(key, value any) bool {
-		sessionID := key.(string)
-		session := value.(*AutomationSession)
-
-		// If path filter is specified, only consider sessions in that path
-		if normalizedFilter != "" && normalizedFilter != "." {
-			sessionPath := pathutil.NormalizeTrailingSlash(session.Path())
-			if sessionPath != normalizedFilter {
-				return true // Skip this session, continue iteration
-			}
+	for entryID, entry := range entries {
+		if normalizedFilter != "" && normalizedFilter != "." &&
+			pathutil.NormalizeTrailingSlash(entry.Path()) != normalizedFilter {
+			continue
 		}
-
-		// Check if search string matches a component of the compound ID
-		// Split by ":" and check each part
-		parts := strings.Split(sessionID, ":")
-		for _, part := range parts {
-			if part == id {
-				matches = append(matches, session)
-				break
-			}
+		if slices.Contains(strings.Split(entryID, ":"), id) {
+			matches = append(matches, entry)
 		}
-		return true
-	})
+	}
 
 	if len(matches) == 0 {
 		return nil, ErrSessionNotFound
@@ -353,14 +444,13 @@ func (m *SessionManager) GetWithPathFilter(id, pathFilter string) (*AutomationSe
 	return matches[0], nil
 }
 
-// List returns information about all sessions.
+// List returns information about all sessions, including those whose Chrome
+// went away on its own and that are still on record.
 func (m *SessionManager) List() []SessionInfo {
 	var infos []SessionInfo
-	m.sessions.Range(func(key, value interface{}) bool {
-		session := value.(*AutomationSession)
+	for _, session := range m.all() {
 		infos = append(infos, session.Info())
-		return true
-	})
+	}
 	return infos
 }
 
@@ -373,13 +463,11 @@ func (m *SessionManager) ListByPath(pathFilter string) []SessionInfo {
 
 	normalizedFilter := pathutil.NormalizeTrailingSlash(pathFilter)
 	var infos []SessionInfo
-	m.sessions.Range(func(key, value interface{}) bool {
-		session := value.(*AutomationSession)
+	for _, session := range m.all() {
 		if pathutil.NormalizeTrailingSlash(session.Path()) == normalizedFilter {
 			infos = append(infos, session.Info())
 		}
-		return true
-	})
+	}
 	return infos
 }
 
@@ -388,6 +476,10 @@ func (m *SessionManager) ListByPath(pathFilter string) []SessionInfo {
 // Returns the list of stopped session IDs.
 func (m *SessionManager) StopByProjectPath(ctx context.Context, projectPath string) ([]string, error) {
 	normalizedPath := pathutil.NormalizeTrailingSlash(projectPath)
+	// The project is being torn down: its exit records go with it.
+	m.ended.DeleteFunc(func(_ string, s *AutomationSession) bool {
+		return pathutil.NormalizeTrailingSlash(s.Path()) == normalizedPath
+	})
 	var toStop []*AutomationSession
 	m.sessions.Range(func(key, value any) bool {
 		session := value.(*AutomationSession)
@@ -478,6 +570,7 @@ func (m *SessionManager) IsShuttingDown() bool {
 // Unlike Shutdown, this does NOT set shuttingDown flag, allowing new sessions
 // to be started afterward. This is used for cleanup when the last client disconnects.
 func (m *SessionManager) StopAll(ctx context.Context) ([]string, error) {
+	m.ended.DeleteFunc(func(string, *AutomationSession) bool { return true })
 	var wg sync.WaitGroup
 	var firstErr error
 	var errMu sync.Mutex

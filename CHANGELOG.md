@@ -22,6 +22,19 @@
   Not on Windows. See `docs/beagleterm.md`.
 
 ### Fixed
+- **On Windows, agnt no longer kills a process that only got the PID of one it
+  meant.** Windows gives a dead process's PID to a new one quickly, and agnt
+  killed by PID alone. When you answered a port-conflict question after the
+  program had exited, or a lifecycle hook ran out of time, an unrelated program
+  could die, also when agnt runs under WSL. agnt now checks that it is still the
+  same process, or still holds the port. Clearing a port
+  for autostart also ends the children of the program that held it. Ctrl+C in
+  `agnt ai` has the same check on every system.
+- **A component crawl that cannot be saved changes nothing.** The library kept
+  showing the unsaved pages until the daemon restarted, and the free library lost
+  the component it had shown. A crawl that would take the library over its 16 MB
+  limit is refused; it used to drop every component's states. A route whose CSS could not be read again no longer
+  keeps the component's old states, nor counts as checked.
 - **`agnt --socket PATH run claude` works.** `--socket` was started as the
   command. It now picks the daemon for the agent and everything it starts.
 - `agnt init --no-autostart` starts Claude Code, as `agnt init` does, instead of
@@ -76,6 +89,18 @@
   `value` attribute. The mutation log, DOM captures and snapshots, element info,
   accessibility and DOM audits, and the context sent from Design and Inspect
   passed that attribute on. They now show `[redacted]` in its place.
+- **A misspelt screenshot viewport is refused.** `automation {action:
+  "screenshot"}` guessed at a name it did not know: `p` gave the mobile size and
+  `not-a-tablet` the tablet size. It now takes a preset, an alias such as
+  `phone`, or the start of exactly one preset name, and otherwise lists the
+  valid names.
+- **A Chrome that crashes is reported.** A browser started with the `browser` or
+  `automation` tool that ended on its own used to vanish, and `status` answered
+  "not found". The agent session that started it now gets an incident
+  (`browser_crash` or `automation_crash`), and the project's startup log an
+  entry. For 15 minutes `status` and `list` show it as `crashed`, or `exited`
+  for exit code 0, with the exit status and the end of its output. `stop`
+  dismisses that record.
 
 ## [0.19.0] - 2026-12-25
 

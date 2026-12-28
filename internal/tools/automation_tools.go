@@ -20,7 +20,7 @@ type AutomationInput struct {
 	Type      string  `json:"type,omitempty" jsonschema:"Screenshot type: viewport, fullpage, element, clip"`
 	Label     string  `json:"label,omitempty" jsonschema:"Label for screenshot filename"`
 	Selector  string  `json:"selector,omitempty" jsonschema:"CSS selector for element screenshot"`
-	Viewport  string  `json:"viewport,omitempty" jsonschema:"Viewport preset: desktop, mobile, tablet"`
+	Viewport  string  `json:"viewport,omitempty" jsonschema:"Viewport preset: desktop, desktop-large, tablet, tablet-landscape, mobile, mobile-landscape"`
 	X         float64 `json:"x,omitempty" jsonschema:"Clip X coordinate"`
 	Y         float64 `json:"y,omitempty" jsonschema:"Clip Y coordinate"`
 	Width     float64 `json:"width,omitempty" jsonschema:"Clip width"`
@@ -40,6 +40,9 @@ type AutomationOutput struct {
 	Path      string `json:"path,omitempty"`
 	StartedAt string `json:"started_at,omitempty"`
 	Error     string `json:"error,omitempty"`
+	// Set for a session whose Chrome went away without a requested stop.
+	ExitStatus string `json:"exit_status,omitempty"`
+	StderrTail string `json:"stderr_tail,omitempty"`
 	// Success is set by every action that has an outcome, so a failure arrives
 	// as false. Actions that only read leave it nil and it is left out.
 	Success  *bool             `json:"success,omitempty"`
@@ -78,7 +81,7 @@ Actions:
   start: Start a chromedp automation session
   stop: Stop a running session
   status: Get session status
-  list: List all active sessions
+  list: List sessions: running, or on record after ending on their own
   screenshot: Take a screenshot (viewport, fullpage, element, or clip)
   navigate: Navigate to a URL
   evaluate: Execute JavaScript in the page
@@ -104,6 +107,11 @@ Examples:
   automation {action: "list"}
   automation {action: "stop", id: "auto-1234"}
 
+A session whose Chrome crashes or quits on its own is reported as an incident
+(source automation_crash) and stays on record for 15 minutes: status and list
+show state "crashed" (or "exited"), the exit status and the end of Chrome's
+output. stop on such a session dismisses the record.
+
 Screenshot Types:
   viewport: Capture visible viewport only
   fullpage: Capture entire scrollable page
@@ -111,9 +119,10 @@ Screenshot Types:
   clip: Capture specific region (requires x, y, width, height)
 
 Viewport Presets:
-  desktop: 1920x1080
-  tablet: 768x1024
-  mobile: 375x667
+  desktop: 1280x800 (desktop-large: 1920x1080)
+  tablet: 768x1024 (tablet-landscape: 1024x768)
+  mobile: 375x667 (mobile-landscape: 667x375)
+  Any other name is refused with the list of valid ones.
 
 Requirements:
   - Chrome or Chromium must be installed
@@ -221,15 +230,17 @@ func (dt *DaemonTools) handleAutomationStatus(input AutomationInput) (*mcp.CallT
 	}
 
 	output := AutomationOutput{
-		ID:        getString(result, "id"),
-		State:     getString(result, "state"),
-		Headless:  getBool(result, "headless"),
-		URL:       getString(result, "url"),
-		ProxyURL:  getString(result, "proxy_url"),
-		Path:      getString(result, "path"),
-		StartedAt: getString(result, "started_at"),
-		Error:     getString(result, "error"),
-		Sessions:  []AutomationEntry{},
+		ID:         getString(result, "id"),
+		State:      getString(result, "state"),
+		Headless:   getBool(result, "headless"),
+		URL:        getString(result, "url"),
+		ProxyURL:   getString(result, "proxy_url"),
+		Path:       getString(result, "path"),
+		StartedAt:  getString(result, "started_at"),
+		Error:      getString(result, "error"),
+		ExitStatus: getString(result, "exit_status"),
+		StderrTail: getString(result, "stderr_tail"),
+		Sessions:   []AutomationEntry{},
 	}
 
 	return nil, output, nil

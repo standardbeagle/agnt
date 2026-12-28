@@ -37,8 +37,14 @@ const (
 	SourceProcessAlert     Source = "process_alert"
 	SourceProcessOutput    Source = "process_output"
 	SourceProcessCrash     Source = "process_crash"
-	SourceBuildFail        Source = "build_fail"
-	SourceChaosSwallow     Source = "chaos_swallowed_error"
+	// SourceBrowserCrash is a Chrome started by BROWSER START that ended
+	// without a requested stop (adapter_browser_exit.go).
+	SourceBrowserCrash Source = "browser_crash"
+	// SourceAutomationCrash is an automation session whose Chrome went away
+	// without a requested stop (adapter_browser_exit.go).
+	SourceAutomationCrash Source = "automation_crash"
+	SourceBuildFail       Source = "build_fail"
+	SourceChaosSwallow    Source = "chaos_swallowed_error"
 	// SourceChaosReported is an app error that came within the swallow
 	// window of a chaos-injected fault on the same proxy: the page reporting
 	// the injected failure (what a fixed error path does), not a new defect.
