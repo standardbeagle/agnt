@@ -39,3 +39,12 @@ jobs:
           dotnet tool install -g Statewalk --version 1.4.0
       - name: testwalk --tier ${{ matrix.tier }}
         run: testwalk --tier ${{ matrix.tier }} --events none
+      # testwalk keeps its ledger when a process outlives the run ("leak"); it lists what the run started.
+      - name: Keep testwalk's ledger
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: testwalk-ledger-${{ matrix.tier }}
+          path: ~/.local/state/testwalk/test-runs
+          if-no-files-found: ignore
+          retention-days: 14
