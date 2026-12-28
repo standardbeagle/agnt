@@ -995,8 +995,24 @@
     function passwordSafe(el) {
       if (passwordValueInputs(el).length === 0) return el;
       var copy = el.ownerDocument.implementation.createHTMLDocument('').importNode(el, true);
+      // Scripting is off in the copy's document, where a noscript's text would
+      // be serialised escaped. Parsed, it is the markup the page has.
+      Array.prototype.forEach.call(copy.querySelectorAll('noscript'), function(n) { n.innerHTML = n.textContent; });
       redactPasswordValueAttrs(copy);
       return copy;
+    }
+
+    // restorePasswordValues undoes the redaction in markup that goes back into
+    // the page: each redacted password input in copy gets the value of live's
+    // input of the same name, else of the one at the same position.
+    function restorePasswordValues(copy, live) {
+      var from = Array.prototype.filter.call(live.querySelectorAll('input'), isPasswordInput);
+      Array.prototype.filter.call(copy.querySelectorAll('input'), isPasswordInput).forEach(function(el, i) {
+        if (el.getAttribute('value') !== REDACTED_PASSWORD) return;
+        var name = el.getAttribute('name');
+        var source = (name && from.filter(function(f) { return f.getAttribute('name') === name; })[0]) || from[i];
+        el.setAttribute('value', (source && source.getAttribute('value')) || '');
+      });
     }
 
     function passwordSafeOuterHTML(el) {
@@ -1068,6 +1084,7 @@
           redactPasswordValueAttrs: redactPasswordValueAttrs,
           passwordSafeOuterHTML: passwordSafeOuterHTML,
           passwordSafeInnerHTML: passwordSafeInnerHTML,
+          restorePasswordValues: restorePasswordValues,
           exportAttrValue: exportAttrValue
         };
       }

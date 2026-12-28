@@ -2303,6 +2303,7 @@
       var meta = state.altMeta && state.altMeta[index];
       if (meta && meta.style) clone.setAttribute('style', (clone.getAttribute('style') || '') + ';' + meta.style);
       clone.innerHTML = state.alternatives[index] || '';
+      getUtils().restorePasswordValues(clone, target); // the preview can be submitted
       var parent = target.parentNode;
       parent.insertBefore(clone, target.nextSibling);
       var priorDisplay = {
