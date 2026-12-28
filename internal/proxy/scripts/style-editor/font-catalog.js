@@ -1,5 +1,5 @@
 // The fonts the page has, found without fetching any, and whether each can be drawn.
-window.__devtool_style_editor_part('font-catalog', ['kit', 'editor'], function(kit, editor) {
+window.__devtool_style_editor_part('font-catalog', ['stylesheets', 'kit'], function(stylesheets, kit) {
   'use strict';
 
   var ui = kit.ui;
@@ -536,7 +536,7 @@ window.__devtool_style_editor_part('font-catalog', ['kit', 'editor'], function(k
       var el = pageElements[ei];
       var compFF = '';
       try {
-        compFF = (board ? getComputedStyle(el) : editor.rowStyle(el)).getPropertyValue('font-family');
+        compFF = (board ? getComputedStyle(el) : stylesheets.rowStyle(el)).getPropertyValue('font-family');
       } catch (e) { compFF = ''; }
       if (!compFF) continue;
       var parsed = parseFontStack(compFF);

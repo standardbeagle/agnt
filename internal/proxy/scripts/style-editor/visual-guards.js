@@ -1,10 +1,11 @@
 // Checks that a visual control can show a value, and that what it writes does what it
 // says, before and after each edit.
 window.__devtool_style_editor_part('visual-guards', [
-  'state', 'css-syntax', 'shadow-values', 'gradient-values', 'grid-values', 'change-ledger',
-  'rule-edits', 'editor'
+  'state', 'css-syntax', 'shadow-values', 'gradient-values', 'grid-values', 'stylesheets',
+  'change-ledger', 'edit-scope', 'rule-edits'
 ], function(
-  state, cssSyntax, shadowValues, gradientValues, gridValues, changeLedger, ruleEdits, editor
+  state, cssSyntax, shadowValues, gradientValues, gridValues, stylesheets, changeLedger, editScope,
+  ruleEdits
 ) {
   'use strict';
 
@@ -56,7 +57,7 @@ window.__devtool_style_editor_part('visual-guards', [
 
   // Spec §0 I6: read the most authored value available for (element, property).
   function readVisualSourceValue(element, property) {
-    var scopeLabel = editor.editScopeLabel();
+    var scopeLabel = editScope.editScopeLabel();
     // 1. Read the target ledger, including when editing a parent.
     var ledger = changeLedger.getLedger(element, false);
     var changes = element === state.selectedElement ? state.changes : ledger ? ledger.changes : [];
@@ -67,19 +68,19 @@ window.__devtool_style_editor_part('visual-guards', [
     }
     // 2. Scoped preview rule (when in state/width scope)
     if (scopeLabel !== 'inline') {
-      var scopedVal = editor.getScopedValue(element, scopeLabel, property);
+      var scopedVal = editScope.getScopedValue(element, scopeLabel, property);
       if (scopedVal) return scopedVal;
       var sSrc = null;
-      try { sSrc = editor.authoredSource(element, property, '', scopeLabel); } catch (e) { sSrc = null; }
+      try { sSrc = stylesheets.authoredSource(element, property, '', scopeLabel); } catch (e) { sSrc = null; }
       if (sSrc && !sSrc.none && sSrc.value && !sSrc.via) return sSrc.value;
-      return editor.rowStyle(element).getPropertyValue(property).trim();
+      return stylesheets.rowStyle(element).getPropertyValue(property).trim();
     }
     // 3. Inline style
     var inlineVal = element.style ? element.style.getPropertyValue(property).trim() : '';
     if (inlineVal) return inlineVal;
     // 4. authoredSource(...).value (when authored via shorthand, read the resolved longhand)
     var src = null;
-    try { src = editor.authoredSource(element, property, ''); } catch (e2) { src = null; }
+    try { src = stylesheets.authoredSource(element, property, ''); } catch (e2) { src = null; }
     if (src && !src.none && src.value) {
       if (!src.via) return src.value;
       var compVia = getComputedStyle(element).getPropertyValue(property).trim();
@@ -107,7 +108,7 @@ window.__devtool_style_editor_part('visual-guards', [
     }
 
     var S0 = readVisualSourceValue(element, property) || opts.initial || '';
-    var C0 = editor.rowStyle(element).getPropertyValue(property).trim();
+    var C0 = stylesheets.rowStyle(element).getPropertyValue(property).trim();
     var parsedS0 = parser(S0);
     if (!parsedS0) {
       return { ok: false, reason: 'unparseable', notice: 'this value cannot be edited visually; edit it as text' };
@@ -116,7 +117,7 @@ window.__devtool_style_editor_part('visual-guards', [
     var roundTrip = serialiser(parsedS0);
 
     // Inactive @media width scope: check model round-trip only
-    if (editor.isWidthScopeInactive()) {
+    if (editScope.isWidthScopeInactive()) {
       var reParsedInactive = parser(roundTrip);
       var specOkInactive = true;
       if (opts && typeof opts.specifiedMatches === 'function') {
@@ -134,11 +135,11 @@ window.__devtool_style_editor_part('visual-guards', [
       };
     }
 
-    var scopeLabel = editor.editScopeLabel();
+    var scopeLabel = editScope.editScopeLabel();
     var isScoped = scopeLabel !== 'inline';
     var origInlineVal = element.style.getPropertyValue(property);
     var origInlinePrio = element.style.getPropertyPriority(property);
-    var origScopedVal = isScoped ? editor.getScopedValue(element, scopeLabel, property) : '';
+    var origScopedVal = isScoped ? editScope.getScopedValue(element, scopeLabel, property) : '';
 
     var sentinel = (opts && typeof opts.pickSentinel === 'function')
       ? opts.pickSentinel(C0, S0)
@@ -149,25 +150,25 @@ window.__devtool_style_editor_part('visual-guards', [
     try {
       // Step 2: Sentinel write through the same preview path and priority
       if (isScoped) {
-        editor.setScopedValue(element, scopeLabel, property, sentinel);
+        editScope.setScopedValue(element, scopeLabel, property, sentinel);
       } else {
         element.style.setProperty(property, sentinel, '');
       }
-      var cSent = editor.rowStyle(element).getPropertyValue(property).trim();
+      var cSent = stylesheets.rowStyle(element).getPropertyValue(property).trim();
       if (cSent === C0) {
         result = { ok: false, reason: 'sentinel', notice: 'this property cannot be previewed on this element' };
       } else {
         // Step 3: Write serialise(parse(S0)) and check C1 === C0 and re-parse of specified value
         var specifiedAfter = '';
         if (isScoped) {
-          editor.setScopedValue(element, scopeLabel, property, roundTrip);
-          specifiedAfter = editor.verifyCssomSpecified(property, roundTrip);
+          editScope.setScopedValue(element, scopeLabel, property, roundTrip);
+          specifiedAfter = stylesheets.verifyCssomSpecified(property, roundTrip);
         } else {
           element.style.removeProperty(property);
           element.style.setProperty(property, roundTrip, '');
           specifiedAfter = element.style.getPropertyValue(property).trim();
         }
-        var C1 = editor.rowStyle(element).getPropertyValue(property).trim();
+        var C1 = stylesheets.rowStyle(element).getPropertyValue(property).trim();
         var cMatches = (C1 === C0) ||
           (opts.initial && !C0 && C1 === opts.initial && !S0) ||
           (!C0 && C1 === opts.initial && S0 === opts.initial) ||
@@ -186,7 +187,7 @@ window.__devtool_style_editor_part('visual-guards', [
     } finally {
       // Step 4: Restore inline (value AND priority) or scoped declaration exactly
       if (isScoped) {
-        editor.setScopedValue(element, scopeLabel, property, origScopedVal);
+        editScope.setScopedValue(element, scopeLabel, property, origScopedVal);
       } else {
         if (origInlineVal) {
           element.style.setProperty(property, origInlineVal, origInlinePrio);
@@ -223,7 +224,7 @@ window.__devtool_style_editor_part('visual-guards', [
     }
     if (keep.length === props.length) return restoreStyle;
 
-    var computed = editor.rowStyle(element);
+    var computed = stylesheets.rowStyle(element);
     var fields = ['property'];
     if (keep.length) fields.push('duration', 'delay', 'timing-function', 'behavior');
     var style = element.style;
@@ -241,7 +242,7 @@ window.__devtool_style_editor_part('visual-guards', [
     changes.forEach(function(c) { style.setProperty(c.name, c.next, 'important'); });
     return function() {
       // Flush the restored target before re-enabling its transition.
-      try { editor.rowStyle(element).getPropertyValue(property); } catch (e) { /* flush only */ }
+      try { stylesheets.rowStyle(element).getPropertyValue(property); } catch (e) { /* flush only */ }
       restoreStyle();
     };
   }
@@ -258,7 +259,7 @@ window.__devtool_style_editor_part('visual-guards', [
     }
 
     // Inactive @media width scope: skip page checks
-    if (editor.isWidthScopeInactive()) {
+    if (editScope.isWidthScopeInactive()) {
       return { ok: true, notice: 'checked without the page: this width is not active here', uncheckedPage: true };
     }
 
@@ -266,17 +267,17 @@ window.__devtool_style_editor_part('visual-guards', [
       return { ok: false, reason: 'disconnected', notice: 'the element left the page' };
     }
 
-    var scopeLabel = editor.editScopeLabel();
+    var scopeLabel = editScope.editScopeLabel();
     var isScoped = scopeLabel !== 'inline';
     var origInlineVal = element.style.getPropertyValue(property);
     var origInlinePrio = element.style.getPropertyPriority(property);
-    var origScopedVal = isScoped ? editor.getScopedValue(element, scopeLabel, property) : '';
+    var origScopedVal = isScoped ? editScope.getScopedValue(element, scopeLabel, property) : '';
 
     var transitions = transitionProperties(element);
     if (probeWouldInterruptAnimation(element, property, transitions)) {
       return { ok: false, reason: 'animating', notice: 'animating; edit when it settles' };
     }
-    var cBefore = editor.rowStyle(element).getPropertyValue(property).trim();
+    var cBefore = stylesheets.rowStyle(element).getPropertyValue(property).trim();
     var sentinel = (opts && typeof opts.pickSentinel === 'function')
       ? opts.pickSentinel(cBefore, out)
       : shadowValues.pickShadowSentinel(cBefore, out);
@@ -286,19 +287,19 @@ window.__devtool_style_editor_part('visual-guards', [
     try {
       // 2. Re-run sentinel through the same preview path and priority
       if (isScoped) {
-        editor.setScopedValue(element, scopeLabel, property, sentinel);
+        editScope.setScopedValue(element, scopeLabel, property, sentinel);
       } else {
         element.style.setProperty(property, sentinel, '');
       }
-      var cSent = editor.rowStyle(element).getPropertyValue(property).trim();
+      var cSent = stylesheets.rowStyle(element).getPropertyValue(property).trim();
       if (cSent === cBefore) {
         result = { ok: false, reason: 'sentinel', notice: 'this property cannot be previewed on this element' };
       } else {
         // 3. Browser accepted `out`: clear then write `out`, verify specified is non-empty and re-parses to model
         var specifiedAfter = '';
         if (isScoped) {
-          editor.setScopedValue(element, scopeLabel, property, out);
-          specifiedAfter = editor.verifyCssomSpecified(property, out);
+          editScope.setScopedValue(element, scopeLabel, property, out);
+          specifiedAfter = stylesheets.verifyCssomSpecified(property, out);
         } else {
           element.style.removeProperty(property);
           element.style.setProperty(property, out, '');
@@ -306,7 +307,7 @@ window.__devtool_style_editor_part('visual-guards', [
         }
         var parsedAfter = specifiedAfter ? parser(specifiedAfter) : null;
         if (!specifiedAfter || !parsedAfter || !equalsFn(model, parsedAfter) ||
-            (opts.acceptComputed && !opts.acceptComputed(editor.rowStyle(element), model))) {
+            (opts.acceptComputed && !opts.acceptComputed(stylesheets.rowStyle(element), model))) {
           result = { ok: false, reason: 'cssom-rejected', notice: (opts && opts.rejectNotice) || 'the browser rejected this shadow value' };
         } else {
           result = { ok: true };
@@ -314,7 +315,7 @@ window.__devtool_style_editor_part('visual-guards', [
       }
     } finally {
       if (isScoped) {
-        editor.setScopedValue(element, scopeLabel, property, origScopedVal);
+        editScope.setScopedValue(element, scopeLabel, property, origScopedVal);
       } else {
         if (origInlineVal) {
           element.style.setProperty(property, origInlineVal, origInlinePrio);

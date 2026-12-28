@@ -1,9 +1,9 @@
 // Small pieces of interface the other parts build with: buttons, sections, notices,
 // popover closing and the strip shown during a drag.
 window.__devtool_style_editor_part('kit', [
-  'theme', 'state', 'number-values', 'number-controls', 'editor'
+  'theme', 'state', 'number-values', 'panel-place', 'number-controls'
 ], function(
-  theme, state, numberValues, numberControls, editor
+  theme, state, numberValues, panelPlace, numberControls
 ) {
   'use strict';
 
@@ -64,7 +64,7 @@ window.__devtool_style_editor_part('kit', [
   function dragStrip(target, initial, cancel) {
     cancelDragStrip();
     var panel = state.panel, bounds = panel.getBoundingClientRect();
-    var left = editor.panelGripSide(bounds.left) === 'right';
+    var left = panelPlace.panelGripSide(bounds.left) === 'right';
     var visibility = panel.style.visibility;
     var scroll = Array.prototype.map.call(panel.querySelectorAll('#__devtool-style-content,[data-popover-scroll]'), function(node) {
       return { node: node, top: node.scrollTop, left: node.scrollLeft };

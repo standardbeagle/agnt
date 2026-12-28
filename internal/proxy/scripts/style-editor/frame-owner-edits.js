@@ -1,8 +1,10 @@
 // "Show at this width", on the page: applies the edits the frame sends.
 window.__devtool_style_editor_part('frame-owner-edits', [
-  'state', 'change-ledger', 'rule-edits', 'style-edits', 'frame-protocol', 'frame-owner', 'editor'
+  'state', 'stylesheets', 'change-ledger', 'edit-scope', 'rule-target', 'css-variables', 'rule-edits',
+  'style-edits', 'style-rows', 'frame-protocol', 'frame-owner', 'inspect-panel'
 ], function(
-  state, changeLedger, ruleEdits, styleEdits, frameProtocol, frameOwner, editor
+  state, stylesheets, changeLedger, editScope, ruleTarget, cssVariables, ruleEdits, styleEdits,
+  styleRows, frameProtocol, frameOwner, inspectPanel
 ) {
   'use strict';
 
@@ -11,7 +13,7 @@ window.__devtool_style_editor_part('frame-owner-edits', [
   function isElementLockedByFrame(el) {
     var session = state.frameSession;
     return !!(el && session && session.active && (session.elements.indexOf(el) >= 0 ||
-      (session.target && editor.matchesSelectorSafe(el, session.target.selector))));
+      (session.target && stylesheets.matchesSelectorSafe(el, session.target.selector))));
   }
 
   function collectSyncPayload(session, targetElRef) {
@@ -83,8 +85,8 @@ window.__devtool_style_editor_part('frame-owner-edits', [
       if (!ledger.originalValues[key]) {
         var origScoped = change.original !== undefined && change.original !== ''
           ? String(change.original).trim()
-          : editor.rowStyle(targetEl, scope).getPropertyValue(property).trim();
-        var sSrc = editor.authoredSource(targetEl, property, '', scope);
+          : stylesheets.rowStyle(targetEl, scope).getPropertyValue(property).trim();
+        var sSrc = stylesheets.authoredSource(targetEl, property, '', scope);
         changeLedger.captureOriginal(ledger.originalValues, property, scope, {
           value: origScoped,
           scopeElement: targetEl,
@@ -99,7 +101,7 @@ window.__devtool_style_editor_part('frame-owner-edits', [
           break;
         }
       }
-      var prevScoped = editor.setScopedValue(targetEl, scope, property, newValue);
+      var prevScoped = editScope.setScopedValue(targetEl, scope, property, newValue);
       // Committed frame edits are NEVER merged: always push a distinct history step.
       if (!state.redoing) state.redo = [];
       var hScoped = {
@@ -115,7 +117,7 @@ window.__devtool_style_editor_part('frame-owner-edits', [
       state.history.push(hScoped);
       if (state.history.length > 200) state.history.shift();
 
-      var sTok = editor.tokenFor(targetEl, newValue, property, scope);
+      var sTok = cssVariables.tokenFor(targetEl, newValue, property, scope);
       var sFound = false;
       for (var si = 0; si < ledger.changes.length; si++) {
         if (ledger.changes[si].property === property && ledger.changes[si].scope === scope) {
@@ -141,9 +143,9 @@ window.__devtool_style_editor_part('frame-owner-edits', [
     } else {
       var prevInline = targetEl.style ? targetEl.style.getPropertyValue(property) : '';
       if (!ledger.originalValues[key]) {
-        var rec0 = editor.writtenRecord(targetEl, property);
+        var rec0 = stylesheets.writtenRecord(targetEl, property);
         var origInl = rec0 ? rec0.origInline : (prevInline ? String(prevInline).trim() : '');
-        var src0 = rec0 ? rec0.source : editor.authoredSource(targetEl, property, origInl);
+        var src0 = rec0 ? rec0.source : stylesheets.authoredSource(targetEl, property, origInl);
         changeLedger.captureOriginal(ledger.originalValues, property, scope, {
           value: change.original !== undefined && change.original !== ''
             ? String(change.original).trim()
@@ -152,7 +154,7 @@ window.__devtool_style_editor_part('frame-owner-edits', [
           inline: origInl,
           source: src0
         }, seenAtWidth);
-        editor.rememberWritten(targetEl, property, origInl, src0);
+        stylesheets.rememberWritten(targetEl, property, origInl, src0);
       }
       var prevInlSeenAt = 0;
       for (var ifi = 0; ifi < ledger.changes.length; ifi++) {
@@ -175,7 +177,7 @@ window.__devtool_style_editor_part('frame-owner-edits', [
       });
       if (state.history.length > 200) state.history.shift();
 
-      var iTok = editor.tokenFor(targetEl, newValue, property);
+      var iTok = cssVariables.tokenFor(targetEl, newValue, property);
       var iFound = false;
       for (var ii = 0; ii < ledger.changes.length; ii++) {
         if (ledger.changes[ii].property === property && ledger.changes[ii].scope === 'inline') {
@@ -205,9 +207,9 @@ window.__devtool_style_editor_part('frame-owner-edits', [
     }
     if (targetEl === state.selectedElement) {
       changeLedger.syncPrimaryLedger();
-      editor.refreshRowForProperty(property);
+      styleRows.refreshRowForProperty(property);
     }
-    editor.updateAttachButton();
+    inspectPanel.updateAttachButton();
   }
 
   function applyMainFrameNarrowEdit(elRef, change, seenAtWidth) {
@@ -276,7 +278,7 @@ window.__devtool_style_editor_part('frame-owner-edits', [
       at: Date.now()
     });
     if (state.history.length > 200) state.history.shift();
-    editor.updateAttachButton();
+    inspectPanel.updateAttachButton();
   }
 
   function currentValueForMainKey(targetEl, narrowKey, property, scope) {
@@ -297,7 +299,7 @@ window.__devtool_style_editor_part('frame-owner-edits', [
       }
     }
     if (scope && scope !== 'inline') {
-      return editor.getScopedValue(targetEl, scope, property) || '';
+      return editScope.getScopedValue(targetEl, scope, property) || '';
     }
     return targetEl.style ? targetEl.style.getPropertyValue(property).trim() : '';
   }
@@ -333,14 +335,14 @@ window.__devtool_style_editor_part('frame-owner-edits', [
     });
     if (missing) return missing + ' of ' + members.length + (members.length === 1 ? ' selected element changed.' : ' selected elements changed.');
     var savedScope = state.scope;
-    state.scope = editor.scopeKey(ch.scope);
+    state.scope = editScope.scopeKey(ch.scope);
     try {
       if (session.target) {
         var target = session.target;
-        var match = target.match || editor.selectorMatch(target.selector, editor.ruleScope());
+        var match = target.match || ruleTarget.selectorMatch(target.selector, stylesheets.ruleScope());
         var result = ruleEdits.applyRuleEditCore(match, ch.property, ch.value, { targeted: true, frame: session.id, seenAt: msg.width });
         if (!result.ok) {
-          editor.discardEmptyTargetRule(match.rule);
+          ruleTarget.discardEmptyTargetRule(match.rule);
           return result.reason || 'The rule could not be previewed.';
         }
       } else {
@@ -458,7 +460,7 @@ window.__devtool_style_editor_part('frame-owner-edits', [
       for (var nri = state.redo.length - 1; nri >= 0; nri--) {
         if (state.redo[nri].narrowKey === narrowKey) state.redo.splice(nri, 1);
       }
-      editor.updateAttachButton();
+      inspectPanel.updateAttachButton();
       return;
     }
     if (!targetEl) return;
@@ -474,8 +476,8 @@ window.__devtool_style_editor_part('frame-owner-edits', [
           if (orig.inline) orig.scopeElement.style.setProperty(name, orig.inline);
           else changeLedger.clearInlineProperty(orig.scopeElement, name);
           styleEdits.restoreGridDeclarations(orig.scopeElement, orig.gridDeclarations);
-        } else if ((editor.isSelectorScope(scope) && name.indexOf('--') !== 0) || scope.indexOf('@media') === 0 || scope.indexOf('@container ') === 0) {
-          editor.setScopedValue(orig.scopeElement, scope, name, '');
+        } else if ((editScope.isSelectorScope(scope) && name.indexOf('--') !== 0) || scope.indexOf('@media') === 0 || scope.indexOf('@container ') === 0) {
+          editScope.setScopedValue(orig.scopeElement, scope, name, '');
         } else {
           orig.scopeElement.style.removeProperty(name);
         }
@@ -495,7 +497,7 @@ window.__devtool_style_editor_part('frame-owner-edits', [
       }
     }
     if (targetEl === state.selectedElement) changeLedger.syncPrimaryLedger();
-    editor.updateAttachButton();
+    inspectPanel.updateAttachButton();
   }
 
   return {

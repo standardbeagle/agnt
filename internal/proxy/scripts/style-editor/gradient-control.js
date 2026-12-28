@@ -1,10 +1,10 @@
 // The background-image row and its gradient editor.
 window.__devtool_style_editor_part('gradient-control', [
-  'theme', 'state', 'gradient-values', 'kit', 'visual-guards', 'color-picker', 'shadow-control',
-  'gradient-layer', 'value-controls', 'editor'
+  'theme', 'state', 'gradient-values', 'kit', 'panel-place', 'edit-scope', 'visual-guards',
+  'color-picker', 'shadow-control', 'gradient-layer', 'value-controls', 'attachments'
 ], function(
-  theme, state, gradientValues, kit, visualGuards, colorPicker, shadowControl, gradientLayer,
-  valueControls, editor
+  theme, state, gradientValues, kit, panelPlace, editScope, visualGuards, colorPicker, shadowControl,
+  gradientLayer, valueControls, attachments
 ) {
   'use strict';
 
@@ -254,7 +254,7 @@ window.__devtool_style_editor_part('gradient-control', [
       return { layers: active };
     }
     function loadImage(parsed) {
-      var saved = shadowControl.getSavedShadowModel(state.selectedElement, property, editor.editScopeLabel());
+      var saved = shadowControl.getSavedShadowModel(state.selectedElement, property, editScope.editScopeLabel());
       var loaded = saved && saved.kind === 'image' && gradientValues.gradientModelsEqual(activeImage(saved.layers), parsed)
         ? saved.layers : gradientValues.cloneBackgroundLayers(parsed.layers);
       return loaded;
@@ -378,14 +378,14 @@ window.__devtool_style_editor_part('gradient-control', [
 
       function capturePreviewState() {
         var target = state.selectedElement;
-        var scopeLabel = editor.editScopeLabel();
+        var scopeLabel = editScope.editScopeLabel();
         var origInlineVal = target ? target.style.getPropertyValue(property) : '';
         var origInlinePrio = target ? target.style.getPropertyPriority(property) : '';
-        var origScopedVal = (target && scopeLabel !== 'inline') ? editor.getScopedValue(target, scopeLabel, property) : '';
+        var origScopedVal = (target && scopeLabel !== 'inline') ? editScope.getScopedValue(target, scopeLabel, property) : '';
         return function restorePreview() {
           if (!target) return;
           if (scopeLabel !== 'inline') {
-            editor.setScopedValue(target, scopeLabel, property, origScopedVal);
+            editScope.setScopedValue(target, scopeLabel, property, origScopedVal);
           } else {
             if (origInlineVal) target.style.setProperty(property, origInlineVal, origInlinePrio);
             else target.style.removeProperty(property);
@@ -397,9 +397,9 @@ window.__devtool_style_editor_part('gradient-control', [
         var target = state.selectedElement;
         if (!target || !target.isConnected) return;
         var out = cssApi.serialiseBackgroundImage(activeImage(layersSnapshot));
-        var scopeLabel = editor.editScopeLabel();
+        var scopeLabel = editScope.editScopeLabel();
         if (scopeLabel !== 'inline') {
-          editor.setScopedValue(target, scopeLabel, property, out);
+          editScope.setScopedValue(target, scopeLabel, property, out);
         } else {
           target.style.setProperty(property, out);
         }
@@ -412,7 +412,7 @@ window.__devtool_style_editor_part('gradient-control', [
         if (target && !target.isConnected) {
           showPopoverNotice('the element left the page');
           closeGradientPopover(false);
-          editor.attachPending();
+          attachments.attachPending();
           return false;
         }
 
@@ -445,7 +445,7 @@ window.__devtool_style_editor_part('gradient-control', [
         if (typeof onChange === 'function') {
           var options = { commitStep: true };
           if (nextLayers.some(function(l) { return l.off || (l.stops && l.stops.some(function(st) { return st.off; })); }) ||
-              shadowControl.getSavedShadowModel(target, property, editor.editScopeLabel())) {
+              shadowControl.getSavedShadowModel(target, property, editScope.editScopeLabel())) {
             options.shadowModel = { kind: 'image', layers: nextLayers };
             options.prevShadowModel = { kind: 'image', layers: prevLayersSnapshot };
           }
@@ -512,7 +512,7 @@ window.__devtool_style_editor_part('gradient-control', [
         host.appendChild(menu);
         openColorMenu = menu;
         menu._closeMenu = closeColorMenu;
-        editor.placeMenu(anchorBtn, menu, state.panel);
+        panelPlace.placeMenu(anchorBtn, menu, state.panel);
 
         if (window.__devtoolOverlayStack) {
           window.__devtoolOverlayStack.push('style-editor-gradient-color', function() {
@@ -763,7 +763,7 @@ window.__devtool_style_editor_part('gradient-control', [
       state.activeGradientRefresh = refreshOpenPopover;
       gradBtn.setAttribute('aria-expanded', 'true');
 
-      editor.placeMenu(gradBtn, popover, hostPanel || state.panel);
+      panelPlace.placeMenu(gradBtn, popover, hostPanel || state.panel);
 
       if (window.__devtoolOverlayStack) {
         window.__devtoolOverlayStack.push('style-editor-gradient-editor', function() {

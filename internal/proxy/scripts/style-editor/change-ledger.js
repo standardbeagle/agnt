@@ -1,11 +1,11 @@
 // The changes made to each element, with the values from before, and the undo entries
 // recorded for them.
 window.__devtool_style_editor_part('change-ledger', [
-  'state', 'css-syntax', 'shadow-values', 'gradient-values', 'grid-values', 'kit', 'rule-edit-panel',
-  'style-edits', 'requests', 'editor'
+  'state', 'css-syntax', 'shadow-values', 'gradient-values', 'grid-values', 'stylesheets', 'kit',
+  'rule-edit-panel', 'style-edits', 'requests', 'inspect-panel'
 ], function(
-  state, cssSyntax, shadowValues, gradientValues, gridValues, kit, ruleEditPanel, styleEdits, requests,
-  editor
+  state, cssSyntax, shadowValues, gradientValues, gridValues, stylesheets, kit, ruleEditPanel,
+  styleEdits, requests, inspectPanel
 ) {
   'use strict';
 
@@ -67,7 +67,7 @@ window.__devtool_style_editor_part('change-ledger', [
   function syncPrimaryLedger() {
     var primary = state.selection.length > 0 ? state.selection[0] : null;
     if (primary !== state.selectedElement) {
-      editor.clearPanelNotice();
+      inspectPanel.clearPanelNotice();
       state.widthProperty = 'padding';
     }
     state.selectedElement = primary;
@@ -243,12 +243,12 @@ window.__devtool_style_editor_part('change-ledger', [
   // have their own computed styles and never share the element's baseline.
   function captureOriginal(originals, property, scope, record, width) {
     record.capturedWidth = width || window.innerWidth;
-    if (!editor.isPseudoElement(scope)) {
+    if (!stylesheets.isPseudoElement(scope)) {
       var prefix = property + '|';
       var keys = Object.keys(originals);
       for (var i = 0; i < keys.length; i++) {
         var key = keys[i];
-        if (key.indexOf(prefix) !== 0 || editor.isPseudoElement(key.slice(prefix.length))) continue;
+        if (key.indexOf(prefix) !== 0 || stylesheets.isPseudoElement(key.slice(prefix.length))) continue;
         var first = originals[key];
         record.value = first.rendered !== undefined ? first.rendered : first.value;
         record.capturedWidth = first.capturedWidth || record.capturedWidth;

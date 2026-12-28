@@ -1,12 +1,13 @@
 // Chooses and builds the control for a property, including those from extensions.
 window.__devtool_style_editor_part('value-controls', [
   'theme', 'state', 'css-syntax', 'color-values', 'number-values', 'gradient-values', 'grid-values',
-  'kit', 'change-ledger', 'visual-guards', 'color-picker', 'number-controls', 'font-catalog',
-  'font-picker', 'shadow-control', 'gradient-control', 'style-edits', 'editor'
+  'kit', 'change-ledger', 'page-selection', 'visual-guards', 'color-picker', 'number-controls',
+  'font-catalog', 'font-picker', 'shadow-control', 'gradient-control', 'style-edits', 'panel-tools',
+  'editor'
 ], function(
   theme, state, cssSyntax, colorValues, numberValues, gradientValues, gridValues, kit, changeLedger,
-  visualGuards, colorPicker, numberControls, fontCatalog, fontPicker, shadowControl, gradientControl,
-  styleEdits, editor
+  pageSelection, visualGuards, colorPicker, numberControls, fontCatalog, fontPicker, shadowControl,
+  gradientControl, styleEdits, panelTools, editor
 ) {
   'use strict';
 
@@ -190,7 +191,7 @@ window.__devtool_style_editor_part('value-controls', [
     wrap.setCommittedValue = input.setCommittedValue;
     var open = wrap.appendChild(ui.button('Open in Redesign', function(e) {
       e.stopPropagation();
-      editor.startRedesign(open, tool);
+      panelTools.startRedesign(open, tool);
     }));
     open.style.cssText += ';font-size:11px;height:24px;padding:0 5px';
     open.dataset.redesignProperty = prop;
@@ -521,7 +522,7 @@ window.__devtool_style_editor_part('value-controls', [
       ].join(';');
       editOneBtn.addEventListener('click', function(e) {
         e.stopPropagation();
-        editor.narrowSelectionToPrimary();
+        pageSelection.narrowSelectionToPrimary();
       });
 
       btnRow.appendChild(setAllBtn);

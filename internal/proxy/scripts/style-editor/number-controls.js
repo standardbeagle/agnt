@@ -1,8 +1,9 @@
 // Number inputs: scrubbing, arrow keys, the unit menu and the slider.
 window.__devtool_style_editor_part('number-controls', [
-  'theme', 'state', 'number-values', 'kit', 'value-controls', 'frame-client', 'editor'
+  'theme', 'state', 'number-values', 'kit', 'panel-place', 'edit-scope', 'value-controls', 'style-rows',
+  'frame-client'
 ], function(
-  theme, state, numberValues, kit, valueControls, frameClient, editor
+  theme, state, numberValues, kit, panelPlace, editScope, valueControls, styleRows, frameClient
 ) {
   'use strict';
 
@@ -473,7 +474,7 @@ window.__devtool_style_editor_part('number-controls', [
       unitBtn.setAttribute('aria-expanded', 'true');
 
       if (board) board.placeMenu(unitBtn, menu);
-      else editor.placeMenu(unitBtn, menu, hostPanel || state.panel);
+      else panelPlace.placeMenu(unitBtn, menu, hostPanel || state.panel);
       setActiveOption(activeOptIndex);
 
       if (!board && window.__devtoolOverlayStack) {
@@ -573,7 +574,7 @@ window.__devtool_style_editor_part('number-controls', [
       }
       if (gesture && gesture.frame) {
         frameClient.restoreFrameGesture();
-        if (state.frameClient === gesture.frame && gesture.scope === editor.editScopeLabel() &&
+        if (state.frameClient === gesture.frame && gesture.scope === editScope.editScopeLabel() &&
             this.value !== '' && typeof onChange === 'function') onChange(formatOutput(numValue, currentUnit));
       }
       gesture = null;
@@ -585,7 +586,7 @@ window.__devtool_style_editor_part('number-controls', [
         debouncedOnChange();
         return;
       }
-      gesture = { frame: fc, scope: editor.editScopeLabel() };
+      gesture = { frame: fc, scope: editScope.editScopeLabel() };
       frameClient.previewFrameGesture(property, [formatOutput(numValue, currentUnit)]);
     }
     function debouncedOnChange() {
@@ -620,7 +621,7 @@ window.__devtool_style_editor_part('number-controls', [
     // Hidden with visibility so it keeps its space: a slider that appeared
     // on hover pushed the number and unit button 130px right, out from
     // under the pointer.
-    var alwaysShowSlider = !!board || !!editor.ALWAYS_SLIDER_PROPERTIES[property];
+    var alwaysShowSlider = !!board || !!styleRows.ALWAYS_SLIDER_PROPERTIES[property];
     var slider = document.createElement('input');
     slider.type = 'range';
     slider.setAttribute('data-numeric-slider', '1');
@@ -785,7 +786,7 @@ window.__devtool_style_editor_part('number-controls', [
     wrap.style.cssText = 'display:flex;gap:4px';
     var field = valueControls.TextInput(value, function(next) {
       onChange(next);
-      editor.refreshRowForProperty(property);
+      styleRows.refreshRowForProperty(property);
     });
     field.title = value;
     field.style.minWidth = '0';

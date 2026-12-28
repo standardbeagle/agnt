@@ -1,10 +1,11 @@
 // The box-shadow and text-shadow row and its editor.
 window.__devtool_style_editor_part('shadow-control', [
-  'theme', 'state', 'color-values', 'number-values', 'shadow-values', 'kit', 'change-ledger',
-  'visual-guards', 'color-picker', 'value-controls', 'editor'
+  'theme', 'state', 'color-values', 'number-values', 'shadow-values', 'stylesheets', 'kit',
+  'panel-place', 'change-ledger', 'edit-scope', 'visual-guards', 'color-picker', 'value-controls',
+  'attachments'
 ], function(
-  theme, state, colorValues, numberValues, shadowValues, kit, changeLedger, visualGuards, colorPicker,
-  valueControls, editor
+  theme, state, colorValues, numberValues, shadowValues, stylesheets, kit, panelPlace, changeLedger,
+  editScope, visualGuards, colorPicker, valueControls, attachments
 ) {
   'use strict';
 
@@ -47,7 +48,7 @@ window.__devtool_style_editor_part('shadow-control', [
   function defaultShadowColorForElement(element, board) {
     var textCol = '';
     if (element) {
-      try { textCol = (board ? getComputedStyle(element) : editor.rowStyle(element)).getPropertyValue('color').trim(); } catch (e) { textCol = ''; }
+      try { textCol = (board ? getComputedStyle(element) : stylesheets.rowStyle(element)).getPropertyValue('color').trim(); } catch (e) { textCol = ''; }
     }
     if (!board && !textCol && document.body) {
       try { textCol = getComputedStyle(document.body).getPropertyValue('color').trim(); } catch (e2) { textCol = ''; }
@@ -88,7 +89,7 @@ window.__devtool_style_editor_part('shadow-control', [
       return shadowValues.cloneShadowLayers(previous && shadowValues.shadowModelsEqual(previous.layers, parsedActive, isTextShadow) ?
         previous.layers : parsedActive.layers);
     }
-    var scopeLabel = editor.editScopeLabel();
+    var scopeLabel = editScope.editScopeLabel();
     var saved = element ? getSavedShadowModel(element, property, scopeLabel) : null;
     if (saved && shadowValues.shadowModelsEqual(saved, parsedActive, isTextShadow)) {
       return saved;
@@ -265,7 +266,7 @@ window.__devtool_style_editor_part('shadow-control', [
       input.title = v;
       if (!board && session.selectedElement) {
         var parsedTyped = cssApi.parseShadow(v, isTextShadow);
-        setSavedShadowModel(session.selectedElement, property, editor.editScopeLabel(), parsedTyped ? parsedTyped.layers : null);
+        setSavedShadowModel(session.selectedElement, property, editScope.editScopeLabel(), parsedTyped ? parsedTyped.layers : null);
       }
       if (typeof onChange === 'function') {
         onChange(v, { commitStep: true });
@@ -405,7 +406,7 @@ window.__devtool_style_editor_part('shadow-control', [
 
       currentLayers = loadShadowLayersForSession(curEl, property, parsedInitial, isTextShadow, board);
       if (!board && curEl) {
-        setSavedShadowModel(curEl, property, editor.editScopeLabel(), currentLayers);
+        setSavedShadowModel(curEl, property, editScope.editScopeLabel(), currentLayers);
       }
 
       var popover = document.createElement('div');
@@ -445,9 +446,9 @@ window.__devtool_style_editor_part('shadow-control', [
         var target = session.selectedElement;
         if (!target || !target.isConnected) return;
         var out = cssApi.serialiseShadow({ layers: layersSnapshot }, isTextShadow);
-        var scopeLabel = board ? visual.scopeLabel() : editor.editScopeLabel();
+        var scopeLabel = board ? visual.scopeLabel() : editScope.editScopeLabel();
         if (scopeLabel !== 'inline') {
-          editor.setScopedValue(target, scopeLabel, property, out);
+          editScope.setScopedValue(target, scopeLabel, property, out);
         } else {
           target.style.setProperty(property, out);
         }
@@ -460,7 +461,7 @@ window.__devtool_style_editor_part('shadow-control', [
         if (target && !target.isConnected) {
           showPopoverNotice('the element left the page');
           closeShadowPopover(false);
-          if (!board) editor.attachPending();
+          if (!board) attachments.attachPending();
           return false;
         }
 
@@ -588,7 +589,7 @@ window.__devtool_style_editor_part('shadow-control', [
         openColorMenu = menu;
         menu._closeMenu = closeColorMenu;
         if (board) visual.placeMenu(anchorBtn, menu);
-        else editor.placeMenu(anchorBtn, menu, session.panel);
+        else panelPlace.placeMenu(anchorBtn, menu, session.panel);
 
         if (!board && window.__devtoolOverlayStack) {
           window.__devtoolOverlayStack.push('style-editor-shadow-color', function() {
@@ -669,15 +670,15 @@ window.__devtool_style_editor_part('shadow-control', [
           var moved = false;
 
           var target = session.selectedElement;
-          var scopeLabel = board ? visual.scopeLabel() : editor.editScopeLabel();
+          var scopeLabel = board ? visual.scopeLabel() : editScope.editScopeLabel();
           var origInlineVal = target ? target.style.getPropertyValue(property) : '';
           var origInlinePrio = target ? target.style.getPropertyPriority(property) : '';
-          var origScopedVal = (target && scopeLabel !== 'inline') ? editor.getScopedValue(target, scopeLabel, property) : '';
+          var origScopedVal = (target && scopeLabel !== 'inline') ? editScope.getScopedValue(target, scopeLabel, property) : '';
 
           function restorePreview() {
             if (!target) return;
             if (scopeLabel !== 'inline') {
-              editor.setScopedValue(target, scopeLabel, property, origScopedVal);
+              editScope.setScopedValue(target, scopeLabel, property, origScopedVal);
             } else {
               if (origInlineVal) target.style.setProperty(property, origInlineVal, origInlinePrio);
               else target.style.removeProperty(property);
@@ -800,7 +801,7 @@ window.__devtool_style_editor_part('shadow-control', [
             if (layer.token) {
               var resolvedVal = '';
               if (session.selectedElement) {
-                try { resolvedVal = board ? board.tokens[layer.token] : editor.rowStyle(session.selectedElement).getPropertyValue(layer.token).trim(); } catch (e) { resolvedVal = ''; }
+                try { resolvedVal = board ? board.tokens[layer.token] : stylesheets.rowStyle(session.selectedElement).getPropertyValue(layer.token).trim(); } catch (e) { resolvedVal = ''; }
               }
               var chip = document.createElement('div');
               chip.setAttribute('data-shadow-token-chip', layer.token);
@@ -905,7 +906,7 @@ window.__devtool_style_editor_part('shadow-control', [
         };
         return;
       }
-      editor.placeMenu(shadowBtn, popover, hostPanel || session.panel);
+      panelPlace.placeMenu(shadowBtn, popover, hostPanel || session.panel);
 
       if (!board && window.__devtoolOverlayStack) {
         window.__devtoolOverlayStack.push('style-editor-shadow-editor', function() {

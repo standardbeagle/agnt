@@ -1,8 +1,8 @@
 // The font-family row and its picker. It keeps the rest of the font stack.
 window.__devtool_style_editor_part('font-picker', [
-  'theme', 'state', 'kit', 'font-catalog', 'editor'
+  'theme', 'state', 'stylesheets', 'kit', 'panel-place', 'font-catalog'
 ], function(
-  theme, state, kit, fontCatalog, editor
+  theme, state, stylesheets, kit, panelPlace, fontCatalog
 ) {
   'use strict';
 
@@ -250,7 +250,7 @@ window.__devtool_style_editor_part('font-picker', [
       var activeWeight = 400;
       if (session.selectedElement) {
         try {
-          var cw = parseInt((board ? getComputedStyle(session.selectedElement) : editor.rowStyle(session.selectedElement)).getPropertyValue('font-weight'), 10);
+          var cw = parseInt((board ? getComputedStyle(session.selectedElement) : stylesheets.rowStyle(session.selectedElement)).getPropertyValue('font-weight'), 10);
           if (!isNaN(cw) && cw >= 100 && cw <= 900) {
             activeWeight = Math.round(cw / 100) * 100;
           }
@@ -866,7 +866,7 @@ window.__devtool_style_editor_part('font-picker', [
           hideConfirm();
           return true;
         };
-      } else editor.placeMenu(fontBtn, picker, hostPanel || session.panel);
+      } else panelPlace.placeMenu(fontBtn, picker, hostPanel || session.panel);
 
       if (initialConfirmEntry) {
         showConfirmForFamily(initialConfirmEntry);

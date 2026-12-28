@@ -1,9 +1,11 @@
 // Keeps rule edits valid while the page changes its stylesheets, and turns one that
 // lost its rule into changes on the elements.
 window.__devtool_style_editor_part('rule-edit-checks', [
-  'state', 'css-syntax', 'kit', 'change-ledger', 'rule-edits', 'editor'
+  'state', 'css-syntax', 'stylesheets', 'kit', 'change-ledger', 'edit-scope', 'css-variables',
+  'rule-edits', 'style-rows', 'attachments', 'inspect-panel'
 ], function(
-  state, cssSyntax, kit, changeLedger, ruleEdits, editor
+  state, cssSyntax, stylesheets, kit, changeLedger, editScope, cssVariables, ruleEdits, styleRows,
+  attachments, inspectPanel
 ) {
   'use strict';
 
@@ -135,9 +137,9 @@ window.__devtool_style_editor_part('rule-edit-checks', [
     if (!snap) return false;
     var node = snap.node, sheet = node.sheet;
     if (!sheet || sheet === snap.sheet || node.textContent !== snap.text ||
-        node.media !== snap.media || editor.fingerprintSheet(sheet) !== re.sheetFingerprint) return false;
+        node.media !== snap.media || stylesheets.fingerprintSheet(sheet) !== re.sheetFingerprint) return false;
     var rule = sheet.cssRules[snap.index];
-    if (!rule || rule.cssText !== snap.css || !editor.isRuleInDocument(rule)) return false;
+    if (!rule || rule.cssText !== snap.css || !stylesheets.isRuleInDocument(rule)) return false;
     rule.style.setProperty(re.property, re.current, re.priority);
     snap.sheet = sheet;
     re.rule = rule;
@@ -154,9 +156,9 @@ window.__devtool_style_editor_part('rule-edit-checks', [
 
   function isRuleEditStillValid(re) {
     if (!re || !re.rule || !re.rule.style) return false;
-    var loc = editor.isRuleInDocument(re.rule);
+    var loc = stylesheets.isRuleInDocument(re.rule);
     if (!loc) return false;
-    if (editor.scopeSelectorForRule(loc, re.scope) !== re.resolvedSelector) return false;
+    if (stylesheets.scopeSelectorForRule(loc, re.scope) !== re.resolvedSelector) return false;
     var curSel = cssSyntax.normSelectorText(loc.writtenSelector);
     if (curSel !== cssSyntax.normSelectorText(re.selector)) return false;
     if ((loc.conditionText || '') !== (re.conditionText || '')) return false;
@@ -168,8 +170,8 @@ window.__devtool_style_editor_part('rule-edit-checks', [
     var expectedPrio = re.priority || '';
     if (actualPrio !== expectedPrio) return false;
 
-    var expectedNorm = editor.normaliseCssValueViaSheet(re.property, re.current);
-    var actualNorm = actualVal ? editor.normaliseCssValueViaSheet(re.property, actualVal) : '';
+    var expectedNorm = stylesheets.normaliseCssValueViaSheet(re.property, re.current);
+    var actualNorm = actualVal ? stylesheets.normaliseCssValueViaSheet(re.property, actualVal) : '';
     if (!actualNorm && SHORTHAND_LONGHANDS[re.property]) {
       var lhs = SHORTHAND_LONGHANDS[re.property];
       var parts = [];
@@ -192,8 +194,8 @@ window.__devtool_style_editor_part('rule-edit-checks', [
 
     var label = re.scope || 'inline';
     // If the page moved the same object, remove our declaration from its new context.
-    if (re.scope && editor.isRuleInDocument(re.rule) && re.steps.length &&
-        editor.normaliseCssValueViaSheet(re.property, re.rule.style.getPropertyValue(re.property)) === editor.normaliseCssValueViaSheet(re.property, re.current) &&
+    if (re.scope && stylesheets.isRuleInDocument(re.rule) && re.steps.length &&
+        stylesheets.normaliseCssValueViaSheet(re.property, re.rule.style.getPropertyValue(re.property)) === stylesheets.normaliseCssValueViaSheet(re.property, re.current) &&
         re.rule.style.getPropertyPriority(re.property) === re.priority) {
       ruleEdits.restoreRuleProps(re.rule, re.steps[0].props, re.property);
     }
@@ -213,27 +215,27 @@ window.__devtool_style_editor_part('rule-edit-checks', [
       var key = re.property + '|' + label;
 
       if (isLive) {
-        var beforeInline = re.scope ? editor.getScopedValue(el, label, re.property) : el.style ? el.style.getPropertyValue(re.property) : '';
+        var beforeInline = re.scope ? editScope.getScopedValue(el, label, re.property) : el.style ? el.style.getPropertyValue(re.property) : '';
         var beforePrio = el.style ? el.style.getPropertyPriority(re.property) : '';
-        var usePrio = (re.priority === 'important' || editor.hasAnyImportantRuleForElement(el, re.property)) ? 'important' : '';
-        if (re.scope) editor.setScopedValue(el, label, re.property, re.current);
+        var usePrio = (re.priority === 'important' || stylesheets.hasAnyImportantRuleForElement(el, re.property)) ? 'important' : '';
+        if (re.scope) editScope.setScopedValue(el, label, re.property, re.current);
         else el.style.setProperty(re.property, re.current, usePrio);
-        var rec0 = editor.writtenRecord(el, re.property);
+        var rec0 = stylesheets.writtenRecord(el, re.property);
         var origInl = rec0 ? rec0.origInline : (beforeInline ? beforeInline.trim() : '');
         if (!ledger.originalValues[key]) {
           ledger.originalValues[key] = {
-            value: re.original || editor.rowStyle(el, re.scope).getPropertyValue(re.property).trim(),
+            value: re.original || stylesheets.rowStyle(el, re.scope).getPropertyValue(re.property).trim(),
             scopeElement: el,
             inline: origInl,
             source: re.source
           };
-          if (!re.scope) editor.rememberWritten(el, re.property, origInl, re.source);
+          if (!re.scope) stylesheets.rememberWritten(el, re.property, origInl, re.source);
         }
         var updated = false;
         for (var ci = 0; ci < ledger.changes.length; ci++) {
           if (ledger.changes[ci].property === re.property && ledger.changes[ci].scope === label) {
             ledger.changes[ci].current = re.current;
-            ledger.changes[ci].token = editor.tokenFor(el, re.current, re.property, re.scope, re.source);
+            ledger.changes[ci].token = cssVariables.tokenFor(el, re.current, re.property, re.scope, re.source);
             delete ledger.changes[ci].overridesRuleEdit;
             delete ledger.changes[ci].overridesRuleSelector;
             updated = true;
@@ -246,7 +248,7 @@ window.__devtool_style_editor_part('rule-edit-checks', [
             scope: label,
             original: re.original || ledger.originalValues[key].value,
             current: re.current,
-            token: editor.tokenFor(el, re.current, re.property, re.scope, re.source),
+            token: cssVariables.tokenFor(el, re.current, re.property, re.scope, re.source),
             source: re.source
           });
         }
@@ -262,7 +264,7 @@ window.__devtool_style_editor_part('rule-edit-checks', [
         // Gone member: keep in ledger with elementGone metadata so it is never
         // dropped silently, and name it in the notice.
         ledger.elementGone = true;
-        ledger.goneElementDesc = sn.desc || editor.describeElementForGroup(el, sn.selector);
+        ledger.goneElementDesc = sn.desc || attachments.describeElementForGroup(el, sn.selector);
         if (!ledger.originalValues[key]) {
           ledger.originalValues[key] = {
             value: re.original || '',
@@ -341,7 +343,7 @@ window.__devtool_style_editor_part('rule-edit-checks', [
     }
 
     var totalMembers = snaps.length;
-    if (editor.scopeState(re.scope)) editor.applyForcedState();
+    if (editScope.scopeState(re.scope)) editScope.applyForcedState();
     var noticeMsg = 'The stylesheet was reloaded; the change now applies to the ' +
       totalMembers + ' element' + (totalMembers === 1 ? '' : 's') + ' selected when you made it' + (re.scope ? ' in ' + re.scope : '');
     if (goneNames.length > 0) {
@@ -350,8 +352,8 @@ window.__devtool_style_editor_part('rule-edit-checks', [
     kit.showNotice('warning', 'Stylesheet reloaded', noticeMsg);
 
     changeLedger.syncPrimaryLedger();
-    editor.updateAttachButton();
-    editor.refreshRowForProperty(re.property);
+    inspectPanel.updateAttachButton();
+    styleRows.refreshRowForProperty(re.property);
     if (!ruleEdits.hasUnattachedRuleEdits()) stopRuleEditRevalidation();
     return true;
   }
