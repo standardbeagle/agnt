@@ -54,7 +54,7 @@ Two variants of one kind and state, differing in 1 to 3 properties, each within:
 - **Closed shadow roots and cross-origin iframes** are not visible. Frames are counted. Closed roots cannot be detected, so the catalogue says they would be missing.
 - **Canvas and WebGL interfaces** have no elements to measure. Canvases are counted.
 - **Pages and widths nobody visited.** Nothing is fetched or resized by agnt.
-- **Component names.** Reused from what agnt already reads: React through the live style editor's helper, Vue 2's `__vue__`, plus custom-element tag names. Minified names (1 or 2 characters) are "unknown". Source files only where React's `_debugSource` gives one (React 18 and earlier, development build). Vue 3, Svelte and React 19 source locations use undocumented fields and are left out.
+- **Component names.** Reused from what agnt already reads: React through `react-component.js`, which the style editor uses too, Vue 2's `__vue__`, plus custom-element tag names. Minified names (1 or 2 characters) are "unknown". Source files only where React's `_debugSource` gives one (React 18 and earlier, development build). Vue 3, Svelte and React 19 source locations use undocumented fields and are left out.
 
 ## Privacy
 
@@ -98,10 +98,10 @@ Work is cut into 12 ms slices with a yield between them. Each capture reports to
 3. No capture causes a long task over 50 ms on a 2000-element page.
 4. An untrusted connection can neither start, stop, capture, nor read the state; an untrusted HTTP caller gets no catalogue. Each test fails when its control is removed.
 5. The catalogue holds no script, no page markup and no field value planted in the app.
-6. Without a Pro licence, start from the panel and every gated tool action refuse, naming `whole_site`.
+6. Without a Pro licence, starting from the panel or the tool refuses, naming `whole_site`.
 
 ## Surfaces
 
 - **Panel:** Tools, UI inventory: name, Start, live count, Stop, result summary, Open catalogue, Send findings to my AI (fills the composer; the developer presses Send), past inventories.
-- **MCP `inventory`:** `start`, `stop`, `status`, `show`, `compare` (Pro), `list` (free). ID-scoped like `flow`; reads the project's own store.
+- **MCP `inventory`:** `start`, `status` (Pro); `stop`, `show`, `compare`, `list` (free: ending a recording and reading what was saved never need a licence). ID-scoped like `flow`; reads the project's own store.
 - **Capability:** `whole_site`, as `flow`: it audits the whole application. `component_extract` gates extraction from a codebase, which this does not do.

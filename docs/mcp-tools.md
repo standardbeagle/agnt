@@ -53,7 +53,7 @@ for an explicit audit request, not routine debugging.
 | `devauth` | Dev OIDC personas (personas, as, token, handoffs, handoff) — see [devauth](#devauth-dev-oidc-personas) |
 | `replaytest` | Record browser sessions, replay them over CDP and compare live and replay runs (Pro: `advanced_testing`): record, edit, refine, replay, compare, explore; stop, cancel, undo, list and show are free — see [replaytest](#replaytest-tool) |
 | `flow` | Multi-page flow recording and API-waste report (Pro: `whole_site`): start, status; stop, report, compare and list are free — see [flow](#flow-tool) |
-| `inventory` | UI inventory of a whole app from its live pages: fonts as rendered, button, link, input, heading, surface and icon styles, colours, linked to pages and components (Pro: `whole_site`): start, stop, status, show, compare; list is free. Only when the user asks — see [inventory](#inventory-tool) |
+| `inventory` | UI inventory of a whole app from its live pages: fonts as rendered, button, link, input, heading, surface and icon styles, colours, linked to pages and components (Pro: `whole_site`): start, status; stop, show, compare and list are free. Only when the user asks — see [inventory](#inventory-tool) |
 | `watch` | Get monitor command for streaming events (errors, interactions, process, all) |
 | `channel_reply` | Send messages to developer's browser overlay (channel mode beta; registered only when channel mode and its reply tool are enabled) |
 | `board` | Wireframe and hi-fi design boards in `.agnt/designs` (list, templates, create, validate, export, open). Used only when the user asks for a board or sends one |
@@ -1624,10 +1624,10 @@ Elements of one kind and state with equal computed values are one style. Each st
 | Action | Parameters | Licence |
 |---|---|---|
 | `start` | `proxy_id`, `name` | Pro |
-| `stop` | `proxy_id` — analyses, saves `.agnt/inventory/<name>/`, returns findings and the catalogue URL | Pro |
+| `stop` | `proxy_id` — analyses, saves `.agnt/inventory/<name>/`, returns findings and the catalogue URL. If the name was taken since the start, `-2` is added | Free |
 | `status` | `proxy_id` | Pro |
-| `show` | `name`, `what` — findings, or one kind, `fonts`, `colors`, a style, a component or a page | Pro |
-| `compare` | `before`, `after` — counts and findings of two inventories | Pro |
+| `show` | `name`, `what` — findings, or one kind, `fonts`, `colors`, a style, a component or a page | Free |
+| `compare` | `before`, `after` — counts and findings of two inventories | Free |
 | `list` | — | Free |
 
 `show`, `compare` and `list` take an optional `directory` (default: the session project). `show` and `compare` take `raw` (full JSON).
