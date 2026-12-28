@@ -2,10 +2,13 @@
 // window.__devtool_style_editor and starts all parts (style-editor/parts.js).
 window.__devtool_style_editor_part('editor', [
   'theme', 'state', 'css-syntax', 'color-values', 'number-values', 'shadow-values', 'gradient-values',
-  'grid-values', 'color-picker', 'font-catalog', 'font-picker'
+  'grid-values', 'kit', 'visual-guards', 'color-picker', 'number-controls', 'font-catalog',
+  'font-picker', 'shadow-control', 'gradient-layer', 'gradient-control', 'grid-overlay', 'grid-control',
+  'value-controls'
 ], function(
-  theme, state, cssSyntax, colorValues, numberValues, shadowValues, gradientValues, gridValues,
-  colorPicker, fontCatalog, fontPicker
+  theme, state, cssSyntax, colorValues, numberValues, shadowValues, gradientValues, gridValues, kit,
+  visualGuards, colorPicker, numberControls, fontCatalog, fontPicker, shadowControl, gradientLayer,
+  gradientControl, gridOverlay, gridControl, valueControls
 ) {
   'use strict';
 
@@ -15,15 +18,13 @@ window.__devtool_style_editor_part('editor', [
   var PANEL_NARROW_THRESHOLD = theme.PANEL_NARROW_THRESHOLD;
   var SE_Z = theme.SE_Z;
   var TOKENS = theme.TOKENS;
+  var STRUCTURED_PROPERTIES = valueControls.STRUCTURED_PROPERTIES;
   var ICONS = theme.ICONS;
+  var undoLine = kit.undoLine;
+  var ui = kit.ui;
   var SHORTHAND_LONGHANDS = cssSyntax.SHORTHAND_LONGHANDS;
   var GRID_OVERLAY_MAX_TRACKS = gridValues.GRID_OVERLAY_MAX_TRACKS;
-  var GRADIENT_INTERPOLATION_OPTIONS = gradientValues.GRADIENT_INTERPOLATION_OPTIONS;
-  var NUMERIC_VALUE_RE = numberValues.NUMERIC_VALUE_RE;
-
-  // Use getters to ensure modules are available at call time, not at parse time
-  function getCore() { return window.__devtool_core; }
-  function getUtils() { return window.__devtool_utils; }
+  var cssApi = visualGuards.cssApi;
 
   // localStorage key for panel position and width persistence
   var STORAGE_KEY = '__devtool_style_editor_pos';
@@ -36,19 +37,6 @@ window.__devtool_style_editor_part('editor', [
   };
 
   var SELECTION_CAP = 200;
-
-  var STRUCTURED_PROPERTIES = {
-    'filter': true, 'backdrop-filter': true, 'transform': true,
-    'transition': true, 'animation': true, 'animation-name': true,
-    'box-shadow': true,
-    'text-shadow': true,
-    'mix-blend-mode': true, 'background-blend-mode': true, 'isolation': true,
-    'background-image': true, 'clip-path': true, 'mask-image': true,
-    'grid-template-columns': true,
-    'grid-template-rows': true,
-    'grid-template-areas': true,
-    'font-family': true
-  };
 
   var cssomScratchEl = null;
 
@@ -67,17 +55,6 @@ window.__devtool_style_editor_part('editor', [
       for (var i = 0; i < lhs.length; i++) {
         el.style.removeProperty(lhs[i]);
       }
-    }
-  }
-
-  function showNotice(type, title, message) {
-    var toast = window.__devtool_toast;
-    if (toast && typeof toast.show === 'function') {
-      toast.show({ group: 'inspect', type: type || 'warning', title: title || '', message: message });
-    } else if (toast && typeof toast[type] === 'function') {
-      toast[type](message, title || '');
-    } else {
-      console.warn('[StyleEditor] ' + (title ? title + ': ' : '') + message);
     }
   }
 
@@ -100,7 +77,7 @@ window.__devtool_style_editor_part('editor', [
   function safeGenerateSelector(element) {
     if (!element) return '';
     try {
-      var utils = getUtils();
+      var utils = kit.getUtils();
       if (utils && typeof utils.generateSelector === 'function') {
         return utils.generateSelector(element);
       }
@@ -118,7 +95,7 @@ window.__devtool_style_editor_part('editor', [
     var ledger = {
       element: element,
       selector: safeGenerateSelector(element),
-      xpath: getUtils().generateXPath(element),
+      xpath: kit.getUtils().generateXPath(element),
       beforeScreenshotId: null,
       changes: [],
       requests: [],
@@ -136,7 +113,7 @@ window.__devtool_style_editor_part('editor', [
     var primary = state.selection.length > 0 ? state.selection[0] : null;
     if (primary !== state.selectedElement) {
       clearPanelNotice();
-      widthProperty = 'padding';
+      state.widthProperty = 'padding';
     }
     state.selectedElement = primary;
     if (!primary) {
@@ -313,7 +290,7 @@ window.__devtool_style_editor_part('editor', [
       disp.title = '';
       return;
     }
-    disp.textContent = displayName(primary, selector);
+    disp.textContent = kit.displayName(primary, selector);
     disp.title = selector || disp.textContent;
   }
 
@@ -323,11 +300,11 @@ window.__devtool_style_editor_part('editor', [
   function extensionHost() {
     return {
       load: loadExtension,
-      numericSlider: NumericSlider, numericUnit: numberValues.parseNumericUnit,
-      colorPicker: colorPicker.ColorPicker, tokenSelect: tokenSelect, fontPicker: fontPicker.FontPicker, shadowControl: ShadowControl, fontStatus: fontCatalog.fontStatus,
+      numericSlider: numberControls.NumericSlider, numericUnit: numberValues.parseNumericUnit,
+      colorPicker: colorPicker.ColorPicker, tokenSelect: tokenSelect, fontPicker: fontPicker.FontPicker, shadowControl: shadowControl.ShadowControl, fontStatus: fontCatalog.fontStatus,
       bindExtension: function(name, adapter) { return extensionFactories[name](adapter); },
-      info: function(message) { showNotice('info', 'Inspect', message); },
-      warn: function(message) { showNotice('warning', 'Inspect', message); },
+      info: function(message) { kit.showNotice('info', 'Inspect', message); },
+      warn: function(message) { kit.showNotice('warning', 'Inspect', message); },
       authoredInline: function(el) { return getLedger(el, true).authoredInline; },
       rgbToHsl: colorValues.rgbToHsl, hslToRgb: colorValues.hslToRgb, encodeColor: colorValues.formatColor,
       copiedChanges: function() {
@@ -345,14 +322,14 @@ window.__devtool_style_editor_part('editor', [
       widthRules: function(el, prop, entries, visit) {
         return findWinningRuleForElement(el, prop, '', false, entries, visit).unreadable;
       },
-      dragStrip: dragStrip, ui: ui, css: cssApi, groups: cssSyntax.groupSegmentItems, segments: cssSyntax.splitTopLevelCommas,
-      readValue: readVisualSourceValue, openGuard: runVisualOpenGuard, emitGuard: runVisualEmitGuard,
+      dragStrip: kit.dragStrip, ui: ui, css: cssApi, groups: cssSyntax.groupSegmentItems, segments: cssSyntax.splitTopLevelCommas,
+      readValue: visualGuards.readVisualSourceValue, openGuard: visualGuards.runVisualOpenGuard, emitGuard: visualGuards.runVisualEmitGuard,
       sourceText: sourceText,
       pauseTransitions: function(el, property) {
-        return pauseTransitions(el, property, transitionProperties(el));
+        return visualGuards.pauseTransitions(el, property, visualGuards.transitionProperties(el));
       },
       probeWouldInterrupt: function(el, property) {
-        return probeWouldInterruptAnimation(el, property, transitionProperties(el));
+        return visualGuards.probeWouldInterruptAnimation(el, property, visualGuards.transitionProperties(el));
       },
       ruleSentinels: ruleSentinels,
       scopeState: scopeState, forceToken: forceToken, rowStyle: rowStyle,
@@ -382,21 +359,21 @@ window.__devtool_style_editor_part('editor', [
       selection: getSelection, isOpen: isOpen, scope: function() { return state.scope; },
       panel: function() { return state.panel; },
       select: function(el) {
-        reselectElement(el, safeGenerateSelector(el), getUtils().generateXPath(el), captureElementScreenshot(el));
+        reselectElement(el, safeGenerateSelector(el), kit.getUtils().generateXPath(el), captureElementScreenshot(el));
       },
-      popoverClose: popoverClose, styleIconButton: styleIconButton,
-      placeMenu: placeMenu, TOKENS: TOKENS, SE_Z: SE_Z, createSection: createSection,
+      popoverClose: kit.popoverClose, styleIconButton: kit.styleIconButton,
+      placeMenu: placeMenu, TOKENS: TOKENS, SE_Z: SE_Z, createSection: kit.createSection,
       safeGenerateSelector: safeGenerateSelector, authoredSourceFor: authoredSourceFor,
       singleClass: singleClass, scanUtilities: scanUtilities,
       walk: walkReadableRules, splitSelectors: cssSyntax.splitSelectorList, escapeIdent: cssSyntax.escapeCssIdent, authored: authoredSource, sheets: allPageStyleSheets,
       longhands: SHORTHAND_LONGHANDS, shorthands: cssSyntax.shorthandsFor,
       normalize: normaliseCssValueViaSheet, color: colorValues.parseColor,
       grid: {
-        source: readVisualSourceValue, openGuard: runVisualOpenGuard, emitGuard: runVisualEmitGuard,
-        tracks: GridTracksControl, trackGuard: makeGridGuardOpts, addTrack: gridValues.withGridTrack, sizes: gridValues.parseResolvedTrackSizes, gap: gridValues.readResolvedGapPx,
-        overlay: createGridOverlay, limit: GRID_OVERLAY_MAX_TRACKS
+        source: visualGuards.readVisualSourceValue, openGuard: visualGuards.runVisualOpenGuard, emitGuard: visualGuards.runVisualEmitGuard,
+        tracks: gridControl.GridTracksControl, trackGuard: gridControl.makeGridGuardOpts, addTrack: gridValues.withGridTrack, sizes: gridValues.parseResolvedTrackSizes, gap: gridValues.readResolvedGapPx,
+        overlay: gridOverlay.createGridOverlay, limit: GRID_OVERLAY_MAX_TRACKS
       },
-      gradientStopBar: gradientStopBar,
+      gradientStopBar: gradientLayer.gradientStopBar,
       detectReactComponent: detectReactComponent
     };
   }
@@ -525,29 +502,18 @@ window.__devtool_style_editor_part('editor', [
     dispatchPaletteShow(el);
   }
 
-  function redesignNotice(root, text) {
-    var alert = root.querySelector('[data-layout-notice]') || document.createElement('div');
-    alert.setAttribute('data-layout-notice', '');
-    alert.setAttribute('role', 'alert');
-    alert.style.cssText = 'padding:6px;font-size:12px;flex-shrink:0';
-    alert.textContent = text;
-    var region = root.querySelector('[data-inspect-header]') || root;
-    region.insertBefore(alert, region.firstChild);
-    region.scrollTop = 0;
-  }
-
   function openComponentStates(element) {
     if (!element || !element.isConnected) {
-      showNotice('warning', 'Check its states', 'The selected element is no longer on the page.');
+      kit.showNotice('warning', 'Check its states', 'The selected element is no longer on the page.');
       return;
     }
     var page = window.__devtool_page;
     var hostDoc = (page && typeof page.doc === 'function' && page.doc()) || element.ownerDocument || document;
     if (typeof element.getRootNode === 'function' && element.getRootNode() !== (element.ownerDocument || hostDoc)) {
-      showNotice('warning', 'Check its states', 'Could not build a page selector for an element inside a shadow root.');
+      kit.showNotice('warning', 'Check its states', 'Could not build a page selector for an element inside a shadow root.');
       return;
     }
-    var utils = getUtils();
+    var utils = kit.getUtils();
     var selector = '';
     try {
       if (utils && typeof utils.generateSelector === 'function') {
@@ -562,7 +528,7 @@ window.__devtool_style_editor_part('editor', [
       } catch (e) { unique = false; }
     }
     if (!unique) {
-      showNotice('warning', 'Check its states', 'Could not build a unique CSS selector for this element.');
+      kit.showNotice('warning', 'Check its states', 'Could not build a unique CSS selector for this element.');
       return;
     }
     var hostWin = (page && typeof page.win === 'function' && page.win()) || (hostDoc && hostDoc.defaultView) || window;
@@ -624,7 +590,7 @@ window.__devtool_style_editor_part('editor', [
         if (tool && (state.selection.length !== 1 || state.editTarget || isPseudoElement(state.scope))) {
           throw new Error('Select one page element without a selector target or pseudo-element to redesign it.');
         }
-        if (placement && (!gridChild(chosen) || chosen.parentElement !== root)) {
+        if (placement && (!gridControl.gridChild(chosen) || chosen.parentElement !== root)) {
           throw new Error('Grid placement needs a direct child of the same grid container.');
         }
         if (state.selectedElement !== chosen || !button.isConnected || editScopeLabel() !== scope) {
@@ -673,8 +639,8 @@ window.__devtool_style_editor_part('editor', [
         });
       }).catch(function(err) {
         if (state.isOpen) applyForcedState();
-        showNotice('warning', 'Redesign', err.message);
-        if (state.selectedElement === chosen && panel.isConnected) redesignNotice(panel, err.message);
+        kit.showNotice('warning', 'Redesign', err.message);
+        if (state.selectedElement === chosen && panel.isConnected) kit.redesignNotice(panel, err.message);
       }).then(function() {
         button.textContent = label;
         button.disabled = false;
@@ -760,11 +726,11 @@ window.__devtool_style_editor_part('editor', [
     for (var i = 0; i < arr.length; i++) {
       var el = arr[i];
       if (!el || el.nodeType !== 1 || !el.isConnected) continue;
-      if (isAgntDOMNode(el)) continue;
+      if (kit.isAgntDOMNode(el)) continue;
       if (list.indexOf(el) === -1) list.push(el);
     }
     if (list.length > SELECTION_CAP) {
-      showNotice(
+      kit.showNotice(
         'warning',
         'Selection limit reached',
         'Cannot select ' + list.length + ' elements: selection is capped at ' + SELECTION_CAP + '.'
@@ -781,10 +747,10 @@ window.__devtool_style_editor_part('editor', [
 
   function addToSelection(element) {
     if (!element || element.nodeType !== 1 || !element.isConnected) return false;
-    if (isAgntDOMNode(element)) return false;
+    if (kit.isAgntDOMNode(element)) return false;
     if (isInSelection(element)) return true;
     if (state.selection.length >= SELECTION_CAP) {
-      showNotice(
+      kit.showNotice(
         'warning',
         'Selection limit reached',
         'Selection is capped at ' + SELECTION_CAP + ' elements (' + state.selection.length + ' selected; cannot add more).'
@@ -812,12 +778,12 @@ window.__devtool_style_editor_part('editor', [
     state.selection = [primary];
     refreshSelectionUI();
     if (noticeMsg) {
-      showNotice('info', 'Selection narrowed', noticeMsg);
+      kit.showNotice('info', 'Selection narrowed', noticeMsg);
     } else {
-      showNotice(
+      kit.showNotice(
         'info',
         'Selection narrowed',
-        'Narrowed selection from ' + prevCount + ' elements to primary (' + displayName(primary, state.selector) + ').'
+        'Narrowed selection from ' + prevCount + ' elements to primary (' + kit.displayName(primary, state.selector) + ').'
       );
     }
     return true;
@@ -831,11 +797,11 @@ window.__devtool_style_editor_part('editor', [
     var primary = state.selectedElement;
     if (!primary) return false;
     if (!targetMembers().length) {
-      showNotice('warning', 'Cannot preview', 'No elements match this selector.');
+      kit.showNotice('warning', 'Cannot preview', 'No elements match this selector.');
       return false;
     }
     if (activeSelection().concat(targetMembers()).some(hasUnattachedRuleEditMatching)) {
-      showNotice('warning', 'Rule edit active', 'Attach or undo the rule edit first');
+      kit.showNotice('warning', 'Rule edit active', 'Attach or undo the rule edit first');
       return false;
     }
     return openShowAtWidthSession(primary, state.scope, label, condition, opts || {});
@@ -877,7 +843,7 @@ window.__devtool_style_editor_part('editor', [
         } catch (e) { /* fallback */ }
         return rowStyle(el).getPropertyValue(property).trim();
       }
-      var vis = readVisualSourceValue(el, property);
+      var vis = visualGuards.readVisualSourceValue(el, property);
       if (vis) return String(vis).trim();
     } else {
       try {
@@ -962,7 +928,7 @@ window.__devtool_style_editor_part('editor', [
     try { nodes = document.querySelectorAll(selectorStr); } catch (e) { return []; }
     var out = [];
     for (var i = 0; i < nodes.length; i++) {
-      if (!isAgntDOMNode(nodes[i])) out.push(nodes[i]);
+      if (!kit.isAgntDOMNode(nodes[i])) out.push(nodes[i]);
     }
     return out;
   }
@@ -1347,14 +1313,14 @@ window.__devtool_style_editor_part('editor', [
     var target = state.editTarget, members = targetMembers();
     var anchor = state.panel.querySelector('[data-edit-target]');
     if (!members.length || members.some(isElementLockedByFrame)) {
-      showNotice('warning', 'Cannot preview edit', members.length ? 'A match is open in responsive mode.' : 'No elements match this selector.');
+      kit.showNotice('warning', 'Cannot preview edit', members.length ? 'A match is open in responsive mode.' : 'No elements match this selector.');
       return;
     }
     function commit(mode) {
       if (target !== state.editTarget) return;
       var match;
       try { match = target.match || selectorMatch(target.selector, ruleScope()); }
-      catch (e) { showNotice('warning', 'Cannot preview selector', e.message); return; }
+      catch (e) { kit.showNotice('warning', 'Cannot preview selector', e.message); return; }
       target.refused = null;
       var result = applyRuleEditCore(match, property, value, {
         targeted: true, overlapMode: mode, gesture: opts && opts.gesture
@@ -1367,7 +1333,7 @@ window.__devtool_style_editor_part('editor', [
           updateSelectionOutlines();
           return;
         }
-        showNotice('warning', 'Cannot preview rule edit', result.reason);
+        kit.showNotice('warning', 'Cannot preview rule edit', result.reason);
       }
     }
     function proceed() {
@@ -1563,7 +1529,7 @@ window.__devtool_style_editor_part('editor', [
       if (matched.length > SELECTION_CAP) {
         noticeRow.textContent = 'Cannot select ' + matched.length + ' elements: selection is capped at ' + SELECTION_CAP + '.';
         noticeRow.style.display = 'block';
-        showNotice('warning', 'Selection limit reached', noticeRow.textContent);
+        kit.showNotice('warning', 'Selection limit reached', noticeRow.textContent);
         return;
       }
       // Keep the current primary first when it is part of the match.
@@ -1632,7 +1598,7 @@ window.__devtool_style_editor_part('editor', [
       }
       if (changedLayout) {
         var labels = panel.querySelectorAll('[data-gradient-summary]');
-        for (var i = 0; i < labels.length; i++) updateGradientLabel(labels[i]);
+        for (var i = 0; i < labels.length; i++) gradientControl.updateGradientLabel(labels[i]);
       }
     }
     return w;
@@ -1798,18 +1764,6 @@ window.__devtool_style_editor_part('editor', [
     return clampPosition(x, y);
   }
 
-  // displayName: what the panel's title shows for the element: its tag with
-  // id and classes (h1.hero-title), the way a designer names it; the full
-  // selector stays in the tooltip and in what the AI gets.
-  function displayName(element, selector) {
-    if (!element || !element.tagName) return selector || '';
-    var name = element.tagName.toLowerCase();
-    if (element.id) name += '#' + element.id;
-    var cls = Array.prototype.slice.call(element.classList || []).filter(function(c) { return c.indexOf('__devtool') !== 0; }).slice(0, 3);
-    if (cls.length) name += '.' + cls.join('.');
-    return name === element.tagName.toLowerCase() && selector ? selector : name;
-  }
-
   // Keep the saved position when clear. Compare full-height placements so
   // moving down never wins just by shrinking the editor to its minimum.
   function avoidElement(pos, element) {
@@ -1881,7 +1835,7 @@ window.__devtool_style_editor_part('editor', [
       return null;
     }
 
-    var core = getCore();
+    var core = kit.getCore();
     if (!core || !core.ws) return null;
 
     var ws = core.ws();
@@ -1927,94 +1881,6 @@ window.__devtool_style_editor_part('editor', [
     return id;
   }
 
-  // Keep panel and sheet in layout so their scroll ranges and anchors survive.
-  // The gesture owns rollback. Undo cancels just this preview, never history.
-  var activeStrip;
-  var undoLine = 'flex:none;white-space:nowrap;box-sizing:border-box;height:24px;line-height:22px;padding-block:0;border-width:1px';
-  function dragStrip(target, initial, cancel) {
-    if (activeStrip) activeStrip.cancel();
-    var panel = state.panel, bounds = panel.getBoundingClientRect();
-    var left = panelGripSide(bounds.left) === 'right';
-    var visibility = panel.style.visibility;
-    var scroll = Array.prototype.map.call(panel.querySelectorAll('#__devtool-style-content,[data-popover-scroll]'), function(node) {
-      return { node: node, top: node.scrollTop, left: node.scrollLeft };
-    });
-    var strip = document.createElement('div');
-    strip.dataset.dragStrip = '';
-    strip.style.cssText = 'position:fixed;box-sizing:border-box;width:56px;padding:4px;display:flex;flex-direction:column;' +
-      'gap:6px;align-items:stretch;background:#1e293b;color:white;border-radius:6px;font:12px/16px system-ui;' +
-      'text-align:center;pointer-events:auto;z-index:' + SE_Z.critical;
-    var value = strip.appendChild(document.createElement('output'));
-    value.style.cssText = 'min-height:32px;white-space:pre-line;overflow-wrap:anywhere;overflow:auto';
-    var undo = strip.appendChild(ui.button('Undo', abort));
-    undo.style.cssText += ';padding:0;min-width:0;width:100%;font-size:11px;' + undoLine;
-    // Pointer capture sends release to the handle even over Undo.
-    function release(e) {
-      var r = undo.getBoundingClientRect();
-      if (e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom) {
-        e.stopImmediatePropagation();
-        abort();
-      }
-    }
-    strip.onmousedown = function(e) { e.preventDefault(); };
-    panel.parentNode.appendChild(strip);
-    panel.style.visibility = 'hidden';
-    function update(text) {
-      value.textContent = text;
-      var box = target.getBoundingClientRect(), h = window.innerHeight;
-      var clear = left ? box.left >= 56 : box.right <= window.innerWidth - 56;
-      var above = Math.max(0, box.top), below = Math.max(0, h - box.bottom);
-      var top = clear || above >= below ? 0 : box.bottom;
-      strip.style[left ? 'left' : 'right'] = '0';
-      var room = clear ? h : Math.max(above, below);
-      // Defer rollback until the gesture has installed its cleanup callback.
-      // Two lines of text, the 28px button, spacing and padding.
-      if (room < 32 + 28 + 6 + 8) {
-        strip.style.display = 'none';
-        Promise.resolve().then(function() {
-          if (activeStrip !== session) return;
-          abort();
-          showNotice('warning', 'Drag cancelled', 'No room for the live values and Undo on this edge. Move the panel or scroll the element away from the edge.');
-        });
-        return;
-      }
-      strip.style.maxHeight = room + 'px';
-      strip.style.top = Math.max(top, Math.min(bounds.top, (clear || top ? h : above) - strip.offsetHeight)) + 'px';
-    }
-    function end() {
-      if (activeStrip !== session) return;
-      activeStrip = null;
-      window.removeEventListener('blur', abort);
-      window.removeEventListener('keydown', abort, true);
-      window.removeEventListener('pointerup', release, true);
-      strip.remove();
-      panel.style.visibility = visibility;
-      // The commit may synchronously rebuild rows and reset the scroll range.
-      Promise.resolve().then(function() {
-        scroll.forEach(function(saved) {
-          saved.node.scrollTop = saved.top;
-          saved.node.scrollLeft = saved.left;
-        });
-      });
-    }
-    function abort(e) {
-      if (e && e.type === 'keydown') {
-        if (e.key !== 'Escape') return;
-        e.preventDefault();
-        e.stopImmediatePropagation();
-      }
-      end();
-      cancel();
-    }
-    var session = { node: strip, value: value, update: update, end: end, cancel: abort };
-    activeStrip = session;
-    window.addEventListener('blur', abort);
-    window.addEventListener('keydown', abort, true);
-    window.addEventListener('pointerup', release, true);
-    update(initial);
-    return session;
-  }
-
   // Start element selection mode.
   // Creates a hover-to-select overlay with crosshair cursor, highlight box,
   // and tooltip showing the CSS selector. On click, captures element reference,
@@ -2024,7 +1890,7 @@ window.__devtool_style_editor_part('editor', [
   // cover can be hovered and picked. Restored when the pick ends.
   function setSurfacesPassThrough(on, opacity) {
     var root = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document;
-    var els = [activeStrip ? null : state.panel, root.querySelector ? root.querySelector('#__devtool-palette') : null];
+    var els = [kit.isDragStripOpen() ? null : state.panel, root.querySelector ? root.querySelector('#__devtool-palette') : null];
     for (var i = 0; i < els.length; i++) {
       var el = els[i];
       if (!el) continue;
@@ -2123,7 +1989,7 @@ window.__devtool_style_editor_part('editor', [
       overlay.style.pointerEvents = 'none';
       var el = document.elementFromPoint(x, y);
       overlay.style.pointerEvents = 'auto';
-      if (!el || (el.id && el.id.indexOf('__devtool') === 0) || isAgntDOMNode(el)) return null;
+      if (!el || (el.id && el.id.indexOf('__devtool') === 0) || kit.isAgntDOMNode(el)) return null;
       return el;
     }
 
@@ -2150,7 +2016,7 @@ window.__devtool_style_editor_part('editor', [
       highlight.style.width = rect.width + 'px';
       highlight.style.height = rect.height + 'px';
 
-      var selector = getUtils().generateSelector(el);
+      var selector = kit.getUtils().generateSelector(el);
       tooltip.textContent = selector;
       tooltip.style.display = 'block';
       tooltip.style.left = Math.min(rect.left, window.innerWidth - 200) + 'px';
@@ -2200,8 +2066,8 @@ window.__devtool_style_editor_part('editor', [
         return;
       }
 
-      var selector = getUtils().generateSelector(element);
-      var xpath = getUtils().generateXPath(element);
+      var selector = kit.getUtils().generateSelector(element);
+      var xpath = kit.getUtils().generateXPath(element);
 
       // Remove overlay before screenshot so it does not appear in the capture
       removeOverlay();
@@ -2270,6 +2136,9 @@ window.__devtool_style_editor_part('editor', [
   function trackFocusInput(e) {
     keyboardFocus = e.type === 'keydown';
     if (state.panel) state.panel.toggleAttribute('data-keyboard-focus', keyboardFocus);
+  }
+  function isKeyboardFocus() {
+    return keyboardFocus;
   }
   window.addEventListener('keydown', trackFocusInput, true);
   window.addEventListener('pointerdown', trackFocusInput, true);
@@ -2398,7 +2267,7 @@ window.__devtool_style_editor_part('editor', [
       'user-select: none'
     ].join(';');
 
-    if (keyboardFocus) panel.setAttribute('data-keyboard-focus', '');
+    if (isKeyboardFocus()) panel.setAttribute('data-keyboard-focus', '');
     // Inject panel layout stylesheet inside the panel root so it applies
     // inside the devtool shadow root as well as the light DOM.
     var layoutStyle = document.createElement('style');
@@ -2513,7 +2382,7 @@ window.__devtool_style_editor_part('editor', [
     renderPanelTitle(titleBar, selector);
 
     // Select matching button
-    var selectMatchingBtn = createTitleButton(ICONS.selectMatching, 'Select matching', function(e) {
+    var selectMatchingBtn = kit.createTitleButton(ICONS.selectMatching, 'Select matching', function(e) {
       if (e && e.stopPropagation) e.stopPropagation();
       openSelectMatchingChooser(false);
     });
@@ -2521,7 +2390,7 @@ window.__devtool_style_editor_part('editor', [
     titleBar.appendChild(selectMatchingBtn);
 
     // Pin button
-    var pinBtn = createTitleButton(ICONS.pin, 'Pin panel open', function() {
+    var pinBtn = kit.createTitleButton(ICONS.pin, 'Pin panel open', function() {
       state.pinned = !state.pinned;
       pinBtn.innerHTML = state.pinned ? ICONS.pinFilled : ICONS.pin;
       pinBtn.style.color = state.pinned ? TOKENS.colors.primary : TOKENS.colors.textMuted;
@@ -2530,14 +2399,14 @@ window.__devtool_style_editor_part('editor', [
     titleBar.appendChild(pinBtn);
 
     // Re-select button
-    var reselectBtn = createTitleButton(ICONS.reselect, 'Re-select element', function() {
+    var reselectBtn = kit.createTitleButton(ICONS.reselect, 'Re-select element', function() {
       if (typeof state.activeMenuCloser === 'function') state.activeMenuCloser(false);
       startSelection(reselectElement);
     });
     titleBar.appendChild(reselectBtn);
 
     // Close button
-    var closeBtn = createTitleButton(ICONS.close, 'Close', function() {
+    var closeBtn = kit.createTitleButton(ICONS.close, 'Close', function() {
       close();
     });
     titleBar.appendChild(closeBtn);
@@ -2582,8 +2451,8 @@ window.__devtool_style_editor_part('editor', [
     header.appendChild(ladder);
     function inspectProperty(e) {
       var row = e.target.closest('[data-property-row]');
-      if (row && row.dataset.propertyRow !== widthProperty) {
-        widthProperty = row.dataset.propertyRow;
+      if (row && row.dataset.propertyRow !== state.widthProperty) {
+        state.widthProperty = row.dataset.propertyRow;
         refreshWidths();
       }
     }
@@ -2628,14 +2497,14 @@ window.__devtool_style_editor_part('editor', [
       'box-sizing: border-box'
     ].join(';');
     panel.appendChild(content);
-    watchMenuScroll(content);
+    kit.watchMenuScroll(content);
 
     // Fixed menus do not follow the panel on a drag or a content resize.
     // Fit the outer sheet first, then any menu anchored inside it.
     panel._syncMenus = function() {
       Array.prototype.forEach.call(panel.querySelectorAll('[data-menu-mode]'), function(menu) {
         if (menu.dataset.uiKit === 'popover' && menu.dataset.menuMode === 'sheet') {
-          fitSheet(menu, content.getBoundingClientRect());
+          kit.fitSheet(menu, content.getBoundingClientRect());
           if (content.contains(menu._anchorEl)) revealInPanel(menu._anchorEl, panel);
         } else if (menu._anchorEl && panel.contains(menu._anchorEl)) placeMenu(menu._anchorEl, menu, panel);
         else if (menu._closeMenu) menu._closeMenu();
@@ -2809,341 +2678,6 @@ window.__devtool_style_editor_part('editor', [
     return panel;
   }
 
-  // Create a small title bar button
-  function styleIconButton(button) {
-    button.style.cssText = 'box-sizing:border-box;width:24px;height:24px;flex:none;padding:0;' +
-      'font:12px/1 system-ui;cursor:pointer;border-radius:4px;border:1px solid ' + TOKENS.colors.border +
-      ';background:' + TOKENS.colors.surface + ';color:' + TOKENS.colors.text;
-    button.setAttribute('aria-label', button.title);
-  }
-
-  // Popover controls are shared with the on-demand editors. All styling
-  // stays on the nodes so a page's stylesheet need not know about the kit.
-  var ui = (function(c) {
-    var sans = 'system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
-    var mono = 'ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace';
-    var shadow = '0 8px 24px rgba(15,23,42,.14),0 1px 3px rgba(15,23,42,.08)';
-    var box = 'box-sizing:border-box;min-width:24px;min-height:24px;max-width:100%;';
-    var control = box + 'height:28px;padding:0 8px;border:1px solid #8795a8;border-radius:6px;background:' +
-      c.surface + ';color:' + c.text + ';font:400 12px/16px ' + sans + ';font-variant-numeric:tabular-nums;';
-    var stack = 'display:flex;flex-direction:column;gap:8px;min-width:0;';
-    var row = 'display:flex;align-items:center;gap:8px;min-width:0;';
-    var ellipsis = 'flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;';
-    var checker = 'repeating-conic-gradient(#cbd5e1 0% 25%,#fff 0% 50%) 0 0 / 8px 8px';
-    function make(tag, part, css, text) {
-      var el = document.createElement(tag);
-      if (part) el.setAttribute('data-ui-kit', part);
-      if (css) el.style.cssText = css;
-      if (text) el.textContent = text;
-      if (tag === 'button') el.type = 'button';
-      return el;
-    }
-    function focus(root) {
-      function ring(e) {
-        var el = e.target;
-        if (!el.matches('button,input,select')) return;
-        var field = el.closest('[data-ui-kit="field"]');
-        if (el.type === 'range') el = el.parentNode;
-        var on = e.type === 'focusin';
-        if (field) {
-          field.style.borderColor = on ? c.primary : '#8795a8';
-          field.style.boxShadow = on ? '0 0 0 2px rgba(79,70,229,.28)' : '';
-        } else {
-          if (on) el._restOutline = el.style.outline;
-          el.style.outline = on ? '2px solid ' + c.primary : el._restOutline || '';
-          el.style.outlineOffset = '1px';
-        }
-      }
-      root.addEventListener('focusin', ring);
-      root.addEventListener('focusout', ring);
-    }
-    function button(text, fn) {
-      var b = make('button', 'button', control + 'cursor:pointer;font-weight:500;white-space:nowrap;', text);
-      if (fn) b.onclick = function(e) { e.stopPropagation(); fn(e); };
-      return b;
-    }
-    function iconButton(title, glyph, fn, large) {
-      var b = button('', fn), size = large ? 28 : 24;
-      b.title = title;
-      b.setAttribute('aria-label', title);
-      b.setAttribute('data-ui-kit', 'icon');
-      b.style.cssText = box + 'width:' + size + 'px;height:' + size + 'px;flex:none;border:0;border-radius:4px;' +
-        'cursor:pointer;padding:0;background:transparent;color:#475569;line-height:0';
-      var paths = { close: 'M3 3l8 8M11 3l-8 8', back: 'M6 2L1 7l5 5M1 7h12',
-        grip: 'M5 3h.1M9 3h.1M5 7h.1M9 7h.1M5 11h.1M9 11h.1' };
-      b.innerHTML = '<svg aria-hidden="true" viewBox="0 0 14 14" width="14" height="14"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="' + paths[glyph] + '"/></svg>';
-      var danger = glyph === 'close' && !large;
-      b.onmouseenter = function() {
-        b.style.background = danger ? '#fef2f2' : '#f1f5f9';
-        b.style.color = danger ? '#b91c1c' : c.text;
-      };
-      b.onmouseleave = function() { b.style.background = 'transparent'; b.style.color = '#475569'; };
-      return b;
-    }
-    function strip(part, height, bg) {
-      return make('div', part, row + 'gap:6px;box-sizing:border-box;flex:none;height:' + height +
-        'px;padding:0 12px;background:' + bg + ';border-bottom:1px solid ' + c.border);
-    }
-    function popoverHeader(title, onClose) {
-      var head = strip('header', 40, c.surface);
-      head.appendChild(make('span', '', ellipsis + 'font:600 13px/18px ' + sans, title));
-      var close = iconButton('Close', 'close', function() { onClose(true); }, true);
-      close.setAttribute('data-popover-close', '');
-      head.appendChild(close);
-      return head;
-    }
-    function toolbar() { return strip('toolbar', 36, c.surfaceAlt); }
-    function popover(pop, title, close) {
-      pop.setAttribute('data-ui-kit', 'popover');
-      pop.style.cssText = 'position:fixed;box-sizing:border-box;display:flex;flex-direction:column;width:336px;' +
-        'max-height:440px;overflow-wrap:anywhere;outline:none;background:' + c.surface + ';color:' + c.text +
-        ';font:400 12px/16px ' + sans + ';border:1px solid #cbd5e1;border-radius:10px;box-shadow:' + shadow +
-        ';z-index:' + (SE_Z.panel + 1);
-      focus(pop);
-      pop.appendChild(popoverHeader(title, close));
-      return pop.appendChild(toolbar());
-    }
-    function body(pop) {
-      var list = make('div', 'body', stack + 'flex:1 1 auto;overflow:auto;min-height:0;padding:12px;overscroll-behavior:contain');
-      list.setAttribute('data-popover-scroll', '');
-      // Keep fades outside the scrolling flex stack. Renderers replace its
-      // children, and sticky flex items would affect its gap and scroll range.
-      var frame = pop.appendChild(make('div', 'scroll-frame', 'position:relative;display:flex;flex-direction:column;flex:1;min-height:0'));
-      frame.appendChild(list);
-      ['top', 'bottom'].forEach(function(edge) {
-        var fade = make('div', '', 'position:absolute;left:0;right:0;height:20px;pointer-events:none;z-index:2;' +
-          edge + ':0;background:linear-gradient(to ' + edge + ',transparent,' + c.surface + ' 85%);box-shadow:inset 0 ' +
-          (edge === 'top' ? '1px' : '-1px') + ' 0 ' + c.border);
-        fade.setAttribute('data-fade-edge', edge);
-        fade.hidden = true;
-        frame.appendChild(fade);
-      });
-      watchMenuScroll(list);
-      return list;
-    }
-    function caption(text) {
-      return make('span', 'caption', 'font:400 11px/15px ' + sans + ';color:#59677b', text);
-    }
-    function swatch(color, size) {
-      var s = make('span', 'swatch', 'position:relative;flex:none;border-radius:3px;width:' + size +
-        'px;height:' + size + 'px;background:' + checker);
-      var fill = s.appendChild(make('span', '', 'position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px #cbd5e1'));
-      if (/gradient\(/i.test(color)) fill.style.backgroundImage = color;
-      else fill.style.backgroundColor = color;
-      return s;
-    }
-    function colorButton(color, fn) {
-      var b = button('', function() { fn(b); });
-      b.style.cssText += ';display:flex;align-items:center;gap:4px;flex:1;text-align:left;font-family:' + mono;
-      b.appendChild(swatch(color, 16));
-      b.appendChild(make('span', '', ellipsis, color));
-      b.title = color;
-      return b;
-    }
-    function segmented(values, value, change) {
-      var track = make('div', 'segmented', row + 'width:fit-content;flex:none;min-width:max-content;gap:2px;border:1px solid #cbd5e1;background:#f1f5f9;border-radius:6px;padding:1px;height:28px;box-sizing:border-box');
-      values.forEach(function(v) {
-        var b = button(v, function() { if (value !== v) change(v); });
-        b.style.cssText += ';min-width:max-content;height:24px;border:none;border-radius:4px;flex:none;' +
-          (v === value ? 'font-weight:600;box-shadow:0 1px 2px #0f172a1a' : 'background:transparent;color:#475569');
-        b.setAttribute('aria-pressed', String(v === value));
-        track.appendChild(b);
-      });
-      return track;
-    }
-    var turns = { deg: 360, grad: 400, turn: 1, rad: 2 * Math.PI };
-    function convert(value, from, to, property) {
-      if (turns[from] && turns[to]) return Number((value * turns[to] / turns[from]).toFixed(6));
-      return numberValues.convertUnit(value, from, to, property);
-    }
-    function field(o, inSlider) {
-      var f = make('div', 'field', control + 'display:flex;align-items:baseline;overflow:hidden;padding:0;flex:1 1 96px');
-      var type = 'font:400 12px/16px ' + mono + ';font-variant-numeric:tabular-nums;';
-      var input = make('input', 'input', box + type + 'height:26px;min-width:34px;width:0;flex:1;border:0;outline:none;' +
-        'padding:0 6px;background:transparent;text-align:right;color:' + c.text);
-      input.type = o.text ? 'text' : 'number';
-      if (!o.text) input.step = 'any';
-      else input.style.textAlign = 'left';
-      input.value = o.value;
-      input.setAttribute('aria-label', o.label || 'Value');
-      if (!inSlider && o.onInput) input.oninput = function() { o.onInput(input.value); };
-      f.input = f.appendChild(input);
-      if (o.units) {
-        f.suffix = unitButton(f, o.units, o.unit, o.onUnit, o.board);
-        f.suffix.setAttribute('aria-label', (o.label || 'Value') + ' unit: ' + (o.unit || 'unitless'));
-        f.suffix.style.cssText = box + type + 'min-width:38px;height:26px;flex:none;cursor:pointer;border:0;border-left:1px solid ' +
-          c.border + ';background:' + c.surfaceAlt + ';padding:0 4px;color:#475569;outline:none';
-      } else if (o.unit) {
-        f.suffix = f.appendChild(make('span', '', type + 'color:#59677b;flex:none;padding-right:6px', o.unit));
-      }
-      if (f.suffix) f.suffix.setAttribute('data-ui-kit', 'suffix');
-      return f;
-    }
-    function sliderField(o) {
-      var wrap = make('div', 'slider-field', row + 'flex:1 1 100%');
-      if (o.caption) wrap.appendChild(caption(o.caption));
-      // Keep native range keyboard and pointer handling. The rail and thumb
-      // are siblings because inline styles cannot reach browser pseudo-elements.
-      var rail = wrap.appendChild(make('div', 'rail', box + 'height:28px;flex:1;position:relative;border-radius:4px'));
-      var track = rail.appendChild(make('div', '', 'position:absolute;inset:12px 7px;background:#cbd5e1;border-radius:4px'));
-      var fill = track.appendChild(make('div', '', 'height:4px;border-radius:4px;background:' + c.primary));
-      var thumb = track.appendChild(make('div', '', 'position:absolute;top:-5px;margin-left:-7px;box-sizing:border-box;' +
-        'width:14px;height:14px;border:2px solid ' + c.primary + ';border-radius:50%;background:' + c.surface));
-      var range = make('input', 'slider', box + 'position:absolute;inset:0;height:28px;width:100%;margin:0;opacity:0;cursor:pointer');
-      range.type = 'range';
-      range.min = o.min;
-      range.max = o.max;
-      range.step = o.step || 0.1;
-      range.value = o.value;
-      range.setAttribute('aria-label', o.label);
-      wrap.slider = rail.appendChild(range);
-      wrap.paint = function() {
-        var fraction = (Number(range.value) - o.min) / (o.max - o.min);
-        thumb.style.left = fill.style.width = 100 * fraction + '%';
-      };
-      wrap.paint();
-      range.addEventListener('input', wrap.paint);
-      wrap.field = wrap.appendChild(field(o, true));
-      wrap.field.style.flex = '0 0 96px';
-      range.oninput = function() {
-        wrap.field.input.value = range.value;
-        if (o.onInput) o.onInput(range.value);
-      };
-      return wrap;
-    }
-
-    // Drag state belongs to the list, so drops cannot cross nested lists.
-    function reorderGrip(card, grip) {
-      var b = iconButton('Drag to reorder or use Alt + Up/Down', 'grip');
-      b.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown');
-      b.style.cursor = 'grab';
-      b.draggable = true;
-      b.onkeydown = function(e) {
-        if (!e.altKey || !/^Arrow(Up|Down)$/.test(e.key)) return;
-        e.preventDefault();
-        e.stopPropagation();
-        var to = grip.index + (e.key === 'ArrowUp' ? -1 : 1);
-        if (to < 0 || to >= grip.count) return;
-        var parent = card.parentNode;
-        grip.move(grip.index, to);
-        var target = parent.querySelector(':scope > [data-ui-kit=card] > [data-ui-kit=layer-header] > [data-ui-index="' + to + '"]');
-        if (target) target.focus();
-      };
-      b.setAttribute('data-ui-index', grip.index);
-      b.ondragstart = function(e) {
-        card.parentNode._moving = grip.index;
-        if (e.dataTransfer) e.dataTransfer.setData('text/plain', String(grip.index));
-        card.style.borderColor = c.primary;
-        card.style.boxShadow = shadow;
-      };
-      b.ondragend = function() {
-        if (card.parentNode) delete card.parentNode._moving;
-        card.style.borderColor = '#cbd5e1';
-        card.style.boxShadow = '';
-      };
-      card.ondragover = function(e) {
-        var from = card.parentNode._moving;
-        if (typeof from !== 'number' || from === grip.index) return;
-        e.preventDefault();
-        card.style.boxShadow = '0 ' + (from < grip.index ? 2 : -2) + 'px ' + c.primary;
-      };
-      card.ondragleave = function() { card.style.boxShadow = ''; };
-      card.ondrop = function(e) {
-        var from = card.parentNode._moving;
-        if (typeof from !== 'number') return;
-        e.preventDefault();
-        delete card.parentNode._moving;
-        if (from !== grip.index) grip.move(from, grip.index);
-      };
-      return b;
-    }
-    function layerCard(o) {
-      var card = make('div', 'card', stack + 'flex:none;background:' + c.surfaceAlt + ';border:1px solid #cbd5e1;border-radius:6px;padding:8px');
-      var bar = card.appendChild(make('div', 'layer-header', row + 'height:24px;gap:4px'));
-      var on = o.on !== false;
-      if (o.grip) card.grip = bar.appendChild(reorderGrip(card, o.grip));
-      if (o.color) bar.appendChild(swatch(o.color, 14));
-      var title = o.select ? button(o.title, o.select) : make('span', '', '', o.title);
-      title.style.cssText = ellipsis + 'font:600 12px/16px ' + sans + ';color:' + c.text;
-      if (o.select) title.style.cssText += ';height:24px;min-width:24px;padding:0;border:0;text-align:left;background:transparent;cursor:pointer';
-      title.title = o.title;
-      if (o.color && /gradient\(/.test(o.color)) title.title = o.color;
-      card.label = bar.appendChild(title);
-      if (o.toggle) {
-        var b = button('', o.toggle);
-        b.style.cssText = box + 'width:30px;height:24px;padding:3px 0;flex:none;cursor:pointer;background:transparent;border:0';
-        b.setAttribute('role', 'switch');
-        b.setAttribute('aria-checked', String(on));
-        b.setAttribute('aria-label', 'Toggle ' + o.title);
-        var track = b.appendChild(make('span', '', 'display:block;box-sizing:border-box;padding:2px;height:18px;border-radius:9999px;background:' + (on ? c.primary : '#8795a8')));
-        track.appendChild(make('span', '', 'display:block;width:14px;height:14px;border-radius:50%;background:white;margin-left:' + (on ? 12 : 0) + 'px'));
-        card.toggle = bar.appendChild(b);
-      }
-      if (o.remove) card.removeButton = bar.appendChild(iconButton('Remove ' + o.title, 'close', o.remove));
-      card.body = card.appendChild(make('div', 'layer-body', stack));
-      var expanded = on && o.expanded !== false;
-      if (o.select) {
-        title.setAttribute('aria-expanded', String(expanded));
-        title.disabled = !on;
-        bar.style.cursor = on ? 'pointer' : 'default';
-        bar.onclick = function(e) {
-          if (!e.target.closest('button')) title.click();
-        };
-      }
-      if (!on) bar.style.opacity = '0.65';
-      if (!expanded) { card.body.style.display = 'none'; card.style.paddingBlock = '3px'; }
-      return card;
-    }
-    return { convertUnit: convert, turns: turns, popover: popover, popoverHeader: popoverHeader, toolbar: toolbar, body: body,
-      iconButton: iconButton, button: button, segmented: segmented, caption: caption, layerCard: layerCard,
-      field: field, sliderField: sliderField, swatch: swatch, colorButton: colorButton, focus: focus,
-      control: control, row: row, stack: stack, shadow: shadow, mono: mono, checker: checker };
-  })(TOKENS.colors);
-
-  function popoverClose(parent, close) {
-    var button = document.createElement('button');
-    button.type = 'button';
-    button.title = 'Close';
-    button.textContent = '\u00D7';
-    button.setAttribute('data-popover-close', '');
-    styleIconButton(button);
-    button.addEventListener('click', function(ev) {
-      ev.stopPropagation();
-      close(true);
-    });
-    parent.appendChild(button);
-    return button;
-  }
-
-  function createTitleButton(icon, title, onClick) {
-    var btn = document.createElement('button');
-    btn.style.cssText = [
-      'width:28px;height:28px;box-sizing:border-box',
-      'background: none',
-      'border: none',
-      'color: ' + TOKENS.colors.textMuted,
-      'cursor: pointer',
-      'padding: 4px',
-      'border-radius: ' + TOKENS.radius.sm,
-      'display: flex',
-      'align-items: center',
-      'justify-content: center',
-      'transition: background 0.15s ease, color 0.15s ease',
-      'flex-shrink: 0'
-    ].join(';');
-    btn.innerHTML = icon;
-    btn.title = title;
-    btn.setAttribute('aria-label', title);
-    btn.onclick = onClick;
-    btn.onmouseenter = function() {
-      btn.style.background = TOKENS.colors.border;
-    };
-    btn.onmouseleave = function() {
-      btn.style.background = 'none';
-    };
-    return btn;
-  }
-
   // Set up title bar drag behavior (matching indicator.js drag pattern)
   function setupDrag(titleBar, panel) {
     titleBar.addEventListener('mousedown', function(e) {
@@ -3277,24 +2811,6 @@ window.__devtool_style_editor_part('editor', [
     return content.getBoundingClientRect();
   }
 
-  function fitSheet(menu, rect) {
-    var style = menu.style;
-    style.left = rect.left + 'px';
-    style.top = rect.top + 'px';
-    style.maxWidth = style.width = rect.width + 'px';
-    style.maxHeight = style.height = rect.height + 'px';
-    if (menu.hasAttribute('data-cascade-popover')) {
-      style.height = 'auto';
-      var frame = menu.querySelector('[data-ui-kit=scroll-frame]');
-      frame.style.flex = '0 1 auto';
-      var content = menu.parentNode.querySelector('#__devtool-style-content');
-      var chrome = menu.offsetHeight - frame.offsetHeight;
-      content.style.setProperty('--rules-height', chrome + frame.firstChild.scrollHeight + 'px');
-    }
-    if (menu._fitHeader) menu._fitHeader(rect.height);
-    if (menu._syncGrid) menu._syncGrid();
-  }
-
   // revealInPanel makes an element inside the panel visible before a menu
   // is placed against it: it opens a folded section or the "Show all"
   // defaults that hold it, then scrolls it into view in the content box. A
@@ -3346,7 +2862,7 @@ window.__devtool_style_editor_part('editor', [
       };
     }
 
-    if (anchorEl.cssInput) mountEditorCSS(anchorEl, menuEl);
+    if (anchorEl.cssInput) valueControls.mountEditorCSS(anchorEl, menuEl);
 
     // Measure at the final width, without a previous sheet's height or Back.
     var existingBack = menuEl.querySelector('[data-menu-back]');
@@ -3366,9 +2882,9 @@ window.__devtool_style_editor_part('editor', [
     if (menuEl.getAttribute('data-ui-kit') === 'popover') {
       style.overflow = 'hidden';
       cRect = growForSheet(pEl, menuEl, boundsEl, pRect, cRect);
-      fitSheet(menuEl, cRect);
+      kit.fitSheet(menuEl, cRect);
       menuEl.setAttribute('data-menu-mode', 'sheet');
-      Array.prototype.forEach.call(menuEl.querySelectorAll('[data-popover-scroll]'), watchMenuScroll);
+      Array.prototype.forEach.call(menuEl.querySelectorAll('[data-popover-scroll]'), kit.watchMenuScroll);
       return { mode: 'sheet', left: cRect.left, top: cRect.top };
     }
     style.left = cRect.left + 'px';
@@ -3443,39 +2959,9 @@ window.__devtool_style_editor_part('editor', [
     style.top = top + 'px';
     menuEl.setAttribute('data-menu-mode', mode);
     var body = menuEl.querySelector('[data-popover-scroll]');
-    watchMenuScroll(menuEl);
-    if (body) watchMenuScroll(body);
+    kit.watchMenuScroll(menuEl);
+    if (body) kit.watchMenuScroll(body);
     return { mode: mode, left: parseFloat(style.left), top: top };
-  }
-
-  // Some editors keep the header fixed and scroll only the list underneath.
-  function watchMenuScroll(el) {
-    if (!el._updateFade) {
-      el.style.overscrollBehavior = 'contain';
-      el.style.scrollbarWidth = 'thin';
-      // The sticky fade must not add another flex gap to the scroll range.
-      el.style.setProperty('--fade-gap', el.style.rowGap || el.style.gap || '0px');
-      var frame = el.getAttribute('data-ui-kit') === 'body' && el.parentNode;
-      var top = frame && frame.querySelector('[data-fade-edge=top]');
-      var bottom = frame && frame.querySelector('[data-fade-edge=bottom]');
-      el._updateFade = function() {
-        var more = el.scrollHeight - el.scrollTop > el.clientHeight + 1;
-        el.toggleAttribute('data-scroll-top', el.scrollTop > 1);
-        if (top) top.hidden = el.scrollTop <= 1;
-        if (bottom) bottom.hidden = !more;
-        if (more) {
-          el.setAttribute('data-scroll-fade', '');
-        } else {
-          el.removeAttribute('data-scroll-fade');
-        }
-      };
-      el.addEventListener('scroll', el._updateFade);
-      // Lists can change after placement (filtering fonts, adding layers).
-      new MutationObserver(el._updateFade).observe(el, { childList: true, subtree: true,
-        attributes: true, attributeFilter: ['style', 'hidden', 'aria-expanded'] });
-      if (window.ResizeObserver) new ResizeObserver(el._updateFade).observe(el);
-    }
-    el._updateFade();
   }
 
   // Scroll to and focus the first input for the given box model region.
@@ -3570,7 +3056,7 @@ window.__devtool_style_editor_part('editor', [
         if (!path && state.panel.contains(e.target)) return;
         // Ignore presses in agnt's own UI (palette, resize handles, panel,
         // toasts): only a press on the page is outside.
-        if (isAgntUIEvent(e)) return;
+        if (kit.isAgntUIEvent(e)) return;
         if (e.target.id && e.target.id.indexOf('__devtool') === 0) return;
         // Allow the second press to open the text overlay.
         clearTimeout(outsideTimer);
@@ -3594,15 +3080,6 @@ window.__devtool_style_editor_part('editor', [
       };
       document.addEventListener('keydown', state.panelEscapeHandler);
     }
-  }
-
-  // isAgntUIEvent: the event's real target (composedPath()[0] sees through
-  // the shadow-root mount) is agnt's own UI, never a page element.
-  function isAgntUIEvent(e) {
-    var path = typeof e.composedPath === 'function' ? e.composedPath() : null;
-    var target = path && path.length ? path[0] : e.target;
-    var page = window.__devtool_page;
-    return !!(page && typeof page.isAgntNode === 'function' && page.isAgntNode(target));
   }
 
   var outsideTimer;
@@ -3643,127 +3120,11 @@ window.__devtool_style_editor_part('editor', [
     }
   }
 
-  // Create a collapsible section element with count and changed badge.
-  // Returns the section container; content is appended to the returned
-  // element's `.contentEl` property.
-  function createSection(title, count, changedCount) {
-    var section = document.createElement('div');
-    section.style.cssText = [
-      'border-bottom: 1px solid ' + TOKENS.colors.border
-    ].join(';');
-
-    section.dataset.section = title;
-    var expanded = true;
-
-    // Header
-    var header = document.createElement('div');
-    header.style.cssText = [
-      'display: flex',
-      'align-items: center',
-      'gap: 6px',
-      'padding: 8px 12px',
-      'cursor: pointer',
-      'user-select: none',
-      'transition: background 0.1s ease'
-    ].join(';');
-    header.style.height = '32px';
-    header.style.boxSizing = 'border-box';
-    header.tabIndex = 0;
-    header.setAttribute('role', 'button');
-    header.setAttribute('aria-expanded', 'true');
-    header.onkeydown = function(e) {
-      if (e.target === header && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); header.click(); }
-    };
-    header.onmouseenter = function() { header.style.background = TOKENS.colors.surfaceAlt; };
-    header.onmouseleave = function() { header.style.background = 'transparent'; };
-
-    // Chevron
-    var chevron = document.createElement('span');
-    chevron.style.cssText = [
-      'display: flex',
-      'align-items: center',
-      'transition: transform 0.15s ease',
-      'color: ' + TOKENS.colors.textMuted,
-      'flex-shrink: 0'
-    ].join(';');
-    chevron.innerHTML = ICONS.chevron;
-    header.appendChild(chevron);
-
-    // Title
-    var titleEl = document.createElement('span');
-    titleEl.style.cssText = [
-      'font-size: 11px',
-      'font-weight: 600',
-      'color: ' + TOKENS.colors.textMuted,
-      'text-transform: uppercase',
-      'letter-spacing: 0.5px',
-      'flex: 1',
-      'min-width: 0'
-    ].join(';');
-    titleEl.textContent = title;
-    header.appendChild(titleEl);
-
-    // Count badge
-    var countBadge = document.createElement('span');
-    countBadge.style.cssText = [
-      'font-size: 11px',
-      'color: ' + TOKENS.colors.textMuted,
-      'flex-shrink: 0'
-    ].join(';');
-    countBadge.dataset.sectionCount = '';
-    countBadge.style.fontVariantNumeric = 'tabular-nums';
-    countBadge.textContent = typeof count === 'number' ? '(' + count + ')' : '';
-    header.appendChild(countBadge);
-
-    // Changed badge
-    var changedBadge = document.createElement('span');
-    changedBadge.style.cssText = [
-      'font-size: 11px',
-      'color: ' + TOKENS.colors.text,
-      'font-weight: 600',
-      'flex-shrink: 0',
-      'display: ' + (changedCount > 0 ? 'inline' : 'none')
-    ].join(';');
-    changedBadge.textContent = changedCount > 0 ? '(' + changedCount + ' changed)' : '';
-    header.appendChild(changedBadge);
-
-    section.appendChild(header);
-
-    // Content area
-    var content = document.createElement('div');
-    content.style.cssText = [
-      'padding: 0 12px 8px 12px',
-      'overflow: hidden'
-    ].join(';');
-    section.appendChild(content);
-
-    header.addEventListener('click', function() { section.setExpanded(!expanded); });
-    section.contentEl = content;
-    // Menus opened programmatically also reveal their anchor.
-    content.__devtoolReveal = function() { if (!expanded) header.click(); };
-    section.setExpanded = function(on) {
-      expanded = !!on;
-      header.setAttribute('aria-expanded', String(expanded));
-      content.style.display = expanded ? 'block' : 'none';
-      chevron.style.transform = expanded ? 'rotate(0deg)' : 'rotate(-90deg)';
-    };
-    section.updateCount = function(newCount) {
-      countBadge.textContent = String(newCount);
-    };
-    section.updateChanged = function(newChanged) {
-      changedBadge.style.display = newChanged > 0 ? 'inline' : 'none';
-      changedBadge.textContent = newChanged > 0 ? '(' + newChanged + ' changed)' : '';
-    };
-
-    state.sections.push(section);
-    return section;
-  }
-
   // Generate a short scope label for an element (used in CSS variable display)
   function scopeLabel(element) {
     if (!element || element === document.documentElement) return ':root';
     if (element === document.body) return 'body';
-    return getUtils().generateSelector(element) || element.tagName.toLowerCase();
+    return kit.getUtils().generateSelector(element) || element.tagName.toLowerCase();
   }
 
   // Discover all CSS custom properties (--*) in scope for the given element.
@@ -4322,7 +3683,7 @@ window.__devtool_style_editor_part('editor', [
       add(prop, null, prop === 'position' ? 'static' : prop === 'opacity' ? '1' :
         /^(top|right|bottom|left)$/.test(prop) ? 'auto' : /^grid|transition|animation/.test(prop) ? 'none' : '');
     });
-    if (gridChild(element)) {
+    if (gridControl.gridChild(element)) {
       ['grid-column', 'grid-row', 'grid-area'].forEach(function(prop) {
         add(prop, 'Layout', 'auto');
         if (!/^(auto\s*\/\s*)*auto$/.test(seen[prop].value)) seen[prop].isDefault = false;
@@ -4507,7 +3868,7 @@ window.__devtool_style_editor_part('editor', [
       else rowEl.removeAttribute('data-mixed');
     }
     controlContainer.innerHTML = '';
-    var freshControl = renderControlForRow(property, liveValue, function(newValue, opts) {
+    var freshControl = valueControls.renderControlForRow(property, liveValue, function(newValue, opts) {
       editFromField(property, newValue, opts, true);
     }, multiInfo);
     controlContainer.appendChild(freshControl);
@@ -5746,7 +5107,7 @@ window.__devtool_style_editor_part('editor', [
     try {
       live.forEach(function(el) {
         if (!/^transition(?:-|$)/.test(property)) {
-          resume.push(pauseTransitions(el, property, transitionProperties(el)));
+          resume.push(visualGuards.pauseTransitions(el, property, visualGuards.transitionProperties(el)));
         }
       });
       var afterVals = live.map(function(el) { return readComputedForToggle(el, property); });
@@ -5946,7 +5307,7 @@ window.__devtool_style_editor_part('editor', [
     var scope = ruleScope();
     var label = editScopeLabel();
     if (!state.applyingFrameOp && isAnySelectionFrameLocked()) {
-      showNotice('warning', 'Frame session open', 'Rule edits are disabled while editing in responsive mode.');
+      kit.showNotice('warning', 'Frame session open', 'Rule edits are disabled while editing in responsive mode.');
       return { ok: false, reason: 'frame-locked' };
     }
     if (!ruleMatch || !ruleMatch.rule || !ruleMatch.rule.style) {
@@ -5977,7 +5338,7 @@ window.__devtool_style_editor_part('editor', [
     var newValStr = String(newValue === null || newValue === undefined ? '' : newValue).trim();
     if (!newValStr) return { ok: false, reason: 'empty-value' };
     if (window.CSS && window.CSS.supports && !window.CSS.supports(property, newValStr)) {
-      showNotice('warning', 'Cannot preview rule edit', 'Invalid value for ' + property + '.');
+      kit.showNotice('warning', 'Cannot preview rule edit', 'Invalid value for ' + property + '.');
       return { ok: false, reason: 'invalid-value' };
     }
 
@@ -5986,7 +5347,7 @@ window.__devtool_style_editor_part('editor', [
       var candRe = state.ruleEdits[ei];
       if (candRe && !candRe.attached && !candRe.converted && candRe.rule === rule && candRe.property === property) {
         if (candRe.scope !== scope) {
-          showNotice('warning', 'Rule already edited', 'Attach or undo the edit to ' + ruleLabel(candRe) + ' first.');
+          kit.showNotice('warning', 'Rule already edited', 'Attach or undo the edit to ' + ruleLabel(candRe) + ' first.');
           return { ok: false, reason: 'scope-conflict' };
         }
         existingRe = candRe;
@@ -6286,12 +5647,12 @@ window.__devtool_style_editor_part('editor', [
           var m = mutations[i];
           if (m.type === 'characterData') {
             var p = m.target && m.target.parentNode;
-            if (p && p.tagName === 'STYLE' && !isAgntDOMNode(p)) needImmediate = true;
+            if (p && p.tagName === 'STYLE' && !kit.isAgntDOMNode(p)) needImmediate = true;
             continue;
           }
           if (m.type === 'attributes') {
             var t = m.target;
-            if (t && t.tagName === 'STYLE' && !isAgntDOMNode(t)) needImmediate = true;
+            if (t && t.tagName === 'STYLE' && !kit.isAgntDOMNode(t)) needImmediate = true;
             else if (t && t.tagName === 'LINK') {
               if (t.sheet) needImmediate = true;
               watchLink(t);
@@ -6299,18 +5660,18 @@ window.__devtool_style_editor_part('editor', [
             continue;
           }
           if (m.type === 'childList') {
-            if (m.target && m.target.tagName === 'STYLE' && !isAgntDOMNode(m.target)) {
+            if (m.target && m.target.tagName === 'STYLE' && !kit.isAgntDOMNode(m.target)) {
               needImmediate = true;
             }
             for (var r = 0; r < m.removedNodes.length; r++) {
               var rn = m.removedNodes[r];
-              if (rn && rn.nodeType === 1 && (rn.tagName === 'STYLE' || rn.tagName === 'LINK') && !isAgntDOMNode(rn)) {
+              if (rn && rn.nodeType === 1 && (rn.tagName === 'STYLE' || rn.tagName === 'LINK') && !kit.isAgntDOMNode(rn)) {
                 needImmediate = true;
               }
             }
             for (var a = 0; a < m.addedNodes.length; a++) {
               var an = m.addedNodes[a];
-              if (!an || an.nodeType !== 1 || isAgntDOMNode(an)) continue;
+              if (!an || an.nodeType !== 1 || kit.isAgntDOMNode(an)) continue;
               if (an.tagName === 'STYLE') {
                 needImmediate = true;
               } else if (an.tagName === 'LINK') {
@@ -6594,7 +5955,7 @@ window.__devtool_style_editor_part('editor', [
     if (goneNames.length > 0) {
       noticeMsg += ' (removed from page: ' + goneNames.join(', ') + ' — kept with elementGone)';
     }
-    showNotice('warning', 'Stylesheet reloaded', noticeMsg);
+    kit.showNotice('warning', 'Stylesheet reloaded', noticeMsg);
 
     syncPrimaryLedger();
     updateAttachButton();
@@ -7513,7 +6874,7 @@ window.__devtool_style_editor_part('editor', [
           }
         }
         if (fParts.length) {
-          fixedList.push(displayName(item.element, ledger.selector) + ' (' + fParts.join(', ') + ')');
+          fixedList.push(kit.displayName(item.element, ledger.selector) + ' (' + fParts.join(', ') + ')');
         }
       }
     }
@@ -7532,7 +6893,7 @@ window.__devtool_style_editor_part('editor', [
     });
     if (state.history.length > 200) state.history.shift();
     if (fixedList.length > 0 && !state.redoing) {
-      showNotice(
+      kit.showNotice(
         'info',
         'Converted to fixed px',
         'Switched to fixed px on: ' + fixedList.join('; ')
@@ -7767,7 +7128,7 @@ window.__devtool_style_editor_part('editor', [
     } else {
       msg += ' No exact previous value is available to queue.';
     }
-    showNotice('warning', 'Already attached', msg);
+    kit.showNotice('warning', 'Already attached', msg);
   }
 
   function dismissRevert(ledger, change) {
@@ -7920,11 +7281,11 @@ window.__devtool_style_editor_part('editor', [
   function scopeAvailable(scope, elements) {
     var condition = scopeCondition(scope) || '';
     if (condition.charAt(0) === ':' || condition.indexOf(SCOPE_JOIN) >= 0) {
-      showNotice('warning', 'Invalid scope', 'Use distinct states, one optional condition and at most one ::before or ::after last. Disabled controls cannot have keyboard focus.');
+      kit.showNotice('warning', 'Invalid scope', 'Use distinct states, one optional condition and at most one ::before or ::after last. Disabled controls cannot have keyboard focus.');
       return false;
     }
     if (scope && scope.indexOf('cq:') === 0 && !containerAvailable(scope, elements)) {
-      showNotice('warning', 'Container unavailable', containerWarning(scope));
+      kit.showNotice('warning', 'Container unavailable', containerWarning(scope));
       return false;
     }
     var pseudo = scopeState(scope);
@@ -7939,7 +7300,7 @@ window.__devtool_style_editor_part('editor', [
         pseudo === ':disabled' ? 'Disabled requires a form control or fieldset.' :
         pseudo === ':focus-within' ? 'Focus within requires a focusable descendant.' :
         'Generated content cannot be verified on this element.';
-      showNotice('warning', 'Cannot preview ' + pseudo, why + ' Check every selected element.');
+      kit.showNotice('warning', 'Cannot preview ' + pseudo, why + ' Check every selected element.');
       return false;
     }
     return true;
@@ -8198,10 +7559,10 @@ window.__devtool_style_editor_part('editor', [
         }
         var prevScopedShadowModel = (isPrimary && opts && opts.prevShadowModel !== undefined)
           ? cloneEditorModel(opts.prevShadowModel)
-          : getSavedShadowModel(el, property, label);
+          : shadowControl.getSavedShadowModel(el, property, label);
         var prevScoped = setScopedValue(el, label, property, newValue);
         if (opts && opts.shadowModel !== undefined) {
-          setSavedShadowModel(el, property, label, opts.shadowModel);
+          shadowControl.setSavedShadowModel(el, property, label, opts.shadowModel);
         }
         var stoken = tokenFor(el, newValue, property, label);
         var sfound = false;
@@ -8264,7 +7625,7 @@ window.__devtool_style_editor_part('editor', [
       var iSnap = snapshotLedgerFor(ledger, [property], 'inline');
       var prevShadowModel = (isPrimary && opts && opts.prevShadowModel !== undefined)
         ? cloneEditorModel(opts.prevShadowModel)
-        : getSavedShadowModel(el, property, 'inline');
+        : shadowControl.getSavedShadowModel(el, property, 'inline');
 
       var ov = ledger.originalValues[key];
       if (ov && ov.resize) {
@@ -8294,7 +7655,7 @@ window.__devtool_style_editor_part('editor', [
       var inlinePrio = matchingRuleEdit && needsImportantForPerElementOverride(el, property, matchingRuleEdit) ? 'important' : '';
       el.style.setProperty(property, newValue, inlinePrio);
       if (opts && opts.shadowModel !== undefined) {
-        setSavedShadowModel(el, property, 'inline', opts.shadowModel);
+        shadowControl.setSavedShadowModel(el, property, 'inline', opts.shadowModel);
       }
       try {
         var ostore = window.__devtool_override_store;
@@ -8476,7 +7837,7 @@ window.__devtool_style_editor_part('editor', [
     }
     var prevShadowModel = (opts && opts.prevShadowModel !== undefined)
       ? cloneEditorModel(opts.prevShadowModel)
-      : getSavedShadowModel(element, property, 'inline');
+      : shadowControl.getSavedShadowModel(element, property, 'inline');
     recordHistory(element, property, inlineNow, opts && opts.commitStep ? true : false, prevFontNote, prevLayersOff, prevShadowModel, prevTracksNote);
 
     // A typed value over a queued resize of the same property: the change
@@ -8516,7 +7877,7 @@ window.__devtool_style_editor_part('editor', [
     var singleInlinePrio = matchingSingleRuleEdit && needsImportantForPerElementOverride(element, property, matchingSingleRuleEdit) ? 'important' : '';
     element.style.setProperty(property, newValue, singleInlinePrio);
     if (opts && opts.shadowModel !== undefined) {
-      setSavedShadowModel(element, property, 'inline', opts.shadowModel);
+      shadowControl.setSavedShadowModel(element, property, 'inline', opts.shadowModel);
     }
     // A resize preview (the override store's !important rule) would beat
     // this inline value: the typed value is the newer intent, so it goes.
@@ -8635,10 +7996,10 @@ window.__devtool_style_editor_part('editor', [
     }
     var prevScopedShadowModel = (opts && opts.prevShadowModel !== undefined)
       ? cloneEditorModel(opts.prevShadowModel)
-      : getSavedShadowModel(element, property, label);
+      : shadowControl.getSavedShadowModel(element, property, label);
     var prev = setScopedValue(element, label, property, newValue);
     if (opts && opts.shadowModel !== undefined) {
-      setSavedShadowModel(element, property, label, opts.shadowModel);
+      shadowControl.setSavedShadowModel(element, property, label, opts.shadowModel);
     }
     if (!state.undoing) {
       var now = Date.now();
@@ -8833,7 +8194,7 @@ window.__devtool_style_editor_part('editor', [
         updateSelectionOutlines();
         if (entry.attached) {
           if (ruleWasGone) {
-            showNotice('warning', 'Stylesheet reloaded', 'the stylesheet was reloaded; the attachment still carries this change');
+            kit.showNotice('warning', 'Stylesheet reloaded', 'the stylesheet was reloaded; the attachment still carries this change');
           }
           queueAttachedRevert((entry.selector ? entry.selector + ' ' : '') + entry.property, entry);
         }
@@ -8904,7 +8265,7 @@ window.__devtool_style_editor_part('editor', [
           } else if (entry.scope && entry.scope !== 'inline') {
             setScopedValue(sel, entry.scope, sub.property, sub.before);
             if (sub.prevShadowModel !== undefined) {
-              setSavedShadowModel(sel, sub.property, entry.scope, sub.prevShadowModel);
+              shadowControl.setSavedShadowModel(sel, sub.property, entry.scope, sub.prevShadowModel);
             }
             if (!entry.attached && sub.ledgerSnap) {
               restoreLedgerFor(sLedger, [sub.property], entry.scope, sub.ledgerSnap);
@@ -8914,7 +8275,7 @@ window.__devtool_style_editor_part('editor', [
             else clearInlineProperty(sel, sub.property);
             restoreGridDeclarations(sel, sub.gridDeclarations);
             if (sub.prevShadowModel !== undefined) {
-              setSavedShadowModel(sel, sub.property, 'inline', sub.prevShadowModel);
+              shadowControl.setSavedShadowModel(sel, sub.property, 'inline', sub.prevShadowModel);
             }
             if (!entry.attached && sub.ledgerSnap) {
               restoreLedgerFor(sLedger, [sub.property], 'inline', sub.ledgerSnap);
@@ -9016,7 +8377,7 @@ window.__devtool_style_editor_part('editor', [
       if (entry.scope) {
         setScopedValue(el, entry.scope, entry.property, entry.prevScoped);
         if (entry.prevShadowModel !== undefined) {
-          setSavedShadowModel(el, entry.property, entry.scope, entry.prevShadowModel);
+          shadowControl.setSavedShadowModel(el, entry.property, entry.scope, entry.prevShadowModel);
         }
         var scLedger = getLedger(el, false);
         if (scLedger) {
@@ -9074,7 +8435,7 @@ window.__devtool_style_editor_part('editor', [
       if (entry.prevInline) el.style.setProperty(entry.property, entry.prevInline);
       else el.style.removeProperty(entry.property);
       if (entry.prevShadowModel !== undefined) {
-        setSavedShadowModel(el, entry.property, 'inline', entry.prevShadowModel);
+        shadowControl.setSavedShadowModel(el, entry.property, 'inline', entry.prevShadowModel);
       }
       var inLedger = getLedger(el, false);
       if (inLedger) {
@@ -9198,7 +8559,7 @@ window.__devtool_style_editor_part('editor', [
           property: msub.property,
           value: msub.tracksNote ? msub.after : mVal,
           tracksNote: msub.tracksNote,
-          shadowModel: mel ? getSavedShadowModel(mel, msub.property, mScope) : null
+          shadowModel: mel ? shadowControl.getSavedShadowModel(mel, msub.property, mScope) : null
         });
       }
       return {
@@ -9239,7 +8600,7 @@ window.__devtool_style_editor_part('editor', [
         }
       }
     }
-    var curShadowModel = getSavedShadowModel(el, entry.property, targetScope);
+    var curShadowModel = shadowControl.getSavedShadowModel(el, entry.property, targetScope);
     if (entry.scope) {
       var oid = el.getAttribute(SCOPE_OID_ATTR);
       var rule = oid && scopedRules[oid] && scopedRules[oid][entry.scope] ? scopedRules[oid][entry.scope] : {};
@@ -9293,7 +8654,7 @@ window.__devtool_style_editor_part('editor', [
   function replay(r) {
     if (r.requests) {
       if (r.kind === 'remove' && (!r.element.isConnected || !isInSelection(r.element))) {
-        showNotice('warning', 'Nothing redone', 'Redo skipped: the selection has changed.');
+        kit.showNotice('warning', 'Nothing redone', 'Redo skipped: the selection has changed.');
         return true;
       }
       if (queueRequests(r.requests, true)) return true;
@@ -9308,7 +8669,7 @@ window.__devtool_style_editor_part('editor', [
         r.ruleMatchSnap.targeted = true;
       } else if (!isRuleInDocument(r.rule)) rWhy = 'the stylesheet rule is no longer in the page';
       if (rWhy) {
-        showNotice('warning', 'Nothing redone', 'Redo skipped: ' + rWhy + '.');
+        kit.showNotice('warning', 'Nothing redone', 'Redo skipped: ' + rWhy + '.');
         return true;
       }
       state.redoing = true;
@@ -9364,7 +8725,7 @@ window.__devtool_style_editor_part('editor', [
         if (!mWhy && r.kind === 'multi-inline' && state.scope !== 'base') mWhy = 'Scope is set to ' + editScopeLabel() + ', not the base style';
       }
       if (mWhy) {
-        showNotice('warning', 'Nothing redone', 'Redo skipped: ' + mWhy + '.');
+        kit.showNotice('warning', 'Nothing redone', 'Redo skipped: ' + mWhy + '.');
         return true;
       }
       state.redoing = true;
@@ -9385,7 +8746,7 @@ window.__devtool_style_editor_part('editor', [
           if (r.paste) {
             if (r.paste.targets.length !== state.selection.length ||
                 r.paste.targets.some(function(el) { return !isInSelection(el); })) {
-              showNotice('warning', 'Nothing redone', 'The paste selection changed.');
+              kit.showNotice('warning', 'Nothing redone', 'The paste selection changed.');
               return false;
             }
             extensions.clipboard.paste(r.paste.edits);
@@ -9516,12 +8877,12 @@ window.__devtool_style_editor_part('editor', [
   }
 
   function styleClipboard(action) {
-    if (clipboardReason()) return showNotice('warning', 'Inspect', clipboardReason());
+    if (clipboardReason()) return kit.showNotice('warning', 'Inspect', clipboardReason());
     var selection = getSelection(), scope = editScopeLabel();
     loadExtension('clipboard').then(function(api) {
       if (!state.isOpen || !state.panel) return;
       if (state.selection.length !== selection.length || selection.some(function(el) { return !isInSelection(el); }) ||
-          scope !== editScopeLabel() || clipboardReason()) return showNotice('warning', 'Inspect', 'Selection, target or scope changed.');
+          scope !== editScopeLabel() || clipboardReason()) return kit.showNotice('warning', 'Inspect', 'Selection, target or scope changed.');
       api[action]();
     }, function() {});
   }
@@ -9584,7 +8945,7 @@ window.__devtool_style_editor_part('editor', [
             restoreRuleProps(re.rule, re.shorthandOrigin.props, re.shorthandOrigin.shorthand);
           } else {
             restoreRuleProps(re.rule, firstProps, re.property);
-            showNotice('info', 'Reset as longhand', re.property + ' was written back as a longhand because another edited property shares ' + re.shorthandOrigin.shorthand + '.');
+            kit.showNotice('info', 'Reset as longhand', re.property + ' was written back as a longhand because another edited property shares ' + re.shorthandOrigin.shorthand + '.');
           }
         } else {
           restoreRuleProps(re.rule, firstProps, re.property);
@@ -9611,7 +8972,7 @@ window.__devtool_style_editor_part('editor', [
     for (var ti = 0; ti < targets.length; ti++) {
       var element = targets[ti];
       var ledger = getLedger(element, true);
-      setSavedShadowModel(element, property, scope, null);
+      shadowControl.setSavedShadowModel(element, property, scope, null);
       if (scope !== 'inline') {
         var sorig = ledger.originalValues[property + '|' + scope];
         setScopedValue(element, scope, property, sorig && sorig.resize ? sorig.scopedPrev || '' : '');
@@ -9735,7 +9096,7 @@ window.__devtool_style_editor_part('editor', [
   // Move the live rows into CHANGED while it is open. Each property keeps
   // one control, one editor anchor and one reset action across both views.
   function disclosure(sections) {
-    var strip = createSection('CHANGED', 0, 0);
+    var strip = kit.createSection('CHANGED', 0, 0);
     strip.dataset.changedStrip = '';
     strip.firstChild.style.background = TOKENS.colors.accentBg || TOKENS.colors.surfaceAlt;
     strip.firstChild.onmouseleave = function() {
@@ -9904,7 +9265,7 @@ window.__devtool_style_editor_part('editor', [
           var label = propertyLabel(entry.property);
           labelCounts[label] = (labelCounts[label] || 0) + 1;
         });
-        var section = createSection(cat, entries.length, 0);
+        var section = kit.createSection(cat, entries.length, 0);
         section.setExpanded(preferred.indexOf(cat) >= 0 && entries.some(function(e) { return !e.isDefault; }));
 
         // Track rows and controls for refresh
@@ -9995,7 +9356,7 @@ window.__devtool_style_editor_part('editor', [
           // Commit flows through applyInlineStyleEdit (the same write path
           // the per-row controls use), so the design-state event dispatches
           // and the mini palette mirrors the change in real time.
-          var scrubDetected = detectControlType(entry.property, entry.value);
+          var scrubDetected = valueControls.detectControlType(entry.property, entry.value);
           var isMultiNumeric = false;
           if (scrubDetected.type !== 'numeric' && !STRUCTURED_PROPERTIES[entry.property] && state.selection.length > 1) {
             for (var mni = 0; mni < multiInfo.values.length; mni++) {
@@ -10009,7 +9370,7 @@ window.__devtool_style_editor_part('editor', [
             // typical of the panel.
             var scrubStep = (scrubDetected.config && scrubDetected.config.range && scrubDetected.config.range.step < 1) ? 0.01 : 1;
             var multiScrubCtx = null, ruleScrub;
-            attachScrubber(nameEl, {
+            numberControls.attachScrubber(nameEl, {
               onBeforeStart: function() {
                 multiScrubCtx = null;
                 ruleScrub = state.editTarget ? { gesture: {} } : null;
@@ -10020,12 +9381,12 @@ window.__devtool_style_editor_part('editor', [
                 for (var si = 0; si < sel.length; si++) {
                   var p = numberValues.parseNumericUnit(readElementPropertyForMulti(sel[si], entry.property));
                   if (!p) {
-                    showNotice('warning', 'Cannot scrub mixed units', 'Mixed units; type a value to set all');
+                    kit.showNotice('warning', 'Cannot scrub mixed units', 'Mixed units; type a value to set all');
                     return false;
                   }
                   if (commonU === null) commonU = p.unit;
                   else if (p.unit !== commonU) {
-                    showNotice('warning', 'Cannot scrub mixed units', 'Mixed units; type a value to set all');
+                    kit.showNotice('warning', 'Cannot scrub mixed units', 'Mixed units; type a value to set all');
                     return false;
                   }
                   nums.push(p.num);
@@ -10136,7 +9497,7 @@ window.__devtool_style_editor_part('editor', [
             warnIcon.setAttribute('aria-label', warnIcon.title);
             warnIcon.onclick = function(e) {
               e.stopPropagation();
-              showNotice('warning', 'Stylesheet priority', this.title);
+              kit.showNotice('warning', 'Stylesheet priority', this.title);
             };
             row.appendChild(warnIcon);
           }
@@ -10167,7 +9528,7 @@ window.__devtool_style_editor_part('editor', [
           resetBtn.innerHTML = '&#x21ba;';
           resetBtn.title = 'Reset to original';
 
-          var control = renderControlForRow(entry.property, entry.value, function(newValue, opts) {
+          var control = valueControls.renderControlForRow(entry.property, entry.value, function(newValue, opts) {
             editFromField(entry.property, newValue, opts);
             dot.style.display = 'inline-block';
             resetBtn.style.display = 'inline-block';
@@ -10211,7 +9572,7 @@ window.__devtool_style_editor_part('editor', [
             if (nextMulti.mixed) row.setAttribute('data-mixed', '1');
             else row.removeAttribute('data-mixed');
             controlContainer.innerHTML = '';
-            var freshControl = renderControlForRow(entry.property, liveValue, function(newValue, opts) {
+            var freshControl = valueControls.renderControlForRow(entry.property, liveValue, function(newValue, opts) {
               editFromField(entry.property, newValue, opts);
               dot.style.display = 'inline-block';
               resetBtn.style.display = 'inline-block';
@@ -10356,7 +9717,7 @@ window.__devtool_style_editor_part('editor', [
               if (mInfo.mixed) ctrl.row.setAttribute('data-mixed', '1');
               else ctrl.row.removeAttribute('data-mixed');
               ctrl.controlContainer.innerHTML = '';
-              var freshControl = renderControlForRow(ctrl.property, liveValue, (function(prop, dot, resetBtn) {
+              var freshControl = valueControls.renderControlForRow(ctrl.property, liveValue, (function(prop, dot, resetBtn) {
                 return function(newValue, opts) {
                   editFromField(prop, newValue, opts);
                   dot.style.display = 'inline-block';
@@ -10377,928 +9738,6 @@ window.__devtool_style_editor_part('editor', [
     return sections;
   }
 
-  // ---------------------------------------------------------------------------
-  // attachScrubber(target, opts) -- WYSIWYG drag/wheel scrubber.
-  //
-  // Wires the standard "scrub by drag or wheel" UX onto a target element so
-  // numeric CSS properties can be edited directly from the inspect panel
-  // without typing into the number input. Modeled on the affordance used by
-  // Chrome devtools' Styles pane, Photoshop, and Figma: hover shows
-  // ew-resize cursor, horizontal drag adjusts value by px-of-drag * step,
-  // wheel adjusts by ±step per tick (×10 with shift), Escape mid-scrub
-  // reverts to the pre-scrub value.
-  //
-  // opts:
-  //   readValue()           — return the current value string (e.g. '16px',
-  //                           '1.5rem', '0.8'). Re-read on each scrub start
-  //                           so external mutations stay in sync.
-  //   onScrub(newValueStr)  — called continuously during drag/wheel to apply
-  //                           the live preview. Should route through
-  //                           applyInlineStyleEdit so design-state mirrors.
-  //   onCommit(newValueStr) — called on pointerup / wheel idle / blur with
-  //                           the final value. Often the same callback as
-  //                           onScrub; kept distinct so callers can debounce
-  //                           heavy commit work (state.changes ledger update,
-  //                           updateAttachButton, etc.).
-  //   onRevert(originalStr) — called on Escape; receives the value captured
-  //                           at scrub start so the caller can restore both
-  //                           DOM and panel state.
-  //   step (optional)       — units of value mutated per pixel of drag /
-  //                           per wheel tick. Default 1. Pass 0.01 for
-  //                           opacity-style fine-grained controls.
-  //
-  // The scrubber preserves the trailing unit verbatim by parsing with
-  // NUMERIC_VALUE_RE — dragging '1.5rem' yields '1.6rem', never '1.6px'.
-  // Unitless values (raw numbers) round-trip without a unit suffix.
-  //
-  // Returns a teardown function that removes the listeners (used when the
-  // panel rebuilds rows so we don't accumulate handlers on detached nodes).
-  // ---------------------------------------------------------------------------
-  function attachScrubber(target, opts) {
-    if (!target || !opts) return function() {};
-    var readValue = opts.readValue || function() { return '0'; };
-    var onScrub = opts.onScrub || function() {};
-    var onCommit = opts.onCommit || onScrub;
-    var onRevert = opts.onRevert || function() {};
-    var stepBase = typeof opts.step === 'number' && opts.step > 0 ? opts.step : 1;
-
-    // Make the target obviously interactive: ew-resize is the
-    // industry-standard scrub cursor (Chrome devtools, Figma, Photoshop).
-    // We append rather than replace so existing cursor declarations on the
-    // element are overridden but related styles are preserved.
-    try {
-      target.style.cursor = 'ew-resize';
-      target.style.userSelect = 'none';
-      // Pointer events default to allowing native drag-select on text; the
-      // scrubber needs the pointer events but not the selection, so
-      // suppress selection explicitly.
-      target.style.webkitUserSelect = 'none';
-    } catch (e) { /* style setter may throw in unusual hosts; ignore */ }
-
-    // Parse a CSS numeric value into {num, unit}. Falls back to {num: 0,
-    // unit: ''} for unparseable input. Reuses NUMERIC_VALUE_RE so the
-    // unit set tracked here stays in lockstep with detectControlType.
-    function parseNumeric(str) {
-      var s = String(str || '').trim();
-      if (!NUMERIC_VALUE_RE.test(s)) return { num: 0, unit: '' };
-      var m = s.match(/^(-?\d+\.?\d*)(px|rem|em|%|vw|vh)?$/);
-      if (!m) return { num: 0, unit: '' };
-      return { num: parseFloat(m[1]), unit: m[2] || '' };
-    }
-
-    function formatNumeric(num, unit) {
-      // Round to 2 decimals to avoid floating-point noise; matches the
-      // precision used by NumericSlider's formatOutput.
-      var rounded = Math.round(num * 100) / 100;
-      return unit ? rounded + unit : String(rounded);
-    }
-
-    // Per-scrub session state. Captured on pointerdown / first wheel and
-    // cleared on pointerup / Escape so concurrent scrubs can't interleave.
-    var session = null;
-    var keydownAttached = false;
-    var wheelIdleTimer = null;
-
-    function startSession() {
-      if (typeof opts.onBeforeStart === 'function' && opts.onBeforeStart() === false) {
-        return false;
-      }
-      var initial = parseNumeric(readValue());
-      session = {
-        startNum: initial.num,
-        currentNum: initial.num,
-        unit: initial.unit,
-        originalStr: formatNumeric(initial.num, initial.unit)
-      };
-      attachKeydown();
-      return true;
-    }
-
-    function endSession(commit) {
-      if (!session) return;
-      var finalStr = formatNumeric(session.currentNum, session.unit);
-      var delta = session.currentNum - session.startNum;
-      var s = session;
-      session = null;
-      detachKeydown();
-      if (commit) {
-        onCommit(finalStr, delta);
-      } else {
-        onRevert(s.originalStr);
-      }
-    }
-
-    // Pointer drag: track horizontal delta. requestPointerLock would be
-    // even smoother (infinite drag distance) but adds permission UX
-    // friction; the simple delta-from-start model matches the rest of
-    // the panel's interaction style.
-    var dragStartX = 0;
-    var pointerCaptured = false;
-
-    function onPointerDown(e) {
-      // Left button only; ignore right-click context menu, middle-click
-      // paste, and synthetic events without buttons (some test harnesses).
-      if (e.button !== 0) return;
-      // If a wheel-idle session is still pending, commit it before the
-      // drag begins — the wheel ticks were intentional edits, so they
-      // should be preserved. Then start a fresh drag session whose
-      // baseline reads the post-wheel value.
-      if (session) {
-        if (wheelIdleTimer) {
-          clearTimeout(wheelIdleTimer);
-          wheelIdleTimer = null;
-        }
-        endSession(true);
-      }
-      if (!startSession()) return;
-      dragStartX = e.clientX;
-      pointerCaptured = false;
-      try {
-        // Pointer capture lets us keep receiving move events even if the
-        // pointer leaves the target's bounding box mid-drag.
-        if (target.setPointerCapture && typeof e.pointerId === 'number') {
-          target.setPointerCapture(e.pointerId);
-          pointerCaptured = true;
-        }
-      } catch (err) { /* setPointerCapture throws on stale pointers */ }
-      // preventDefault suppresses native text-selection drag behaviour
-      // that would otherwise hijack the drag gesture on the label.
-      if (e.preventDefault) e.preventDefault();
-    }
-
-    function onPointerMove(e) {
-      if (!session) return;
-      var dx = e.clientX - dragStartX;
-      // Shift accelerates by 10×, matching Chrome devtools and Figma.
-      var step = stepBase * (e.shiftKey ? 10 : 1);
-      session.currentNum = session.startNum + dx * step;
-      onScrub(formatNumeric(session.currentNum, session.unit), session.currentNum - session.startNum);
-    }
-
-    function onPointerUp(e) {
-      if (!session) return;
-      try {
-        if (pointerCaptured && target.releasePointerCapture && typeof e.pointerId === 'number') {
-          target.releasePointerCapture(e.pointerId);
-        }
-      } catch (err) { /* releasePointerCapture can throw if capture lost */ }
-      pointerCaptured = false;
-      // A click on the label without a drag changed nothing: no edit.
-      if (session.currentNum === session.startNum) {
-        session = null;
-        detachKeydown();
-        return;
-      }
-      endSession(true);
-    }
-
-    // Wheel: each tick is one step (or 10 with shift). passive: false is
-    // mandatory because we need preventDefault() to suppress page scroll
-    // — without it the page jumps every time the user scrubs over a
-    // property and the scrubber feels broken. The wheelIdleTimer treats
-    // a pause as commit so the design-state mirror gets a final value.
-    function onWheel(e) {
-      // Only with Alt held: a plain wheel over the label column scrolls the
-      // panel. Scrolling the list used to change values on the way.
-      var focused = false;
-      try { focused = target.getRootNode().activeElement === target; } catch (err) { focused = false; }
-      if (!e.altKey && !focused && !session) return;
-      if (!session && !startSession()) return;
-      // deltaY > 0 means scrolling down; convention matches Chrome
-      // devtools where down decrements. Inverted on macOS natural
-      // scroll? No — we use the raw direction; users with natural
-      // scroll get the inverted feel they already expect from other
-      // scrubbers (Figma, Photoshop) on macOS.
-      var direction = e.deltaY > 0 ? -1 : 1;
-      var step = stepBase * (e.shiftKey ? 10 : 1);
-      session.currentNum = session.currentNum + direction * step;
-      onScrub(formatNumeric(session.currentNum, session.unit), session.currentNum - session.startNum);
-      if (e.preventDefault) e.preventDefault();
-      // Reset the idle timer on every tick; commit ~250ms after the
-      // last tick so a continuous spin batches into one logical edit.
-      if (wheelIdleTimer) clearTimeout(wheelIdleTimer);
-      wheelIdleTimer = setTimeout(function() {
-        wheelIdleTimer = null;
-        endSession(true);
-      }, 250);
-    }
-
-    // Escape revert: bound on document during an active session so the
-    // user doesn't need to focus the scrub handle first. Detached on
-    // session end to keep the global keydown surface lean.
-    function onKeyDown(e) {
-      if (!session) return;
-      if (e.key === 'Escape') {
-        if (wheelIdleTimer) {
-          clearTimeout(wheelIdleTimer);
-          wheelIdleTimer = null;
-        }
-        endSession(false);
-        if (e.preventDefault) e.preventDefault();
-      }
-    }
-
-    function attachKeydown() {
-      if (keydownAttached) return;
-      document.addEventListener('keydown', onKeyDown, true);
-      keydownAttached = true;
-    }
-
-    function detachKeydown() {
-      if (!keydownAttached) return;
-      document.removeEventListener('keydown', onKeyDown, true);
-      keydownAttached = false;
-    }
-
-    target.addEventListener('pointerdown', onPointerDown);
-    target.addEventListener('pointermove', onPointerMove);
-    target.addEventListener('pointerup', onPointerUp);
-    target.addEventListener('pointercancel', onPointerUp);
-    // passive: false required so onWheel can preventDefault page scroll.
-    target.addEventListener('wheel', onWheel, { passive: false });
-
-    return function teardown() {
-      target.removeEventListener('pointerdown', onPointerDown);
-      target.removeEventListener('pointermove', onPointerMove);
-      target.removeEventListener('pointerup', onPointerUp);
-      target.removeEventListener('pointercancel', onPointerUp);
-      target.removeEventListener('wheel', onWheel);
-      detachKeydown();
-      if (wheelIdleTimer) {
-        clearTimeout(wheelIdleTimer);
-        wheelIdleTimer = null;
-      }
-      if (session) session = null;
-    };
-  }
-
-  var BARE_NUMBER = /^-?(?:\d+\.?\d*|\.\d+)$/;
-
-  // Keyboard stepping on number inputs: ArrowUp/ArrowDown step by input.step,
-  // Shift+Arrow steps by 10x input.step, routed through the normal input path.
-  function attachNumberStepKeys(input, commit) {
-    var stepping = false;
-    input.addEventListener('keydown', function(e) {
-      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
-      e.preventDefault();
-      if (commit && input.value && !BARE_NUMBER.test(input.value)) return;
-      stepping = true;
-      var step = parseFloat(input.step);
-      if (isNaN(step) || step <= 0) step = 1;
-      var mult = e.shiftKey ? 10 : 1;
-      var delta = (e.key === 'ArrowUp' ? 1 : -1) * step * mult;
-      var cur = parseFloat(input.value || (commit && input.placeholder));
-      if (isNaN(cur)) cur = 0;
-      var next = cur + delta;
-      var precision = step < 1 ? Math.ceil(-Math.log10(step)) : 0;
-      next = parseFloat(next.toFixed(precision));
-      input.value = String(next);
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    // Programmatic stepping does not fire a native change event.
-    if (commit) input.addEventListener('keyup', function(e) {
-      if (stepping && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-        stepping = false;
-        commit();
-      }
-    });
-  }
-
-  function unitButton(container, units, currentUnit, onChange, board) {
-    var owner = null;
-    var unitBtn = null;
-    var openMenu = null;
-    var activeOptIndex = 0;
-    var optionEls = [];
-    var outsideDownHandler = null;
-
-    function closeUnitMenu(restoreFocus) {
-      if (!openMenu) return;
-      var m = openMenu;
-      openMenu = null;
-      if (owner) owner._closeUnitMenu = null;
-      optionEls = [];
-      if (m.parentNode) m.parentNode.removeChild(m);
-      if (outsideDownHandler) {
-        document.removeEventListener('mousedown', outsideDownHandler, true);
-        outsideDownHandler = null;
-      }
-      if (!board && window.__devtoolOverlayStack) {
-        window.__devtoolOverlayStack.pop('style-editor-unit-menu');
-      }
-      if (unitBtn) {
-        unitBtn.setAttribute('aria-expanded', 'false');
-      }
-      if (!board && state.activeMenuCloser === closeUnitMenu) {
-        state.activeMenuCloser = null;
-      }
-      if (restoreFocus && unitBtn && typeof unitBtn.focus === 'function') {
-        try { unitBtn.focus(); } catch (e) { /* ignore */ }
-      }
-    }
-
-    function setActiveOption(idx) {
-      if (!optionEls.length) return;
-      activeOptIndex = (idx + optionEls.length) % optionEls.length;
-      for (var i = 0; i < optionEls.length; i++) {
-        var isActive = (i === activeOptIndex);
-        optionEls[i].tabIndex = isActive ? 0 : -1;
-        optionEls[i].style.background = optionEls[i].getAttribute('aria-selected') === 'true' ? '#eef2ff' : isActive ? TOKENS.colors.surfaceAlt : 'transparent';
-        if (isActive) {
-          optionEls[i].setAttribute('data-active', '1');
-        } else {
-          optionEls[i].removeAttribute('data-active');
-        }
-      }
-      try { optionEls[activeOptIndex].focus(); } catch (e) { /* ignore */ }
-    }
-
-    function showUnit() {
-      unitBtn.textContent = currentUnit || '0';
-      if (container.getAttribute('data-ui-kit') === 'field') {
-        var caret = document.createElement('span');
-        caret.style.cssText = 'display:inline-block;margin-left:4px;border:4px solid transparent;border-bottom:0;border-top-color:currentColor;vertical-align:middle';
-        unitBtn.appendChild(caret);
-      } else unitBtn.textContent += ' \u25be';
-    }
-
-    function chooseOption(idx) {
-      var chosen = units[idx];
-      closeUnitMenu(true);
-      currentUnit = chosen;
-      showUnit();
-      onChange(chosen);
-    }
-
-    function handleMenuKeydown(e) {
-      if (!openMenu) return;
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        e.stopPropagation();
-        setActiveOption(activeOptIndex + 1);
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        e.stopPropagation();
-        setActiveOption(activeOptIndex - 1);
-      } else if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        e.stopPropagation();
-        chooseOption(activeOptIndex);
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        closeUnitMenu(true);
-      }
-    }
-
-    function openUnitMenu() {
-      if (openMenu) {
-        closeUnitMenu(true);
-        return;
-      }
-      // A nested menu is a child of the popover. Keep its outside-click
-      // handler and Escape entry alive while this listbox owns focus.
-      owner = unitBtn.closest('[data-ui-kit=popover]');
-      if (owner && owner._closeUnitMenu) owner._closeUnitMenu(false);
-      if (!board && !owner && typeof state.activeMenuCloser === 'function') {
-        state.activeMenuCloser(false);
-      }
-
-      var menu = document.createElement('div');
-      menu.setAttribute('data-unit-menu', '1');
-      menu.setAttribute('role', 'listbox');
-      menu.setAttribute('aria-label', 'Unit');
-      menu.tabIndex = -1;
-      menu.setAttribute('data-ui-kit', 'unit-menu');
-      if (!owner) ui.focus(menu);
-      menu.style.cssText = [
-        'position: fixed',
-        'z-index: ' + (SE_Z.panel + 1),
-        'background: ' + TOKENS.colors.surface,
-        'border: 1px solid ' + TOKENS.colors.border,
-        'border-radius:10px',
-        'box-shadow:' + ui.shadow,
-        'padding:4px',
-        'min-width:72px',
-        'display: flex',
-        'flex-direction: column',
-        'outline: none'
-      ].join(';');
-
-      optionEls = [];
-      activeOptIndex = 0;
-      for (var i = 0; i < units.length; i++) {
-        (function(idx, u) {
-          var optEl = document.createElement('button');
-          optEl.type = 'button';
-          optEl.setAttribute('role', 'option');
-          optEl.setAttribute('data-unit-option', u);
-          var isSelected = (u === currentUnit);
-          optEl.setAttribute('aria-selected', isSelected ? 'true' : 'false');
-          if (isSelected) activeOptIndex = idx;
-          optEl.tabIndex = isSelected ? 0 : -1;
-          optEl.textContent = u || '0';
-          optEl.style.cssText = [
-            'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-            'font-size:12px;min-width:24px;height:26px;flex:none',
-            'color: ' + (isSelected ? TOKENS.colors.primaryDark : TOKENS.colors.text),
-            'background: ' + (isSelected ? TOKENS.colors.surfaceAlt : 'transparent'),
-            'border: none',
-            'border-radius: 4px',
-            'padding:0 8px',
-            'text-align: left',
-            'cursor: pointer',
-            'outline: none',
-            'width: 100%',
-            'box-sizing: border-box',
-            'font-weight: ' + (isSelected ? '600' : '400')
-          ].join(';');
-          optEl.addEventListener('click', function(ev) {
-            ev.stopPropagation();
-            chooseOption(idx);
-          });
-          optEl.addEventListener('mouseenter', function() {
-            setActiveOption(idx);
-          });
-          menu.appendChild(optEl);
-          optionEls.push(optEl);
-        })(i, units[i]);
-      }
-
-      menu.addEventListener('keydown', handleMenuKeydown);
-      menu._closeMenu = function() { closeUnitMenu(true); };
-
-      var hostPanel = board ? board.panel() : (unitBtn && unitBtn.closest && unitBtn.closest('#__devtool-style-panel')) ||
-        (state.panel && unitBtn && state.panel.contains(unitBtn) ? state.panel : null);
-      var menuHost = owner || hostPanel || (unitBtn && unitBtn.isConnected ? document.body : container);
-      menuHost.appendChild(menu);
-
-      openMenu = menu;
-      if (owner) owner._closeUnitMenu = closeUnitMenu;
-      else if (!board) state.activeMenuCloser = closeUnitMenu;
-      unitBtn.setAttribute('aria-expanded', 'true');
-
-      if (board) board.placeMenu(unitBtn, menu);
-      else placeMenu(unitBtn, menu, hostPanel || state.panel);
-      setActiveOption(activeOptIndex);
-
-      if (!board && window.__devtoolOverlayStack) {
-        window.__devtoolOverlayStack.push('style-editor-unit-menu', function() {
-          closeUnitMenu(true);
-        });
-      }
-
-      outsideDownHandler = function(e) {
-        var path = typeof e.composedPath === 'function' ? e.composedPath() : null;
-        if (path) {
-          if (path.indexOf(menu) !== -1 || path.indexOf(unitBtn) !== -1) return;
-        } else if (menu.contains(e.target) || unitBtn.contains(e.target)) {
-          return;
-        }
-        closeUnitMenu(false);
-      };
-      document.addEventListener('mousedown', outsideDownHandler, true);
-    }
-
-    unitBtn = document.createElement('button');
-    unitBtn.type = 'button';
-    unitBtn.setAttribute('data-unit-button', '1');
-    unitBtn.setAttribute('aria-haspopup', 'listbox');
-    unitBtn.setAttribute('aria-expanded', 'false');
-    showUnit();
-    unitBtn.style.cssText = [
-      'min-width: 24px',
-      'min-height: 24px',
-      'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-      'font-size: 11px',
-      'color: ' + TOKENS.colors.text,
-      'background: ' + TOKENS.colors.surface,
-      'border: 1px solid ' + TOKENS.colors.border,
-      'border-radius: ' + TOKENS.radius.sm,
-      'padding: 2px 5px',
-      'outline: none',
-      'cursor: pointer',
-      'flex-shrink: 0',
-      'white-space: nowrap'
-    ].join(';');
-    unitBtn.addEventListener('focus', function() {
-      unitBtn.style.borderColor = TOKENS.colors.primary;
-    });
-    unitBtn.addEventListener('blur', function() {
-      unitBtn.style.borderColor = TOKENS.colors.border;
-    });
-    unitBtn.addEventListener('click', function(e) {
-      e.stopPropagation();
-      openUnitMenu();
-    });
-    unitBtn.addEventListener('keydown', function(e) {
-      if (openMenu) {
-        handleMenuKeydown(e);
-      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        e.preventDefault();
-        e.stopPropagation();
-        openUnitMenu();
-      }
-    });
-    container.appendChild(unitBtn);
-    return unitBtn;
-  }
-
-  // NumericSlider(property, value, unit, onChange) -- Reusable numeric slider control.
-  // Returns a DOM element containing a synced range slider, number input,
-  // and unit menu button.  onChange receives the formatted value+unit string
-  // (e.g. "16px", "1.5rem", "0.8").
-  function NumericSlider(property, value, unit, onChange, board) {
-    var keyword = typeof value === 'string' && /^[a-z-]+$/i.test(value) ? value : '';
-    var numValue = parseFloat(value) || 0;
-
-    var currentUnit = unit || '';
-    var range = numberValues.getRangeForProperty(property, numValue, currentUnit);
-    var debounceTimer = null;
-
-    // For unitless properties (opacity, a ratio line-height), suppress the
-    // unit selector. A line-height with a unit keeps it.
-    var isUnitless = (property === 'opacity' || (property === 'line-height' && !currentUnit));
-    var units = ['px', 'rem', 'em', '%'];
-
-    function formatOutput(num, u) {
-      // Round to step precision to avoid floating point noise
-      var precision = range.step < 1 ? Math.ceil(-Math.log10(range.step)) : 0;
-      var rounded = parseFloat(num.toFixed(precision));
-      if (isUnitless || !u) return String(rounded);
-      return rounded + u;
-    }
-
-    var gesture;
-    function endGesture() {
-      if (board) {
-        var raw = numberInput.value.trim();
-        // A typed expression or explicit unit replaces the whole value.
-        onChange(BARE_NUMBER.test(raw) ? raw + currentUnit : raw);
-        return;
-      }
-      if (gesture && gesture.frame) {
-        restoreFrameGesture();
-        if (state.frameClient === gesture.frame && gesture.scope === editScopeLabel() &&
-            this.value !== '' && typeof onChange === 'function') onChange(formatOutput(numValue, currentUnit));
-      }
-      gesture = null;
-    }
-    function numericInput() {
-      if (board) return board.preview(property, String(numValue) + currentUnit);
-      var fc = state.frameClient;
-      if (!fc || !fc.elements || (fc.elements.length === 1 && !fc.selector)) {
-        debouncedOnChange();
-        return;
-      }
-      gesture = { frame: fc, scope: editScopeLabel() };
-      previewFrameGesture(property, [formatOutput(numValue, currentUnit)]);
-    }
-    function debouncedOnChange() {
-      clearTimeout(debounceTimer);
-      // One history step per field commit or slider gesture, even on a
-      // slow drag. Capture the target before the delayed callback.
-      var target = state.editTarget;
-      if (!gesture) gesture = {};
-      var options = target ? { gesture: gesture } : undefined;
-      debounceTimer = setTimeout(function() {
-        if (typeof onChange === 'function' && target === state.editTarget) {
-          if (options) onChange(formatOutput(numValue, currentUnit), options);
-          else onChange(formatOutput(numValue, currentUnit));
-        }
-      }, 16);
-    }
-
-    // Container
-    var container = document.createElement('div');
-    container.style.cssText = [
-      'display: flex',
-      'align-items: center',
-      'gap: 4px',
-      'width: 100%',
-      'min-width: 0',
-      'max-width: 100%',
-      'box-sizing: border-box'
-    ].join(';');
-
-    // Range slider: hidden by default unless property is commonly scrubbed
-    // (opacity, font-weight, line-height); revealed on row hover or focus.
-    // Hidden with visibility so it keeps its space: a slider that appeared
-    // on hover pushed the number and unit button 130px right, out from
-    // under the pointer.
-    var alwaysShowSlider = !!board || !!ALWAYS_SLIDER_PROPERTIES[property];
-    var slider = document.createElement('input');
-    slider.type = 'range';
-    slider.setAttribute('data-numeric-slider', '1');
-    if (board) slider.setAttribute('aria-label', 'Adjust ' + property);
-    if (alwaysShowSlider) slider.setAttribute('data-slider-always', '1');
-    slider.min = String(range.min);
-    slider.max = String(range.max);
-    slider.step = String(range.step);
-    slider.disabled = !!keyword;
-    if (!keyword) slider.value = String(numValue);
-    slider.style.cssText = [
-      'flex: 1 1 32px',
-      'min-width: 0',
-      'max-width: 100%',
-      'height: 4px',
-      'cursor: pointer',
-      alwaysShowSlider ? '' : 'visibility: hidden'
-    ].filter(Boolean).join(';');
-    container.appendChild(slider);
-
-    // Number input (sized dynamically from 5ch to 10ch)
-    var numberInput = document.createElement('input');
-    numberInput.type = board ? 'text' : 'number';
-    if (board) numberInput.setAttribute('aria-label', property);
-    numberInput.min = String(range.min);
-    numberInput.max = String(range.max);
-    numberInput.step = String(range.step);
-    numberInput.placeholder = keyword;
-    numberInput.value = keyword ? '' : String(numValue);
-    numberInput.style.cssText = [
-      'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-      'font-size: 12px',
-      'color: ' + TOKENS.colors.text,
-      'background: ' + TOKENS.colors.surface,
-      'border: 1px solid ' + TOKENS.colors.border,
-      'border-radius: ' + TOKENS.radius.sm,
-      'padding: 2px 4px',
-      'flex-shrink: 0',
-      'outline: none',
-      'box-sizing: border-box',
-      '-moz-appearance: textfield'
-    ].join(';');
-
-    function sizeNumberInput() {
-      var text = numberInput.value || numberInput.placeholder;
-      var ch = Math.max(5, Math.min(10, text.length + 2));
-      // The text's own width plus the field's padding and border (border-box),
-      // so a 5-10 character value is never clipped.
-      numberInput.style.width = 'calc(' + ch + 'ch + 10px)';
-      numberInput.title = text;
-    }
-    sizeNumberInput();
-
-    numberInput.addEventListener('focus', function() {
-      numberInput.style.borderColor = TOKENS.colors.primary;
-    });
-    numberInput.addEventListener('blur', function() {
-      numberInput.style.borderColor = TOKENS.colors.border;
-    });
-    attachNumberStepKeys(numberInput, board && endGesture);
-    container.appendChild(numberInput);
-
-    // Unit menu button + hidden backing select (hidden for unitless properties)
-    var unitSelect = null;
-    var unitBtn = null;
-
-    function applyUnitChange(newUnit) {
-      if (!newUnit || slider.disabled) return;
-      numValue = numberValues.convertUnit(numValue, currentUnit, newUnit, property, board);
-      if (board) return onChange(String(numValue) + newUnit);
-      currentUnit = newUnit;
-      if (unitSelect) unitSelect.value = currentUnit;
-      if (unitBtn) unitBtn.textContent = currentUnit + ' \u25be';
-
-      // Recalculate range heuristics scaled to the new unit
-      var baseRange = numberValues.getRangeForProperty(property, numValue, currentUnit);
-      range = baseRange;
-      updateRangeBounds();
-      syncControls();
-      debouncedOnChange();
-    }
-
-    if (!isUnitless && currentUnit) {
-      unitSelect = document.createElement('select');
-      unitSelect.style.display = 'none';
-      unitSelect.setAttribute('aria-hidden', 'true');
-      unitSelect.tabIndex = -1;
-      for (var ui = 0; ui < units.length; ui++) {
-        var opt = document.createElement('option');
-        opt.value = units[ui];
-        opt.textContent = units[ui];
-        if (units[ui] === currentUnit) opt.selected = true;
-        unitSelect.appendChild(opt);
-      }
-      container.appendChild(unitSelect);
-
-      unitBtn = unitButton(container, units, currentUnit, applyUnitChange, board);
-    }
-
-    // Sync controls from current numValue
-    function syncControls() {
-      slider.value = String(numValue);
-      numberInput.value = String(numValue);
-      sizeNumberInput();
-    }
-
-    // Update range bounds (used when unit changes and ranges need recalculation)
-    function updateRangeBounds() {
-      slider.min = String(range.min);
-      slider.max = String(range.max);
-      slider.step = String(range.step);
-      numberInput.min = String(range.min);
-      numberInput.max = String(range.max);
-      numberInput.step = String(range.step);
-    }
-
-    slider.addEventListener('change', endGesture);
-    numberInput.addEventListener('change', endGesture);
-    if (keyword && unitBtn) unitBtn.hidden = true;
-
-    // Slider input
-    slider.addEventListener('input', function() {
-      if (slider.disabled) return;
-      numValue = parseFloat(slider.value);
-      numberInput.value = String(numValue);
-      sizeNumberInput();
-      numericInput();
-    });
-
-    // Number input
-    numberInput.addEventListener('input', function() {
-      sizeNumberInput();
-      if (board && !BARE_NUMBER.test(numberInput.value)) return board.restore();
-      var parsed = parseFloat(numberInput.value);
-      if (!isNaN(parsed)) {
-        slider.disabled = false;
-        numberInput.placeholder = '';
-        if (unitBtn) unitBtn.hidden = false;
-        numValue = parsed;
-        slider.value = String(numValue);
-        numericInput();
-      }
-    });
-
-    // Backing unit select change: convert the current value to the new unit
-    if (unitSelect) {
-      unitSelect.addEventListener('change', function() {
-        applyUnitChange(unitSelect.value);
-      });
-    }
-
-    return container;
-  }
-
-  // A shared field for the collapsed four-side row. Keep mixed units,
-  // auto and elliptical radii lossless. Each expanded side has its own row.
-  function MultiValueInput(property, value, onChange) {
-    var single = numberValues.parseNumericUnit(value);
-    if (property === 'margin' && value === 'auto') return NumericSlider(property, value, 'px', onChange);
-    if (single) return NumericSlider(property, single.num, single.unit, onChange);
-    var wrap = document.createElement('div');
-    wrap.style.cssText = 'display:flex;gap:4px';
-    var field = TextInput(value, function(next) {
-      onChange(next);
-      refreshRowForProperty(property);
-    });
-    field.title = value;
-    field.style.minWidth = '0';
-    wrap.appendChild(field);
-    return wrap;
-  }
-
-  // Known enum value lists for CSS properties with discrete options.
-  var ENUM_VALUES = {
-    'mask-mode': ['match-source', 'alpha', 'luminance'],
-    'mask-repeat': ['repeat', 'no-repeat', 'repeat-x', 'repeat-y', 'round', 'space'],
-    'display': ['none', 'block', 'inline', 'inline-block', 'flex', 'inline-flex', 'grid', 'inline-grid'],
-    'position': ['static', 'relative', 'absolute', 'fixed', 'sticky'],
-    'text-align': ['left', 'center', 'right', 'justify'],
-    'flex-direction': ['row', 'row-reverse', 'column', 'column-reverse'],
-    'justify-content': ['flex-start', 'flex-end', 'center', 'space-between', 'space-around', 'space-evenly'],
-    'align-items': ['flex-start', 'flex-end', 'center', 'stretch', 'baseline'],
-    'align-self': ['auto', 'flex-start', 'flex-end', 'center', 'stretch', 'baseline'],
-    'align-content': ['normal', 'flex-start', 'flex-end', 'center', 'space-between', 'space-around', 'stretch'],
-    'flex-wrap': ['nowrap', 'wrap', 'wrap-reverse'],
-    'overflow': ['visible', 'hidden', 'scroll', 'auto', 'clip'],
-    'overflow-x': ['visible', 'hidden', 'scroll', 'auto', 'clip'],
-    'overflow-y': ['visible', 'hidden', 'scroll', 'auto', 'clip'],
-    'visibility': ['visible', 'hidden', 'collapse'],
-    'cursor': ['pointer', 'default', 'text', 'move', 'not-allowed', 'grab', 'grabbing', 'zoom-in', 'zoom-out', 'crosshair', 'wait', 'help', 'progress']
-  };
-
-  // Dropdown control for enum CSS properties.
-  // Renders a styled <select> that fires onChange immediately on selection.
-  function DropdownControl(property, value, onChange) {
-    var options = ENUM_VALUES[property] || [];
-
-    var select = document.createElement('select');
-    select.style.cssText = [
-      'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-      'font-size: 12px',
-      'color: ' + TOKENS.colors.text,
-      'background: ' + TOKENS.colors.surface,
-      'border: 1px solid ' + TOKENS.colors.border,
-      'border-radius: ' + TOKENS.radius.sm,
-      'padding: 2px 6px',
-      'outline: none',
-      'cursor: pointer',
-      'width: 100%',
-      'box-sizing: border-box'
-    ].join(';');
-
-    // Populate options; include the current value even if not in the enum list
-    var valueInList = false;
-    for (var i = 0; i < options.length; i++) {
-      var opt = document.createElement('option');
-      opt.value = options[i];
-      opt.textContent = options[i];
-      if (options[i] === value) {
-        opt.selected = true;
-        valueInList = true;
-      }
-      select.appendChild(opt);
-    }
-    if (!valueInList && value) {
-      var customOpt = document.createElement('option');
-      customOpt.value = value;
-      customOpt.textContent = value;
-      customOpt.selected = true;
-      select.insertBefore(customOpt, select.firstChild);
-    }
-
-    select.addEventListener('focus', function() {
-      select.style.borderColor = TOKENS.colors.primary;
-    });
-    select.addEventListener('blur', function() {
-      select.style.borderColor = TOKENS.colors.border;
-    });
-    select.addEventListener('change', function() {
-      if (typeof onChange === 'function') {
-        onChange(select.value);
-      }
-    });
-
-    return select;
-  }
-
-  // Plain text input for CSS values that don't match any specific control.
-  // Commits on Enter or blur; Escape reverts to the last applied value.
-  function TextInput(value, onChange, wrap) {
-    var lastApplied = value;
-
-    var input = document.createElement(wrap ? 'textarea' : 'input');
-    if (wrap) input.rows = 1;
-    else input.type = 'text';
-    input.value = value;
-    input.style.cssText = [
-      'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-      'font-size: 12px',
-      'color: ' + TOKENS.colors.text,
-      'background: ' + TOKENS.colors.surface,
-      'border: 1px solid ' + TOKENS.colors.border,
-      'border-radius: ' + TOKENS.radius.sm,
-      'padding: 2px 6px',
-      'outline: none',
-      'width: 100%',
-      'box-sizing: border-box',
-      'transition: border-color 0.15s ease'
-    ].join(';');
-
-    input.setCommittedValue = function(v) { lastApplied = input.value = v; };
-    function commit() {
-      var v = input.value;
-      if (v !== lastApplied) {
-        lastApplied = v;
-        if (typeof onChange === 'function') {
-          onChange(v);
-        }
-      }
-    }
-
-    input.addEventListener('focus', function() {
-      input.style.borderColor = TOKENS.colors.primary;
-    });
-    input.addEventListener('blur', function() {
-      input.style.borderColor = TOKENS.colors.border;
-      commit();
-    });
-    input.addEventListener('keydown', function(e) {
-      if (e.key === 'Enter') {
-        if (wrap) e.preventDefault();
-        commit();
-        input.blur();
-      } else if (e.key === 'Escape') {
-        input.value = lastApplied;
-        input.blur();
-      }
-    });
-
-    return input;
-  }
-
-  function isAgntDOMNode(el) {
-    if (!el) return false;
-    if (el.id && el.id.indexOf('__devtool') === 0) return true;
-    var page = window.__devtool_page;
-    if (page && typeof page.isAgntNode === 'function') {
-      try { if (page.isAgntNode(el)) return true; } catch (e) { /* ignore */ }
-    }
-    return false;
-  }
-
   // The history slot originally held shadow layers. Preserve the full
   // disabled list separately from the CSS in the other editors too.
   function cloneEditorModel(layers) {
@@ -11306,83 +9745,6 @@ window.__devtool_style_editor_part('editor', [
     if (layers && layers.items) return gridValues.cloneTrackModel(layers);
     if (layers && layers.length && layers[0].fields) return JSON.parse(JSON.stringify(layers));
     return shadowValues.cloneShadowLayers(layers);
-  }
-
-  function getSavedShadowModel(element, property, scopeLabel) {
-    if (!element || !property) return null;
-    var sc = scopeLabel || 'inline';
-    for (var i = 0; i < state.shadowModels.length; i++) {
-      var m = state.shadowModels[i];
-      if (m.element === element && m.property === property && m.scope === sc) {
-        return cloneEditorModel(m.layers);
-      }
-    }
-    return null;
-  }
-
-  function setSavedShadowModel(element, property, scopeLabel, layers) {
-    if (!element || !property) return;
-    var sc = scopeLabel || 'inline';
-    for (var i = 0; i < state.shadowModels.length; i++) {
-      var m = state.shadowModels[i];
-      if (m.element === element && m.property === property && m.scope === sc) {
-        if (layers === null || layers === undefined) {
-          state.shadowModels.splice(i, 1);
-        } else {
-          m.layers = cloneEditorModel(layers);
-        }
-        return;
-      }
-    }
-    if (layers !== null && layers !== undefined) {
-      state.shadowModels.push({ element: element, property: property, scope: sc, layers: cloneEditorModel(layers) });
-    }
-  }
-
-  // Exported for tests on window.__devtool_style_editor._css
-  var cssApi = {
-    tokenize: cssSyntax.cssTokenize,
-    parseShadow: shadowValues.parseShadow,
-    serialiseShadow: shadowValues.serialiseShadow,
-    parseBackgroundImage: gradientValues.parseBackgroundImage,
-    serialiseBackgroundImage: gradientValues.serialiseBackgroundImage,
-    parseTrackList: gridValues.parseTrackList,
-    serialiseTrackList: gridValues.serialiseTrackList
-  };
-
-  function transitionProperties(element) {
-    var list = getComputedStyle(element).getPropertyValue('transition-property') || 'all';
-    return cssSyntax.splitSelectorList(list).map(function(p) { return p.trim(); });
-  }
-
-  function probeWouldInterruptAnimation(element, property, transitions) {
-    if (!element || typeof element.getAnimations !== 'function') return false;
-    var anims;
-    try { anims = element.getAnimations(); } catch (e) { return true; }
-    if (!anims || !anims.length) return false;
-    var camel = cssSyntax.cssPropToCamel(property);
-    for (var i = 0; i < anims.length; i++) {
-      var a = anims[i];
-      if (!a) continue;
-      if (a.playState && a.playState !== 'running') continue;
-      // Suspending 'all' would cancel even an unrelated transition.
-      if (a.transitionProperty && transitions.indexOf('all') !== -1) return true;
-      if (a.transitionProperty === property || a.transitionProperty === 'all' || a.property === property) {
-        return true;
-      }
-      if (a.effect && typeof a.effect.getKeyframes === 'function') {
-        try {
-          var kfs = a.effect.getKeyframes();
-          for (var ki = 0; ki < kfs.length; ki++) {
-            if (kfs[ki] && (Object.prototype.hasOwnProperty.call(kfs[ki], camel) ||
-                Object.prototype.hasOwnProperty.call(kfs[ki], property))) {
-              return true;
-            }
-          }
-        } catch (e2) { /* ignore */ }
-      }
-    }
-    return false;
   }
 
   function isWidthScopeInactive() {
@@ -11404,41 +9766,6 @@ window.__devtool_style_editor_part('editor', [
     return scopedRules[oid][label][property] || '';
   }
 
-  // Spec §0 I6: read the most authored value available for (element, property).
-  function readVisualSourceValue(element, property) {
-    var scopeLabel = editScopeLabel();
-    // 1. Read the target ledger, including when editing a parent.
-    var ledger = getLedger(element, false);
-    var changes = element === state.selectedElement ? state.changes : ledger ? ledger.changes : [];
-    for (var i = 0; i < changes.length; i++) {
-      if (changes[i].property === property && changes[i].scope === scopeLabel) {
-        return changes[i].current;
-      }
-    }
-    // 2. Scoped preview rule (when in state/width scope)
-    if (scopeLabel !== 'inline') {
-      var scopedVal = getScopedValue(element, scopeLabel, property);
-      if (scopedVal) return scopedVal;
-      var sSrc = null;
-      try { sSrc = authoredSource(element, property, '', scopeLabel); } catch (e) { sSrc = null; }
-      if (sSrc && !sSrc.none && sSrc.value && !sSrc.via) return sSrc.value;
-      return rowStyle(element).getPropertyValue(property).trim();
-    }
-    // 3. Inline style
-    var inlineVal = element.style ? element.style.getPropertyValue(property).trim() : '';
-    if (inlineVal) return inlineVal;
-    // 4. authoredSource(...).value (when authored via shorthand, read the resolved longhand)
-    var src = null;
-    try { src = authoredSource(element, property, ''); } catch (e2) { src = null; }
-    if (src && !src.none && src.value) {
-      if (!src.via) return src.value;
-      var compVia = getComputedStyle(element).getPropertyValue(property).trim();
-      if (compVia) return compVia;
-    }
-    // 5. Fallback to computed value
-    return getComputedStyle(element).getPropertyValue(property).trim();
-  }
-
   function verifyCssomSpecified(property, value) {
     try {
       var scratch = document.createElement('div');
@@ -11447,4402 +9774,6 @@ window.__devtool_style_editor_part('editor', [
     } catch (e) {
       return '';
     }
-  }
-
-  // Open guard per spec §2.0 (rev 7).
-  function runVisualOpenGuard(element, property, opts) {
-    var parser = opts.parse;
-    var serialiser = opts.serialise;
-    var equalsFn = opts.equals;
-
-    // 1. Refuse unrendered elements
-    if (!element || !element.isConnected || typeof element.getClientRects !== 'function' || element.getClientRects().length === 0) {
-      return { ok: false, reason: 'unrendered', notice: 'this element is not rendered; edit it where it is visible' };
-    }
-
-    // 2. Refuse animated properties without probing
-    var transitions = transitionProperties(element);
-    if (probeWouldInterruptAnimation(element, property, transitions)) {
-      return { ok: false, reason: 'animating', notice: 'animating; edit when it settles' };
-    }
-
-    var S0 = readVisualSourceValue(element, property) || opts.initial || '';
-    var C0 = rowStyle(element).getPropertyValue(property).trim();
-    var parsedS0 = parser(S0);
-    if (!parsedS0) {
-      return { ok: false, reason: 'unparseable', notice: 'this value cannot be edited visually; edit it as text' };
-    }
-
-    var roundTrip = serialiser(parsedS0);
-
-    // Inactive @media width scope: check model round-trip only
-    if (isWidthScopeInactive()) {
-      var reParsedInactive = parser(roundTrip);
-      var specOkInactive = true;
-      if (opts && typeof opts.specifiedMatches === 'function') {
-        specOkInactive = !!opts.specifiedMatches(S0, roundTrip, parsedS0, reParsedInactive);
-      }
-      if (!reParsedInactive || !equalsFn(parsedS0, reParsedInactive) || !specOkInactive) {
-        return { ok: false, reason: 'roundtrip', notice: 'this value cannot be edited visually; edit it as text' };
-      }
-      return {
-        ok: true,
-        parsed: parsedS0,
-        sourceValue: S0,
-        notice: 'checked without the page: this width is not active here',
-        uncheckedPage: true
-      };
-    }
-
-    var scopeLabel = editScopeLabel();
-    var isScoped = scopeLabel !== 'inline';
-    var origInlineVal = element.style.getPropertyValue(property);
-    var origInlinePrio = element.style.getPropertyPriority(property);
-    var origScopedVal = isScoped ? getScopedValue(element, scopeLabel, property) : '';
-
-    var sentinel = (opts && typeof opts.pickSentinel === 'function')
-      ? opts.pickSentinel(C0, S0)
-      : shadowValues.pickShadowSentinel(C0, S0);
-    var result;
-    var resumeTransitions = pauseTransitions(element, property, transitions);
-
-    try {
-      // Step 2: Sentinel write through the same preview path and priority
-      if (isScoped) {
-        setScopedValue(element, scopeLabel, property, sentinel);
-      } else {
-        element.style.setProperty(property, sentinel, '');
-      }
-      var cSent = rowStyle(element).getPropertyValue(property).trim();
-      if (cSent === C0) {
-        result = { ok: false, reason: 'sentinel', notice: 'this property cannot be previewed on this element' };
-      } else {
-        // Step 3: Write serialise(parse(S0)) and check C1 === C0 and re-parse of specified value
-        var specifiedAfter = '';
-        if (isScoped) {
-          setScopedValue(element, scopeLabel, property, roundTrip);
-          specifiedAfter = verifyCssomSpecified(property, roundTrip);
-        } else {
-          element.style.removeProperty(property);
-          element.style.setProperty(property, roundTrip, '');
-          specifiedAfter = element.style.getPropertyValue(property).trim();
-        }
-        var C1 = rowStyle(element).getPropertyValue(property).trim();
-        var cMatches = (C1 === C0) ||
-          (opts.initial && !C0 && C1 === opts.initial && !S0) ||
-          (!C0 && C1 === opts.initial && S0 === opts.initial) ||
-          (C0 === '' && C1 === 'none' && (S0 === '' || S0.toLowerCase() === 'none'));
-        var reParsed = specifiedAfter ? parser(specifiedAfter) : null;
-        var specMatches = true;
-        if (opts && typeof opts.specifiedMatches === 'function') {
-          specMatches = !!opts.specifiedMatches(S0, specifiedAfter, parsedS0, reParsed);
-        }
-        if (!cMatches || !specifiedAfter || !reParsed || !equalsFn(parsedS0, reParsed) || !specMatches) {
-          result = { ok: false, reason: 'roundtrip', notice: 'this value cannot be edited visually; edit it as text' };
-        } else {
-          result = { ok: true, parsed: parsedS0, sourceValue: S0 };
-        }
-      }
-    } finally {
-      // Step 4: Restore inline (value AND priority) or scoped declaration exactly
-      if (isScoped) {
-        setScopedValue(element, scopeLabel, property, origScopedVal);
-      } else {
-        if (origInlineVal) {
-          element.style.setProperty(property, origInlineVal, origInlinePrio);
-        } else {
-          element.style.removeProperty(property);
-        }
-      }
-      resumeTransitions();
-    }
-
-    return result;
-  }
-
-  // Snapshot the computed lists before writing (computed style is live).
-  // Shorter lists cycle against transition-property, including across a
-  // removed slot. Keep functional easings containing commas intact.
-  function pauseTransitions(element, property, props) {
-    var matches = [property, 'all'].concat(cssSyntax.shorthandsFor(property));
-    if (/^grid-(area|column|row)$/.test(property)) {
-      matches.push('grid-area');
-      ['grid-column', 'grid-row'].forEach(function(axis) {
-        if (property === axis || property === 'grid-area') matches.push(axis, axis + '-start', axis + '-end');
-      });
-    }
-    var keep = [];
-    props.forEach(function(p, index) {
-      if (matches.indexOf(p) === -1 && touchedPropertiesForRuleEdit(p, 'initial').indexOf(property) === -1) keep.push(index);
-    });
-    var originalStyle = element.getAttribute('style');
-    function restoreStyle() {
-      if (element.getAttribute('style') === originalStyle) return;
-      if (originalStyle === null) element.removeAttribute('style');
-      else element.setAttribute('style', originalStyle);
-    }
-    if (keep.length === props.length) return restoreStyle;
-
-    var computed = rowStyle(element);
-    var fields = ['property'];
-    if (keep.length) fields.push('duration', 'delay', 'timing-function', 'behavior');
-    var style = element.style;
-    var changes = [];
-    fields.forEach(function(field) {
-      var name = 'transition-' + field;
-      var value = computed.getPropertyValue(name);
-      if (!value && field !== 'property') return;
-      var list = cssSyntax.splitSelectorList(value);
-      changes.push({
-        name: name,
-        next: keep.length ? keep.map(function(index) { return list[index % list.length].trim(); }).join(', ') : 'none'
-      });
-    });
-    changes.forEach(function(c) { style.setProperty(c.name, c.next, 'important'); });
-    return function() {
-      // Flush the restored target before re-enabling its transition.
-      try { rowStyle(element).getPropertyValue(property); } catch (e) { /* flush only */ }
-      restoreStyle();
-    };
-  }
-
-  // Emit guard per spec §2.0.
-  function runVisualEmitGuard(element, property, model, out, opts) {
-    var parser = opts.parse;
-    var equalsFn = opts.equals;
-
-    // 1. Model check: parse(out) must equal model (ignoring layer ids and off layers)
-    var parsedOut = parser(out);
-    if (!parsedOut || !equalsFn(model, parsedOut)) {
-      return { ok: false, reason: 'model-mismatch', notice: 'could not apply value: output did not match model' };
-    }
-
-    // Inactive @media width scope: skip page checks
-    if (isWidthScopeInactive()) {
-      return { ok: true, notice: 'checked without the page: this width is not active here', uncheckedPage: true };
-    }
-
-    if (!element || !element.isConnected) {
-      return { ok: false, reason: 'disconnected', notice: 'the element left the page' };
-    }
-
-    var scopeLabel = editScopeLabel();
-    var isScoped = scopeLabel !== 'inline';
-    var origInlineVal = element.style.getPropertyValue(property);
-    var origInlinePrio = element.style.getPropertyPriority(property);
-    var origScopedVal = isScoped ? getScopedValue(element, scopeLabel, property) : '';
-
-    var transitions = transitionProperties(element);
-    if (probeWouldInterruptAnimation(element, property, transitions)) {
-      return { ok: false, reason: 'animating', notice: 'animating; edit when it settles' };
-    }
-    var cBefore = rowStyle(element).getPropertyValue(property).trim();
-    var sentinel = (opts && typeof opts.pickSentinel === 'function')
-      ? opts.pickSentinel(cBefore, out)
-      : shadowValues.pickShadowSentinel(cBefore, out);
-    var result;
-    var resumeTransitions = pauseTransitions(element, property, transitions);
-
-    try {
-      // 2. Re-run sentinel through the same preview path and priority
-      if (isScoped) {
-        setScopedValue(element, scopeLabel, property, sentinel);
-      } else {
-        element.style.setProperty(property, sentinel, '');
-      }
-      var cSent = rowStyle(element).getPropertyValue(property).trim();
-      if (cSent === cBefore) {
-        result = { ok: false, reason: 'sentinel', notice: 'this property cannot be previewed on this element' };
-      } else {
-        // 3. Browser accepted `out`: clear then write `out`, verify specified is non-empty and re-parses to model
-        var specifiedAfter = '';
-        if (isScoped) {
-          setScopedValue(element, scopeLabel, property, out);
-          specifiedAfter = verifyCssomSpecified(property, out);
-        } else {
-          element.style.removeProperty(property);
-          element.style.setProperty(property, out, '');
-          specifiedAfter = element.style.getPropertyValue(property).trim();
-        }
-        var parsedAfter = specifiedAfter ? parser(specifiedAfter) : null;
-        if (!specifiedAfter || !parsedAfter || !equalsFn(model, parsedAfter) ||
-            (opts.acceptComputed && !opts.acceptComputed(rowStyle(element), model))) {
-          result = { ok: false, reason: 'cssom-rejected', notice: (opts && opts.rejectNotice) || 'the browser rejected this shadow value' };
-        } else {
-          result = { ok: true };
-        }
-      }
-    } finally {
-      if (isScoped) {
-        setScopedValue(element, scopeLabel, property, origScopedVal);
-      } else {
-        if (origInlineVal) {
-          element.style.setProperty(property, origInlineVal, origInlinePrio);
-        } else {
-          element.style.removeProperty(property);
-        }
-      }
-      resumeTransitions();
-    }
-
-    return result;
-  }
-
-  // ---------------------------------------------------------------------------
-  // E2b: box-shadow / text-shadow visual editor
-  // ---------------------------------------------------------------------------
-
-  function defaultShadowColorForElement(element, board) {
-    var textCol = '';
-    if (element) {
-      try { textCol = (board ? getComputedStyle(element) : rowStyle(element)).getPropertyValue('color').trim(); } catch (e) { textCol = ''; }
-    }
-    if (!board && !textCol && document.body) {
-      try { textCol = getComputedStyle(document.body).getPropertyValue('color').trim(); } catch (e2) { textCol = ''; }
-    }
-    var parsed = colorValues.parseColor(textCol) || { r: 0, g: 0, b: 0, a: 1 };
-    return 'rgba(' + parsed.r + ', ' + parsed.g + ', ' + parsed.b + ', 0.2)';
-  }
-
-  function makeDefaultShadowLayer(element, isTextShadow, board) {
-    var col = defaultShadowColorForElement(element, board);
-    if (isTextShadow) {
-      return {
-        id: shadowValues.nextShadowLayerId(),
-        on: true,
-        x: { value: 0, unit: '' },
-        y: { value: 2, unit: 'px' },
-        blur: { value: 4, unit: 'px' },
-        color: col
-      };
-    }
-    return {
-      id: shadowValues.nextShadowLayerId(),
-      on: true,
-      inset: false,
-      x: { value: 0, unit: '' },
-      y: { value: 2, unit: 'px' },
-      blur: { value: 4, unit: 'px' },
-      spread: { value: 0, unit: '' },
-      color: col
-    };
-  }
-
-  // Reconstruct the full shadow layer list (active + off layers in their exact
-  // positions, preserving ids) for (element, property, scope).
-  function loadShadowLayersForSession(element, property, parsedActive, isTextShadow, board) {
-    if (board) {
-      var previous = board.shadowModel(property);
-      return shadowValues.cloneShadowLayers(previous && shadowValues.shadowModelsEqual(previous.layers, parsedActive, isTextShadow) ?
-        previous.layers : parsedActive.layers);
-    }
-    var scopeLabel = editScopeLabel();
-    var saved = element ? getSavedShadowModel(element, property, scopeLabel) : null;
-    if (saved && shadowValues.shadowModelsEqual(saved, parsedActive, isTextShadow)) {
-      return saved;
-    }
-
-    // Merge active layers with any layersOff stored on the current change entry
-    var active = parsedActive && parsedActive.layers ? shadowValues.cloneShadowLayers(parsedActive.layers) : [];
-    var offList = null;
-    for (var i = 0; i < state.changes.length; i++) {
-      if (state.changes[i].property === property && state.changes[i].scope === scopeLabel) {
-        if (state.changes[i].layersOff && state.changes[i].layersOff.length) {
-          offList = state.changes[i].layersOff.slice();
-        }
-        break;
-      }
-    }
-    if (!offList || offList.length === 0) {
-      return active;
-    }
-    offList.sort(function(a, b) { return a.index - b.index; });
-    var merged = active.slice();
-    for (var oi = 0; oi < offList.length; oi++) {
-      var off = offList[oi];
-      var parsedOff = cssApi.parseShadow(off.css, isTextShadow);
-      if (parsedOff && parsedOff.layers && parsedOff.layers.length > 0) {
-        var offLayerObj = parsedOff.layers[0];
-        offLayerObj.id = off.id || offLayerObj.id;
-        offLayerObj.on = false;
-        var pos = Math.max(0, Math.min(off.index, merged.length));
-        merged.splice(pos, 0, offLayerObj);
-      }
-    }
-    return merged;
-  }
-
-  function makeShadowGuardOpts(isTextShadow) {
-    return {
-      parse: function(s) { return cssApi.parseShadow(s, isTextShadow); },
-      serialise: function(m) { return cssApi.serialiseShadow(m, isTextShadow); },
-      equals: function(a, b) { return shadowValues.shadowModelsEqual(a, b, isTextShadow); }
-    };
-  }
-
-  function buildShadowTextFallbackRow(value, noticeText, onChange) {
-    var fallbackWrap = document.createElement('div');
-    fallbackWrap.style.cssText = 'display: flex; flex-direction: column; gap: 2px; width: 100%; min-width: 0;';
-    fallbackWrap.appendChild(TextInput(value, onChange));
-    if (noticeText) {
-      var notice = document.createElement('div');
-      notice.setAttribute('data-shadow-notice', '1');
-      notice.setAttribute('role', 'alert');
-      notice.textContent = noticeText;
-      notice.style.cssText = [
-        'font-size: 11px',
-        'color: ' + TOKENS.colors.error,
-        'line-height: 1.3',
-        'white-space: normal',
-        'word-break: break-word'
-      ].join(';');
-      fallbackWrap.appendChild(notice);
-    }
-    return fallbackWrap;
-  }
-
-  function ShadowControl(property, value, onChange, board) {
-    var session = board ? { selectedElement: board.selectedElement() } : state;
-    var visual;
-    var isTextShadow = property === 'text-shadow';
-    var guardOpts = makeShadowGuardOpts(isTextShadow);
-    var el = session.selectedElement;
-
-    // Run open guard when we have a live element; otherwise validate parseability.
-    if (el && !board) {
-      var initialGuard = runVisualOpenGuard(el, property, guardOpts);
-      if (!initialGuard.ok) {
-        return buildShadowTextFallbackRow(value, initialGuard.notice, onChange);
-      }
-    } else if (!board && !cssApi.parseShadow(value, isTextShadow)) {
-      return buildShadowTextFallbackRow(value, 'this value cannot be edited visually; edit it as text', onChange);
-    }
-
-    var lastApplied = String(value || '').trim();
-    if (!board && !lastApplied) lastApplied = 'none';
-
-    var outer = document.createElement('div');
-    outer.style.cssText = 'display: flex; flex-direction: column; gap: 2px; width: 100%; min-width: 0;';
-
-    var wrap = document.createElement('div');
-    wrap.style.cssText = [
-      'display: flex',
-      'align-items: center',
-      'gap: 4px',
-      'width: 100%',
-      'min-width: 0'
-    ].join(';');
-
-    var input = document.createElement('input');
-    input.type = 'text';
-    input.value = lastApplied;
-    input.title = lastApplied;
-    input.setAttribute('data-shadow-input', '1');
-    input.style.cssText = [
-      'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-      'font-size: 12px',
-      'color: ' + TOKENS.colors.text,
-      'background: ' + TOKENS.colors.surface,
-      'border: 1px solid ' + TOKENS.colors.border,
-      'border-radius: ' + TOKENS.radius.sm,
-      'padding: 2px 6px',
-      'outline: none',
-      'flex: 1',
-      'min-width: 0',
-      'box-sizing: border-box'
-    ].join(';');
-
-    var shadowBtn = document.createElement('button');
-    shadowBtn.type = 'button';
-    shadowBtn.setAttribute('data-shadow-button', '1');
-    shadowBtn.setAttribute('aria-haspopup', 'dialog');
-    shadowBtn.setAttribute('aria-expanded', 'false');
-    shadowBtn.textContent = '\u25E7 \u25BE';
-    shadowBtn.title = 'Edit ' + property;
-    shadowBtn.style.cssText = [
-      'font-size: 11px',
-      'font-weight: 500',
-      'color: ' + TOKENS.colors.text,
-      'background: ' + TOKENS.colors.surface,
-      'border: 1px solid ' + TOKENS.colors.border,
-      'border-radius: ' + TOKENS.radius.sm,
-      'padding: 2px 6px',
-      'cursor: pointer',
-      'flex-shrink: 0',
-      'white-space: nowrap',
-      'line-height: 1.4'
-    ].join(';');
-
-    wrap.appendChild(input);
-    wrap.appendChild(shadowBtn);
-    outer.appendChild(wrap);
-
-    var rowNoticeEl = null;
-    function setRowNotice(msg) {
-      if (rowNoticeEl && rowNoticeEl.parentNode) rowNoticeEl.parentNode.removeChild(rowNoticeEl);
-      rowNoticeEl = null;
-      if (!msg) return;
-      rowNoticeEl = document.createElement('div');
-      rowNoticeEl.setAttribute('data-shadow-notice', '1');
-      rowNoticeEl.setAttribute('role', 'alert');
-      rowNoticeEl.textContent = msg;
-      rowNoticeEl.style.cssText = [
-        'font-size: 11px',
-        'color: ' + TOKENS.colors.error,
-        'line-height: 1.3',
-        'white-space: normal',
-        'word-break: break-word'
-      ].join(';');
-      outer.appendChild(rowNoticeEl);
-    }
-
-    function downgradeToTextRow(noticeMsg) {
-      if (board) return visual.panel().appendChild(ui.caption(noticeMsg));
-      fallbackToCSS(shadowBtn);
-      setRowNotice(noticeMsg);
-    }
-
-    function commitTypedShadow() {
-      var v = String(input.value || '').trim();
-      if (v === lastApplied) return;
-      if (!v && !board) {
-        input.value = lastApplied;
-        return;
-      }
-      lastApplied = v;
-      input.title = v;
-      if (!board && session.selectedElement) {
-        var parsedTyped = cssApi.parseShadow(v, isTextShadow);
-        setSavedShadowModel(session.selectedElement, property, editScopeLabel(), parsedTyped ? parsedTyped.layers : null);
-      }
-      if (typeof onChange === 'function') {
-        onChange(v, { commitStep: true });
-      }
-    }
-
-    if (board) {
-      input.setAttribute('aria-label', property);
-      input.onchange = commitTypedShadow;
-      outer.openEditor = function(bound) {
-        visual = bound;
-        openShadowPopover();
-      };
-    }
-    input.addEventListener('focus', function() { input.style.borderColor = TOKENS.colors.primary; });
-    input.addEventListener('blur', function() {
-      input.style.borderColor = TOKENS.colors.border;
-      if (!board) commitTypedShadow();
-    });
-    input.addEventListener('keydown', function(e) {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        commitTypedShadow();
-        input.blur();
-      } else if (e.key === 'Escape') {
-        input.value = lastApplied;
-        input.blur();
-      }
-    });
-
-    var openPopover = null;
-    var outsideDownHandler = null;
-    var openColorMenu = null;
-    var activeDragCancel = null;
-
-    function closeColorMenu() {
-      if (!openColorMenu) return;
-      var cm = openColorMenu;
-      openColorMenu = null;
-      if (cm.parentNode) cm.parentNode.removeChild(cm);
-      if (!board && window.__devtoolOverlayStack) {
-        window.__devtoolOverlayStack.pop('style-editor-shadow-color');
-      }
-    }
-
-    function closeShadowPopover(restoreFocus) {
-      closeColorMenu();
-      if (typeof activeDragCancel === 'function') {
-        activeDragCancel();
-        activeDragCancel = null;
-      }
-      if (!openPopover) return;
-      if (openPopover._closeUnitMenu) openPopover._closeUnitMenu(false);
-      var p = openPopover;
-      openPopover = null;
-      if (p.parentNode) p.parentNode.removeChild(p);
-      if (outsideDownHandler) {
-        document.removeEventListener('mousedown', outsideDownHandler, true);
-        outsideDownHandler = null;
-      }
-      if (!board && window.__devtoolOverlayStack) {
-        window.__devtoolOverlayStack.pop('style-editor-shadow-editor');
-      }
-      shadowBtn.setAttribute('aria-expanded', 'false');
-      if (session.activeMenuCloser === closeShadowPopover) {
-        session.activeMenuCloser = null;
-      }
-      if (session.activeShadowRefresh === refreshOpenPopover) {
-        session.activeShadowRefresh = null;
-      }
-      if (restoreFocus && typeof shadowBtn.focus === 'function') {
-        try { shadowBtn.focus(); } catch (e) { /* ignore */ }
-      }
-    }
-
-    var currentLayers = [];
-    var activeShadowId;
-    var renderLayersFn = null;
-    var popoverNoticeEl = null;
-
-    function refreshOpenPopover(prop) {
-      if (prop && prop !== property) return;
-      if (!openPopover || !session.selectedElement) return;
-      var s0 = readVisualSourceValue(session.selectedElement, property);
-      var parsed = cssApi.parseShadow(s0, isTextShadow);
-      if (!parsed) {
-        closeShadowPopover(false);
-        return;
-      }
-      currentLayers = loadShadowLayersForSession(session.selectedElement, property, parsed, isTextShadow);
-      lastApplied = cssApi.serialiseShadow({ layers: currentLayers }, isTextShadow);
-      input.value = lastApplied;
-      input.title = lastApplied;
-      if (typeof renderLayersFn === 'function') renderLayersFn();
-    }
-
-    function showPopoverNotice(msg) {
-      if (popoverNoticeEl) {
-        popoverNoticeEl.textContent = msg;
-        popoverNoticeEl.style.display = msg ? 'block' : 'none';
-      }
-      if (msg) {
-        var toast = window.__devtool_toast;
-        if (toast && typeof toast.show === 'function') {
-          try { toast.show({ group: 'inspect', type: 'warning', title: property, message: msg }); } catch (e) { /* ignore */ }
-        }
-      }
-    }
-
-    function openShadowPopover() {
-      if (openPopover) {
-        closeShadowPopover(true);
-        return;
-      }
-      if (typeof session.activeMenuCloser === 'function') {
-        session.activeMenuCloser(false);
-      }
-
-      var curEl = session.selectedElement;
-      var parsedInitial = null;
-      var openNotice = '';
-      if (curEl) {
-        var guard = (board ? visual.openGuard : runVisualOpenGuard)(curEl, property, guardOpts);
-        if (!guard.ok) {
-          downgradeToTextRow(guard.notice);
-          return;
-        }
-        parsedInitial = guard.parsed;
-        openNotice = guard.notice || '';
-      } else {
-        parsedInitial = cssApi.parseShadow(lastApplied, isTextShadow);
-        if (!parsedInitial) {
-          downgradeToTextRow('this value cannot be edited visually; edit it as text');
-          return;
-        }
-      }
-
-      currentLayers = loadShadowLayersForSession(curEl, property, parsedInitial, isTextShadow, board);
-      if (!board && curEl) {
-        setSavedShadowModel(curEl, property, editScopeLabel(), currentLayers);
-      }
-
-      var popover = document.createElement('div');
-      popover.setAttribute('data-shadow-editor', '1');
-      popover.setAttribute('data-shadow-property', property);
-      popover.setAttribute('role', 'dialog');
-      popover.setAttribute('aria-label', property + ' editor');
-      popover.tabIndex = -1;
-      var hdrActions = ui.popover(popover, property, closeShadowPopover);
-      var addBtn = hdrActions.appendChild(ui.button('+ Add shadow'));
-      addBtn.setAttribute('data-shadow-add', '1');
-      addBtn.style.height = '24px';
-
-      // Notice banner
-      popoverNoticeEl = document.createElement('div');
-      popoverNoticeEl.setAttribute('data-shadow-editor-notice', '1');
-      popoverNoticeEl.setAttribute('role', 'alert');
-      popoverNoticeEl.style.cssText = [
-        'display: ' + (openNotice ? 'block' : 'none'),
-        'padding: 5px 8px',
-        'border-radius: ' + TOKENS.radius.sm,
-        'background: #fef2f2',
-        'border: 1px solid ' + TOKENS.colors.error,
-        'color: ' + TOKENS.colors.error,
-        'font-size: 11px',
-        'line-height: 1.35',
-        'flex-shrink: 0'
-      ].join(';');
-      popoverNoticeEl.textContent = openNotice;
-      popover.appendChild(popoverNoticeEl);
-
-      // Layers container
-      var listEl = ui.body(popover);
-      listEl.setAttribute('data-shadow-list', '1');
-
-      function previewLive(layersSnapshot) {
-        var target = session.selectedElement;
-        if (!target || !target.isConnected) return;
-        var out = cssApi.serialiseShadow({ layers: layersSnapshot }, isTextShadow);
-        var scopeLabel = board ? visual.scopeLabel() : editScopeLabel();
-        if (scopeLabel !== 'inline') {
-          setScopedValue(target, scopeLabel, property, out);
-        } else {
-          target.style.setProperty(property, out);
-        }
-        input.value = out;
-        input.title = out;
-      }
-
-      function commitLayers(nextLayers, prevLayersSnapshot, restoreBeforeCommit) {
-        var target = session.selectedElement;
-        if (target && !target.isConnected) {
-          showPopoverNotice('the element left the page');
-          closeShadowPopover(false);
-          if (!board) attachPending();
-          return false;
-        }
-
-        // Restore live preview before emit guard + applyInlineStyleEdit so the
-        // guard checks against the pre-drag state and history records the true
-        // pre-drag value.
-        if (typeof restoreBeforeCommit === 'function') {
-          restoreBeforeCommit();
-        }
-
-        var nextModel = { layers: nextLayers };
-        var out = cssApi.serialiseShadow(nextModel, isTextShadow);
-        // Computed shadows often put the colour first. Restoring all
-        // layers without other edits should restore that spelling too.
-        var saved = board && board.shadowModel(property);
-        if (saved && saved.original && guardOpts.equals(nextModel, guardOpts.parse(saved.original))) {
-          out = saved.original;
-        }
-
-        if (target) {
-          var emitRes = (board ? visual.emitGuard : runVisualEmitGuard)(target, property, nextModel, out, guardOpts);
-          if (!emitRes.ok) {
-            showPopoverNotice(emitRes.notice);
-            // Revert UI to previous committed layers
-            currentLayers = shadowValues.cloneShadowLayers(prevLayersSnapshot);
-            renderLayers();
-            return false;
-          }
-          if (emitRes.notice) showPopoverNotice(emitRes.notice);
-          else showPopoverNotice('');
-        }
-
-        currentLayers = shadowValues.cloneShadowLayers(nextLayers);
-        lastApplied = out;
-        input.value = out;
-        input.title = out;
-
-        if (board) {
-          currentLayers.forEach(function(layer, i) {
-            if (layer.on && layer.id === activeShadowId) visual.expand(i);
-          });
-        }
-        var layersOff = shadowValues.computeLayersOff(currentLayers, isTextShadow);
-        if (typeof onChange === 'function') {
-          onChange(out, {
-            commitStep: true,
-            layersOff: layersOff,
-            shadowModel: shadowValues.cloneShadowLayers(currentLayers),
-            prevShadowModel: shadowValues.cloneShadowLayers(prevLayersSnapshot)
-          });
-        }
-        if (!board) renderLayers();
-        return true;
-      }
-
-      addBtn.addEventListener('click', function(ev) {
-        ev.stopPropagation();
-        var prev = shadowValues.cloneShadowLayers(currentLayers);
-        var next = shadowValues.cloneShadowLayers(currentLayers);
-        next.push(makeDefaultShadowLayer(session.selectedElement, isTextShadow, board));
-        activeShadowId = next[next.length - 1].id;
-        commitLayers(next, prev);
-      });
-
-      function openLayerColorMenu(anchorBtn, layerId) {
-        closeColorMenu();
-        var layerIdx = -1;
-        for (var i = 0; i < currentLayers.length; i++) {
-          if (currentLayers[i].id === layerId) { layerIdx = i; break; }
-        }
-        if (layerIdx < 0) return;
-        var layer = currentLayers[layerIdx];
-        var initialColor = layer.color || defaultShadowColorForElement(session.selectedElement, board);
-
-        var menu = document.createElement('div');
-        menu.setAttribute('data-shadow-color-menu', '1');
-        menu.setAttribute('role', 'dialog');
-        menu.setAttribute('aria-label', 'Shadow colour');
-        menu.style.cssText = [
-          'position: fixed',
-          'z-index: ' + (SE_Z.panel + 2),
-          'background: ' + TOKENS.colors.surface,
-          'border: 1px solid ' + TOKENS.colors.border,
-          'border-radius: ' + TOKENS.radius.sm,
-          'box-shadow: 0 6px 20px rgba(0,0,0,0.2)',
-          'padding: 8px',
-          'width: 220px',
-          'box-sizing: border-box'
-        ].join(';');
-
-        function recolor(newColor) {
-          var next = shadowValues.cloneShadowLayers(currentLayers);
-          for (var li = 0; li < next.length; li++) {
-            if (next[li].id === layerId) {
-              next[li].color = newColor;
-              break;
-            }
-          }
-          return next;
-        }
-        var cp = colorPicker.ColorPicker(initialColor, function(newColor) {
-          if (board) board.restore();
-          commitLayers(recolor(newColor), currentLayers);
-        }, board && {
-          property: 'Shadow colour', resolved: board.resolved(initialColor),
-          preview: function(color) {
-            board.preview(property, cssApi.serialiseShadow({ layers: recolor(color) }, isTextShadow));
-          }
-        });
-        menu.appendChild(cp);
-
-        menu.addEventListener('keydown', function(e) {
-          if (e.key === 'Escape') {
-            e.preventDefault();
-            e.stopPropagation();
-            closeColorMenu();
-            if (typeof anchorBtn.focus === 'function') {
-              try { anchorBtn.focus(); } catch (err) { /* ignore */ }
-            }
-          }
-        });
-
-        var host = popover.parentNode || document.body;
-        host.appendChild(menu);
-        openColorMenu = menu;
-        menu._closeMenu = closeColorMenu;
-        if (board) visual.placeMenu(anchorBtn, menu);
-        else placeMenu(anchorBtn, menu, session.panel);
-
-        if (!board && window.__devtoolOverlayStack) {
-          window.__devtoolOverlayStack.push('style-editor-shadow-color', function() {
-            closeColorMenu();
-          });
-        }
-      }
-
-      function createLengthField(layer, fieldKey, labelText, minVal) {
-        var lenObj = layer[fieldKey] || { value: 0, unit: '' };
-        var box = document.createElement('div');
-        box.style.cssText = 'display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0;';
-
-        var lbl = box.appendChild(ui.caption(labelText));
-        lbl.style.cssText += ';min-height:24px;line-height:24px;cursor:ew-resize;user-select:none;touch-action:none';
-        lbl.title = labelText + ': drag to scrub (Esc to cancel)';
-        var unit = lenObj.unit || 'px';
-        var units = ['px', 'rem', 'em', 'vw', 'vh', 'ch'];
-        if (units.indexOf(unit) < 0) units.push(unit);
-        var row = box.appendChild(ui.field({
-          board: visual, label: labelText, value: lenObj.value, unit: unit, units: units,
-          onUnit: function(u) {
-            if (u === unit) return;
-            var next = shadowValues.cloneShadowLayers(currentLayers);
-            next.forEach(function(item) {
-              if (item.id === layer.id) item[fieldKey] = { value: numberValues.convertUnit(lenObj.value, unit, u, property, board), unit: u };
-            });
-            commitLayers(next, currentLayers);
-          }
-        }));
-        row.style.flex = 'none';
-        row.suffix.setAttribute('data-shadow-unit', fieldKey);
-        var numInput = row.input;
-        if (minVal != null) numInput.min = String(minVal);
-        numInput.disabled = layer.on === false;
-        numInput.setAttribute('data-shadow-field', fieldKey);
-        numInput.setAttribute('data-shadow-layer-id', layer.id);
-
-        function commitField() {
-          var rawNum = parseFloat(numInput.value);
-          if (isNaN(rawNum)) {
-            numInput.value = String(lenObj.value);
-            return;
-          }
-          if (minVal !== null && minVal !== undefined && rawNum < minVal) rawNum = minVal;
-          numInput.value = String(rawNum);
-          if (rawNum === lenObj.value) return;
-          var prev = shadowValues.cloneShadowLayers(currentLayers);
-          var next = shadowValues.cloneShadowLayers(currentLayers);
-          for (var i = 0; i < next.length; i++) {
-            if (next[i].id === layer.id) {
-              var keptUnit = (next[i][fieldKey] && next[i][fieldKey].unit) ? next[i][fieldKey].unit : (rawNum === 0 ? '' : 'px');
-              next[i][fieldKey] = { value: rawNum, unit: keptUnit };
-              break;
-            }
-          }
-          commitLayers(next, prev);
-        }
-
-        numInput.addEventListener('change', commitField);
-        numInput.addEventListener('keydown', function(e) {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            commitField();
-          }
-        });
-
-        // Label drag scrub: live preview during pointermove, ONE history step on pointerup, Escape cancels
-        lbl.addEventListener('pointerdown', function(ev) {
-          if (layer.on === false) return;
-          ev.preventDefault();
-          ev.stopPropagation();
-          var startX = ev.clientX;
-          var startVal = lenObj.value;
-          var startUnit = lenObj.unit || '';
-          var prevSnapshot = shadowValues.cloneShadowLayers(currentLayers);
-          var draftVal = startVal;
-          var moved = false;
-
-          var target = session.selectedElement;
-          var scopeLabel = board ? visual.scopeLabel() : editScopeLabel();
-          var origInlineVal = target ? target.style.getPropertyValue(property) : '';
-          var origInlinePrio = target ? target.style.getPropertyPriority(property) : '';
-          var origScopedVal = (target && scopeLabel !== 'inline') ? getScopedValue(target, scopeLabel, property) : '';
-
-          function restorePreview() {
-            if (!target) return;
-            if (scopeLabel !== 'inline') {
-              setScopedValue(target, scopeLabel, property, origScopedVal);
-            } else {
-              if (origInlineVal) target.style.setProperty(property, origInlineVal, origInlinePrio);
-              else target.style.removeProperty(property);
-            }
-          }
-
-          function cleanupDrag() {
-            document.removeEventListener('pointermove', onMove);
-            document.removeEventListener('pointerup', onUp);
-            document.removeEventListener('pointercancel', onCancel);
-            if (activeDragCancel === onCancel) activeDragCancel = null;
-          }
-
-          function onMove(me) {
-            var dx = Math.round(me.clientX - startX);
-            if (dx === 0 && !moved) return;
-            moved = true;
-            var nextVal = startVal + dx;
-            if (minVal !== null && minVal !== undefined && nextVal < minVal) nextVal = minVal;
-            draftVal = nextVal;
-            numInput.value = String(draftVal);
-            var live = shadowValues.cloneShadowLayers(prevSnapshot);
-            for (var i = 0; i < live.length; i++) {
-              if (live[i].id === layer.id) {
-                live[i][fieldKey] = { value: draftVal, unit: startUnit || (draftVal === 0 ? '' : 'px') };
-                break;
-              }
-            }
-            previewLive(live);
-          }
-
-          function onUp() {
-            cleanupDrag();
-            if (!moved || draftVal === startVal) {
-              restorePreview();
-              return;
-            }
-            var finalLayers = shadowValues.cloneShadowLayers(prevSnapshot);
-            for (var i = 0; i < finalLayers.length; i++) {
-              if (finalLayers[i].id === layer.id) {
-                finalLayers[i][fieldKey] = { value: draftVal, unit: startUnit || (draftVal === 0 ? '' : 'px') };
-                break;
-              }
-            }
-            commitLayers(finalLayers, prevSnapshot, restorePreview);
-          }
-
-          function onCancel() {
-            cleanupDrag();
-            restorePreview();
-            numInput.value = String(startVal);
-            input.value = lastApplied;
-            input.title = lastApplied;
-          }
-
-          activeDragCancel = onCancel;
-          document.addEventListener('pointermove', onMove);
-          document.addEventListener('pointerup', onUp);
-          document.addEventListener('pointercancel', onCancel);
-        });
-
-        return box;
-      }
-
-      function renderLayers() {
-        listEl.innerHTML = '';
-        if (!currentLayers.some(function(l) { return l.id === activeShadowId && l.on !== false; })) {
-          var first = currentLayers.filter(function(l) { return l.on !== false; })[0];
-          activeShadowId = first && first.id;
-        }
-        if (currentLayers.length === 0) {
-          var empty = document.createElement('div');
-          empty.setAttribute('data-shadow-empty', '1');
-          empty.style.cssText = 'padding: 12px 6px; text-align: center; color: ' + TOKENS.colors.textMuted + '; font-size: 11px;';
-          empty.textContent = 'No shadow layers. Click "+ Add shadow" to add one.';
-          listEl.appendChild(empty);
-          return;
-        }
-
-        for (var i = 0; i < currentLayers.length; i++) {
-          (function(layer, idx) {
-            var card = ui.layerCard({
-              title: shadowValues.serialiseShadowLayer(layer, isTextShadow).replace(/(^| )0(?= |$)/g, '$10px')
-                .replace(/ (?!inset)(?=[a-z#])/i, ' · '),
-              expanded: layer.id === activeShadowId,
-              select: function() {
-                if (layer.on !== false && activeShadowId !== layer.id) {
-                  activeShadowId = layer.id;
-                  renderLayers();
-                }
-              },
-              color: layer.token ? null : layer.color || 'currentColor',
-              grip: { index: idx, count: currentLayers.length, move: function(from, to) {
-                var next = shadowValues.cloneShadowLayers(currentLayers);
-                next.splice(to, 0, next.splice(from, 1)[0]);
-                commitLayers(next, currentLayers);
-              } },
-              on: layer.on !== false,
-              toggle: function() {
-                var next = shadowValues.cloneShadowLayers(currentLayers);
-                next[idx].on = layer.on === false;
-                if (next[idx].on) activeShadowId = layer.id;
-                commitLayers(next, currentLayers);
-              },
-              remove: function() {
-                var next = shadowValues.cloneShadowLayers(currentLayers);
-                next.splice(idx, 1);
-                commitLayers(next, currentLayers);
-              }
-            });
-            card.setAttribute('data-shadow-layer', layer.id);
-            card.setAttribute('data-shadow-on', String(layer.on !== false));
-            card.grip.setAttribute('data-shadow-drag', layer.id);
-            card.grip.setAttribute('data-shadow-up', layer.id);
-            card.grip.setAttribute('data-shadow-down', layer.id);
-            card.toggle.setAttribute('data-shadow-toggle', layer.id);
-            card.removeButton.setAttribute('data-shadow-remove', layer.id);
-
-            // Token layer chip (toggled/reordered/removed only; not field-edited)
-            if (layer.token) {
-              var resolvedVal = '';
-              if (session.selectedElement) {
-                try { resolvedVal = board ? board.tokens[layer.token] : rowStyle(session.selectedElement).getPropertyValue(layer.token).trim(); } catch (e) { resolvedVal = ''; }
-              }
-              var chip = document.createElement('div');
-              chip.setAttribute('data-shadow-token-chip', layer.token);
-              chip.style.cssText = [
-                'display: flex',
-                'flex-direction: column',
-                'gap: 2px',
-                'padding: 4px 6px',
-                'border-radius: 4px',
-                'border: 1px solid ' + TOKENS.colors.border,
-                'background: ' + TOKENS.colors.surface,
-                'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-                'font-size: 11px'
-              ].join(';');
-              var chipName = document.createElement('span');
-              chipName.style.cssText = 'color: ' + TOKENS.colors.primary + '; font-weight: 600;';
-              chipName.textContent = shadowValues.serialiseShadowLayer(layer, isTextShadow);
-              chip.appendChild(chipName);
-              if (resolvedVal) {
-                var chipResolved = document.createElement('span');
-                chipResolved.setAttribute('data-shadow-token-resolved', '1');
-                chipResolved.style.cssText = 'color: ' + TOKENS.colors.textMuted + '; font-size: 11px;';
-                chipResolved.textContent = resolvedVal;
-                chip.appendChild(chipResolved);
-              }
-              card.body.appendChild(chip);
-            } else {
-              // Fields row: x, y, blur, (spread for box-shadow)
-              var fieldsRow = document.createElement('div');
-              fieldsRow.style.cssText = 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;';
-              fieldsRow.appendChild(createLengthField(layer, 'x', 'X', null));
-              fieldsRow.appendChild(createLengthField(layer, 'y', 'Y', null));
-              fieldsRow.appendChild(createLengthField(layer, 'blur', 'Blur', 0));
-              if (!isTextShadow) {
-                fieldsRow.appendChild(createLengthField(layer, 'spread', 'Spread', null));
-              }
-              card.body.appendChild(fieldsRow);
-
-              // Colour + Inset row
-              var metaRow = document.createElement('div');
-              metaRow.style.cssText = ui.row + 'flex-wrap:wrap;gap:6px';
-
-              var colorBtn = ui.colorButton(layer.color || 'currentColor', function(b) { openLayerColorMenu(b, layer.id); });
-              colorBtn.style.flex = '1 1 164px';
-              colorBtn.setAttribute('data-shadow-color-btn', layer.id);
-              metaRow.appendChild(colorBtn);
-              if (!isTextShadow) {
-                var inset = ui.segmented(['Outset', 'Inset'], layer.inset ? 'Inset' : 'Outset', function(v) {
-                  var next = shadowValues.cloneShadowLayers(currentLayers);
-                  next[idx].inset = v === 'Inset';
-                  commitLayers(next, currentLayers);
-                });
-                inset.lastChild.setAttribute('data-shadow-inset', layer.id);
-                metaRow.appendChild(inset);
-              }
-              card.body.appendChild(ui.caption('Color'));
-              card.body.appendChild(metaRow);
-            }
-
-            listEl.appendChild(card);
-          })(currentLayers[i], i);
-        }
-      }
-
-      renderLayersFn = renderLayers;
-      renderLayers();
-
-      popover.addEventListener('keydown', function(e) {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          e.stopPropagation();
-          if (openColorMenu) {
-            closeColorMenu();
-          } else if (typeof activeDragCancel === 'function') {
-            activeDragCancel();
-          } else {
-            closeShadowPopover(true);
-          }
-        }
-      });
-      popover._closeMenu = function() { closeShadowPopover(true); };
-
-      var hostPanel = board ? visual.panel() : (shadowBtn && shadowBtn.closest && shadowBtn.closest('#__devtool-style-panel')) ||
-        (session.panel && shadowBtn && session.panel.contains(shadowBtn) ? session.panel : null);
-      var popoverHost = hostPanel || (shadowBtn && shadowBtn.isConnected ? document.body : outer);
-      popoverHost.appendChild(popover);
-
-      openPopover = popover;
-      session.activeMenuCloser = closeShadowPopover;
-      session.activeShadowRefresh = refreshOpenPopover;
-      shadowBtn.setAttribute('aria-expanded', 'true');
-
-      if (board) {
-        visual.placeMenu(shadowBtn, popover);
-        visual.watchMenu(closeShadowPopover);
-        visual.escape = function() {
-          if (popover._closeUnitMenu) popover._closeUnitMenu(true);
-          else if (openColorMenu) { board.restore(); closeColorMenu(); }
-          else if (activeDragCancel) activeDragCancel();
-          else return false;
-          return true;
-        };
-        return;
-      }
-      placeMenu(shadowBtn, popover, hostPanel || session.panel);
-
-      if (!board && window.__devtoolOverlayStack) {
-        window.__devtoolOverlayStack.push('style-editor-shadow-editor', function() {
-          if (openColorMenu) {
-            closeColorMenu();
-            return;
-          }
-          if (typeof activeDragCancel === 'function') {
-            activeDragCancel();
-            // Re-push popover since Escape only cancelled the drag
-            window.__devtoolOverlayStack.push('style-editor-shadow-editor', function() {
-              closeShadowPopover(true);
-            });
-            return;
-          }
-          closeShadowPopover(true);
-        });
-      }
-
-      outsideDownHandler = function(e) {
-        var path = typeof e.composedPath === 'function' ? e.composedPath() : null;
-        if (path) {
-          if (path.indexOf(popover) !== -1 || path.indexOf(shadowBtn) !== -1 ||
-              (openColorMenu && path.indexOf(openColorMenu) !== -1)) {
-            return;
-          }
-        } else if (popover.contains(e.target) || shadowBtn.contains(e.target) ||
-            (openColorMenu && openColorMenu.contains(e.target))) {
-          return;
-        }
-        closeShadowPopover(false);
-      };
-      document.addEventListener('mousedown', outsideDownHandler, true);
-    }
-
-    shadowBtn.addEventListener('click', function(ev) {
-      ev.stopPropagation();
-      if (board) board.show(property);
-      else openShadowPopover();
-    });
-
-    return outer;
-  }
-
-  function makeGradientGuardOpts() {
-    return {
-      parse: function(s) { return cssApi.parseBackgroundImage(s); },
-      serialise: function(m) { return cssApi.serialiseBackgroundImage(m); },
-      equals: function(a, b) { return gradientValues.gradientModelsEqual(a, b); },
-      pickSentinel: gradientValues.pickGradientSentinel,
-      rejectNotice: 'the browser rejected this gradient value'
-    };
-  }
-
-  // Keep the full description for assistive technology and live panel resizing.
-  function updateGradientLabel(label) {
-    var full = label.dataset.gradientSummary || label.textContent;
-    label.dataset.gradientSummary = full;
-    var card = label.closest('[data-ui-kit=card]');
-    var compact = card ? (card.offsetWidth || state.panelWidth - 28) < 260 : state.panelWidth < PANEL_NARROW_THRESHOLD;
-    label.textContent = compact ? full.replace(/ stops$/, '') : full;
-  }
-
-  function buildGradientTextFallbackRow(value, noticeText, onChange) {
-    var fallbackWrap = document.createElement('div');
-    fallbackWrap.style.cssText = 'display: flex; flex-direction: column; gap: 2px; width: 100%; min-width: 0;';
-    fallbackWrap.appendChild(TextInput(value, onChange));
-    if (noticeText) {
-      var notice = document.createElement('div');
-      notice.setAttribute('data-gradient-notice', '1');
-      notice.setAttribute('role', 'alert');
-      notice.textContent = noticeText;
-      notice.style.cssText = [
-        'font-size: 11px',
-        'color: ' + TOKENS.colors.error,
-        'line-height: 1.3',
-        'white-space: normal',
-        'word-break: break-word'
-      ].join(';');
-      fallbackWrap.appendChild(notice);
-    }
-    return fallbackWrap;
-  }
-
-  // Inspect previews live. Redesign commits through the board adapter.
-  function gradientStopBar(editorBox, currentLayers, layerIdx, selectedStopIdx, hooks) {
-    var layer = currentLayers[layerIdx], isConic = layer.type === 'conic';
-    var capturePreviewState = hooks.capture, previewLive = hooks.preview;
-    function commit(next, prev, restore) {
-      hooks.commit(next, prev, restore, selectedStopIdx);
-    }
-    var stopBarWrap = document.createElement('div');
-    stopBarWrap.style.cssText = 'position: relative; padding: 12px;';
-
-    var stopBar = document.createElement('div');
-    stopBar.setAttribute('data-gradient-stop-bar', '1');
-    var previewStops = [];
-    for (var psi = 0; psi < layer.stops.length; psi++) {
-      var ps = layer.stops[psi];
-      if (ps.off) continue;
-      if (previewStops.length && ps.hint) previewStops.push(ps.hint);
-      previewStops.push(ps.color + (ps.pos ? ' ' + ps.pos : '') + (ps.pos2 ? ' ' + ps.pos2 : ''));
-    }
-    stopBar.style.cssText = [
-      'position: relative',
-      'height: 28px',
-      'border-radius: 4px',
-      'border: 1px solid ' + TOKENS.colors.border,
-      'background: linear-gradient(90deg, ' + previewStops.join(', ') + '),' + ui.checker,
-      'cursor: crosshair',
-      'user-select: none'
-    ].join(';');
-
-    var enabledStops = layer.stops.filter(function(stop) { return !stop.off; }).length;
-    var displayPcts = gradientValues.computeStopDisplayPercents(layer.stops, isConic);
-
-    // Clicking empty space on the stop bar adds a stop
-    stopBar.addEventListener('click', function(ev) {
-      if (ev.target !== stopBar) return;
-      ev.stopPropagation();
-      var bRect = stopBar.getBoundingClientRect();
-      var pct = bRect.width > 0
-        ? colorValues.clampNum(Math.round(((ev.clientX - bRect.left) / bRect.width) * 100), 0, 100)
-        : 50;
-      var insertIdx = layer.stops.length;
-      for (var si = 0; si < displayPcts.length; si++) {
-        if (pct < displayPcts[si]) { insertIdx = si; break; }
-      }
-      var sampleStop = layer.stops[Math.max(0, insertIdx - 1)] || layer.stops[0];
-      var newColor = sampleStop ? sampleStop.color : '#888888';
-      var prev = gradientValues.cloneBackgroundLayers(currentLayers);
-      var next = gradientValues.cloneBackgroundLayers(currentLayers);
-      next[layerIdx].stops.splice(insertIdx, 0, { color: newColor, pos: pct + '%' });
-      selectedStopIdx = insertIdx;
-      commit(next, prev);
-    });
-
-    // Render colour hints (diamonds) and stop handles (single or double)
-    function attachStopHandleDrag(handleEl, stopIdx, whichPos, startPct) {
-      handleEl.addEventListener('pointerdown', function(ev) {
-        ev.preventDefault();
-        ev.stopPropagation();
-        selectedStopIdx = stopIdx;
-        var bRect = stopBar.getBoundingClientRect();
-        var startX = ev.clientX;
-        var startY = ev.clientY;
-        var prevSnapshot = gradientValues.cloneBackgroundLayers(currentLayers);
-        var restorePreview = capturePreviewState();
-        var draftPct = Math.round(startPct);
-        var moved = false;
-        var removing = false;
-        var canRemove = enabledStops > 2;
-
-        function computePct(clientX) {
-          if (bRect.width > 0) {
-            return colorValues.clampNum(Math.round(((clientX - bRect.left) / bRect.width) * 100), 0, 100);
-          }
-          return colorValues.clampNum(Math.round(startPct + (clientX - startX)), 0, 100);
-        }
-
-        function isOffBar(clientY) {
-          if (bRect.height > 0) {
-            return clientY < bRect.top - 24 || clientY > bRect.bottom + 24;
-          }
-          return Math.abs(clientY - startY) > 36;
-        }
-
-        function buildDraftLayers() {
-          var draft = gradientValues.cloneBackgroundLayers(prevSnapshot);
-          var stList = draft[layerIdx].stops;
-          if (removing && canRemove) {
-            stList.splice(stopIdx, 1);
-            if (stList.length > 0 && stList[0].hint) delete stList[0].hint;
-          } else {
-            stList[stopIdx][whichPos] = draftPct + '%';
-          }
-          return draft;
-        }
-
-        function cleanup() {
-          document.removeEventListener('pointermove', onMove);
-          document.removeEventListener('pointerup', onUp);
-          document.removeEventListener('pointercancel', onCancel);
-          hooks.drag(null);
-        }
-
-        function onMove(me) {
-          moved = true;
-          draftPct = computePct(me.clientX);
-          removing = canRemove && isOffBar(me.clientY);
-          if (removing) {
-            handleEl.setAttribute('data-gradient-stop-removing', '1');
-            handleEl.style.opacity = '0.35';
-          } else {
-            handleEl.removeAttribute('data-gradient-stop-removing');
-            handleEl.style.opacity = '1';
-            handleEl.style.left = draftPct + '%';
-          }
-          previewLive(buildDraftLayers());
-        }
-
-        function onUp() {
-          cleanup();
-          if (!moved) {
-            restorePreview();
-            hooks.select(selectedStopIdx);
-            return;
-          }
-          if (!removing && draftPct === Math.round(startPct)) {
-            restorePreview();
-            return;
-          }
-          var finalLayers = buildDraftLayers();
-          if (removing && canRemove) {
-            selectedStopIdx = Math.max(0, Math.min(selectedStopIdx, finalLayers[layerIdx].stops.length - 1));
-          }
-          commit(finalLayers, prevSnapshot, restorePreview);
-        }
-
-        function onCancel() {
-          cleanup();
-          restorePreview();
-          handleEl.removeAttribute('data-gradient-stop-removing');
-          handleEl.style.opacity = '1';
-          handleEl.style.left = startPct + '%';
-          hooks.reset();
-        }
-
-        hooks.drag(onCancel);
-        document.addEventListener('pointermove', onMove);
-        document.addEventListener('pointerup', onUp);
-        document.addEventListener('pointercancel', onCancel);
-      });
-    }
-
-    for (var si = 0; si < layer.stops.length; si++) {
-      (function(stopObj, sIdx) {
-        if (stopObj.off) return;
-        var p1 = displayPcts[sIdx];
-        var isSel = (sIdx === selectedStopIdx);
-
-        // Colour hint diamond between stop (sIdx - 1) and sIdx
-        if (sIdx > 0 && stopObj.hint) {
-          var hintPct = gradientValues.parseStopPercent(stopObj.hint, isConic);
-          if (hintPct === null) hintPct = (displayPcts[sIdx - 1] + p1) / 2;
-          var diamond = document.createElement('div');
-          diamond.setAttribute('data-gradient-hint', String(sIdx));
-          diamond.title = 'Colour hint: ' + stopObj.hint;
-          diamond.style.cssText = [
-            'position: absolute',
-            'left: ' + hintPct + '%',
-            'top: -12px',
-            'width: 24px',
-            'height: 24px',
-            'margin-left: -12px',
-            'cursor: ew-resize',
-            'box-sizing: border-box',
-            'z-index: 2'
-          ].join(';');
-          var mark = diamond.appendChild(document.createElement('span'));
-          mark.style.cssText = 'position:absolute;inset:7px;transform:rotate(45deg);background:white;border:1.5px solid ' + TOKENS.colors.primary;
-          diamond.addEventListener('click', function(ev) { ev.stopPropagation(); });
-          diamond.addEventListener('pointerdown', function(ev) {
-            ev.preventDefault();
-            ev.stopPropagation();
-            var bRect = stopBar.getBoundingClientRect();
-            var startX = ev.clientX;
-            var startY = ev.clientY;
-            var prevSnapshot = gradientValues.cloneBackgroundLayers(currentLayers);
-            var restorePreview = capturePreviewState();
-            var draftPct = Math.round(hintPct);
-            var moved = false;
-            var removingHint = false;
-
-            function cleanup() {
-              document.removeEventListener('pointermove', onMove);
-              document.removeEventListener('pointerup', onUp);
-              document.removeEventListener('pointercancel', onCancel);
-              hooks.drag(null);
-            }
-            function buildDraft() {
-              var d = gradientValues.cloneBackgroundLayers(prevSnapshot);
-              if (removingHint) delete d[layerIdx].stops[sIdx].hint;
-              else d[layerIdx].stops[sIdx].hint = draftPct + '%';
-              return d;
-            }
-            function onMove(me) {
-              moved = true;
-              draftPct = bRect.width > 0
-                ? colorValues.clampNum(Math.round(((me.clientX - bRect.left) / bRect.width) * 100), 0, 100)
-                : colorValues.clampNum(Math.round(hintPct + (me.clientX - startX)), 0, 100);
-              removingHint = bRect.height > 0
-                ? (me.clientY < bRect.top - 24 || me.clientY > bRect.bottom + 24)
-                : (Math.abs(me.clientY - startY) > 36);
-              diamond.style.left = draftPct + '%';
-              diamond.style.opacity = removingHint ? '0.35' : '1';
-              previewLive(buildDraft());
-            }
-            function onUp() {
-              cleanup();
-              if (!moved) { restorePreview(); return; }
-              commit(buildDraft(), prevSnapshot, restorePreview);
-            }
-            function onCancel() {
-              cleanup();
-              restorePreview();
-              diamond.style.left = hintPct + '%';
-              diamond.style.opacity = '1';
-              hooks.reset();
-            }
-            hooks.drag(onCancel);
-            document.addEventListener('pointermove', onMove);
-            document.addEventListener('pointerup', onUp);
-            document.addEventListener('pointercancel', onCancel);
-          });
-          stopBar.appendChild(diamond);
-        }
-
-        function makeHandle(pctVal, handleNum, posField) {
-          var h = document.createElement('div');
-          h.setAttribute('data-gradient-stop', String(sIdx));
-          h.setAttribute('data-gradient-stop-handle', String(handleNum));
-          h.setAttribute('data-gradient-stop-selected', isSel ? 'true' : 'false');
-          h.title = stopObj.color + (stopObj[posField] ? ' ' + stopObj[posField] : '');
-          h.style.cssText = [
-            'position: absolute',
-            'left: ' + pctVal + '%',
-            'bottom: -12px',
-            'width: 24px',
-            'height: 24px',
-            'margin-left: -12px',
-            'display:flex;align-items:center;justify-content:center',
-            'cursor: grab',
-            'box-sizing: border-box',
-            'z-index: ' + (isSel ? '3' : '2')
-          ].join(';');
-          var dot = h.appendChild(document.createElement('span'));
-          dot.style.cssText = 'width:12px;height:12px;border-radius:50%;box-shadow:0 0 0 1px #8795a8;background:' +
-            stopObj.color + ';border:2px solid ' + (isSel ? TOKENS.colors.primary : '#fff');
-          if (isSel) dot.style.boxShadow = '0 0 0 2px #6366f1';
-          h.addEventListener('click', function(ev) {
-            ev.stopPropagation();
-            selectedStopIdx = sIdx;
-            hooks.select(selectedStopIdx);
-          });
-          attachStopHandleDrag(h, sIdx, posField, pctVal);
-          return h;
-        }
-
-        stopBar.appendChild(makeHandle(p1, 1, 'pos'));
-
-        // Double-position stop renders a second handle for the same stop
-        if (stopObj.pos2) {
-          var p2 = gradientValues.parseStopPercent(stopObj.pos2, isConic);
-          if (p2 === null) p2 = p1;
-          stopBar.appendChild(makeHandle(p2, 2, 'pos2'));
-        }
-      })(layer.stops[si], si);
-    }
-
-    stopBarWrap.appendChild(stopBar);
-    editorBox.appendChild(stopBarWrap);
-
-    return displayPcts;
-  }
-
-  function GradientControl(property, value, onChange) {
-    var guardOpts = makeGradientGuardOpts();
-    var el = state.selectedElement;
-
-    if (el) {
-      var initialGuard = runVisualOpenGuard(el, property, guardOpts);
-      if (!initialGuard.ok) {
-        return buildGradientTextFallbackRow(value, initialGuard.notice, onChange);
-      }
-    } else if (!cssApi.parseBackgroundImage(value)) {
-      return buildGradientTextFallbackRow(value, 'this value cannot be edited visually; edit it as text', onChange);
-    }
-
-    var lastApplied = String(value || '').trim();
-    if (!lastApplied) lastApplied = 'none';
-
-    var outer = document.createElement('div');
-    outer.style.cssText = 'display: flex; flex-direction: column; gap: 2px; width: 100%; min-width: 0;';
-
-    var wrap = document.createElement('div');
-    wrap.style.cssText = [
-      'display: flex',
-      'align-items: center',
-      'gap: 4px',
-      'width: 100%',
-      'min-width: 0'
-    ].join(';');
-
-    var input = document.createElement('input');
-    input.type = 'text';
-    input.value = lastApplied;
-    input.title = lastApplied;
-    input.setAttribute('data-gradient-input', '1');
-    input.style.cssText = [
-      'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-      'font-size: 12px',
-      'color: ' + TOKENS.colors.text,
-      'background: ' + TOKENS.colors.surface,
-      'border: 1px solid ' + TOKENS.colors.border,
-      'border-radius: ' + TOKENS.radius.sm,
-      'padding: 2px 6px',
-      'outline: none',
-      'flex: 1',
-      'min-width: 0',
-      'box-sizing: border-box'
-    ].join(';');
-
-    var gradBtn = document.createElement('button');
-    gradBtn.type = 'button';
-    gradBtn.setAttribute('data-gradient-button', '1');
-    gradBtn.setAttribute('aria-haspopup', 'dialog');
-    gradBtn.setAttribute('aria-expanded', 'false');
-    gradBtn.textContent = '\u25D0 \u25BE';
-    gradBtn.title = 'Edit ' + property;
-    gradBtn.style.cssText = [
-      'font-size: 11px',
-      'font-weight: 500',
-      'color: ' + TOKENS.colors.text,
-      'background: ' + TOKENS.colors.surface,
-      'border: 1px solid ' + TOKENS.colors.border,
-      'border-radius: ' + TOKENS.radius.sm,
-      'padding: 2px 6px',
-      'cursor: pointer',
-      'flex-shrink: 0',
-      'white-space: nowrap',
-      'line-height: 1.4'
-    ].join(';');
-
-    wrap.appendChild(input);
-    wrap.appendChild(gradBtn);
-    outer.appendChild(wrap);
-
-    var rowNoticeEl = null;
-    function setRowNotice(msg) {
-      if (rowNoticeEl && rowNoticeEl.parentNode) rowNoticeEl.parentNode.removeChild(rowNoticeEl);
-      rowNoticeEl = null;
-      if (!msg) return;
-      rowNoticeEl = document.createElement('div');
-      rowNoticeEl.setAttribute('data-gradient-notice', '1');
-      rowNoticeEl.setAttribute('role', 'alert');
-      rowNoticeEl.textContent = msg;
-      rowNoticeEl.style.cssText = [
-        'font-size: 11px',
-        'color: ' + TOKENS.colors.error,
-        'line-height: 1.3',
-        'white-space: normal',
-        'word-break: break-word'
-      ].join(';');
-      outer.appendChild(rowNoticeEl);
-    }
-
-    function downgradeToTextRow(noticeMsg) {
-      fallbackToCSS(gradBtn);
-      setRowNotice(noticeMsg);
-    }
-
-    function commitTypedGradient() {
-      var v = String(input.value || '').trim();
-      if (v === lastApplied) return;
-      if (!v) {
-        input.value = lastApplied;
-        return;
-      }
-      lastApplied = v;
-      input.title = v;
-      if (typeof onChange === 'function') {
-        onChange(v, { commitStep: true });
-      }
-    }
-
-    input.addEventListener('focus', function() { input.style.borderColor = TOKENS.colors.primary; });
-    input.addEventListener('blur', function() {
-      input.style.borderColor = TOKENS.colors.border;
-      commitTypedGradient();
-    });
-    input.addEventListener('keydown', function(e) {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        commitTypedGradient();
-        input.blur();
-      } else if (e.key === 'Escape') {
-        input.value = lastApplied;
-        input.blur();
-      }
-    });
-
-    var openPopover = null;
-    var outsideDownHandler = null;
-    var openColorMenu = null;
-    var crosshairOverlay = null;
-    var activeDragCancel = null;
-
-    function closeColorMenu() {
-      if (!openColorMenu) return;
-      var cm = openColorMenu;
-      openColorMenu = null;
-      if (cm.parentNode) cm.parentNode.removeChild(cm);
-      if (window.__devtoolOverlayStack) {
-        window.__devtoolOverlayStack.pop('style-editor-gradient-color');
-      }
-    }
-
-    function closeCrosshair() {
-      if (!crosshairOverlay) return;
-      var ch = crosshairOverlay;
-      crosshairOverlay = null;
-      if (ch.parentNode) ch.parentNode.removeChild(ch);
-      if (window.__devtoolOverlayStack) {
-        window.__devtoolOverlayStack.pop('style-editor-gradient-crosshair');
-      }
-    }
-
-    function closeGradientPopover(restoreFocus) {
-      closeColorMenu();
-      closeCrosshair();
-      if (typeof activeDragCancel === 'function') {
-        activeDragCancel();
-        activeDragCancel = null;
-      }
-      if (!openPopover) return;
-      if (openPopover._closeUnitMenu) openPopover._closeUnitMenu(false);
-      var p = openPopover;
-      openPopover = null;
-      if (p.parentNode) p.parentNode.removeChild(p);
-      if (outsideDownHandler) {
-        document.removeEventListener('mousedown', outsideDownHandler, true);
-        outsideDownHandler = null;
-      }
-      if (window.__devtoolOverlayStack) {
-        window.__devtoolOverlayStack.pop('style-editor-gradient-editor');
-      }
-      gradBtn.setAttribute('aria-expanded', 'false');
-      if (state.activeMenuCloser === closeGradientPopover) {
-        state.activeMenuCloser = null;
-      }
-      if (state.activeGradientRefresh === refreshOpenPopover) {
-        state.activeGradientRefresh = null;
-      }
-      if (restoreFocus && typeof gradBtn.focus === 'function') {
-        try { gradBtn.focus(); } catch (e) { /* ignore */ }
-      }
-    }
-
-    var currentLayers = [];
-    var selectedLayerIdx = -1;
-    var selectedStopIdx = -1;
-    var renderBodyFn = null;
-    var popoverNoticeEl = null;
-
-    // Preserve off layers and stops in the editor, outside the guarded CSS model.
-    function activeImage(layers) {
-      var active = gradientValues.cloneBackgroundLayers(layers).filter(function(l) { return !l.off; });
-      active.forEach(function(l) {
-        if (!l.stops) return;
-        l.stops = l.stops.filter(function(stop) { return !stop.off; });
-        if (l.stops.length) delete l.stops[0].hint;
-      });
-      return { layers: active };
-    }
-    function loadImage(parsed) {
-      var saved = getSavedShadowModel(state.selectedElement, property, editScopeLabel());
-      var loaded = saved && saved.kind === 'image' && gradientValues.gradientModelsEqual(activeImage(saved.layers), parsed)
-        ? saved.layers : gradientValues.cloneBackgroundLayers(parsed.layers);
-      return loaded;
-    }
-
-    function ensureSelectedIndices() {
-      if (selectedLayerIdx < 0 || selectedLayerIdx >= currentLayers.length ||
-          (currentLayers[selectedLayerIdx].kind !== 'gradient') || currentLayers[selectedLayerIdx].off) {
-        selectedLayerIdx = -1;
-        for (var i = 0; i < currentLayers.length; i++) {
-          if (currentLayers[i].kind !== 'gradient') continue;
-          selectedLayerIdx = i;
-          if (!currentLayers[i].off) break;
-        }
-      }
-      if (selectedLayerIdx >= 0) {
-        var stops = currentLayers[selectedLayerIdx].stops || [];
-        if (!stops[selectedStopIdx] || stops[selectedStopIdx].off) {
-          selectedStopIdx = -1;
-        }
-      } else {
-        selectedStopIdx = -1;
-      }
-    }
-
-    function refreshOpenPopover(prop) {
-      if (prop && prop !== property) return;
-      if (!openPopover || !state.selectedElement) return;
-      var s0 = readVisualSourceValue(state.selectedElement, property);
-      var parsed = guardOpts.parse(s0);
-      if (!parsed) {
-        closeGradientPopover(false);
-        return;
-      }
-      currentLayers = loadImage(parsed);
-      ensureSelectedIndices();
-      lastApplied = cssApi.serialiseBackgroundImage(parsed);
-      input.value = lastApplied;
-      input.title = lastApplied;
-      if (typeof renderBodyFn === 'function') renderBodyFn();
-    }
-
-    function showPopoverNotice(msg) {
-      if (popoverNoticeEl) {
-        popoverNoticeEl.textContent = msg;
-        popoverNoticeEl.style.display = msg ? 'block' : 'none';
-      }
-      if (msg) {
-        var toast = window.__devtool_toast;
-        if (toast && typeof toast.show === 'function') {
-          try { toast.show({ group: 'inspect', type: 'warning', title: property, message: msg }); } catch (e) { /* ignore */ }
-        }
-      }
-    }
-
-    function openGradientPopover() {
-      if (openPopover) {
-        closeGradientPopover(true);
-        return;
-      }
-      if (typeof state.activeMenuCloser === 'function') {
-        state.activeMenuCloser(false);
-      }
-
-      var curEl = state.selectedElement;
-      var parsedInitial = null;
-      var openNotice = '';
-      if (curEl) {
-        var guard = runVisualOpenGuard(curEl, property, guardOpts);
-        if (!guard.ok) {
-          downgradeToTextRow(guard.notice);
-          return;
-        }
-        parsedInitial = guard.parsed;
-        openNotice = guard.notice || '';
-      } else {
-        parsedInitial = cssApi.parseBackgroundImage(lastApplied);
-        if (!parsedInitial) {
-          downgradeToTextRow('this value cannot be edited visually; edit it as text');
-          return;
-        }
-      }
-
-      currentLayers = loadImage(parsedInitial);
-      selectedLayerIdx = -1;
-      selectedStopIdx = -1;
-      ensureSelectedIndices();
-
-      var popover = document.createElement('div');
-      popover.setAttribute('data-gradient-editor', '1');
-      popover.setAttribute('data-gradient-property', property);
-      popover.setAttribute('role', 'dialog');
-      popover.setAttribute('aria-label', property + ' editor');
-      popover.tabIndex = -1;
-      var hdrActions = ui.popover(popover, property, closeGradientPopover);
-      var addBtn = hdrActions.appendChild(ui.button('+ Add gradient'));
-      addBtn.setAttribute('data-gradient-add', '1');
-      addBtn.style.height = '24px';
-
-      // Notice banner
-      popoverNoticeEl = document.createElement('div');
-      popoverNoticeEl.setAttribute('data-gradient-editor-notice', '1');
-      popoverNoticeEl.setAttribute('role', 'alert');
-      popoverNoticeEl.style.cssText = [
-        'display: ' + (openNotice ? 'block' : 'none'),
-        'padding: 5px 8px',
-        'border-radius: ' + TOKENS.radius.sm,
-        'background: #fef2f2',
-        'border: 1px solid ' + TOKENS.colors.error,
-        'color: ' + TOKENS.colors.error,
-        'font-size: 11px',
-        'line-height: 1.35',
-        'flex-shrink: 0'
-      ].join(';');
-      popoverNoticeEl.textContent = openNotice;
-      popover.appendChild(popoverNoticeEl);
-
-      // Scrollable body
-      var bodyEl = ui.body(popover);
-      bodyEl.setAttribute('data-gradient-body', '1');
-
-      function capturePreviewState() {
-        var target = state.selectedElement;
-        var scopeLabel = editScopeLabel();
-        var origInlineVal = target ? target.style.getPropertyValue(property) : '';
-        var origInlinePrio = target ? target.style.getPropertyPriority(property) : '';
-        var origScopedVal = (target && scopeLabel !== 'inline') ? getScopedValue(target, scopeLabel, property) : '';
-        return function restorePreview() {
-          if (!target) return;
-          if (scopeLabel !== 'inline') {
-            setScopedValue(target, scopeLabel, property, origScopedVal);
-          } else {
-            if (origInlineVal) target.style.setProperty(property, origInlineVal, origInlinePrio);
-            else target.style.removeProperty(property);
-          }
-        };
-      }
-
-      function previewLive(layersSnapshot) {
-        var target = state.selectedElement;
-        if (!target || !target.isConnected) return;
-        var out = cssApi.serialiseBackgroundImage(activeImage(layersSnapshot));
-        var scopeLabel = editScopeLabel();
-        if (scopeLabel !== 'inline') {
-          setScopedValue(target, scopeLabel, property, out);
-        } else {
-          target.style.setProperty(property, out);
-        }
-        input.value = out;
-        input.title = out;
-      }
-
-      function commitLayers(nextLayers, prevLayersSnapshot, restoreBeforeCommit) {
-        var target = state.selectedElement;
-        if (target && !target.isConnected) {
-          showPopoverNotice('the element left the page');
-          closeGradientPopover(false);
-          attachPending();
-          return false;
-        }
-
-        if (typeof restoreBeforeCommit === 'function') {
-          restoreBeforeCommit();
-        }
-
-        var nextModel = activeImage(nextLayers);
-        var out = cssApi.serialiseBackgroundImage(nextModel);
-
-        if (target) {
-          var emitRes = runVisualEmitGuard(target, property, nextModel, out, guardOpts);
-          if (!emitRes.ok) {
-            showPopoverNotice(emitRes.notice);
-            currentLayers = gradientValues.cloneBackgroundLayers(prevLayersSnapshot);
-            ensureSelectedIndices();
-            renderBody();
-            return false;
-          }
-          if (emitRes.notice) showPopoverNotice(emitRes.notice);
-          else showPopoverNotice('');
-        }
-
-        currentLayers = gradientValues.cloneBackgroundLayers(nextLayers);
-        ensureSelectedIndices();
-        lastApplied = out;
-        input.value = out;
-        input.title = out;
-
-        if (typeof onChange === 'function') {
-          var options = { commitStep: true };
-          if (nextLayers.some(function(l) { return l.off || (l.stops && l.stops.some(function(st) { return st.off; })); }) ||
-              getSavedShadowModel(target, property, editScopeLabel())) {
-            options.shadowModel = { kind: 'image', layers: nextLayers };
-            options.prevShadowModel = { kind: 'image', layers: prevLayersSnapshot };
-          }
-          onChange(out, options);
-        }
-        renderBody();
-        return true;
-      }
-
-      addBtn.addEventListener('click', function(ev) {
-        ev.stopPropagation();
-        var prev = gradientValues.cloneBackgroundLayers(currentLayers);
-        var next = gradientValues.cloneBackgroundLayers(currentLayers);
-        next.push(gradientValues.makeDefaultGradientLayer(state.selectedElement));
-        selectedLayerIdx = next.length - 1;
-        selectedStopIdx = -1;
-        commitLayers(next, prev);
-      });
-
-      function openStopColorMenu(anchorBtn, layerIndex, stopIndex) {
-        closeColorMenu();
-        var layer = currentLayers[layerIndex];
-        if (!layer || layer.kind !== 'gradient' || !layer.stops[stopIndex]) return;
-        var initialColor = layer.stops[stopIndex].color || '#000000';
-
-        var menu = document.createElement('div');
-        menu.setAttribute('data-gradient-color-menu', '1');
-        menu.setAttribute('role', 'dialog');
-        menu.setAttribute('aria-label', 'Gradient stop colour');
-        menu.style.cssText = [
-          'position: fixed',
-          'z-index: ' + (SE_Z.panel + 2),
-          'background: ' + TOKENS.colors.surface,
-          'border: 1px solid ' + TOKENS.colors.border,
-          'border-radius: ' + TOKENS.radius.sm,
-          'box-shadow: 0 6px 20px rgba(0,0,0,0.2)',
-          'padding: 8px',
-          'width: 220px',
-          'box-sizing: border-box'
-        ].join(';');
-
-        var cp = colorPicker.ColorPicker(initialColor, function(newColor) {
-          var prev = gradientValues.cloneBackgroundLayers(currentLayers);
-          var next = gradientValues.cloneBackgroundLayers(currentLayers);
-          if (next[layerIndex] && next[layerIndex].stops && next[layerIndex].stops[stopIndex]) {
-            next[layerIndex].stops[stopIndex].color = newColor;
-            commitLayers(next, prev);
-          }
-        });
-        menu.appendChild(cp);
-
-        menu.addEventListener('keydown', function(e) {
-          if (e.key === 'Escape') {
-            e.preventDefault();
-            e.stopPropagation();
-            closeColorMenu();
-            if (typeof anchorBtn.focus === 'function') {
-              try { anchorBtn.focus(); } catch (err) { /* ignore */ }
-            }
-          }
-        });
-
-        var host = popover.parentNode || document.body;
-        host.appendChild(menu);
-        openColorMenu = menu;
-        menu._closeMenu = closeColorMenu;
-        placeMenu(anchorBtn, menu, state.panel);
-
-        if (window.__devtoolOverlayStack) {
-          window.__devtoolOverlayStack.push('style-editor-gradient-color', function() {
-            closeColorMenu();
-          });
-        }
-      }
-
-      function toggleCrosshairForLayer(layerIndex) {
-        if (crosshairOverlay) {
-          closeCrosshair();
-          return;
-        }
-        var target = state.selectedElement;
-        if (!target || !target.isConnected) return;
-        var layer = currentLayers[layerIndex];
-        if (!layer || layer.kind !== 'gradient') return;
-
-        var rect = target.getBoundingClientRect();
-        var cs = getComputedStyle(target);
-        var bl = parseFloat(cs.borderLeftWidth) || 0;
-        var bt = parseFloat(cs.borderTopWidth) || 0;
-        var br = parseFloat(cs.borderRightWidth) || 0;
-        var bb = parseFloat(cs.borderBottomWidth) || 0;
-        var padLeft = rect.left + bl;
-        var padTop = rect.top + bt;
-        var padW = Math.max(1, rect.width - bl - br);
-        var padH = Math.max(1, rect.height - bt - bb);
-
-        var chEl = document.createElement('div');
-        chEl.setAttribute('data-gradient-crosshair', '1');
-        chEl.style.cssText = [
-          'position: fixed',
-          'left: ' + padLeft + 'px',
-          'top: ' + padTop + 'px',
-          'width: ' + padW + 'px',
-          'height: ' + padH + 'px',
-          'z-index: ' + (SE_Z.panel + 1),
-          'cursor: crosshair',
-          'border: 1px dashed ' + TOKENS.colors.primary,
-          'background: rgba(99, 102, 241, 0.06)',
-          'box-sizing: border-box'
-        ].join(';');
-
-        var curPct = gradientValues.parsePositionToPercent(layer.position);
-        var dot = document.createElement('div');
-        dot.setAttribute('data-gradient-crosshair-dot', '1');
-        dot.style.cssText = [
-          'position: absolute',
-          'width: 12px',
-          'height: 12px',
-          'margin-left: -6px',
-          'margin-top: -6px',
-          'border-radius: 50%',
-          'border: 2px solid ' + TOKENS.colors.primary,
-          'background: #ffffff',
-          'left: ' + curPct.x + '%',
-          'top: ' + curPct.y + '%',
-          'pointer-events: none',
-          'box-sizing: border-box'
-        ].join(';');
-        chEl.appendChild(dot);
-
-        function coordsToPct(clientX, clientY) {
-          var xp = colorValues.clampNum(Math.round(((clientX - padLeft) / padW) * 100), 0, 100);
-          var yp = colorValues.clampNum(Math.round(((clientY - padTop) / padH) * 100), 0, 100);
-          return { x: xp, y: yp, text: xp + '% ' + yp + '%' };
-        }
-
-        chEl.addEventListener('pointerdown', function(ev) {
-          ev.preventDefault();
-          ev.stopPropagation();
-          var prevSnapshot = gradientValues.cloneBackgroundLayers(currentLayers);
-          var restorePreview = capturePreviewState();
-          var latest = coordsToPct(ev.clientX, ev.clientY);
-
-          function applyLive(p) {
-            dot.style.left = p.x + '%';
-            dot.style.top = p.y + '%';
-            var live = gradientValues.cloneBackgroundLayers(prevSnapshot);
-            if (live[layerIndex]) live[layerIndex].position = p.text;
-            previewLive(live);
-          }
-
-          applyLive(latest);
-
-          function cleanup() {
-            document.removeEventListener('pointermove', onMove);
-            document.removeEventListener('pointerup', onUp);
-            document.removeEventListener('pointercancel', onCancel);
-            if (activeDragCancel === onCancel) activeDragCancel = null;
-          }
-
-          function onMove(me) {
-            latest = coordsToPct(me.clientX, me.clientY);
-            applyLive(latest);
-          }
-
-          function onUp(ue) {
-            cleanup();
-            if (typeof ue.clientX === 'number' && typeof ue.clientY === 'number') {
-              latest = coordsToPct(ue.clientX, ue.clientY);
-            }
-            var finalLayers = gradientValues.cloneBackgroundLayers(prevSnapshot);
-            if (finalLayers[layerIndex]) finalLayers[layerIndex].position = latest.text;
-            commitLayers(finalLayers, prevSnapshot, restorePreview);
-          }
-
-          function onCancel() {
-            cleanup();
-            restorePreview();
-            var origPct = gradientValues.parsePositionToPercent(prevSnapshot[layerIndex] ? prevSnapshot[layerIndex].position : '');
-            dot.style.left = origPct.x + '%';
-            dot.style.top = origPct.y + '%';
-            input.value = lastApplied;
-            input.title = lastApplied;
-          }
-
-          activeDragCancel = onCancel;
-          document.addEventListener('pointermove', onMove);
-          document.addEventListener('pointerup', onUp);
-          document.addEventListener('pointercancel', onCancel);
-        });
-
-        var mountRoot = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body;
-        mountRoot.appendChild(chEl);
-        crosshairOverlay = chEl;
-
-        if (window.__devtoolOverlayStack) {
-          window.__devtoolOverlayStack.push('style-editor-gradient-crosshair', function() {
-            closeCrosshair();
-          });
-        }
-      }
-
-      function createAngleDial(degValue, dataAttr, onLiveDeg, onCommitDeg) {
-        var dial = document.createElement('div');
-        dial.setAttribute(dataAttr, '1');
-        dial.title = 'Drag to set angle';
-        dial.style.cssText = [
-          'position: relative',
-          'width: 28px',
-          'height: 28px',
-          'border-radius: 50%',
-          'border: 1px solid ' + TOKENS.colors.border,
-          'background: ' + TOKENS.colors.surface,
-          'cursor: grab',
-          'flex-shrink: 0',
-          'user-select: none',
-          'box-sizing: border-box'
-        ].join(';');
-
-        var hand = document.createElement('div');
-        hand.style.cssText = [
-          'position: absolute',
-          'left: 50%',
-          'top: 2px',
-          'width: 2px',
-          'height: 11px',
-          'margin-left: -1px',
-          'background: ' + TOKENS.colors.primary,
-          'transform-origin: 50% 11px',
-          'transform: rotate(' + degValue + 'deg)',
-          'pointer-events: none'
-        ].join(';');
-        dial.appendChild(hand);
-
-        dial.addEventListener('pointerdown', function(ev) {
-          ev.preventDefault();
-          ev.stopPropagation();
-          var prevSnapshot = gradientValues.cloneBackgroundLayers(currentLayers);
-          var restorePreview = capturePreviewState();
-          var rect = dial.getBoundingClientRect();
-          var cx = rect.width > 0 ? rect.left + rect.width / 2 : ev.clientX;
-          var cy = rect.height > 0 ? rect.top + rect.height / 2 : ev.clientY;
-          var draftDeg = degValue;
-          var moved = false;
-
-          function angleFromEvent(e) {
-            var dx = e.clientX - cx;
-            var dy = e.clientY - cy;
-            if (dx === 0 && dy === 0) return draftDeg;
-            return Math.round(((Math.atan2(dx, -dy) * 180 / Math.PI) + 360) % 360);
-          }
-
-          function cleanup() {
-            document.removeEventListener('pointermove', onMove);
-            document.removeEventListener('pointerup', onUp);
-            document.removeEventListener('pointercancel', onCancel);
-            if (activeDragCancel === onCancel) activeDragCancel = null;
-          }
-
-          function onMove(me) {
-            moved = true;
-            draftDeg = angleFromEvent(me);
-            hand.style.transform = 'rotate(' + draftDeg + 'deg)';
-            onLiveDeg(draftDeg, prevSnapshot);
-          }
-
-          function onUp(ue) {
-            cleanup();
-            if (moved) {
-              draftDeg = angleFromEvent(ue);
-              onCommitDeg(draftDeg, prevSnapshot, restorePreview);
-            } else {
-              restorePreview();
-            }
-          }
-
-          function onCancel() {
-            cleanup();
-            restorePreview();
-            hand.style.transform = 'rotate(' + degValue + 'deg)';
-            input.value = lastApplied;
-            input.title = lastApplied;
-          }
-
-          activeDragCancel = onCancel;
-          document.addEventListener('pointermove', onMove);
-          document.addEventListener('pointerup', onUp);
-          document.addEventListener('pointercancel', onCancel);
-        });
-
-        return dial;
-      }
-
-      function renderBody() {
-        bodyEl.innerHTML = '';
-
-        // Background URLs stay fixed. Mask URLs move with their settings.
-        var slots = [], editorBox;
-        currentLayers.forEach(function(l, idx) { if (l.kind === 'gradient') slots.push(idx); });
-        function moveLayer(from, to) {
-          closeCrosshair();
-          var next = gradientValues.cloneBackgroundLayers(currentLayers);
-          var gradients = slots.map(function(idx) { return next[idx]; });
-          gradients.splice(to, 0, gradients.splice(from, 1)[0]);
-          slots.forEach(function(idx, i) { next[idx] = gradients[i]; });
-          selectedLayerIdx = slots[to];
-          commitLayers(next, currentLayers);
-        }
-        var tabs = document.createElement('div');
-        tabs.setAttribute('data-gradient-tabs', '1');
-        tabs.style.cssText = ui.stack + 'flex:none';
-        if (currentLayers.length) bodyEl.appendChild(tabs);
-        currentLayers.forEach(function(l, idx) {
-          if (l.kind !== 'gradient') {
-            var chip = tabs.appendChild(ui.caption(l.raw || l.url || 'other'));
-            chip.setAttribute('data-gradient-chip', idx);
-            chip.setAttribute('data-gradient-chip-kind', l.kind);
-            chip.title = chip.textContent;
-            chip.style.cssText += ';font-family:' + ui.mono + ';overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
-            return;
-          }
-          var n = slots.indexOf(idx), selected = selectedLayerIdx === idx;
-          var gradient = gradientValues.serialiseGradientLayer(l);
-          var card = tabs.appendChild(ui.layerCard({
-            title: gradientValues.gradientSummary(l),
-            color: l.kind === 'url' ? '' : gradient,
-            expanded: selected,
-            grip: { index: n, count: slots.length, move: moveLayer },
-            select: function() {
-              closeCrosshair();
-              selectedLayerIdx = idx;
-              selectedStopIdx = -1;
-              renderBody();
-            },
-            on: !l.off,
-            toggle: function() {
-              closeCrosshair();
-              var next = gradientValues.cloneBackgroundLayers(currentLayers);
-              next[idx].off = !l.off;
-              selectedLayerIdx = idx;
-              commitLayers(next, currentLayers);
-            },
-            remove: function() {
-              closeCrosshair();
-              var next = gradientValues.cloneBackgroundLayers(currentLayers);
-              next.splice(idx, 1);
-              selectedLayerIdx = -1;
-              selectedStopIdx = -1;
-              commitLayers(next, currentLayers);
-            }
-          }));
-          card.label.setAttribute('aria-label', card.label.textContent);
-          if (l.kind === 'gradient') updateGradientLabel(card.label);
-          card.label.style.removeProperty('text-overflow');
-          card.label.setAttribute('data-gradient-tab', idx);
-          card.label.setAttribute('data-gradient-tab-active', String(selected));
-          card.grip.setAttribute('data-gradient-layer-drag', idx);
-          card.grip.setAttribute('data-gradient-layer-prev', '1');
-          card.grip.setAttribute('data-gradient-layer-next', '1');
-          card.toggle.setAttribute('data-gradient-layer-toggle', idx);
-          card.removeButton.setAttribute('data-gradient-layer-remove', '1');
-          if (selected) {
-            card.setAttribute('data-gradient-layer-editor', idx);
-            editorBox = card.body;
-          }
-        });
-
-        // Empty state when no gradient layer exists
-        if (selectedLayerIdx < 0 || !currentLayers[selectedLayerIdx] || currentLayers[selectedLayerIdx].kind !== 'gradient') {
-          var empty = document.createElement('div');
-          empty.setAttribute('data-gradient-empty', '1');
-          empty.style.cssText = 'padding: 12px 6px; text-align: center; color: ' + TOKENS.colors.textMuted + '; font-size: 11px;';
-          empty.textContent = 'No gradient layers. Click "+ Add gradient" to add one.';
-          bodyEl.appendChild(empty);
-          return;
-        }
-
-        var layerIdx = selectedLayerIdx;
-        var layer = currentLayers[layerIdx];
-        var isConic = layer.type === 'conic';
-
-        if (layer.off) return;
-        var layerBar = document.createElement('div');
-        layerBar.style.cssText = ui.row + 'flex-wrap:wrap';
-        var typeSel = ui.segmented(['Linear', 'Radial', 'Conic'], layer.type.charAt(0).toUpperCase() + layer.type.slice(1), function(v) {
-          var nt = v.toLowerCase();
-          if (nt === layer.type) return;
-          closeCrosshair();
-          var prev = gradientValues.cloneBackgroundLayers(currentLayers);
-          var next = gradientValues.cloneBackgroundLayers(currentLayers);
-          var l = next[layerIdx];
-          l.type = nt;
-          l.angle = nt === 'linear' ? '180deg' : '';
-          l.shape = '';
-          l.size = '';
-          l.position = '';
-          l.from = '';
-          commitLayers(next, prev);
-        });
-        typeSel.setAttribute('data-gradient-type', '1');
-        layerBar.appendChild(typeSel);
-
-        var repBtn = document.createElement('button');
-        repBtn.type = 'button';
-        repBtn.setAttribute('data-gradient-repeating', '1');
-        repBtn.setAttribute('aria-pressed', layer.repeating ? 'true' : 'false');
-        repBtn.textContent = 'Repeat';
-        repBtn.style.cssText = ui.control + 'cursor:pointer;' + (layer.repeating ? 'background:' + TOKENS.colors.primaryDark + ';color:white' : '');
-        repBtn.addEventListener('click', function(ev) {
-          ev.stopPropagation();
-          var prev = gradientValues.cloneBackgroundLayers(currentLayers);
-          var next = gradientValues.cloneBackgroundLayers(currentLayers);
-          next[layerIdx].repeating = !next[layerIdx].repeating;
-          commitLayers(next, prev);
-        });
-        layerBar.appendChild(repBtn);
-
-        editorBox.appendChild(layerBar);
-
-        function angleInput(key, degrees) {
-          var angle = layer[key] || '';
-          var match = /^([+-]?(?:[0-9]*\.)?[0-9]+)(deg|turn|grad|rad)$/i.exec(angle);
-          var unit = match ? match[2].toLowerCase() : 'deg';
-          var value = match ? Number(match[1]) : degrees;
-          var field = ui.field({
-            label: key, value: value, unit: unit, units: Object.keys(ui.turns),
-            onUnit: function(u) {
-              if (unit === u) return;
-              var next = gradientValues.cloneBackgroundLayers(currentLayers);
-              next[layerIdx][key] = ui.convertUnit(value, unit, u) + u;
-              commitLayers(next, currentLayers);
-            }
-          });
-          field.unit = unit;
-          field.input.step = unit === 'deg' ? '1' : 'any';
-          return field;
-        }
-
-        // Type-specific controls row
-        var paramsRow = document.createElement('div');
-        paramsRow.style.cssText = 'display: flex; align-items: center; gap: 6px; flex-wrap: wrap;';
-
-        if (layer.type === 'linear') {
-          var curDeg = gradientValues.gradientAngleToDeg(layer.angle);
-          var angleField = angleInput('angle', curDeg);
-          var angleNum = angleField.input;
-          angleNum.setAttribute('data-gradient-angle-input', '1');
-
-          var dial = createAngleDial(
-            curDeg,
-            'data-gradient-angle-dial',
-            function(deg, prevSnap) {
-              angleNum.value = String(ui.convertUnit(deg, 'deg', angleField.unit));
-              var live = gradientValues.cloneBackgroundLayers(prevSnap);
-              if (live[layerIdx]) live[layerIdx].angle = deg + 'deg';
-              previewLive(live);
-            },
-            function(deg, prevSnap, restorePreview) {
-              var next = gradientValues.cloneBackgroundLayers(prevSnap);
-              if (next[layerIdx]) next[layerIdx].angle = deg + 'deg';
-              commitLayers(next, prevSnap, restorePreview);
-            }
-          );
-
-          function commitAngleNum() {
-            var v = parseFloat(angleNum.value);
-            if (isNaN(v)) {
-              angleNum.value = String(ui.convertUnit(curDeg, 'deg', angleField.unit));
-              return;
-            }
-            var nextAngle = (angleField.unit === 'deg' ? Math.round(v) : v) + angleField.unit;
-            if (nextAngle === layer.angle) return;
-            var prev = gradientValues.cloneBackgroundLayers(currentLayers);
-            var next = gradientValues.cloneBackgroundLayers(currentLayers);
-            next[layerIdx].angle = nextAngle;
-            commitLayers(next, prev);
-          }
-          angleNum.addEventListener('change', commitAngleNum);
-          angleNum.addEventListener('keydown', function(e) {
-            if (e.key === 'Enter') { e.preventDefault(); commitAngleNum(); }
-          });
-
-          paramsRow.appendChild(dial);
-          angleField.style.maxWidth = '96px';
-          paramsRow.appendChild(angleField);
-          if (/^to\s/i.test(layer.angle)) paramsRow.appendChild(ui.caption(layer.angle));
-        } else if (layer.type === 'radial') {
-          var shapeSel = document.createElement('select');
-          shapeSel.setAttribute('data-gradient-shape', '1');
-          shapeSel.style.cssText = ui.control + 'flex:1 1 90px';
-          var shapes = [
-            { value: '', label: 'Shape (auto)' },
-            { value: 'ellipse', label: 'ellipse' },
-            { value: 'circle', label: 'circle' }
-          ];
-          for (var shi = 0; shi < shapes.length; shi++) {
-            var sopt = document.createElement('option');
-            sopt.value = shapes[shi].value;
-            sopt.textContent = shapes[shi].label;
-            if ((layer.shape || '') === shapes[shi].value) sopt.selected = true;
-            shapeSel.appendChild(sopt);
-          }
-          shapeSel.addEventListener('change', function() {
-            var prev = gradientValues.cloneBackgroundLayers(currentLayers);
-            var next = gradientValues.cloneBackgroundLayers(currentLayers);
-            next[layerIdx].shape = shapeSel.value;
-            commitLayers(next, prev);
-          });
-          paramsRow.appendChild(shapeSel);
-
-          var sizeSel = document.createElement('select');
-          sizeSel.setAttribute('data-gradient-size', '1');
-          sizeSel.style.cssText = ui.control + 'flex:1 1 90px';
-          var sizes = ['', 'farthest-corner', 'closest-side', 'closest-corner', 'farthest-side'];
-          if (layer.size && sizes.indexOf(layer.size) === -1) sizes.push(layer.size);
-          for (var szi = 0; szi < sizes.length; szi++) {
-            var zopt = document.createElement('option');
-            zopt.value = sizes[szi];
-            zopt.textContent = sizes[szi] || 'Size (auto)';
-            if ((layer.size || '') === sizes[szi]) zopt.selected = true;
-            sizeSel.appendChild(zopt);
-          }
-          sizeSel.addEventListener('change', function() {
-            var prev = gradientValues.cloneBackgroundLayers(currentLayers);
-            var next = gradientValues.cloneBackgroundLayers(currentLayers);
-            next[layerIdx].size = sizeSel.value;
-            commitLayers(next, prev);
-          });
-          paramsRow.appendChild(sizeSel);
-        } else if (layer.type === 'conic') {
-          var curFrom = layer.from ? gradientValues.gradientAngleToDeg(layer.from) : 0;
-          var fromField = angleInput('from', curFrom);
-          var fromNum = fromField.input;
-          fromNum.setAttribute('data-gradient-from-input', '1');
-
-          var fromDial = createAngleDial(
-            curFrom,
-            'data-gradient-from-dial',
-            function(deg, prevSnap) {
-              fromNum.value = String(ui.convertUnit(deg, 'deg', fromField.unit));
-              var live = gradientValues.cloneBackgroundLayers(prevSnap);
-              if (live[layerIdx]) live[layerIdx].from = deg + 'deg';
-              previewLive(live);
-            },
-            function(deg, prevSnap, restorePreview) {
-              var next = gradientValues.cloneBackgroundLayers(prevSnap);
-              if (next[layerIdx]) next[layerIdx].from = deg + 'deg';
-              commitLayers(next, prevSnap, restorePreview);
-            }
-          );
-
-          function commitFromNum() {
-            var v = parseFloat(fromNum.value);
-            if (isNaN(v)) {
-              fromNum.value = String(ui.convertUnit(curFrom, 'deg', fromField.unit));
-              return;
-            }
-            var nextFrom = (fromField.unit === 'deg' ? Math.round(v) : v) + fromField.unit;
-            if (nextFrom === layer.from) return;
-            var prev = gradientValues.cloneBackgroundLayers(currentLayers);
-            var next = gradientValues.cloneBackgroundLayers(currentLayers);
-            next[layerIdx].from = nextFrom;
-            commitLayers(next, prev);
-          }
-          fromNum.addEventListener('change', commitFromNum);
-          fromNum.addEventListener('keydown', function(e) {
-            if (e.key === 'Enter') { e.preventDefault(); commitFromNum(); }
-          });
-
-          var fromLbl = document.createElement('span');
-          fromLbl.textContent = 'from';
-          fromLbl.style.cssText = 'font-size: 11px; color: ' + TOKENS.colors.textMuted + ';';
-          paramsRow.appendChild(fromLbl);
-          paramsRow.appendChild(fromDial);
-          paramsRow.appendChild(fromField);
-        }
-
-        // Position + on-page crosshair for radial & conic
-        if (layer.type === 'radial' || layer.type === 'conic') {
-          var posInput = document.createElement('input');
-          posInput.type = 'text';
-          posInput.value = layer.position || '';
-          posInput.placeholder = '50% 50%';
-          posInput.setAttribute('data-gradient-position-input', '1');
-          posInput.style.cssText = ui.control + 'flex:1 1 90px';
-          function commitPosInput() {
-            var nv = String(posInput.value || '').trim();
-            if (nv === (layer.position || '')) return;
-            var prev = gradientValues.cloneBackgroundLayers(currentLayers);
-            var next = gradientValues.cloneBackgroundLayers(currentLayers);
-            next[layerIdx].position = nv;
-            commitLayers(next, prev);
-          }
-          posInput.addEventListener('change', commitPosInput);
-          posInput.addEventListener('keydown', function(e) {
-            if (e.key === 'Enter') { e.preventDefault(); commitPosInput(); }
-          });
-
-          var chBtn = document.createElement('button');
-          chBtn.type = 'button';
-          chBtn.setAttribute('data-gradient-crosshair-btn', '1');
-          chBtn.textContent = '\u2316';
-          chBtn.title = 'Set position on page';
-          chBtn.style.cssText = ui.control + 'width:28px;padding:0;cursor:pointer';
-          chBtn.addEventListener('click', function(ev) {
-            ev.stopPropagation();
-            toggleCrosshairForLayer(layerIdx);
-          });
-
-          paramsRow.appendChild(posInput);
-          paramsRow.appendChild(chBtn);
-        }
-
-        editorBox.appendChild(paramsRow);
-
-        // Interpolation menu (CSS Color 4 spaces)
-        var interpRow = document.createElement('div');
-        interpRow.style.cssText = 'display: flex; align-items: center; gap: 6px;';
-        var interpLbl = document.createElement('span');
-        interpLbl.textContent = 'Space';
-        interpLbl.style.cssText = 'font-size: 11px; color: ' + TOKENS.colors.textMuted + '; flex-shrink: 0;';
-        var interpSel = document.createElement('select');
-        interpSel.setAttribute('data-gradient-interpolation', '1');
-        interpSel.style.cssText = ui.control + 'flex:1';
-        var hasCurrentInterp = false;
-        for (var ii = 0; ii < GRADIENT_INTERPOLATION_OPTIONS.length; ii++) {
-          var optDef = GRADIENT_INTERPOLATION_OPTIONS[ii];
-          var iopt = document.createElement('option');
-          iopt.value = optDef.value;
-          iopt.textContent = optDef.label;
-          if ((layer.interpolation || '') === optDef.value) {
-            iopt.selected = true;
-            hasCurrentInterp = true;
-          }
-          interpSel.appendChild(iopt);
-        }
-        if (!hasCurrentInterp && layer.interpolation) {
-          var customOpt = document.createElement('option');
-          customOpt.value = layer.interpolation;
-          customOpt.textContent = layer.interpolation;
-          customOpt.selected = true;
-          interpSel.appendChild(customOpt);
-        }
-        interpSel.addEventListener('change', function() {
-          var nv = interpSel.value;
-          if (nv === (layer.interpolation || '')) return;
-          var prev = gradientValues.cloneBackgroundLayers(currentLayers);
-          var next = gradientValues.cloneBackgroundLayers(currentLayers);
-          next[layerIdx].interpolation = nv;
-          commitLayers(next, prev);
-        });
-        interpRow.appendChild(interpLbl);
-        interpRow.appendChild(interpSel);
-        interpRow.style.flex = '1 1 110px';
-        (layer.type === 'linear' ? paramsRow : editorBox).appendChild(interpRow);
-
-        var enabledStops = layer.stops.filter(function(stop) { return !stop.off; }).length;
-        var displayPcts = gradientStopBar(editorBox, currentLayers, layerIdx, selectedStopIdx, {
-          capture: capturePreviewState, preview: previewLive,
-          drag: function(cancel) { activeDragCancel = cancel; },
-          reset: function() { input.value = input.title = lastApplied; },
-          select: function(index) { selectedStopIdx = index; renderBody(); },
-          commit: function(next, prev, restore, index) {
-            selectedStopIdx = index;
-            commitLayers(next, prev, restore);
-          }
-        });
-
-        layer.stops.forEach(function(stop, index) {
-          function editStop(edit) {
-            var next = gradientValues.cloneBackgroundLayers(currentLayers);
-            var stops = next[layerIdx].stops;
-            edit(stops);
-            delete stops[0].hint;
-            commitLayers(next, currentLayers);
-          }
-          var card = editorBox.appendChild(ui.layerCard({
-            title: stop.color + (stop.pos ? ' ' + stop.pos : ''), color: stop.color, on: !stop.off,
-            expanded: selectedStopIdx === index,
-            select: function() {
-              selectedStopIdx = selectedStopIdx === index ? -1 : index;
-              renderBody();
-            },
-            grip: { index: index, count: layer.stops.length, move: function(from, to) {
-              selectedStopIdx = to;
-              editStop(function(stops) { stops.splice(to, 0, stops.splice(from, 1)[0]); });
-            } },
-            toggle: function() {
-              if (stop.off) selectedStopIdx = index;
-              editStop(function(stops) { stops[index].off = !stop.off; });
-            },
-            remove: function() { editStop(function(stops) { stops.splice(index, 1); }); }
-          }));
-          card.setAttribute('data-gradient-stop-inspector', index);
-          card.grip.setAttribute('data-gradient-stop-drag', index);
-          card.removeButton.setAttribute('data-gradient-stop-remove', '1');
-          card.toggle.setAttribute('data-gradient-stop-toggle', index);
-          card.removeButton.disabled = card.toggle.disabled = !stop.off && enabledStops <= 2;
-          if (card.toggle.disabled) {
-            card.toggle.title = card.removeButton.title = 'A gradient needs at least two active stops';
-            card.toggle.style.opacity = card.removeButton.style.opacity = '0.6';
-          }
-          var color = card.body.appendChild(ui.colorButton(stop.color, function(b) { openStopColorMenu(b, layerIdx, index); }));
-          color.style.flex = 'none';
-          color.setAttribute('data-gradient-color-btn', index);
-          ['pos', 'pos2'].forEach(function(key) {
-            if (key === 'pos2' && !stop.pos2) return;
-            var pos = stop[key] || '';
-            var match = /^([+-]?(?:[0-9]*\.)?[0-9]+)([a-z%]+)$/i.exec(pos);
-            var unit = match ? match[2] : pos ? '' : '%';
-            var max = ui.turns[unit] || 100;
-            var value = match ? match[1] : pos || displayPcts[index];
-            var wrap = card.body.appendChild(ui.sliderField({
-              value: value, unit: unit, label: key === 'pos' ? 'Position' : 'End position',
-              text: true, min: 0, max: max, step: max < 10 ? 0.01 : 0.1
-            }));
-            wrap.style.flex = 'none';
-            var exact = wrap.field.input;
-            exact.setAttribute('data-gradient-stop-pos', key === 'pos' ? '1' : '2');
-            function commitPosition() {
-              var v = exact.value.trim();
-              if (v && isFinite(Number(v))) v += unit || '%';
-              if (v === pos) return;
-              editStop(function(stops) {
-                if (v) stops[index][key] = v;
-                else delete stops[index][key];
-              });
-            }
-            var restore;
-            function cancelPosition() {
-              if (!restore) return;
-              restore();
-              restore = activeDragCancel = null;
-              input.value = input.title = lastApplied;
-              exact.value = wrap.slider.value = value;
-              wrap.paint();
-            }
-            wrap.slider.oninput = function() {
-              if (!restore) restore = capturePreviewState();
-              activeDragCancel = cancelPosition;
-              exact.value = wrap.slider.value;
-              var draft = gradientValues.cloneBackgroundLayers(currentLayers);
-              draft[layerIdx].stops[index][key] = exact.value + (unit || '%');
-              previewLive(draft);
-            };
-            wrap.slider.onpointercancel = cancelPosition;
-            wrap.slider.onchange = function() {
-              var v = wrap.slider.value;
-              cancelPosition();
-              exact.value = v;
-              commitPosition();
-            };
-            exact.onchange = commitPosition;
-            exact.onkeydown = function(e) { if (e.key === 'Enter') { e.preventDefault(); commitPosition(); } };
-          });
-        });
-      }
-
-      renderBodyFn = renderBody;
-      renderBody();
-
-      popover.addEventListener('keydown', function(e) {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          e.stopPropagation();
-          if (openColorMenu) {
-            closeColorMenu();
-          } else if (typeof activeDragCancel === 'function') {
-            activeDragCancel();
-          } else if (crosshairOverlay) {
-            closeCrosshair();
-          } else {
-            closeGradientPopover(true);
-          }
-        }
-      });
-      popover._closeMenu = function() { closeGradientPopover(true); };
-
-      var hostPanel = (gradBtn && gradBtn.closest && gradBtn.closest('#__devtool-style-panel')) ||
-        (state.panel && gradBtn && state.panel.contains(gradBtn) ? state.panel : null);
-      var popoverHost = hostPanel || (gradBtn && gradBtn.isConnected ? document.body : outer);
-      popoverHost.appendChild(popover);
-
-      openPopover = popover;
-      state.activeMenuCloser = closeGradientPopover;
-      state.activeGradientRefresh = refreshOpenPopover;
-      gradBtn.setAttribute('aria-expanded', 'true');
-
-      placeMenu(gradBtn, popover, hostPanel || state.panel);
-
-      if (window.__devtoolOverlayStack) {
-        window.__devtoolOverlayStack.push('style-editor-gradient-editor', function() {
-          if (openColorMenu) {
-            closeColorMenu();
-            return;
-          }
-          if (typeof activeDragCancel === 'function') {
-            activeDragCancel();
-            window.__devtoolOverlayStack.push('style-editor-gradient-editor', function() {
-              closeGradientPopover(true);
-            });
-            return;
-          }
-          if (crosshairOverlay) {
-            closeCrosshair();
-            window.__devtoolOverlayStack.push('style-editor-gradient-editor', function() {
-              closeGradientPopover(true);
-            });
-            return;
-          }
-          closeGradientPopover(true);
-        });
-      }
-
-      outsideDownHandler = function(e) {
-        var path = typeof e.composedPath === 'function' ? e.composedPath() : null;
-        if (path) {
-          if (path.indexOf(popover) !== -1 || path.indexOf(gradBtn) !== -1 ||
-              (openColorMenu && path.indexOf(openColorMenu) !== -1) ||
-              (crosshairOverlay && path.indexOf(crosshairOverlay) !== -1)) {
-            return;
-          }
-        } else if (popover.contains(e.target) || gradBtn.contains(e.target) ||
-            (openColorMenu && openColorMenu.contains(e.target)) ||
-            (crosshairOverlay && crosshairOverlay.contains(e.target))) {
-          return;
-        }
-        closeGradientPopover(false);
-      };
-      document.addEventListener('mousedown', outsideDownHandler, true);
-    }
-
-    gradBtn.addEventListener('click', function(ev) {
-      ev.stopPropagation();
-      openGradientPopover();
-    });
-
-    return outer;
-  }
-
-  // ---------------------------------------------------------------------------
-  // E4: Grid tracks and gap visual editor
-  // ---------------------------------------------------------------------------
-
-  function makeGridGuardOpts() {
-    return {
-      parse: function(s) { return cssApi.parseTrackList(s); },
-      serialise: function(m) { return cssApi.serialiseTrackList(m); },
-      equals: function(a, b) { return gridValues.trackModelsEqual(a, b); },
-      pickSentinel: gridValues.pickGridSentinel,
-      rejectNotice: 'the browser rejected this grid track value',
-      specifiedMatches: gridValues.gridSpecifiedMatches
-    };
-  }
-
-  function buildGridTextFallbackRow(value, noticeText, onChange) {
-    var fallbackWrap = document.createElement('div');
-    fallbackWrap.style.cssText = 'display: flex; flex-direction: column; gap: 2px; width: 100%; min-width: 0;';
-    fallbackWrap.appendChild(TextInput(value, onChange));
-    if (noticeText) {
-      var notice = document.createElement('div');
-      notice.setAttribute('data-grid-notice', '1');
-      notice.setAttribute('role', 'alert');
-      notice.textContent = noticeText;
-      notice.style.cssText = [
-        'font-size: 11px',
-        'color: ' + TOKENS.colors.error,
-        'line-height: 1.3',
-        'white-space: normal',
-        'word-break: break-word'
-      ].join(';');
-      fallbackWrap.appendChild(notice);
-    }
-    return fallbackWrap;
-  }
-
-  function createGridOverlay(property, readOnly, isRtl, capped) {
-    var ov = document.createElement('div');
-    ov.setAttribute('data-grid-overlay', '1');
-    ov.setAttribute('data-grid-overlay-property', property);
-    ov.setAttribute('data-grid-overlay-readonly', readOnly ? '1' : '0');
-    ov.setAttribute('data-grid-overlay-rtl', isRtl ? '1' : '0');
-    if (capped) ov.setAttribute('data-grid-overlay-capped', '1');
-    ov.style.cssText = [
-      'position: fixed',
-      'left: 0',
-      'top: 0',
-      'width: 0',
-      'height: 0',
-      'z-index: ' + SE_Z.overlay,
-      'pointer-events: none'
-    ].join(';');
-    return ov;
-  }
-
-  function gridChild(el) {
-    return el && el.parentElement && /grid$/.test(getComputedStyle(el.parentElement).display);
-  }
-
-  var autoPlacementReason = 'Place is unavailable because auto-repeat changes grid line numbers with the available space.';
-
-  function GridTracksControl(property, value, onChange, board) {
-    // The board owns its frame and menu. Never borrow live Inspect's
-    // selection, scope, placement shortcuts or pending changes.
-    var gridState = { selectedElement: board.selectedElement(), panel: board.panel() };
-    var openGuard = board.openGuard, emitGuard = board.emitGuard;
-    var source = board.readValue, stripFor = board.dragStrip;
-    var releaseBoard;
-    var isRows = property === 'grid-template-rows';
-    var gapProp = isRows ? 'row-gap' : 'column-gap';
-    var guardOpts = makeGridGuardOpts();
-    var el = gridState.selectedElement;
-
-    if (el) {
-      var initialGuard = openGuard(el, property, guardOpts);
-      if (!initialGuard.ok) {
-        var raw = source(el, property);
-        var nested = /repeat\(\s*auto-(fit|fill)/i.test(raw) && initialGuard.reason === 'unparseable';
-        return buildGridTextFallbackRow(nested ? raw : value, nested ?
-          'Auto repeat cannot represent nested repeats or unsupported minmax bounds. Edit the CSS as text.' : initialGuard.notice, onChange);
-      }
-    } else if (!cssApi.parseTrackList(value)) {
-      return buildGridTextFallbackRow(value, 'this value cannot be edited visually; edit it as text', onChange);
-    }
-
-    var lastApplied = String(value || '').trim();
-    if (!lastApplied) lastApplied = 'none';
-
-    var outer = document.createElement('div');
-    outer.style.cssText = 'display: flex; flex-direction: column; gap: 2px; width: 100%; min-width: 0;';
-
-    var wrap = document.createElement('div');
-    wrap.style.cssText = [
-      'display: flex',
-      'align-items: center',
-      'gap: 4px',
-      'width: 100%',
-      'min-width: 0'
-    ].join(';');
-
-    var input = document.createElement('input');
-    input.type = 'text';
-    input.value = lastApplied;
-    input.title = lastApplied;
-    input.setAttribute('data-grid-input', '1');
-    input.style.cssText = [
-      'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-      'font-size: 12px',
-      'color: ' + TOKENS.colors.text,
-      'background: ' + TOKENS.colors.surface,
-      'border: 1px solid ' + TOKENS.colors.border,
-      'border-radius: ' + TOKENS.radius.sm,
-      'padding: 2px 6px',
-      'outline: none',
-      'flex: 1',
-      'min-width: 0',
-      'box-sizing: border-box'
-    ].join(';');
-
-    var gridBtn = document.createElement('button');
-    gridBtn.type = 'button';
-    gridBtn.setAttribute('data-grid-button', '1');
-    gridBtn.setAttribute('aria-haspopup', 'dialog');
-    gridBtn.setAttribute('aria-expanded', 'false');
-    gridBtn.textContent = '\u25A6 \u25BE';
-    gridBtn.title = 'Edit ' + property;
-    gridBtn.style.cssText = [
-      'font-size: 11px',
-      'font-weight: 500',
-      'color: ' + TOKENS.colors.text,
-      'background: ' + TOKENS.colors.surface,
-      'border: 1px solid ' + TOKENS.colors.border,
-      'border-radius: ' + TOKENS.radius.sm,
-      'padding: 2px 6px',
-      'cursor: pointer',
-      'flex-shrink: 0',
-      'white-space: nowrap',
-      'line-height: 1.4'
-    ].join(';');
-
-    wrap.appendChild(input);
-    wrap.appendChild(gridBtn);
-    outer.appendChild(wrap);
-
-    var rowNoticeEl = null;
-    function setRowNotice(msg) {
-      if (rowNoticeEl && rowNoticeEl.parentNode) rowNoticeEl.parentNode.removeChild(rowNoticeEl);
-      rowNoticeEl = null;
-      if (!msg) return;
-      rowNoticeEl = document.createElement('div');
-      rowNoticeEl.setAttribute('data-grid-notice', '1');
-      rowNoticeEl.setAttribute('role', 'alert');
-      rowNoticeEl.textContent = msg;
-      rowNoticeEl.style.cssText = [
-        'font-size: 11px',
-        'color: ' + TOKENS.colors.error,
-        'line-height: 1.3',
-        'white-space: normal',
-        'word-break: break-word'
-      ].join(';');
-      outer.appendChild(rowNoticeEl);
-    }
-
-    function downgradeToTextRow(noticeMsg) {
-      fallbackToCSS(gridBtn);
-      setRowNotice(noticeMsg);
-    }
-
-    function commitTypedTracks() {
-      var v = String(input.value || '').trim();
-      if (v === lastApplied) return;
-      if (!v) {
-        input.value = lastApplied;
-        return;
-      }
-      lastApplied = v;
-      input.title = v;
-      if (typeof onChange === 'function') {
-        onChange(v, { commitStep: true });
-      }
-    }
-
-    input.addEventListener('focus', function() { input.style.borderColor = TOKENS.colors.primary; });
-    input.addEventListener('blur', function() {
-      input.style.borderColor = TOKENS.colors.border;
-      commitTypedTracks();
-    });
-    input.addEventListener('keydown', function(e) {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        commitTypedTracks();
-        input.blur();
-      } else if (e.key === 'Escape') {
-        input.value = lastApplied;
-        input.blur();
-      }
-    });
-
-    var openPopover = null;
-    var gridOverlay = null, gridNotice = null;
-    var activeDragCancel = null;
-    var currentModel = { kind: 'none', items: [], trailingNames: [] };
-    var popoverNoticeEl = null;
-
-    function activeTracks(model) {
-      if (model.kind !== 'tracks') return model;
-      var active = gridValues.cloneTrackModel(model);
-      active.items = active.items.filter(function(item) { return !item.off; });
-      return active.items.length ? active : { kind: 'none', items: [], trailingNames: [] };
-    }
-
-    function loadTracks(parsed) {
-      return gridValues.cloneTrackModel(parsed);
-    }
-
-    function removeGridOverlay() {
-      if (gridNotice) gridNotice.remove();
-      gridNotice = null;
-      if (!gridOverlay) return;
-      var ov = gridOverlay;
-      gridOverlay = null;
-      if (ov.parentNode) ov.parentNode.removeChild(ov);
-    }
-
-    var autoObserver, restoreAuto;
-    function stopAutoPreview() {
-      if (restoreAuto) {
-        restoreAuto();
-        input.value = input.title = lastApplied;
-      }
-      restoreAuto = null;
-    }
-    function closeGridPopover(restoreFocus) {
-      stopAutoPreview();
-      if (autoObserver) autoObserver.disconnect();
-      if (typeof activeDragCancel === 'function') {
-        activeDragCancel();
-        activeDragCancel = null;
-      }
-      removeGridOverlay();
-      if (!openPopover) return;
-      if (releaseBoard) releaseBoard();
-      if (openPopover._releaseGrid) openPopover._releaseGrid();
-      if (openPopover._closeUnitMenu) openPopover._closeUnitMenu(false);
-      var p = openPopover;
-      openPopover = null;
-      if (p.parentNode) p.parentNode.removeChild(p);
-      if (window.__devtoolOverlayStack) {
-        window.__devtoolOverlayStack.pop('style-editor-grid-editor');
-      }
-      gridBtn.setAttribute('aria-expanded', 'false');
-      if (gridState.activeMenuCloser === closeGridPopover) {
-        gridState.activeMenuCloser = null;
-      }
-      if (restoreFocus && typeof gridBtn.focus === 'function') {
-        try { gridBtn.focus(); } catch (e) { /* ignore */ }
-      }
-    }
-
-    function showPopoverNotice(msg) {
-      if (popoverNoticeEl) {
-        popoverNoticeEl.textContent = msg || '';
-        popoverNoticeEl.style.display = msg ? 'block' : 'none';
-      }
-      if (msg) board.warn(msg);
-    }
-
-    function openGridPopover() {
-      if (openPopover) {
-        closeGridPopover(true);
-        return;
-      }
-      if (typeof gridState.activeMenuCloser === 'function') {
-        gridState.activeMenuCloser(false);
-      }
-
-      var curEl = gridState.selectedElement;
-      var parsedInitial = null;
-      var openNotice = '';
-      if (curEl) {
-        var guard = openGuard(curEl, property, guardOpts);
-        if (!guard.ok) {
-          downgradeToTextRow(guard.notice);
-          return;
-        }
-        parsedInitial = guard.parsed;
-        openNotice = guard.notice || '';
-      } else {
-        parsedInitial = cssApi.parseTrackList(lastApplied);
-        if (!parsedInitial) {
-          downgradeToTextRow('this value cannot be edited visually; edit it as text');
-          return;
-        }
-      }
-
-      currentModel = loadTracks(parsedInitial);
-      if (currentModel.items.some(function(it) { return typeof it.count === 'string'; })) {
-        if (!extensions.autorepeat) {
-          loadExtension('autorepeat').then(function() {
-            if (curEl === gridState.selectedElement && gridBtn.isConnected && !openPopover) openGridPopover();
-          }, function() {});
-          return;
-        }
-        var why = extensions.autorepeat.reason(currentModel);
-        var raw = guard ? guard.sourceValue : lastApplied;
-        lastApplied = input.value = input.title = raw;
-        if (why || raw !== extensions.autorepeat.emit(parsedInitial, raw)) {
-          downgradeToTextRow(why || 'Auto repeat cannot preserve this exact track spelling. Edit the CSS as text.');
-          return;
-        }
-      }
-
-      var popover = document.createElement('div');
-      popover.setAttribute('data-grid-editor', '1');
-      popover.setAttribute('data-grid-property', property);
-      popover.setAttribute('role', 'dialog');
-      popover.setAttribute('aria-label', property + ' editor');
-      popover.tabIndex = -1;
-      var hdrActions = ui.popover(popover, property, closeGridPopover);
-      var addBtn = hdrActions.appendChild(ui.button('+ Add track'));
-      addBtn.setAttribute('data-grid-add', '1');
-      var autoBtn = hdrActions.appendChild(ui.button('Auto repeat', function() {
-        loadExtension('autorepeat').then(function(api) {
-          if (!popover.isConnected) return;
-          var next = gridValues.withGridTrack(currentModel);
-          next.items[next.items.length - 1] = api.create();
-          commitModel(next, currentModel);
-        }, function() {});
-      }));
-      autoBtn.dataset.gridAutoAdd = '';
-      addBtn.style.height = '24px';
-      // Notice banner
-      popoverNoticeEl = document.createElement('div');
-      popoverNoticeEl.setAttribute('data-grid-editor-notice', '1');
-      popoverNoticeEl.setAttribute('role', 'alert');
-      popoverNoticeEl.style.cssText = [
-        'display: ' + (openNotice ? 'block' : 'none'),
-        'padding: 5px 8px',
-        'border-radius: ' + TOKENS.radius.sm,
-        'background: #fef2f2',
-        'border: 1px solid ' + TOKENS.colors.error,
-        'color: ' + TOKENS.colors.error,
-        'font-size: 11px',
-        'line-height: 1.35',
-        'flex-shrink: 0'
-      ].join(';');
-      popoverNoticeEl.textContent = openNotice;
-      popover.appendChild(popoverNoticeEl);
-
-      // Scrollable body
-      var bodyEl = ui.body(popover);
-      bodyEl.setAttribute('data-grid-body', '1');
-
-      function capturePreviewStateFor(propName) {
-        var target = gridState.selectedElement;
-        var origInlineVal = target ? target.style.getPropertyValue(propName) : '';
-        var origInlinePrio = target ? target.style.getPropertyPriority(propName) : '';
-        return function restorePreview() {
-          if (!target) return;
-          if (origInlineVal) target.style.setProperty(propName, origInlineVal, origInlinePrio);
-          else target.style.removeProperty(propName);
-        };
-      }
-
-      function previewLiveProp(propName, outStr) {
-        var target = gridState.selectedElement;
-        if (!target || !target.isConnected) return;
-        target.style.setProperty(propName, outStr);
-        if (propName === property) {
-          input.value = outStr;
-          input.title = outStr;
-        }
-      }
-
-      function commitModel(nextModel, prevModelSnapshot, restoreBeforeCommit, tracksNote) {
-        var target = gridState.selectedElement;
-        if (target && !target.isConnected) {
-          showPopoverNotice('the element left the page');
-          closeGridPopover(false);
-          return false;
-        }
-
-        if (typeof restoreBeforeCommit === 'function') {
-          restoreBeforeCommit();
-        }
-
-        stopAutoPreview();
-        var active = activeTracks(nextModel);
-        var reason = extensions.autorepeat && extensions.autorepeat.reason(active);
-        if (reason) {
-          showPopoverNotice(reason);
-          renderBody();
-          renderOverlay();
-          return false;
-        }
-        var out = extensions.autorepeat ? extensions.autorepeat.emit(active, lastApplied) : cssApi.serialiseTrackList(active);
-
-        if (target) {
-          var emitRes = emitGuard(target, property, active, out, guardOpts);
-          if (!emitRes.ok) {
-            showPopoverNotice(emitRes.notice);
-            currentModel = gridValues.cloneTrackModel(prevModelSnapshot);
-            renderBody();
-            renderOverlay();
-            return false;
-          }
-          if (tracksNote) {
-            showPopoverNotice(tracksNote);
-          } else if (emitRes.notice) {
-            showPopoverNotice(emitRes.notice);
-          } else {
-            showPopoverNotice('');
-          }
-        } else if (tracksNote) {
-          showPopoverNotice(tracksNote);
-        }
-
-        currentModel = gridValues.cloneTrackModel(nextModel);
-        lastApplied = out;
-        input.value = out;
-        input.title = out;
-
-        if (typeof onChange === 'function') {
-          onChange(out);
-        }
-        renderBody();
-        renderOverlay();
-        return true;
-      }
-
-      addBtn.addEventListener('click', function(ev) {
-        ev.stopPropagation();
-        if (currentModel.kind === 'subgrid') return;
-        var prev = gridValues.cloneTrackModel(currentModel);
-        var next = gridValues.withGridTrack(currentModel);
-        commitModel(next, prev);
-      });
-
-      function buildSizeEditor(trackSize, allowFr, allowCompound, onSizeChange, dataPrefix, convertAuto) {
-        var wrapEd = document.createElement('div');
-        wrapEd.style.cssText = ui.row + 'flex-wrap:wrap;flex:1';
-        var typeSel = document.createElement('select');
-        typeSel.setAttribute(dataPrefix + '-type', '1');
-        typeSel.setAttribute('aria-label', 'Track size');
-        typeSel.style.cssText = ui.control + 'flex:1 1 100px';
-        var optsList = ['length', 'percentage'];
-        if (allowFr) optsList.push('fr');
-        optsList.push('auto', 'min-content', 'max-content');
-        if (allowCompound) optsList.push('fit-content', 'minmax');
-        if (convertAuto && !autoBtn.disabled) optsList.push('Auto repeat');
-        for (var oi = 0; oi < optsList.length; oi++) {
-          var op = document.createElement('option');
-          op.value = optsList[oi];
-          op.textContent = optsList[oi] === 'percentage' ? '%' : optsList[oi];
-          if (trackSize.type === optsList[oi]) op.selected = true;
-          typeSel.appendChild(op);
-        }
-        typeSel.addEventListener('change', function() {
-          var nt = typeSel.value;
-          if (nt === 'Auto repeat') {
-            typeSel.value = trackSize.type;
-            loadExtension('autorepeat').then(function(api) {
-              if (typeSel.isConnected) convertAuto(api);
-            }, function() {});
-            return;
-          }
-          if (nt === trackSize.type) return;
-          onSizeChange(gridValues.makeDefaultTrackSizeForType(nt));
-        });
-        wrapEd.appendChild(typeSel);
-
-        var fit = trackSize.type === 'fit-content';
-        var size = fit ? trackSize.limit : trackSize;
-        if (size && /^(length|percentage|fr)$/.test(size.type)) {
-          var unit = size.type === 'percentage' ? '%' : size.type === 'fr' ? 'fr' : size.unit || (fit || size.value ? 'px' : '');
-          var units = fit ? ['px', '%', 'rem', 'em'] : size.type === 'length' ? ['px', 'rem', 'em', 'vw', 'vh', 'ch'] : null;
-          if (units && units.indexOf(unit) < 0) units.push(unit);
-          var prefix = dataPrefix + (fit ? '-fit' : '');
-          var field = wrapEd.appendChild(ui.field({
-            label: fit ? 'Fit limit' : 'Track size', value: gridValues.formatGridNum(size.value), unit: unit === 'fr' ? '' : unit, units: units,
-            onUnit: function(u) { unit = u; commitSize(); }
-          }));
-          if (units) field.suffix.setAttribute(prefix + '-unit', '1');
-          var num = field.input;
-          num.min = '0';
-          if (size.type === 'fr') num.step = '0.25';
-          num.setAttribute(prefix + '-value', '1');
-          var commitSize = function() {
-            var v = parseFloat(num.value);
-            if (isNaN(v) || v < 0) {
-              num.value = gridValues.formatGridNum(size.value);
-              return;
-            }
-            var next = { type: unit === '%' ? 'percentage' : unit === 'fr' ? 'fr' : 'length',
-              value: v, unit: unit || (v ? 'px' : '') };
-            onSizeChange(fit ? { type: 'fit-content', limit: next } : next);
-          };
-          num.addEventListener('change', commitSize);
-          num.addEventListener('keydown', function(e) {
-            if (e.key === 'Enter') { e.preventDefault(); commitSize(); }
-          });
-        } else if (trackSize.type === 'minmax') {
-          var mmBox = document.createElement('div');
-          mmBox.style.cssText = 'display: flex; flex-direction: column; gap: 8px; width: 100%; padding-left: 8px; border-left: 2px solid ' + TOKENS.colors.border + ';';
-
-          var minRow = document.createElement('div');
-          minRow.style.cssText = 'display: flex; align-items: center; gap: 4px;';
-          var minLbl = document.createElement('span');
-          minLbl.textContent = 'min';
-          minLbl.style.cssText = 'font-size: 11px; color: #59677b; width: 24px;';
-          minRow.appendChild(minLbl);
-          minRow.appendChild(buildSizeEditor(trackSize.min, false, false, function(newMin) {
-            onSizeChange({ type: 'minmax', min: newMin, max: gridValues.cloneTrackSize(trackSize.max) });
-          }, dataPrefix + '-min'));
-          mmBox.appendChild(minRow);
-
-          var maxRow = document.createElement('div');
-          maxRow.style.cssText = 'display: flex; align-items: center; gap: 4px;';
-          var maxLbl = document.createElement('span');
-          maxLbl.textContent = 'max';
-          maxLbl.style.cssText = 'font-size: 11px; color: #59677b; width: 24px;';
-          maxRow.appendChild(maxLbl);
-          maxRow.appendChild(buildSizeEditor(trackSize.max, true, false, function(newMax) {
-            onSizeChange({ type: 'minmax', min: gridValues.cloneTrackSize(trackSize.min), max: newMax });
-          }, dataPrefix + '-max'));
-          mmBox.appendChild(maxRow);
-
-          wrapEd.appendChild(mmBox);
-        }
-
-        return wrapEd;
-      }
-
-      function buildLineNamesField(namesArr, attrName, attrVal, placeholder, onCommitNames, card) {
-        var lnInput = document.createElement('input');
-        lnInput.type = 'text';
-        lnInput.value = namesArr && namesArr.length ? namesArr.join(' ') : '';
-        lnInput.placeholder = placeholder || '[line names]';
-        lnInput.setAttribute(attrName, String(attrVal));
-        lnInput.style.cssText = ui.control + 'width:100%;font-family:' + ui.mono;
-        lnInput.setAttribute('aria-label', lnInput.placeholder);
-        function commitNames() {
-          var parsed = gridValues.parseLineNamesInput(lnInput.value);
-          if (!parsed.ok) {
-            showPopoverNotice('invalid line name (use space-separated CSS idents, not "span")');
-            lnInput.value = namesArr && namesArr.length ? namesArr.join(' ') : '';
-            return;
-          }
-          if (cssSyntax.arraysEqualExact(parsed.names, namesArr || [])) return;
-          onCommitNames(parsed.names);
-        }
-        lnInput.addEventListener('change', commitNames);
-        lnInput.addEventListener('keydown', function(e) {
-          if (e.key === 'Enter') { e.preventDefault(); commitNames(); }
-        });
-        if (!lnInput.value) {
-          var wrap = document.createElement('div');
-          var show = ui.button('+ Line names', function() {
-            show.remove();
-            wrap.appendChild(lnInput);
-            lnInput.focus();
-          });
-          show.style.cssText += 'height:24px;font-size:11px;border:none;background:transparent';
-          wrap.style.display = 'contents';
-          if (card) {
-            show.disabled = card.toggle.getAttribute('aria-checked') === 'false';
-            card.toggle.parentNode.insertBefore(show, card.toggle);
-          } else wrap.appendChild(show);
-          return wrap;
-        }
-        return lnInput;
-      }
-
-      function renderBody() {
-        bodyEl.innerHTML = '';
-
-        autoBtn.disabled = currentModel.kind === 'subgrid' || currentModel.items.some(function(it) { return typeof it.count === 'string'; });
-        if (currentModel.kind === 'subgrid') {
-          addBtn.disabled = true;
-          addBtn.style.display = 'none';
-          var sg = document.createElement('div');
-          sg.setAttribute('data-grid-subgrid', '1');
-          sg.style.cssText = 'padding: 8px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surfaceAlt + '; font-size: 11px; color: #59677b;';
-          sg.textContent = (currentModel.raw || 'subgrid') + ' (read-only)';
-          bodyEl.appendChild(sg);
-          return;
-        }
-
-        addBtn.disabled = false;
-        addBtn.style.display = '';
-
-        if (currentModel.kind === 'none' || !currentModel.items || currentModel.items.length === 0) {
-          var empty = document.createElement('div');
-          empty.setAttribute('data-grid-empty', '1');
-          empty.style.cssText = 'padding: 10px 6px; text-align: center; color: #59677b; font-size: 11px;';
-          empty.textContent = 'No explicit tracks. Click "+ Add track" to add one.';
-          bodyEl.appendChild(empty);
-          return;
-        }
-
-        var expInfo = gridValues.expandTrackList(currentModel);
-        var expCursor = 0;
-
-        for (var idx = 0; idx < currentModel.items.length; idx++) {
-          (function(itemIdx) {
-            var item = currentModel.items[itemIdx];
-            var card = bodyEl.appendChild(ui.layerCard({
-              title: item.kind === 'track' ? 'Track ' + (itemIdx + 1) : typeof item.count === 'string' ? 'Auto repeat' : 'Repeat × ' + item.count,
-              on: !item.off,
-              grip: { index: itemIdx, count: currentModel.items.length, move: function(from, to) {
-                var next = gridValues.cloneTrackModel(currentModel);
-                next.items.splice(to, 0, next.items.splice(from, 1)[0]);
-                commitModel(next, currentModel);
-              } },
-              toggle: function() {
-                var next = gridValues.cloneTrackModel(currentModel);
-                next.items[itemIdx].off = !item.off;
-                commitModel(next, currentModel);
-              },
-              remove: function() {
-                var next = gridValues.cloneTrackModel(currentModel);
-                next.items.splice(itemIdx, 1);
-                if (!next.items.length) next = { kind: 'none', items: [], trailingNames: [] };
-                commitModel(next, currentModel);
-              }
-            }));
-            card.grip.setAttribute('data-grid-track-drag', itemIdx);
-            card.toggle.setAttribute('data-grid-track-toggle', itemIdx);
-            card.removeButton.setAttribute('data-grid-track-remove', itemIdx);
-            if (item.kind === 'track') {
-              card.setAttribute('data-grid-track-row', itemIdx);
-              var trackRow = card.body;
-              trackRow.appendChild(buildLineNamesField(
-                item.names,
-                'data-grid-line-names',
-                itemIdx,
-                '[line names before track]',
-                function(newNames) {
-                  var prev = gridValues.cloneTrackModel(currentModel);
-                  var next = gridValues.cloneTrackModel(currentModel);
-                  next.items[itemIdx].names = newNames;
-                  commitModel(next, prev);
-                }, card
-              ));
-
-              var ctrlRow = document.createElement('div');
-              ctrlRow.style.cssText = 'display: flex; align-items: flex-start; gap: 4px;';
-              ctrlRow.appendChild(buildSizeEditor(item.track, true, true, function(newSize) {
-                var prev = gridValues.cloneTrackModel(currentModel);
-                var next = gridValues.cloneTrackModel(currentModel);
-                next.items[itemIdx].track = newSize;
-                commitModel(next, prev);
-              }, 'data-grid-track', function(api) {
-                var next = gridValues.cloneTrackModel(currentModel);
-                next.items[itemIdx] = api.create(next.items[itemIdx]);
-                commitModel(next, currentModel);
-              }));
-
-              trackRow.appendChild(ctrlRow);
-              expCursor++;
-            } else if (item.kind === 'repeat') {
-              var repBox = card.body;
-              card.setAttribute('data-grid-repeat-group', itemIdx);
-              card.setAttribute('data-grid-repeat-count', item.count);
-              repBox.appendChild(buildLineNamesField(
-                item.names,
-                'data-grid-line-names',
-                itemIdx,
-                '[line names before repeat]',
-                function(newNames) {
-                  var prev = gridValues.cloneTrackModel(currentModel);
-                  var next = gridValues.cloneTrackModel(currentModel);
-                  next.items[itemIdx].names = newNames;
-                  commitModel(next, prev);
-                }, card
-              ));
-
-              if (typeof item.count === 'string') {
-                var modelFor = function(mode, size) {
-                  var next = gridValues.cloneTrackModel(currentModel);
-                  next.items[itemIdx].count = mode;
-                  next.items[itemIdx].tracks[0].track = size;
-                  return next;
-                };
-                extensions.autorepeat.card(repBox, item, buildSizeEditor, function(mode, size) {
-                  commitModel(modelFor(mode, size), currentModel);
-                }, function(mode, size) {
-                  stopAutoPreview();
-                  input.value = lastApplied;
-                  if (mode && !item.off) {
-                    var model = activeTracks(modelFor(mode, size));
-                    var out = extensions.autorepeat.emit(model, lastApplied);
-                    var check = emitGuard(curEl, property, model, out, guardOpts);
-                    showPopoverNotice(check.notice);
-                    if (check.ok) {
-                      restoreAuto = capturePreviewStateFor(property);
-                      previewLiveProp(property, out);
-                    }
-                  }
-                  renderOverlay();
-                });
-              } else if (expInfo.expandable) {
-                var totalInst = item.count * item.tracks.length;
-                var shownInst = Math.min(totalInst, GRID_OVERLAY_MAX_TRACKS);
-                var repBaseExp = expCursor;
-                for (var inst = 0; inst < shownInst; inst++) {
-                  (function(instOffset) {
-                    var subIdx = instOffset % item.tracks.length;
-                    var expTrackIdx = repBaseExp + instOffset;
-                    var instRow = document.createElement('div');
-                    instRow.setAttribute('data-grid-repeat-instance', itemIdx + ':' + instOffset);
-                    instRow.setAttribute('data-grid-expanded-index', String(expTrackIdx));
-                    instRow.style.cssText = 'display: flex; align-items: flex-start; gap: 4px; padding-left: 6px;';
-
-                    var idxLbl = document.createElement('span');
-                    idxLbl.textContent = '#' + (expTrackIdx + 1);
-                    idxLbl.style.cssText = 'font-size: 11px; color: #59677b; width: 24px; padding-top: 4px; flex-shrink: 0;';
-                    instRow.appendChild(idxLbl);
-
-                    instRow.appendChild(buildSizeEditor(item.tracks[subIdx].track, true, true, function(newSize) {
-                      var prev = gridValues.cloneTrackModel(currentModel);
-                      var editRes = gridValues.applyExpandedTrackEdits(currentModel, [
-                        { expandedIdx: expTrackIdx, newTrack: newSize }
-                      ]);
-                      if (editRes) {
-                        commitModel(editRes.model, prev, null, editRes.tracksNote);
-                      }
-                    }, 'data-grid-repeat-track'));
-
-                    repBox.appendChild(instRow);
-                  })(inst);
-                }
-                if (totalInst > GRID_OVERLAY_MAX_TRACKS) {
-                  var capLbl = document.createElement('div');
-                  capLbl.style.cssText = 'font-size: 11px; color: #59677b; padding-left: 6px;';
-                  capLbl.textContent = 'Showing first ' + GRID_OVERLAY_MAX_TRACKS + ' of ' + totalInst + ' repeated tracks';
-                  repBox.appendChild(capLbl);
-                }
-                expCursor += totalInst;
-              } else {
-                // Fixed repeat beside an auto repeat.
-                for (var sbi = 0; sbi < item.tracks.length; sbi++) {
-                  (function(subIdx) {
-                    var subRow = document.createElement('div');
-                    subRow.setAttribute('data-grid-repeat-template', itemIdx + ':' + subIdx);
-                    subRow.style.cssText = 'display: flex; flex-direction: column; gap: 8px; padding-left: 6px;';
-                    subRow.appendChild(buildLineNamesField(
-                      item.tracks[subIdx].names,
-                      'data-grid-repeat-line-names',
-                      itemIdx + ':' + subIdx,
-                      '[line names]',
-                      function(newNames) {
-                        var prev = gridValues.cloneTrackModel(currentModel);
-                        var next = gridValues.cloneTrackModel(currentModel);
-                        next.items[itemIdx].tracks[subIdx].names = newNames;
-                        commitModel(next, prev);
-                      }
-                    ));
-                    subRow.appendChild(buildSizeEditor(item.tracks[subIdx].track, true, true, function(newSize) {
-                      var prev = gridValues.cloneTrackModel(currentModel);
-                      var next = gridValues.cloneTrackModel(currentModel);
-                      next.items[itemIdx].tracks[subIdx].track = newSize;
-                      commitModel(next, prev);
-                    }, 'data-grid-track'));
-                    repBox.appendChild(subRow);
-                  })(sbi);
-                }
-              }
-
-            }
-          })(idx);
-        }
-
-        // Trailing line names
-        var trailWrap = document.createElement('div');
-        trailWrap.style.cssText = 'display: flex; flex-direction: column; gap: 2px;';
-        var trailLbl = document.createElement('span');
-        trailLbl.textContent = 'Trailing line names';
-        trailLbl.style.cssText = 'font-size: 11px; color: #59677b;';
-        trailWrap.appendChild(trailLbl);
-        trailWrap.appendChild(buildLineNamesField(
-          currentModel.trailingNames,
-          'data-grid-trailing-names',
-          '1',
-          '[trailing line names]',
-          function(newNames) {
-            var prev = gridValues.cloneTrackModel(currentModel);
-            var next = gridValues.cloneTrackModel(currentModel);
-            next.trailingNames = newNames;
-            commitModel(next, prev);
-          }
-        ));
-        bodyEl.appendChild(trailWrap);
-      }
-
-      function renderOverlay() {
-        removeGridOverlay();
-        if (board.handlesLocked) return;
-        var target = gridState.selectedElement;
-        if (!target || !target.isConnected) return;
-
-        var cs = getComputedStyle(target);
-        var resolved = gridValues.parseResolvedTrackSizes(cs.getPropertyValue(property));
-        var expanded = gridValues.expandTrackList(currentModel);
-        var isRtl = !isRows && (String(cs.direction || '').toLowerCase() === 'rtl');
-        var dirSign = isRtl ? -1 : 1;
-
-        var rect = board.canvas.rect(target);
-        function axis(event) { return board.canvas.point(event)[isRows ? 1 : 0]; }
-        function effBorder(side) {
-          var bs = String(cs['border' + side + 'Style'] || '').toLowerCase();
-          if (!bs || bs === 'none' || bs === 'hidden') return 0;
-          return parseFloat(cs['border' + side + 'Width']) || 0;
-        }
-        var bl = effBorder('Left');
-        var bt = effBorder('Top');
-        var br = effBorder('Right');
-        var bb = effBorder('Bottom');
-        var pl = parseFloat(cs.paddingLeft) || 0;
-        var pt = parseFloat(cs.paddingTop) || 0;
-        var pr = parseFloat(cs.paddingRight) || 0;
-        var pb = parseFloat(cs.paddingBottom) || 0;
-
-        var contentLeft = rect.left + bl + pl;
-        var contentRight = rect.right - br - pr;
-        var contentTop = rect.top + bt + pt;
-        var contentW = Math.max(0, contentRight - contentLeft);
-        var contentH = Math.max(0, (rect.bottom - bb - pb) - contentTop);
-        var containerAxisSize = isRows ? contentH : contentW;
-
-        var gapPx = gridValues.readResolvedGapPx(target, gapProp);
-
-        var readOnly = false;
-        var overlayNotice = '';
-        var capped = false;
-        var totalTracks = 0;
-
-        if (currentModel.kind === 'subgrid') {
-          readOnly = true;
-          overlayNotice = 'Read-only overlay: subgrid tracks cannot be dragged';
-        } else if (currentModel.items.some(function(item) { return item.off; })) {
-          readOnly = true;
-          overlayNotice = 'Read-only overlay: enable all tracks to drag boundaries';
-        } else if (!expanded.expandable) {
-          readOnly = true;
-          overlayNotice = expanded.reason === 'auto-repeat'
-            ? 'Read-only overlay: auto-fill/auto-fit tracks can only be edited in the list'
-            : 'Read-only overlay: no explicit tracks';
-        } else if (!resolved) {
-          readOnly = true;
-          overlayNotice = 'Read-only overlay: computed track sizes are unavailable';
-        } else if (expanded.tracks.length !== resolved.length) {
-          readOnly = true;
-          overlayNotice = 'Read-only overlay: authored track count (' + expanded.tracks.length +
-            ') does not match resolved explicit tracks (' + resolved.length + ')';
-        }
-
-        if (expanded.reason === 'auto-repeat' && resolved && (board || !isWidthScopeInactive())) {
-          currentModel.items.forEach(function(it) {
-            if (typeof it.count === 'string' && !it.off)
-              overlayNotice = it.count + ' · ' + resolved.length + (resolved.length === 1 ? ' track' : ' tracks') + ' at this width';
-          });
-        }
-        if (resolved && resolved.length > 0) {
-          totalTracks = resolved.length;
-        } else if (expanded.expandable) {
-          totalTracks = expanded.tracks.length;
-        }
-
-        var visibleCount = totalTracks;
-        if (totalTracks > GRID_OVERLAY_MAX_TRACKS) {
-          capped = true;
-          visibleCount = GRID_OVERLAY_MAX_TRACKS;
-          var capMsg = 'Overlay capped at ' + GRID_OVERLAY_MAX_TRACKS + ' of ' + totalTracks + ' tracks';
-          overlayNotice = overlayNotice ? (overlayNotice + ' \u00B7 ' + capMsg) : capMsg;
-        }
-
-        var ov = createGridOverlay(property, readOnly, isRtl, capped);
-        var autoPlacementBlocked = expanded.reason === 'auto-repeat';
-        if (autoPlacementBlocked && !overlayNotice) overlayNotice = 'Auto repeat';
-
-        if (overlayNotice) {
-          var ovNotice = document.createElement('div');
-          ovNotice.setAttribute('data-grid-overlay-notice', '1');
-          ovNotice.textContent = overlayNotice;
-          ovNotice.style.cssText = [
-            'position: absolute',
-            'z-index: 2',
-            'box-sizing: border-box',
-            'padding: 2px 6px',
-            'font-size: 11px',
-            'background: #1e293b',
-            'color: #ffffff',
-            'border-radius: 4px',
-            'white-space: nowrap',
-            'pointer-events: none'
-          ].join(';');
-          if (autoPlacementBlocked) {
-            ovNotice.title = autoPlacementReason;
-            ovNotice.style.pointerEvents = 'auto';
-          }
-          // Both the overlay and frame clip their contents. Use the
-          // unscaled wrapper so a root grid can put its count below it.
-          var wrapper = board.canvas.wrapper;
-          var origin = wrapper.getBoundingClientRect(), gridBox = target.getBoundingClientRect();
-          gridNotice = wrapper.appendChild(ovNotice);
-          var above = gridBox.top - origin.top - ovNotice.offsetHeight;
-          ovNotice.style.left = Math.max(0, gridBox.left - origin.left) + 'px';
-          ovNotice.style.top = (above >= 0 ? above : gridBox.bottom - origin.top) + 'px';
-        }
-
-        // Compute visible track boxes when resolved pixel widths exist
-        var trackSizes = resolved && resolved.length ? resolved : null;
-        if (trackSizes && visibleCount > 0) {
-          var boxes = [];
-          var cursor = isRows ? contentTop : (isRtl ? contentRight : contentLeft);
-          for (var i = 0; i < visibleCount; i++) {
-            var sz = trackSizes[i];
-            var box;
-            if (isRows) {
-              box = { left: contentLeft, top: cursor, width: Math.max(1, contentW), height: sz };
-              cursor += sz + gapPx;
-            } else if (isRtl) {
-              box = { left: cursor - sz, top: contentTop, width: sz, height: Math.max(1, contentH) };
-              cursor -= (sz + gapPx);
-            } else {
-              box = { left: cursor, top: contentTop, width: sz, height: Math.max(1, contentH) };
-              cursor += sz + gapPx;
-            }
-            boxes.push(box);
-
-            var tEl = document.createElement('div');
-            tEl.setAttribute('data-grid-track-box', String(i));
-            tEl.style.cssText = [
-              'position: fixed',
-              'left: ' + box.left + 'px',
-              'top: ' + box.top + 'px',
-              'width: ' + box.width + 'px',
-              'height: ' + box.height + 'px',
-              'border: 1px dashed rgba(99, 102, 241, 0.55)',
-              'background: rgba(99, 102, 241, 0.05)',
-              'box-sizing: border-box',
-              'pointer-events: none'
-            ].join(';');
-            if (!readOnly && expanded.tracks[i]) {
-              var pill = tEl.appendChild(ui.caption(gridValues.serialiseTrackSize(expanded.tracks[i].track)));
-              pill.dataset.trackSize = '';
-              pill.style.cssText += ';position:absolute;top:0;left:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:1px 4px;background:#3730a3;color:white;border-radius:4px';
-            }
-            ov.appendChild(tEl);
-          }
-
-          // Boundaries and gap handles between track i and track i+1
-          for (var b = 0; b < visibleCount - 1; b++) {
-            (function(bIdx) {
-              var bLeft = boxes[b];
-              var bRight = boxes[bIdx + 1];
-
-              var boundaryPos;
-              var gapStart;
-              var gapHitSize = Math.max(8, gapPx);
-              if (isRows) {
-                boundaryPos = bLeft.top + bLeft.height;
-                gapStart = boundaryPos + (gapPx / 2) - (gapHitSize / 2);
-              } else if (isRtl) {
-                boundaryPos = bLeft.left;
-                gapStart = (boundaryPos - (gapPx / 2)) - (gapHitSize / 2);
-              } else {
-                boundaryPos = bLeft.left + bLeft.width;
-                gapStart = boundaryPos + (gapPx / 2) - (gapHitSize / 2);
-              }
-
-              // Boundary handle
-              var bHandle = document.createElement('div');
-              bHandle.setAttribute('data-grid-boundary', String(bIdx));
-
-              var rule = null;
-              if (!readOnly && expanded.expandable && expanded.tracks[bIdx] && expanded.tracks[bIdx + 1]) {
-                rule = gridValues.evaluateBoundaryRule(
-                  expanded.tracks[bIdx].track,
-                  expanded.tracks[bIdx + 1].track,
-                  trackSizes[bIdx],
-                  trackSizes[bIdx + 1]
-                );
-              }
-
-              if (readOnly) {
-                bHandle.setAttribute('data-grid-boundary-readonly', '1');
-                bHandle.setAttribute('data-grid-boundary-locked', '1');
-                bHandle.title = overlayNotice;
-              } else if (rule && rule.mode === 'locked') {
-                bHandle.setAttribute('data-grid-boundary-locked', '1');
-                bHandle.setAttribute('data-grid-lock-reason', rule.reason);
-                bHandle.title = rule.message;
-                var pad = document.createElement('span');
-                pad.setAttribute('data-grid-padlock', '1');
-                pad.textContent = '\uD83D\uDD12';
-                pad.title = rule.message;
-                pad.style.cssText = 'font-size: 10px; line-height: 1; background: #1e293b; color: #ffffff; padding: 1px 3px; border-radius: 3px; pointer-events: none;';
-                bHandle.appendChild(pad);
-                bHandle.addEventListener('click', function(ev) {
-                  ev.stopPropagation();
-                  showPopoverNotice(rule.message);
-                });
-              } else if (rule) {
-                bHandle.setAttribute('data-grid-boundary-locked', '0');
-                bHandle.setAttribute('data-grid-boundary-mode', rule.mode);
-                bHandle.title = 'Drag to resize track boundary';
-              }
-
-              if (isRows) {
-                bHandle.style.cssText = [
-                  'position: fixed',
-                  'left: ' + contentLeft + 'px',
-                  'top: ' + (boundaryPos - 3) + 'px',
-                  'width: ' + Math.max(8, contentW) + 'px',
-                  'height: 6px',
-                  'display: flex',
-                  'align-items: center',
-                  'justify-content: center',
-                  'cursor: ' + (readOnly || (rule && rule.mode === 'locked') ? 'not-allowed' : 'row-resize'),
-                  'background: ' + (readOnly ? 'rgba(100,116,139,0.35)' : (rule && rule.mode === 'locked' ? 'rgba(239,68,68,0.35)' : 'rgba(99,102,241,0.45)')),
-                  'pointer-events: auto'
-                ].join(';');
-              } else {
-                bHandle.style.cssText = [
-                  'position: fixed',
-                  'left: ' + (boundaryPos - 3) + 'px',
-                  'top: ' + contentTop + 'px',
-                  'width: 6px',
-                  'height: ' + Math.max(8, contentH) + 'px',
-                  'display: flex',
-                  'align-items: center',
-                  'justify-content: center',
-                  'cursor: ' + (readOnly || (rule && rule.mode === 'locked') ? 'not-allowed' : 'col-resize'),
-                  'background: ' + (readOnly ? 'rgba(100,116,139,0.35)' : (rule && rule.mode === 'locked' ? 'rgba(239,68,68,0.35)' : 'rgba(99,102,241,0.45)')),
-                  'pointer-events: auto'
-                ].join(';');
-              }
-
-              if (!readOnly && rule && rule.mode !== 'locked') {
-                bHandle.addEventListener('pointerdown', function(ev) {
-                  ev.preventDefault();
-                  ev.stopPropagation();
-                  var startPos = axis(ev);
-                  var prevSnap = gridValues.cloneTrackModel(currentModel);
-                  var restorePreview = capturePreviewStateFor(property);
-                  var latestDelta = 0;
-                  var strip = stripFor(target, property + ' ' + lastApplied, onCancel);
-
-                  function cleanup() {
-                    document.removeEventListener('pointermove', onMove);
-                    document.removeEventListener('pointerup', onUp);
-                    document.removeEventListener('pointercancel', onCancel);
-                    strip.end();
-                    if (activeDragCancel === onCancel) activeDragCancel = null;
-                  }
-
-                  function onMove(mv) {
-                    var curPos = axis(mv);
-                    latestDelta = (curPos - startPos) * dirSign;
-                    var res = gridValues.buildBoundaryDragResult(prevSnap, bIdx, rule, latestDelta, containerAxisSize, target);
-                    if (res) {
-                      var next = cssApi.serialiseTrackList(res.model);
-                      previewLiveProp(property, next);
-                      strip.update(property + ' ' + lastApplied + ' → ' + next);
-                    }
-                  }
-
-                  function onUp(up) {
-                    cleanup();
-                    var curPos = axis(up);
-                    var finalDelta = (curPos - startPos) * dirSign;
-                    var res = gridValues.buildBoundaryDragResult(prevSnap, bIdx, rule, finalDelta, containerAxisSize, target);
-                    if (!res || gridValues.trackModelsEqual(prevSnap, res.model)) {
-                      restorePreview();
-                      input.value = lastApplied;
-                      input.title = lastApplied;
-                      return;
-                    }
-                    commitModel(res.model, prevSnap, restorePreview, res.tracksNote);
-                  }
-
-                  function onCancel() {
-                    cleanup();
-                    restorePreview();
-                    currentModel = gridValues.cloneTrackModel(prevSnap);
-                    input.value = lastApplied;
-                    input.title = lastApplied;
-                  }
-
-                  activeDragCancel = onCancel;
-                  document.addEventListener('pointermove', onMove);
-                  document.addEventListener('pointerup', onUp);
-                  document.addEventListener('pointercancel', onCancel);
-                });
-              }
-
-              ov.appendChild(bHandle);
-
-              // Gap handle in each gap: minimum 8px hit width even at gap 0
-              var gHandle = document.createElement('div');
-              gHandle.setAttribute('data-grid-gap-handle', String(bIdx));
-              gHandle.setAttribute('data-grid-gap-prop', gapProp);
-              gHandle.title = 'Drag to adjust ' + gapProp;
-              if (isRows) {
-                gHandle.style.cssText = [
-                  'position: fixed',
-                  'left: ' + (contentLeft + Math.max(0, contentW / 2 - 20)) + 'px',
-                  'top: ' + gapStart + 'px',
-                  'width: 40px',
-                  'height: ' + gapHitSize + 'px',
-                  'cursor: ns-resize',
-                  'background: rgba(16, 185, 129, 0.35)',
-                  'border: 1px solid rgba(16, 185, 129, 0.7)',
-                  'border-radius: 3px',
-                  'box-sizing: border-box',
-                  'pointer-events: auto'
-                ].join(';');
-              } else {
-                gHandle.style.cssText = [
-                  'position: fixed',
-                  'left: ' + gapStart + 'px',
-                  'top: ' + (contentTop + Math.max(0, contentH / 2 - 20)) + 'px',
-                  'width: ' + gapHitSize + 'px',
-                  'height: 40px',
-                  'cursor: ew-resize',
-                  'background: rgba(16, 185, 129, 0.35)',
-                  'border: 1px solid rgba(16, 185, 129, 0.7)',
-                  'border-radius: 3px',
-                  'box-sizing: border-box',
-                  'pointer-events: auto'
-                ].join(';');
-              }
-
-              gHandle.addEventListener('pointerdown', function(ev) {
-                ev.preventDefault();
-                ev.stopPropagation();
-                var startPos = axis(ev);
-                var startGap = gridValues.readResolvedGapPx(target, gapProp);
-                var restoreGap = capturePreviewStateFor(gapProp);
-                var strip = stripFor(target, gapProp + ' ' + startGap + 'px', onGapCancel);
-
-                function cleanupGap() {
-                  strip.end();
-                  document.removeEventListener('pointermove', onGapMove);
-                  document.removeEventListener('pointerup', onGapUp);
-                  document.removeEventListener('pointercancel', onGapCancel);
-                  if (activeDragCancel === onGapCancel) activeDragCancel = null;
-                }
-
-                function calcGap(pos) {
-                  var delta = (pos - startPos) * dirSign;
-                  return Math.max(0, Math.round(startGap + delta));
-                }
-
-                function onGapMove(mv) {
-                  var nextG = calcGap(axis(mv));
-                  previewLiveProp(gapProp, nextG + 'px');
-                  strip.update(gapProp + ' ' + startGap + 'px → ' + nextG + 'px');
-                }
-
-                function onGapUp(up) {
-                  cleanupGap();
-                  var nextG = calcGap(axis(up));
-                  restoreGap();
-                  if (nextG === Math.round(startGap)) return;
-                  // Always emit longhand (column-gap or row-gap); authoredSource names gap shorthand
-                  board.commit(gapProp, nextG + 'px');
-                  renderOverlay();
-                }
-
-                function onGapCancel() {
-                  cleanupGap();
-                  restoreGap();
-                }
-
-                activeDragCancel = onGapCancel;
-                document.addEventListener('pointermove', onGapMove);
-                document.addEventListener('pointerup', onGapUp);
-                document.addEventListener('pointercancel', onGapCancel);
-              });
-
-              ov.appendChild(gHandle);
-            })(b);
-          }
-        }
-
-        ov.style.left = rect.left + 'px';
-        ov.style.top = rect.top + 'px';
-        ov.style.width = rect.width + 'px';
-        ov.style.height = rect.height + 'px';
-        board.overlayRoot.appendChild(ov);
-        board.canvas.crop(ov, target);
-        gridOverlay = ov;
-        if (popover._syncGrid) popover._syncGrid();
-      }
-
-      renderBody();
-      renderOverlay();
-
-      popover.addEventListener('keydown', function(e) {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          e.stopPropagation();
-          if (typeof activeDragCancel === 'function') {
-            activeDragCancel();
-          } else {
-            closeGridPopover(true);
-          }
-        }
-      });
-      popover._closeMenu = function() { closeGridPopover(true); };
-
-      // Auto-repeat may finish loading after the inspector has rendered its CSS row.
-      gridState.panel.insertBefore(popover, gridBtn.closest('[data-board-css]'));
-
-      openPopover = popover;
-      gridState.activeMenuCloser = closeGridPopover;
-      gridBtn.setAttribute('aria-expanded', 'true');
-
-      releaseBoard = board.watchMenu(closeGridPopover);
-      board.placeMenu(gridBtn, popover);
-      if (curEl && window.ResizeObserver) {
-        autoObserver = new ResizeObserver(function() { if (openPopover === popover) renderOverlay(); });
-        autoObserver.observe(curEl);
-      }
-
-      if (window.__devtoolOverlayStack) {
-        window.__devtoolOverlayStack.push('style-editor-grid-editor', function() {
-          if (typeof activeDragCancel === 'function') {
-            activeDragCancel();
-            window.__devtoolOverlayStack.push('style-editor-grid-editor', function() {
-              closeGridPopover(true);
-            });
-            return;
-          }
-          closeGridPopover(true);
-        });
-      }
-    }
-
-    gridBtn.addEventListener('click', function(ev) {
-      ev.stopPropagation();
-      openGridPopover();
-    });
-
-    return outer;
-  }
-
-  // Shorthand CSS properties that accept multi-value (top right bottom left) input.
-  var SHORTHAND_PROPERTIES = [
-    'margin', 'padding', 'border-radius'
-  ];
-
-  // Properties that accept unitless 0-1 float values.
-  var UNITLESS_FLOAT_PROPERTIES = [
-    'opacity', 'line-height'
-  ];
-
-  function redesignTool(prop) {
-    if (/^grid-(column|row|area)(-|$)/.test(prop)) return prop.split('-').slice(0, 2).join('-');
-    if (/^grid-template-(columns|rows|areas)$/.test(prop)) return prop;
-    if (/^mask(-|$)/.test(prop)) return 'mask-image';
-    if (prop === 'animation-name') return 'keyframes';
-    if (/^(animation|transition)(-|$)/.test(prop)) return prop.split('-')[0];
-    if (/^(clip-path|mix-blend-mode|background-blend-mode|isolation|(backdrop-)?filter|transform(-origin|-style)?|perspective(-origin)?|backface-visibility|translate|rotate|scale)$/.test(prop)) return prop;
-  }
-
-  function redesignControl(prop, value, tool, onChange, mixed) {
-    var wrap = document.createElement('div');
-    wrap.style.cssText = ui.row + 'flex-wrap:wrap;width:100%;min-width:0';
-    // Keep the whole CSS value above the button. Wrap between tracks.
-    var input = wrap.appendChild(TextInput(mixed ? '' : value, onChange, true));
-    input.style.cssText += ';flex:1 1 100%;min-width:0;min-height:28px;field-sizing:content;resize:vertical;overflow-wrap:normal';
-    input.setAttribute('aria-label', prop);
-    if (mixed) {
-      input.placeholder = 'Mixed';
-      input.dataset.mixedInput = '1';
-    }
-    wrap.setCommittedValue = input.setCommittedValue;
-    var open = wrap.appendChild(ui.button('Open in Redesign', function(e) {
-      e.stopPropagation();
-      startRedesign(open, tool);
-    }));
-    open.style.cssText += ';font-size:11px;height:24px;padding:0 5px';
-    open.dataset.redesignProperty = prop;
-    return wrap;
-  }
-
-  // Detect the appropriate control type for a CSS property and value.
-  function detectControlType(property, value) {
-    if (/^(mix-blend-mode|background-blend-mode|isolation)$/.test(property)) return { type: 'blend' };
-    if (property === 'clip-path') return { type: 'clip' };
-    if (/^(backdrop-)?filter$/.test(property)) return { type: 'filter' };
-    if (/^(transform(-origin|-style)?|perspective(-origin)?|backface-visibility|translate|rotate|scale)$/.test(property)) return { type: 'transform' };
-    if (property === 'animation-name') return { type: 'keyframes' };
-    if (/^(transition|animation)$/.test(property)) return { type: 'motion' };
-    var v = (value || '').trim();
-
-    // 0. font-family -> FontPicker
-    if (property === 'font-family') {
-      return { type: 'font', config: {} };
-    }
-
-    // 0b. box-shadow and text-shadow -> ShadowControl
-    if (property === 'box-shadow' || property === 'text-shadow') {
-      return { type: 'shadow', config: { isTextShadow: property === 'text-shadow' } };
-    }
-
-    // 0c. background-image -> GradientControl
-    if (property === 'background-image' || property === 'mask-image') {
-      return { type: 'gradient', config: {} };
-    }
-
-    // 0d. grid-template-columns and grid-template-rows -> GridTracksControl
-    if (property === 'grid-template-columns' || property === 'grid-template-rows') {
-      return { type: 'tracks', config: {} };
-    }
-
-    // 1. Enum properties -> DropdownControl
-    if (ENUM_VALUES[property]) {
-      return { type: 'dropdown', config: { options: ENUM_VALUES[property] } };
-    }
-
-    // 2. Shorthand properties -> MultiValueInput
-    for (var si = 0; si < SHORTHAND_PROPERTIES.length; si++) {
-      if (property === SHORTHAND_PROPERTIES[si]) {
-        return { type: 'multivalue', config: {} };
-      }
-    }
-
-    // 3. Color values -> ColorPicker
-    if (colorValues.detectColorFormat(v) || /^oklch\(/i.test(v)) {
-      return { type: 'color', config: { format: colorValues.detectColorFormat(v) } };
-    }
-
-    // Keep CSS keywords intact until the first numeric edit.
-    var ratio = /^(line-height|opacity|font-weight|z-index|flex-grow|flex-shrink|order)$/.test(property);
-    var length = /^(?:letter-spacing|word-spacing|font-size|(?:min-|max-)?(?:width|height)|top|left|bottom|right|(?:row-|column-)?gap|margin-.+|flex-basis|inset-.+|border-.*width)$/.test(property);
-    if ((ratio || length) && /^[a-z-]+$/i.test(v)) {
-      return { type: 'numeric', config: { value: v, unit: ratio ? '' : 'px' } };
-    }
-
-    // 4. Numeric + unit values -> NumericSlider
-    if (NUMERIC_VALUE_RE.test(v)) {
-      var numMatch = v.match(/^(-?\d+\.?\d*)(px|rem|em|%|vw|vh)?$/);
-      var numVal = parseFloat(numMatch[1]);
-      var numUnit = numMatch[2] || '';
-      var numRange = numberValues.getRangeForProperty(property, numVal, numUnit);
-      return { type: 'numeric', config: { value: numVal, unit: numUnit, range: numRange } };
-    }
-
-    // 5. Unitless float properties (opacity, line-height) -> NumericSlider
-    //    Checked after unit regex so "24px" still gets the unit path above.
-    for (var fi = 0; fi < UNITLESS_FLOAT_PROPERTIES.length; fi++) {
-      if (property === UNITLESS_FLOAT_PROPERTIES[fi]) {
-        var floatRange = numberValues.getRangeForProperty(property, v);
-        return { type: 'numeric', config: { value: parseFloat(v) || 0, unit: '', range: floatRange } };
-      }
-    }
-
-    // 6. Fallback -> TextInput
-    return { type: 'text', config: {} };
-  }
-
-  // Create and return the correct DOM control element for a CSS property and value.
-  // onChange receives the new value string when the user edits.
-  function renderControl(property, value, onChange) {
-    var detected = detectControlType(property, value);
-    switch (detected.type) {
-      case 'font':
-        return fontPicker.FontPicker(value, onChange);
-      case 'shadow':
-        return ShadowControl(property, value, onChange);
-      case 'gradient':
-        return GradientControl(property, value, onChange);
-      case 'dropdown':
-        return DropdownControl(property, value, onChange);
-      case 'multivalue':
-        return MultiValueInput(property, value, onChange);
-      case 'color':
-        var authored = state.selectedElement && readVisualSourceValue(state.selectedElement, property) || value;
-        var picker;
-        if (/^(oklch|hsla?)\(/i.test(authored) || !colorValues.parseColor(value) ||
-            state.selectedElement && /hsla?\(/i.test(getLedger(state.selectedElement, true).authoredInline) && /^rgb/.test(authored)) {
-          picker = document.createElement('div');
-          picker.style.cssText = ui.row + 'width:100%';
-          picker.appendChild(ui.colorButton(authored, function() { models.click(); }));
-        } else {
-          picker = colorPicker.ColorPicker(value, onChange);
-        }
-        var models = ui.button('Mix', function() {
-          loadExtension('colour').then(function(api) {
-            if (models.isConnected) api.open(models, property, onChange);
-          }, function() {});
-        });
-        models.dataset.colourModels = '';
-        models.title = 'Hex/RGB, HSL, OKLCH and contrast';
-        (picker.querySelector('[data-color-main-row]') || picker).appendChild(models);
-        return picker;
-      case 'numeric':
-        return NumericSlider(property, detected.config.value, detected.config.unit, onChange);
-      case 'text':
-        return TextInput(value, onChange);
-      default:
-        return TextInput(value, onChange);
-    }
-  }
-
-  function compoundSummary(property, raw) {
-    if (!raw || raw === 'none') return 'None';
-    var parts = cssSyntax.splitSelectorList(raw);
-    function count(noun) { return parts.length + ' ' + noun + (parts.length > 1 ? 's' : ''); }
-    if (property === 'clip-path') {
-      var shape = raw.match(/([a-z-]+)\(/i);
-      if (shape) return shape[1] === 'polygon' ? 'Polygon · ' + raw.replace(/(?:evenodd|nonzero)\s*,/, '').split(',').length + ' points' : shape[1];
-    }
-    if (/shadow$/.test(property)) return count('shadow');
-    if (property === 'background-image' || property === 'mask-image') {
-      if (parts.length > 1) return count('layer');
-      var model = gradientValues.parseBackgroundImage(raw);
-      var layer = model && model.layers[0];
-      if (layer && layer.stops) return gradientValues.gradientSummary(layer);
-      if (/^url\(/.test(raw)) return 'Image';
-    }
-    if (property === 'font-family') return fontCatalog.stripFontQuotes(parts[0].trim()) + (parts.length > 1 ? ' + ' + (parts.length - 1) : '');
-    if (/^(transition|animation)$/.test(property)) {
-      if (parts.length > 1) return count(property);
-      var duration = raw.match(/\b[\d.]+m?s\b/);
-      var name = raw.replace(/\b(?:ease(?:-in-out|-in|-out)?|linear|infinite|alternate|normal|running|both|forwards|backwards|none|[\d.]+m?s)\b/g, '').trim().split(/\s+/)[0];
-      return (name || property) + (duration ? ' · ' + duration[0] : '') + (/\binfinite\b/.test(raw) ? ' ∞' : '');
-    }
-    if (property === 'grid-template-areas') {
-      var rows = raw.match(/"[^"]*"|'[^']*'/g);
-      if (rows) return rows.length + ' × ' + rows[0].slice(1, -1).trim().split(/\s+/).length + ' grid';
-    }
-    if (/^grid-template-(columns|rows)$/.test(property)) {
-      var tracks = gridValues.parseTrackList(raw);
-      if (tracks && tracks.items && tracks.items.length > 2) return tracks.items.length + ' tracks';
-    }
-    if (/filter$|^transform$/.test(property)) {
-      var items = cssSyntax.groupSegmentItems(cssSyntax.cssTokenize(raw));
-      if (items) return items.map(function(item) {
-        return raw.slice(item.start, item.end).replace(/^([\w-]+)\((.*)\)$/, '$1 $2');
-      }).join(' · ');
-    }
-    return raw;
-  }
-
-  // Reuse the editor's validated input. Effects may replace the summary
-  // when undo rebuilds a row, while keeping the same popover open.
-  function mountEditorCSS(summary, menu) {
-    var label = menu.querySelector('[data-editor-css]');
-    if (!label) {
-      label = document.createElement('label');
-      label.setAttribute('data-editor-css', '');
-      label.style.cssText = ui.row + 'flex:1;gap:6px;white-space:nowrap;overflow-wrap:normal';
-      var footer = menu.querySelector('[data-area-footer]') || menu.appendChild(ui.toolbar());
-      footer.appendChild(label);
-    }
-    if (!label.contains(summary.cssInput)) {
-      label.textContent = 'CSS';
-      summary.cssInput.style.flex = '1 1 0';
-      summary.cssInput.style.minWidth = '0';
-      label.appendChild(summary.cssInput);
-    }
-    if (summary.focusCSS) {
-      summary.focusCSS = false;
-      summary.cssInput.focus();
-      summary.cssInput.select();
-    }
-  }
-
-  function fallbackToCSS(button) {
-    if (button.cssInput) button.replaceWith(button.cssInput);
-    else button.remove();
-  }
-
-  // Retain each editor's own input and commit/validation path. The raw
-  // field is available while editing and directly from the keyboard (F2).
-  function compoundControl(property, value, onChange) {
-    var button;
-    function commit(next, opts) {
-      if (button) paint(next);
-      onChange(next, opts);
-    }
-    var control = renderControl(property, value, commit);
-    button = control.querySelector('button[aria-haspopup]');
-    if (!button) return control; // The visual guard chose a text-only fallback.
-    var input = control.querySelector('input');
-    input.remove();
-    input.setAttribute('aria-label', property + ' CSS');
-    input.style.height = '28px';
-    button.cssInput = input;
-    button.dataset.compoundSummary = property;
-    button.setAttribute('aria-keyshortcuts', 'F2');
-    button.onkeydown = function(e) {
-      if (e.key !== 'F2') return;
-      e.preventDefault();
-      button.focusCSS = true;
-      button.click();
-    };
-    // Reopen from the newly committed CSS instead of leaving stale visual
-    // controls that could overwrite a typed edit.
-    var beforeEdit;
-    input.addEventListener('focus', function() { beforeEdit = button.title; });
-    input.addEventListener('blur', function() {
-      if (input.isConnected && input.closest('[data-editor-css]') && beforeEdit !== button.title && state.activeMenuCloser) {
-        state.activeMenuCloser(false);
-      }
-    });
-    button.style.cssText = 'display:flex;align-items:center;gap:6px;width:100%;height:28px;min-width:0;border:1px solid #79889c;border-radius:6px;cursor:pointer;padding:0 8px;text-align:left;font:12px system-ui;color:' + TOKENS.colors.text + ';background:' + TOKENS.colors.surface;
-    function paint(text) {
-      button.title = text || 'none';
-      button.textContent = '';
-      if (/shadow$|^(background|mask)-image$/.test(property)) {
-        var chip = document.createElement('span');
-        chip.style.cssText = 'width:16px;height:16px;flex:none;border-radius:3px;background:repeating-conic-gradient(#cbd5e1 0% 25%,white 0% 50%) 0 0/8px 8px';
-        var preview = document.createElement('span');
-        preview.style.cssText = 'display:block;height:100%;border-radius:3px';
-        if (/gradient\(/.test(text) && !/url\(/.test(text)) preview.style.backgroundImage = text;
-        else if (/shadow$/.test(property)) {
-          var color = text.match(/rgba?\([^)]+\)|#[\da-f]+/i);
-          if (color) preview.style.backgroundColor = color[0];
-        }
-        chip.appendChild(preview);
-        button.appendChild(chip);
-      }
-      var label = document.createElement('span');
-      label.style.cssText = 'flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
-      label.textContent = compoundSummary(property, text);
-      if (property === 'background-image') button.setAttribute('aria-label', label.textContent);
-      if (property === 'background-image' && /gradient\(/.test(text)) {
-        updateGradientLabel(label);
-        label.style.cssText = 'flex:1;white-space:normal;line-height:16px;overflow-wrap:anywhere';
-        button.style.height = 'auto';
-      }
-      button.appendChild(label);
-      button.appendChild(document.createTextNode('▾'));
-    }
-    button.refreshSummary = function() { paint(input.value); };
-    paint(value || '');
-    return control;
-  }
-
-  // renderControlForRow wraps renderControl with Mixed states when multiple
-  // selected elements disagree on a property.
-  function renderControlForRow(property, value, onChange, multiInfo) {
-    if (state.editTarget && multiInfo && !multiInfo.mixed) value = multiInfo.primaryValue;
-    var tool = redesignTool(property);
-    if (tool) return redesignControl(property, value, tool, onChange, multiInfo && multiInfo.mixed);
-    if (!multiInfo || !multiInfo.mixed) {
-      if (STRUCTURED_PROPERTIES[property] || /^(transform-origin|transform-style|perspective(-origin)?|backface-visibility|translate|rotate|scale)$/.test(property)) {
-        return compoundControl(property, multiInfo && multiInfo.primaryValue || value, onChange);
-      }
-      return renderControl(property, value, onChange);
-    }
-
-    // Structured row: show "Mixed: N different values" with two choices.
-    if (STRUCTURED_PROPERTIES[property]) {
-      var sWrap = document.createElement('div');
-      sWrap.setAttribute('data-mixed-structured', '1');
-      sWrap.setAttribute('data-mixed-count', String(multiInfo.distinctCount));
-      sWrap.style.cssText = 'display: flex; flex-direction: column; gap: 4px; width: 100%;';
-
-      var labelEl = document.createElement('span');
-      labelEl.setAttribute('data-mixed-label', '1');
-      labelEl.style.cssText = [
-        'font-size: 11px',
-        'font-style: italic',
-        'color: ' + TOKENS.colors.textMuted
-      ].join(';');
-      labelEl.textContent = 'Mixed: ' + multiInfo.distinctCount + ' different values';
-      sWrap.appendChild(labelEl);
-
-      var btnRow = document.createElement('div');
-      btnRow.style.cssText = 'display: flex; flex-wrap: wrap; gap: 4px;';
-
-      var setAllBtn = document.createElement('button');
-      setAllBtn.type = 'button';
-      setAllBtn.setAttribute('data-mixed-set-all', '1');
-      setAllBtn.textContent = "Set all to this element's value";
-      setAllBtn.style.cssText = [
-        'font-size: 11px', 'padding: 2px 6px', 'cursor: pointer',
-        'border-radius: ' + TOKENS.radius.sm,
-        'border: 1px solid ' + TOKENS.colors.primary,
-        'background: ' + TOKENS.colors.surface,
-        'color: ' + TOKENS.colors.primary
-      ].join(';');
-      setAllBtn.addEventListener('click', function(e) {
-        e.stopPropagation();
-        var primary = state.selectedElement;
-        if (!primary) return;
-        var primaryVal = readElementPropertyForMulti(primary, property);
-        if (!primaryVal) primaryVal = getComputedStyle(primary).getPropertyValue(property).trim();
-        if (typeof onChange === 'function') {
-          onChange(primaryVal, { commitStep: true });
-        }
-      });
-
-      var editOneBtn = document.createElement('button');
-      editOneBtn.type = 'button';
-      editOneBtn.setAttribute('data-mixed-edit-one', '1');
-      editOneBtn.textContent = 'Edit one at a time';
-      editOneBtn.style.cssText = [
-        'font-size: 11px', 'padding: 2px 6px', 'cursor: pointer',
-        'border-radius: ' + TOKENS.radius.sm,
-        'border: 1px solid ' + TOKENS.colors.border,
-        'background: transparent',
-        'color: ' + TOKENS.colors.textMuted
-      ].join(';');
-      editOneBtn.addEventListener('click', function(e) {
-        e.stopPropagation();
-        narrowSelectionToPrimary();
-      });
-
-      btnRow.appendChild(setAllBtn);
-      btnRow.appendChild(editOneBtn);
-      sWrap.appendChild(btnRow);
-      return sWrap;
-    }
-
-    var detected = detectControlType(property, value);
-    if (detected.type === 'dropdown') {
-      var sel = DropdownControl(property, '', onChange);
-      sel.setAttribute('data-mixed-input', '1');
-      var mixedOpt = document.createElement('option');
-      mixedOpt.value = '';
-      mixedOpt.textContent = 'Mixed';
-      mixedOpt.disabled = true;
-      mixedOpt.selected = true;
-      sel.insertBefore(mixedOpt, sel.firstChild);
-      return sel;
-    }
-
-    var wrap = document.createElement('div');
-    wrap.setAttribute('data-mixed-scalar', '1');
-    wrap.style.cssText = 'display: flex; align-items: center; gap: 4px; width: 100%;';
-
-    var input = document.createElement('input');
-    input.type = 'text';
-    input.value = '';
-    input.placeholder = 'Mixed';
-    input.setAttribute('data-mixed-input', '1');
-    input.style.cssText = [
-      'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-      'font-size: 12px',
-      'color: ' + TOKENS.colors.text,
-      'background: ' + TOKENS.colors.surface,
-      'border: 1px solid ' + TOKENS.colors.border,
-      'border-radius: ' + TOKENS.radius.sm,
-      'padding: 2px 6px',
-      'outline: none',
-      'flex: 1',
-      'min-width: 0',
-      'box-sizing: border-box'
-    ].join(';');
-
-    var committed = '';
-    function commitMixed() {
-      var raw = String(input.value || '').trim();
-      if (!raw || raw === committed) return;
-      var out = raw;
-      if (detected.type === 'numeric' && /^-?\d+\.?\d*$/.test(raw) && multiInfo.commonUnit) {
-        out = raw + multiInfo.commonUnit;
-      }
-      committed = raw;
-      if (typeof onChange === 'function') {
-        onChange(out, { commitStep: true });
-      }
-    }
-
-    input.addEventListener('focus', function() { input.style.borderColor = TOKENS.colors.primary; });
-    input.addEventListener('blur', function() {
-      input.style.borderColor = TOKENS.colors.border;
-      commitMixed();
-    });
-    input.addEventListener('change', function() { commitMixed(); });
-    input.addEventListener('keydown', function(e) {
-      if (e.key === 'Enter') {
-        commitMixed();
-        input.blur();
-      } else if (e.key === 'Escape') {
-        input.value = '';
-        input.blur();
-      }
-    });
-
-    wrap.appendChild(input);
-    return wrap;
   }
 
   // Apply a CSS variable edit: sets the property on the scope element,
@@ -16047,7 +9978,7 @@ window.__devtool_style_editor_part('editor', [
     if (!variables || variables.length === 0) return null;
     if (!usageMap) usageMap = {};
 
-    var section = createSection('CSS Variables', variables.length, 0);
+    var section = kit.createSection('CSS Variables', variables.length, 0);
     // Folded by default: the element's own Layout, Spacing and Typography
     // come first; the tokens are one click away (and every edit names the
     // token it matches).
@@ -16270,34 +10201,6 @@ window.__devtool_style_editor_part('editor', [
     return section;
   }
 
-  // Show a brief "Copied!" toast near the cursor position.
-  function showCopiedToast(anchorEl) {
-    var toast = document.createElement('div');
-    toast.style.cssText = [
-      'position: fixed',
-      'z-index: ' + SE_Z.critical,
-      'background: ' + TOKENS.colors.text,
-      'color: ' + TOKENS.colors.textInverse,
-      'font-size: 11px',
-      'padding: 3px 8px',
-      'border-radius: ' + TOKENS.radius.sm,
-      'pointer-events: none',
-      'opacity: 1',
-      'transition: opacity 0.3s ease'
-    ].join(';');
-    toast.textContent = 'Copied!';
-    (window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body).appendChild(toast);
-
-    var rect = anchorEl.getBoundingClientRect();
-    toast.style.left = rect.left + 'px';
-    toast.style.top = (rect.top - 24) + 'px';
-
-    setTimeout(function() { toast.style.opacity = '0'; }, 600);
-    setTimeout(function() {
-      if (toast.parentNode) toast.parentNode.removeChild(toast);
-    }, 900);
-  }
-
   // Determine the display type of a prop value.
   function propType(val) {
     if (val === null || val === undefined) return 'string';
@@ -16479,7 +10382,7 @@ window.__devtool_style_editor_part('editor', [
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(text);
         }
-        showCopiedToast(valueEl);
+        kit.showCopiedToast(valueEl);
       }
     });
 
@@ -16560,7 +10463,7 @@ window.__devtool_style_editor_part('editor', [
 
     var propKeys = Object.keys(info.props);
     var sectionTitle = 'React: ' + info.componentName;
-    var section = createSection(sectionTitle, propKeys.length, 0);
+    var section = kit.createSection(sectionTitle, propKeys.length, 0);
     section.setExpanded(false);
 
     // Source row (if available)
@@ -16760,8 +10663,6 @@ window.__devtool_style_editor_part('editor', [
     return { ready: ready, stop: stop, slots: slots };
   }
 
-  var widthProperty = 'padding';
-
   function refreshWidths() {
     if (!extensions.widths || !state.panel) return;
     // Width buttons switch to a base or media scope. Neither can keep
@@ -16770,7 +10671,7 @@ window.__devtool_style_editor_part('editor', [
       state.panel.querySelector('[data-width-ladder]').style.display = 'none';
       return;
     }
-    extensions.widths.render(state.panel, state.selectedElement, widthProperty,
+    extensions.widths.render(state.panel, state.selectedElement, state.widthProperty,
       state.frameSession ? state.frameSession.width : window.innerWidth,
       (state.frameClient ? state.frameClient.syncedChanges : state.changes).concat(pendingRuleEdits().filter(function(re) {
         return re.members.indexOf(state.selectedElement) >= 0;
@@ -16785,7 +10686,7 @@ window.__devtool_style_editor_part('editor', [
     var fc = state.frameClient;
     if (fc || state.frameSession || (resp && resp.getFrameWindow && resp.getFrameWindow())) {
       if (width < lo || width > hi) {
-        showNotice('warning', 'Cannot preview width', 'Close responsive mode before switching this range.');
+        kit.showNotice('warning', 'Cannot preview width', 'Close responsive mode before switching this range.');
         return;
       }
       if (fc) {
@@ -16897,8 +10798,8 @@ window.__devtool_style_editor_part('editor', [
       state.selection = [element];
       state.ledgers = [];
       var l0 = getLedger(element, true);
-      l0.selector = getUtils().generateSelector(element);
-      l0.xpath = getUtils().generateXPath(element);
+      l0.selector = kit.getUtils().generateSelector(element);
+      l0.xpath = kit.getUtils().generateXPath(element);
       l0.beforeScreenshotId = captureElementScreenshot(element);
       syncPrimaryLedger();
       showPanel(element, state.selector);
@@ -16943,7 +10844,7 @@ window.__devtool_style_editor_part('editor', [
   }
 
   function finishClose(attached) {
-    if (activeStrip) activeStrip.cancel();
+    kit.cancelDragStrip();
     if (!state.isOpen) return;
     clearRuleLosingBanner();
     if (state.frameSession && state.frameSession.active) {
@@ -17202,7 +11103,7 @@ window.__devtool_style_editor_part('editor', [
           if (lgGone) anyGone = true;
           elDescs.push((lgGone && lg.goneElementDesc) ? lg.goneElementDesc : describeElementForGroup(lg.element, lg.selector));
         }
-        var groupSel = (b.ledgers[0].selector || displayName(b.ledgers[0].element, '')) +
+        var groupSel = (b.ledgers[0].selector || kit.displayName(b.ledgers[0].element, '')) +
           ' (+' + (b.ledgers.length - 1) + ' more)';
         out.push({
           label: b.ledgers.length + ' elements: ' + cCount + ' change' + (cCount !== 1 ? 's' : ''),
@@ -17287,7 +11188,7 @@ window.__devtool_style_editor_part('editor', [
             if (!state.editTarget && re.scope === ruleScope() && liveMembers.length === state.selection.length && liveMembers.every(isInSelection)) {
               showRuleLosingBanner(re.property, re.current, tRes.losing, liveMembers.length, re.rule, re.scope);
             } else {
-              showNotice('warning', 'Rule overridden', re.property + ' on ' + re.selector +
+              kit.showNotice('warning', 'Rule overridden', re.property + ' on ' + re.selector +
                 ' no longer wins on ' + tRes.losing.length + (tRes.losing.length === 1 ? ' previously selected element.' : ' previously selected elements.'));
             }
             var nextSnaps = [];
@@ -17843,6 +11744,10 @@ window.__devtool_style_editor_part('editor', [
   var frameNavHookInstalled = false;
   var frameWindowMsgListenerInstalled = false;
 
+  function setRuleEditMatcher(fn) {
+    ruleEditMatcherOverride = fn || null;
+  }
+
   // §1: returns true if any unattached rule edit's selector matches element
   // (whether or not element is selected). A test hook override is kept for
   // isolated frame-sync tests.
@@ -18067,7 +11972,7 @@ window.__devtool_style_editor_part('editor', [
     if (!el || el.nodeType !== 1) return null;
     var text = sourceText(el).replace(/\s+/g, ' ').trim();
     return {
-      xpath: getUtils().generateXPath(el),
+      xpath: kit.getUtils().generateXPath(el),
       fingerprint: makeElementFingerprint(el),
       selector: safeGenerateSelector(el),
       text: text.length > 80 ? text.slice(0, 77) + '...' : text
@@ -18143,7 +12048,7 @@ window.__devtool_style_editor_part('editor', [
     var cands = [];
     for (var i = 0; i < all.length; i++) {
       var node = all[i];
-      if (isAgntDOMNode(node)) continue;
+      if (kit.isAgntDOMNode(node)) continue;
       if (fingerprintMatches(node, ref.fingerprint)) cands.push(node);
     }
     if (cands.length === 0) return { status: 'not_found', element: null };
@@ -18309,7 +12214,7 @@ window.__devtool_style_editor_part('editor', [
       if (!state.frameSession || state.frameSession !== session || !session.active) return;
       if (session.epoch !== expectedEpoch || session.answered) return;
       endMainFrameSession({ closeResponsive: false });
-      showNotice('warning', 'Frame disconnected', FRAME_STOPPED_MSG);
+      kit.showNotice('warning', 'Frame disconnected', FRAME_STOPPED_MSG);
     }, session.watchdogMs);
   }
 
@@ -19030,7 +12935,7 @@ window.__devtool_style_editor_part('editor', [
     }
     if (msg.t === 'verify-failed') {
       endMainFrameSession({ closeResponsive: true });
-      showNotice('warning', 'Cannot preview width', msg.reason || FRAME_VERIFY_REFUSAL);
+      kit.showNotice('warning', 'Cannot preview width', msg.reason || FRAME_VERIFY_REFUSAL);
     }
   }
 
@@ -19115,7 +13020,7 @@ window.__devtool_style_editor_part('editor', [
     if (opts.verifyWindow) {
       var vres = verifyConditionInWindow(condition, opts.verifyWindow, candidates, opts.setWidth);
       if (!vres.ok) {
-        showNotice('warning', 'Cannot preview width', vres.reason);
+        kit.showNotice('warning', 'Cannot preview width', vres.reason);
         return false;
       }
       firstWidth = vres.width;
@@ -19131,7 +13036,7 @@ window.__devtool_style_editor_part('editor', [
     // and hand it port2 restricted to window.location.origin.
     var resp = window.__devtool_responsive;
     if (!resp || typeof resp.openAtWidth !== 'function') {
-      showNotice('warning', 'Responsive mode unavailable', 'Responsive mode is not loaded.');
+      kit.showNotice('warning', 'Responsive mode unavailable', 'Responsive mode is not loaded.');
       return false;
     }
 
@@ -19189,7 +13094,7 @@ window.__devtool_style_editor_part('editor', [
       if (!vr0.ok) {
         try { ch.port1.close(); ch.port2.close(); } catch (e2) { /* ignore */ }
         resp.close();
-        showNotice('warning', 'Cannot preview width', vr0.reason);
+        kit.showNotice('warning', 'Cannot preview width', vr0.reason);
         return false;
       }
       firstWidth = vr0.width;
@@ -19337,7 +13242,7 @@ window.__devtool_style_editor_part('editor', [
     } catch (err) {
       if (saved) restoreRuleProps(rule, saved, prop);
       if (rule) discardEmptyTargetRule(rule);
-      showNotice('warning', 'Cannot preview rule', err.message);
+      kit.showNotice('warning', 'Cannot preview rule', err.message);
       return false;
     }
   }
@@ -19462,7 +13367,7 @@ window.__devtool_style_editor_part('editor', [
     fc.paused = true;
     // Never roll back on its own: keep existing previews until resync or session end.
     renderFrameBanner(fc);
-    showNotice('warning', 'Connection lost', FRAME_PAUSED_MSG);
+    kit.showNotice('warning', 'Connection lost', FRAME_PAUSED_MSG);
     fc.pauseEndTimer = setTimeout(function() {
       fc.pauseEndTimer = null;
       if (state.frameClient === fc && fc.active && fc.paused) {
@@ -19561,7 +13466,7 @@ window.__devtool_style_editor_part('editor', [
         fc.element = fc.elementRef = null;
         clearFramePreviews(fc);
         var reason = missing + ' of ' + fc.refs.length + (fc.refs.length === 1 ? ' selected element' : ' selected elements') + ' could not be matched. ' + FRAME_FINGERPRINT_MISMATCH_MSG;
-        showNotice('warning', 'Element mismatch', reason);
+        kit.showNotice('warning', 'Element mismatch', reason);
         renderFrameBanner(fc);
         fc.bannerEl.querySelector('[data-frame-banner-text]').textContent = reason;
         return;
@@ -19617,7 +13522,7 @@ window.__devtool_style_editor_part('editor', [
     if (msg.t === 'width') {
       if (fc.pinned && !msg.selector) {
         fc.selector = fc.pinned = null;
-        showNotice('info', 'Target changed', 'The pinned rule belongs to another width. Editing selected elements.');
+        kit.showNotice('info', 'Target changed', 'The pinned rule belongs to another width. Editing selected elements.');
       }
       fc.width = msg.width;
       fc.scope = msg.scope;
@@ -19642,7 +13547,7 @@ window.__devtool_style_editor_part('editor', [
         }
         if (item.msg.members) {
           if (msg.result !== 'applied') {
-            showNotice('warning', 'Edit refused', msg.reason || 'The selection changed.');
+            kit.showNotice('warning', 'Edit refused', msg.reason || 'The selection changed.');
             requestFrameResync();
           } else item.msg.members.forEach(function(member) {
             var memberKey = elementRefKey(member.ref) + '|' + item.msg.change.property + '|' + item.msg.change.scope;
@@ -19654,7 +13559,7 @@ window.__devtool_style_editor_part('editor', [
             writeFramePreview(fc, elRes.element, item.msg.change.property, item.msg.change.scope || 'inline', msg.current || '');
           }
           if (msg.result === 'refused' && msg.reason) {
-            showNotice('warning', 'Edit refused', msg.reason);
+            kit.showNotice('warning', 'Edit refused', msg.reason);
           }
         } else if (msg.result === 'applied') {
           var elOk = item.msg && item.msg.element ? resolveElementRef(item.msg.element, document) : { status: 'matched', element: fc.element };
@@ -19685,7 +13590,7 @@ window.__devtool_style_editor_part('editor', [
       }
       if (fc.lastBarrierAcks) fc.lastBarrierAcks.push(msg);
       if (msg.result === 'refused' && msg.reason) {
-        showNotice('warning', 'Undo refused', msg.reason);
+        kit.showNotice('warning', 'Undo refused', msg.reason);
       }
       if (msg.sync) {
         fc.revisions = clonePlainMap(msg.sync.revisions || {});
@@ -19746,7 +13651,7 @@ window.__devtool_style_editor_part('editor', [
       var vr = verifyConditionInWindow(initData.condition, window, initData.candidates || widthCandidatesForCondition(initData.condition));
       if (!vr.ok) {
         try { port.postMessage({ t: 'verify-failed', epoch: initData.epoch, reason: vr.reason }); } catch (e) { /* ignore */ }
-        showNotice('warning', 'Cannot preview width', vr.reason);
+        kit.showNotice('warning', 'Cannot preview width', vr.reason);
         return null;
       }
     }
@@ -19833,7 +13738,7 @@ window.__devtool_style_editor_part('editor', [
     var grouped = fc.elements && (fc.elements.length > 1 || fc.selector);
     if (grouped && state.isOpen && (state.selection.length !== fc.elements.length ||
         state.selection.some(function(node, i) { return node !== fc.elements[i]; }))) {
-      showNotice('warning', 'Selection changed', 'Reopen Show at this width for the new selection.');
+      kit.showNotice('warning', 'Selection changed', 'Reopen Show at this width for the new selection.');
       return null;
     }
     var elRef = grouped ? fc.refs[0] : serializeElementRef(el);
@@ -19883,7 +13788,7 @@ window.__devtool_style_editor_part('editor', [
         return !String(v || '').trim() || (window.CSS && window.CSS.supports && !window.CSS.supports(property, v));
       })) {
         fc.nextSeq--;
-        showNotice('warning', 'Cannot preview', missing ? missing + (missing === 1 ? ' selected element no longer matches.' : ' selected elements no longer match.') : 'Invalid CSS value.');
+        kit.showNotice('warning', 'Cannot preview', missing ? missing + (missing === 1 ? ' selected element no longer matches.' : ' selected elements no longer match.') : 'Invalid CSS value.');
         return null;
       }
       msg.members = fc.elements.map(function(node, i) {
@@ -19983,7 +13888,7 @@ window.__devtool_style_editor_part('editor', [
     },
     isOpen: isOpen,
     startSelection: startSelection,
-    createSection: createSection,
+    createSection: kit.createSection,
     showPanel: showPanel,
     hidePanel: hidePanel,
     discoverCSSVariables: discoverCSSVariables,
@@ -20014,19 +13919,19 @@ window.__devtool_style_editor_part('editor', [
     buildVariableUsageMap: buildVariableUsageMap,
     extractComputedStyles: extractComputedStyles,
     ColorPicker: colorPicker.ColorPicker,
-    NumericSlider: NumericSlider,
-    MultiValueInput: MultiValueInput,
-    DropdownControl: DropdownControl,
+    NumericSlider: numberControls.NumericSlider,
+    MultiValueInput: numberControls.MultiValueInput,
+    DropdownControl: valueControls.DropdownControl,
     FontPicker: fontPicker.FontPicker,
-    TextInput: TextInput,
-    detectControlType: detectControlType,
-    renderControl: renderControl,
+    TextInput: valueControls.TextInput,
+    detectControlType: valueControls.detectControlType,
+    renderControl: valueControls.renderControl,
     detectReactComponent: detectReactComponent,
     renderBoxModel: renderBoxModel,
     serializeProps: serializeProps,
     captureContextHTML: captureContextHTML,
     sendReactPropsToAgent: sendReactPropsToAgent,
-    dragStrip: dragStrip,
+    dragStrip: kit.dragStrip,
     _panelBounds: panelBounds,
     _launcher: launcher,
     _loadExtension: loadExtension,
@@ -20038,7 +13943,7 @@ window.__devtool_style_editor_part('editor', [
       chooseWidthCandidates: widthCandidatesForCondition,
       verifyCondition: verifyConditionInWindow,
       hasUnattachedRuleEditMatching: hasUnattachedRuleEditMatching,
-      setRuleEditMatcher: function(fn) { ruleEditMatcherOverride = fn || null; },
+      setRuleEditMatcher: setRuleEditMatcher,
       makeFingerprint: makeElementFingerprint,
       fingerprintMatches: fingerprintMatches,
       serializeElementRef: serializeElementRef,
@@ -20082,10 +13987,28 @@ window.__devtool_style_editor_part('editor', [
   });
 
   return {
-    ui: ui,
+    ALWAYS_SLIDER_PROPERTIES: ALWAYS_SLIDER_PROPERTIES,
+    getLedger: getLedger,
+    extensions: extensions,
+    loadExtension: loadExtension,
+    startRedesign: startRedesign,
+    narrowSelectionToPrimary: narrowSelectionToPrimary,
+    readElementPropertyForMulti: readElementPropertyForMulti,
+    panelGripSide: panelGripSide,
     placeMenu: placeMenu,
+    refreshRowForProperty: refreshRowForProperty,
+    authoredSource: authoredSource,
     rowStyle: rowStyle,
-    isAgntDOMNode: isAgntDOMNode
+    touchedPropertiesForRuleEdit: touchedPropertiesForRuleEdit,
+    editScopeLabel: editScopeLabel,
+    setScopedValue: setScopedValue,
+    cloneEditorModel: cloneEditorModel,
+    isWidthScopeInactive: isWidthScopeInactive,
+    getScopedValue: getScopedValue,
+    verifyCssomSpecified: verifyCssomSpecified,
+    attachPending: attachPending,
+    restoreFrameGesture: restoreFrameGesture,
+    previewFrameGesture: previewFrameGesture
   };
 });
 window.__devtool_style_editor_part.start();

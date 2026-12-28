@@ -981,9 +981,18 @@ var styleEditorParts = []string{
 	"style-editor/shadow-values.js",
 	"style-editor/gradient-values.js",
 	"style-editor/grid-values.js",
+	"style-editor/kit.js",
+	"style-editor/visual-guards.js",
 	"style-editor/color-picker.js",
+	"style-editor/number-controls.js",
 	"style-editor/font-catalog.js",
 	"style-editor/font-picker.js",
+	"style-editor/shadow-control.js",
+	"style-editor/gradient-layer.js",
+	"style-editor/gradient-control.js",
+	"style-editor/grid-overlay.js",
+	"style-editor/grid-control.js",
+	"style-editor/value-controls.js",
 	"style-editor.js",
 }
 
