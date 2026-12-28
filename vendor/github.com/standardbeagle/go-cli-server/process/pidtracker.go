@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -229,6 +230,15 @@ func isSameProcess(pid int, identity string) bool {
 	return identity != "" && processIdentity(pid) == identity
 }
 
+// sameStart reports whether two identities of one pid have the same start time,
+// and so are of one process. Unlike the whole identity, it does not change when
+// the process gets another owner by starting a program that has privileges.
+func sameStart(a, b string) bool {
+	startA, _, _ := strings.Cut(a, ":")
+	startB, _, _ := strings.Cut(b, ":")
+	return startA == startB
+}
+
 func descendantIdentityMatches(proc TrackedProcess, pid int) bool {
 	return isSameProcess(pid, proc.DescendantIdentities[pid])
 }
@@ -441,6 +451,9 @@ func (pt *FilePIDTracker) scanDescendants() {
 		pid := tracking.Processes[i].PID
 		if !isProcessAlive(pid) {
 			continue
+		}
+		if identity := tracking.Processes[i].Identity; identity != "" && !sameStart(processIdentity(pid), identity) {
+			continue // another process has the pid by now: its children are not ours
 		}
 		descendants := scanDescendantPIDs(pid)
 		tracking.Processes[i].DescendantPIDs = descendants
