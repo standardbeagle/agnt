@@ -60,7 +60,7 @@ func TestInventoryTool_UnlicensedRefusesGatedActions(t *testing.T) {
 	for _, caps := range [][]license.Capability{nil, {license.CapAdvancedTesting}} {
 		fc := &fakeInventoryClient{dir: t.TempDir()}
 		h := inventoryHandlerFor(fc, caps...)
-		for _, action := range []string{"start", "stop", "status", "show", "compare"} {
+		for _, action := range []string{"start", "status"} {
 			res, _, _ := h.handle(InventoryInput{Action: action, ProxyID: "dev", Name: "x", Before: "a", After: "b", Directory: fc.dir})
 			if res == nil || !res.IsError || !strings.Contains(resultText(res), "Pro license (whole_site)") {
 				t.Fatalf("%s: want licence refusal, got %+v", action, res)
@@ -71,6 +71,22 @@ func TestInventoryTool_UnlicensedRefusesGatedActions(t *testing.T) {
 		}
 		if res, out, _ := h.handle(InventoryInput{Action: "list", Directory: fc.dir}); res != nil || out.Summary != "no saved UI inventories" {
 			t.Fatalf("list is free: %+v %q", res, out.Summary)
+		}
+	}
+}
+
+// A licence that ends mid-recording strands nothing, and what it made stays readable.
+func TestInventoryTool_StopAndReadingNeedNoLicence(t *testing.T) {
+	fc := &fakeInventoryClient{dir: t.TempDir(), started: []string{"dev/one"}}
+	h := inventoryHandlerFor(fc)
+	for _, in := range []InventoryInput{
+		{Action: "stop", ProxyID: "dev"},
+		{Action: "show", Name: "one"},
+		{Action: "compare", Before: "one", After: "one"},
+	} {
+		in.Directory = fc.dir
+		if res, _, err := h.handle(in); err != nil || (res != nil && res.IsError) {
+			t.Fatalf("%s without a licence: %v %s", in.Action, err, resultText(res))
 		}
 	}
 }

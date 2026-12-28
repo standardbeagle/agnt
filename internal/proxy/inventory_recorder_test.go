@@ -15,6 +15,7 @@ type fakeInventory struct {
 	licensed bool
 	saveErr  error
 	saved    *InventoryRecording
+	onSave   func()
 	asked    []string
 	path     string
 }
@@ -32,6 +33,9 @@ func (f *fakeInventory) CheckName(name string) error {
 	return nil
 }
 func (f *fakeInventory) Save(rec *InventoryRecording) (any, error) {
+	if f.onSave != nil {
+		f.onSave()
+	}
 	if f.saveErr != nil {
 		return nil, f.saveErr
 	}
@@ -86,6 +90,43 @@ func TestInventoryLifecycle(t *testing.T) {
 	assert.False(t, ps.InventoryStatus().Recording)
 }
 
+// While a stop saves, the recording keeps its place: no other can start and
+// take it, a second stop does not save twice, and a failed save keeps what was
+// measured meanwhile.
+func TestInventoryKeepsItsPlaceWhileSaving(t *testing.T) {
+	ps, f := inventoryProxy(t)
+	require.NoError(t, ps.StartInventory("first"))
+	c, _ := newGateConn(t, ps, true)
+	dispatch(c, captureFrame("first", "/a", ""))
+	f.saveErr = errors.New("disk full")
+	f.onSave = func() {
+		assert.ErrorIs(t, ps.StartInventory("second"), ErrInventoryActive)
+		_, err := ps.StopInventory()
+		assert.ErrorIs(t, err, ErrInventoryStopping)
+		dispatch(c, captureFrame("first", "/b", ""))
+	}
+	_, err := ps.StopInventory()
+	assert.ErrorContains(t, err, "disk full")
+	st := ps.InventoryStatus()
+	assert.Equal(t, "first", st.Name)
+	assert.Equal(t, 2, st.Captures)
+	f.saveErr, f.onSave = nil, nil
+	_, err = ps.StopInventory()
+	require.NoError(t, err)
+	assert.Len(t, f.saved.Captures, 2)
+}
+
+// A recording that measured nothing has nothing to keep: stop ends it.
+func TestInventoryStopEndsAnEmptyRecording(t *testing.T) {
+	ps, f := inventoryProxy(t)
+	require.NoError(t, ps.StartInventory("x"))
+	_, err := ps.StopInventory()
+	assert.ErrorIs(t, err, ErrInventoryEmpty)
+	assert.Nil(t, f.saved)
+	assert.False(t, ps.InventoryStatus().Recording)
+	require.NoError(t, ps.StartInventory("x"))
+}
+
 func TestInventoryCapsAreCounted(t *testing.T) {
 	ir := &InventoryRecorder{pages: map[string]bool{}}
 	ir.add(make([]byte, InventoryMaxCapture+1), "/")
@@ -108,16 +149,17 @@ func TestInventoryCapsAreCounted(t *testing.T) {
 func TestInventoryPanelNeedsALicence(t *testing.T) {
 	ps, f := inventoryProxy(t)
 	f.licensed = false
-	for _, a := range []string{"start", "compare", "findings"} {
-		_, err := ps.inventoryRequest(a, map[string]any{"name": "x"})
-		assert.ErrorContains(t, err, "whole_site", a)
-	}
-	assert.Empty(t, f.asked)
+	_, err := ps.inventoryRequest("start", map[string]any{"name": "x"})
+	assert.ErrorContains(t, err, "whole_site")
 	assert.False(t, ps.InventoryStatus().Recording)
-	_, err := ps.inventoryRequest("list", nil)
-	require.NoError(t, err, "list is free")
+	for _, a := range []string{"list", "compare", "findings"} {
+		_, err := ps.inventoryRequest(a, nil)
+		require.NoError(t, err, "what was saved stays readable: %s", a)
+	}
+	assert.Equal(t, []string{"list", "compare", "findings"}, f.asked)
 	// A licence that ends mid-recording must not strand the recording.
 	require.NoError(t, ps.StartInventory("x"))
+	ps.inventory.Load().add([]byte("{}"), "/")
 	_, err = ps.inventoryRequest("stop", nil)
 	require.NoError(t, err)
 }

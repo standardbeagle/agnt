@@ -52,9 +52,9 @@ func TestInventoryVerbs_EndToEnd(t *testing.T) {
 		return err == nil && st.Recording && st.Captures == 1
 	}, 10*time.Second, 20*time.Millisecond)
 
-	// The panel's path asks the licence; this one has none.
+	// The panel's start asks the licence; this one has none.
 	require.NoError(t, ws.WriteJSON(map[string]any{"type": "inventory_request", "data": map[string]any{
-		"request_id": "r1", "action": "findings", "params": map[string]any{"name": "first"}}}))
+		"request_id": "r1", "action": "start", "params": map[string]any{"name": "first"}}}))
 	require.NoError(t, ws.SetReadDeadline(time.Now().Add(10*time.Second)))
 	for {
 		var m map[string]any

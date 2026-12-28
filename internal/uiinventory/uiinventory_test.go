@@ -327,8 +327,15 @@ func TestSaveLoadListAndNoOverwrite(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(page), "UI inventory: first")
 
-	_, _, err = Save(dir, rec)
-	assert.ErrorContains(t, err, "already exists")
+	assert.ErrorContains(t, CheckName(dir, "first"), "already exists", "nothing starts under a taken name")
+	// Two proxies of one project can record under one name: the later stop
+	// keeps both.
+	again, out1, err := Save(dir, rec)
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(dir, ".agnt", "inventory", "first-2"), out1)
+	assert.Equal(t, "first-2", again.Name)
+	assert.Equal(t, "first", rec.Name)
+	require.NoError(t, os.RemoveAll(out1))
 	rec.Name = "second"
 	_, out2, err := Save(dir, rec)
 	require.NoError(t, err)

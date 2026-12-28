@@ -83,9 +83,10 @@ type InventoryBackend interface {
 
 // InventoryRecorder accumulates one recording. Safe for concurrent use.
 type InventoryRecorder struct {
-	mu    sync.Mutex
-	rec   InventoryRecording
-	pages map[string]bool
+	mu     sync.Mutex
+	rec    InventoryRecording
+	pages  map[string]bool
+	saving bool // one stop at a time
 }
 
 type inventoryReveal struct {
@@ -99,6 +100,10 @@ type inventoryReveal struct {
 var (
 	ErrInventoryActive = errors.New("a UI inventory is already recording on this proxy")
 	ErrNoInventory     = errors.New("no UI inventory is recording on this proxy")
+	// ErrInventoryStopping answers a second stop while the first one saves.
+	ErrInventoryStopping = errors.New("this UI inventory is already being saved")
+	// ErrInventoryEmpty ends a recording that measured nothing.
+	ErrInventoryEmpty  = errors.New("the UI inventory ended with nothing measured, so nothing was saved: start one again and open a page of your app through the proxy")
 	errNoInventoryBase = errors.New("UI inventory is not available on this proxy")
 )
 
@@ -136,30 +141,49 @@ func (ps *ProxyServer) StartInventory(name string) error {
 }
 
 // StopInventory ends the recording, has the backend analyse and store it, and
-// returns the stored summary. If storing fails the recording keeps running, so
-// what was walked is not lost.
+// returns the stored summary. The recording holds its place until it is stored:
+// if storing fails it is still running, with what was measured meanwhile.
 func (ps *ProxyServer) StopInventory() (any, error) {
 	b, err := ps.inventoryStore()
 	if err != nil {
 		return nil, err
 	}
-	ir := ps.inventory.Swap(nil)
+	ir := ps.inventory.Load()
 	if ir == nil {
 		return nil, ErrNoInventory
 	}
+	rec, ok := ir.beginSave()
+	if !ok {
+		return nil, ErrInventoryStopping
+	}
 	defer ps.broadcastInventoryState()
-	ir.mu.Lock()
-	rec := ir.rec
-	rec.End = time.Now()
-	ir.mu.Unlock()
+	if len(rec.Captures) == 0 {
+		ps.inventory.CompareAndSwap(ir, nil)
+		return nil, ErrInventoryEmpty
+	}
 	sum, err := b.Save(&rec)
 	if err != nil {
-		if ps.inventory.CompareAndSwap(nil, ir) {
-			return nil, fmt.Errorf("%w (the recording is still running; nothing was lost)", err)
-		}
-		return nil, err
+		ir.mu.Lock()
+		ir.saving = false
+		ir.mu.Unlock()
+		return nil, fmt.Errorf("%w (the recording is still running; nothing was lost)", err)
 	}
+	ps.inventory.CompareAndSwap(ir, nil)
 	return sum, nil
+}
+
+// beginSave returns the recording as it stands, or false when another stop is
+// saving it.
+func (ir *InventoryRecorder) beginSave() (InventoryRecording, bool) {
+	ir.mu.Lock()
+	defer ir.mu.Unlock()
+	if ir.saving {
+		return InventoryRecording{}, false
+	}
+	ir.saving = true
+	rec := ir.rec
+	rec.End = time.Now()
+	return rec, true
 }
 
 // InventoryStatus reports the running recording, Recording false when none.
@@ -287,9 +311,8 @@ func (c *wsConnState) handleInventoryRequestMsg(msg *wsMessage) {
 }
 
 // inventoryRequest runs one panel action. The licence is checked here for
-// start and the Pro reads, as the MCP tool does for its own path. stop is not
-// gated: its recording was started under a licence, and refusing would strand
-// it. list is free.
+// start only, as the MCP tool does for its own path: stop would strand a
+// recording started under a licence, and what was saved stays readable.
 func (ps *ProxyServer) inventoryRequest(action string, params map[string]any) (any, error) {
 	b, err := ps.inventoryStore()
 	if err != nil {
@@ -300,14 +323,11 @@ func (ps *ProxyServer) inventoryRequest(action string, params map[string]any) (a
 		return ps.InventoryStatus(), nil
 	case "stop":
 		return ps.StopInventory()
-	case "list":
-		return b.Request("list", params)
-	case "start", "compare", "findings":
+	case "list", "compare", "findings":
+		return b.Request(action, params)
+	case "start":
 		if err := b.Authorize(); err != nil {
 			return nil, err
-		}
-		if action != "start" {
-			return b.Request(action, params)
 		}
 		if err := ps.StartInventory(getStringField(params, "name")); err != nil {
 			return nil, err

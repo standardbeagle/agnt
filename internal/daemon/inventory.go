@@ -64,6 +64,9 @@ func (d *Daemon) hubHandleProxyInventoryStop(conn *hubpkg.Connection, cmd *hubpr
 	if errors.Is(err, proxy.ErrNoInventory) {
 		return conn.WriteErr(hubproto.ErrNotFound, err.Error()+" (a proxy restart discards a running recording)")
 	}
+	if errors.Is(err, proxy.ErrInventoryStopping) || errors.Is(err, proxy.ErrInventoryEmpty) {
+		return conn.WriteErr(hubproto.ErrInvalidState, err.Error())
+	}
 	if err != nil {
 		return conn.WriteErr(hubproto.ErrInternal, err.Error())
 	}

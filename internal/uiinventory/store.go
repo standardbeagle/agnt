@@ -25,6 +25,8 @@ func Dir(project string) string { return filepath.Join(project, ".agnt", "invent
 
 const dataFile = "inventory.json"
 
+var errNameTaken = errors.New("an inventory of this name already exists")
+
 // CheckName refuses a name that is unusable or taken: an inventory is a
 // measurement, so a second one never overwrites the first.
 func CheckName(project, name string) error {
@@ -35,19 +37,39 @@ func CheckName(project, name string) error {
 		return errors.New("this proxy belongs to no project directory, so an inventory has nowhere to be saved")
 	}
 	if _, err := os.Lstat(filepath.Join(Dir(project), name)); err == nil {
-		return fmt.Errorf("an inventory named %q already exists; choose another name", name)
+		return fmt.Errorf("%w: %q; choose another name", errNameTaken, name)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return nil
 }
 
+// freeName returns name, or the first free name-2, name-3 when another
+// recording was saved as name since this one started: a stop must neither
+// overwrite that one nor strand its own.
+func freeName(project, name string) (string, error) {
+	err := CheckName(project, name)
+	for i := 2; errors.Is(err, errNameTaken) && i < 100; i++ {
+		suffix := fmt.Sprintf("-%d", i)
+		next := name[:min(len(name), 64-len(suffix))] + suffix
+		if err = CheckName(project, next); err == nil {
+			return next, nil
+		}
+	}
+	return name, err
+}
+
 // Save analyses rec and writes its data and static catalogue under
-// project/.agnt/inventory/<name>/, all or nothing. It returns the directory.
+// project/.agnt/inventory/<name>/, all or nothing. It returns the directory;
+// inv.Name is the name used.
 func Save(project string, rec *proxy.InventoryRecording) (inv *Inventory, dir string, err error) {
-	if err := CheckName(project, rec.Name); err != nil {
+	name, err := freeName(project, rec.Name)
+	if err != nil {
 		return nil, "", err
 	}
+	named := *rec
+	named.Name = name
+	rec = &named
 	if inv, err = Analyze(rec); err != nil {
 		return nil, "", err
 	}

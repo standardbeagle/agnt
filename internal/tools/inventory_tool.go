@@ -43,8 +43,10 @@ type InventoryOutput struct {
 	Names      []string                `json:"names,omitempty"`
 }
 
-// inventoryActions maps each action to whether it needs whole_site.
-var inventoryActions = map[string]bool{"start": true, "stop": true, "status": true, "show": true, "compare": true, "list": false}
+// inventoryActions maps each action to whether it needs whole_site. Only start
+// begins Pro work: stop saves what a recording holds when the licence has
+// ended, and what was saved stays readable.
+var inventoryActions = map[string]bool{"start": true, "status": true, "stop": false, "show": false, "compare": false, "list": false}
 
 const inventoryLicenseText = "UI inventory requires a Pro license (whole_site) — run `agnt activate <key>` to enable it"
 
@@ -76,10 +78,10 @@ instructions.
 
 Actions:
   start   {proxy_id, name}    begin recording
-  stop    {proxy_id}          end, analyse, save, report findings
+  stop    {proxy_id}          end, analyse, save, report findings (works without a license)
   status  {proxy_id}          pages and measurements so far
-  show    {name, what}        findings, or one kind, style, component or page
-  compare {before, after}     counts and findings before and after a change
+  show    {name, what}        findings, or one kind, style, component or page (free)
+  compare {before, after}     counts and findings before and after a change (free)
   list                        saved inventories, newest first (free)`
 
 // RegisterInventoryTool registers the inventory tool.
