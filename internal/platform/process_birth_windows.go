@@ -27,6 +27,12 @@ func ProcessBirthID(pid int) (string, bool) {
 	if ev, err := windows.WaitForSingleObject(h, 0); err != nil || ev != uint32(windows.WAIT_TIMEOUT) {
 		return "", false // signalled: the process has exited
 	}
+	return handleBirth(h)
+}
+
+// handleBirth returns the creation time of the process behind h, running or
+// not.
+func handleBirth(h windows.Handle) (string, bool) {
 	var created, exited, kernel, user windows.Filetime
 	if err := windows.GetProcessTimes(h, &created, &exited, &kernel, &user); err != nil {
 		return "", false
