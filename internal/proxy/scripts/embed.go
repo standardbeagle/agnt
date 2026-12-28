@@ -982,6 +982,7 @@ var styleEditorParts = []string{
 	"style-editor/gradient-values.js",
 	"style-editor/grid-values.js",
 	"style-editor/kit.js",
+	"style-editor/change-ledger.js",
 	"style-editor/visual-guards.js",
 	"style-editor/color-picker.js",
 	"style-editor/number-controls.js",
@@ -993,6 +994,12 @@ var styleEditorParts = []string{
 	"style-editor/grid-overlay.js",
 	"style-editor/grid-control.js",
 	"style-editor/value-controls.js",
+	"style-editor/rule-edits.js",
+	"style-editor/rule-edit-checks.js",
+	"style-editor/rule-edit-panel.js",
+	"style-editor/style-edits.js",
+	"style-editor/requests.js",
+	"style-editor/undo-history.js",
 	"style-editor.js",
 }
 

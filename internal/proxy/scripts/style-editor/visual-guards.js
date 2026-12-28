@@ -1,9 +1,10 @@
 // Checks that a visual control can show a value, and that what it writes does what it
 // says, before and after each edit.
 window.__devtool_style_editor_part('visual-guards', [
-  'state', 'css-syntax', 'shadow-values', 'gradient-values', 'grid-values', 'editor'
+  'state', 'css-syntax', 'shadow-values', 'gradient-values', 'grid-values', 'change-ledger',
+  'rule-edits', 'editor'
 ], function(
-  state, cssSyntax, shadowValues, gradientValues, gridValues, editor
+  state, cssSyntax, shadowValues, gradientValues, gridValues, changeLedger, ruleEdits, editor
 ) {
   'use strict';
 
@@ -57,7 +58,7 @@ window.__devtool_style_editor_part('visual-guards', [
   function readVisualSourceValue(element, property) {
     var scopeLabel = editor.editScopeLabel();
     // 1. Read the target ledger, including when editing a parent.
-    var ledger = editor.getLedger(element, false);
+    var ledger = changeLedger.getLedger(element, false);
     var changes = element === state.selectedElement ? state.changes : ledger ? ledger.changes : [];
     for (var i = 0; i < changes.length; i++) {
       if (changes[i].property === property && changes[i].scope === scopeLabel) {
@@ -212,7 +213,7 @@ window.__devtool_style_editor_part('visual-guards', [
     }
     var keep = [];
     props.forEach(function(p, index) {
-      if (matches.indexOf(p) === -1 && editor.touchedPropertiesForRuleEdit(p, 'initial').indexOf(property) === -1) keep.push(index);
+      if (matches.indexOf(p) === -1 && ruleEdits.touchedPropertiesForRuleEdit(p, 'initial').indexOf(property) === -1) keep.push(index);
     });
     var originalStyle = element.getAttribute('style');
     function restoreStyle() {

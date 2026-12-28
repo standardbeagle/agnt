@@ -1,11 +1,12 @@
 // Chooses and builds the control for a property, including those from extensions.
 window.__devtool_style_editor_part('value-controls', [
   'theme', 'state', 'css-syntax', 'color-values', 'number-values', 'gradient-values', 'grid-values',
-  'kit', 'visual-guards', 'color-picker', 'number-controls', 'font-catalog', 'font-picker',
-  'shadow-control', 'gradient-control', 'editor'
+  'kit', 'change-ledger', 'visual-guards', 'color-picker', 'number-controls', 'font-catalog',
+  'font-picker', 'shadow-control', 'gradient-control', 'style-edits', 'editor'
 ], function(
-  theme, state, cssSyntax, colorValues, numberValues, gradientValues, gridValues, kit, visualGuards,
-  colorPicker, numberControls, fontCatalog, fontPicker, shadowControl, gradientControl, editor
+  theme, state, cssSyntax, colorValues, numberValues, gradientValues, gridValues, kit, changeLedger,
+  visualGuards, colorPicker, numberControls, fontCatalog, fontPicker, shadowControl, gradientControl,
+  styleEdits, editor
 ) {
   'use strict';
 
@@ -291,7 +292,7 @@ window.__devtool_style_editor_part('value-controls', [
         var authored = state.selectedElement && visualGuards.readVisualSourceValue(state.selectedElement, property) || value;
         var picker;
         if (/^(oklch|hsla?)\(/i.test(authored) || !colorValues.parseColor(value) ||
-            state.selectedElement && /hsla?\(/i.test(editor.getLedger(state.selectedElement, true).authoredInline) && /^rgb/.test(authored)) {
+            state.selectedElement && /hsla?\(/i.test(changeLedger.getLedger(state.selectedElement, true).authoredInline) && /^rgb/.test(authored)) {
           picker = document.createElement('div');
           picker.style.cssText = ui.row + 'width:100%';
           picker.appendChild(ui.colorButton(authored, function() { models.click(); }));
@@ -500,7 +501,7 @@ window.__devtool_style_editor_part('value-controls', [
         e.stopPropagation();
         var primary = state.selectedElement;
         if (!primary) return;
-        var primaryVal = editor.readElementPropertyForMulti(primary, property);
+        var primaryVal = styleEdits.readElementPropertyForMulti(primary, property);
         if (!primaryVal) primaryVal = getComputedStyle(primary).getPropertyValue(property).trim();
         if (typeof onChange === 'function') {
           onChange(primaryVal, { commitStep: true });
