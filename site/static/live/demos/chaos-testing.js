@@ -4,6 +4,7 @@ const RULE = JSON.stringify({ id: 'fail-telemetry', name: 'Telemetry fails', typ
 
 export default {
   app: 'pulse-ops',
+  uses: ['chaos'],
   appTitle: 'Kestrel Grid, a control room',
   docs: { href: '../features/chaos-engineering', text: 'Read about chaos testing' },
   panels: ['ai', 'files'],

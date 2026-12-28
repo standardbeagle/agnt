@@ -19,7 +19,7 @@ function send(message, transfer) {
 }
 export const call = (name, ...args) => send({ call: name, args });
 
-export async function start(app, onProgress) {
+export async function start(app, uses, onProgress) {
   if (!('serviceWorker' in navigator) || !('DecompressionStream' in window)) {
     throw new Error('This browser cannot run the live demo here. Private windows in some browsers switch off the part it needs, so a normal window may work.');
   }
@@ -47,7 +47,7 @@ export async function start(app, onProgress) {
     if (m.error) w.reject(new Error(m.error)); else w.resolve(m.result);
   };
   await Promise.all([
-    send({ start: { base: BASE, sid, app, shim: shim.replace(/^\s*\/\/.*$/gm, ''), engine: BASE + info.file, size: info.size } }),
+    send({ start: { base: BASE, sid, app, uses, shim: shim.replace(/^\s*\/\/.*$/gm, ''), engine: BASE + info.file, size: info.size } }),
     active(reg),
   ]);
 }
