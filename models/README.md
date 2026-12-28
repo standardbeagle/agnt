@@ -196,6 +196,7 @@ model was written from a race found in a review of the daemon, and each protecti
 | `proxy-config-race` | the proxy event loop creating a proxy, an edit and reload of the config | the loop reads the config again once the proxy is registered (`dropOutdatedProxy`) | after the reload the proxy runs with the config on disk | the loop reads the config; the reload lists the project's proxies and finds none; the loop then creates the proxy from the old config |
 | `flow-stop-race` | a proxied call that ends, a stop of the flow recording | a request is counted when it begins and once it is recorded; the stop waits a moment until none is open and counts the rest (`FlowRecorder.waitIdle`) | a returned recording holds the call or counts it in `in_flight` | the client gets its answer; the stop returns the recording; the proxy then records the call nowhere (check finds a shorter one: a stop while the call still runs) |
 | `autorestart-prune-race` | the auto-restart monitor relaunching a crashed process, autostart pruning scripts that are not in the config | the prune takes the per-process gate and looks the process up under it, and leaves the script alone when the gate is held (`pruneStaleScript`) | a running process has its script entry and is watched by auto-restart | the monitor removes the exited process; the prune finds none and removes entry and registration; the monitor starts the new process, which nothing watches |
+| `daemon-stop-race` | the hub handling a SHUTDOWN command, the daemon's own `Stop` that the command wakes | `Stop` waits for the process manager's one shutdown, whoever began it (`Daemon.awaitProcessesStopped`) | the daemon never exits while a managed process runs | the hub begins to stop the processes; `Stop` finds the hub already stopping and is answered at once; the daemon exits and a script runs on with nothing tracking it |
 
 ### Pause points
 
@@ -251,7 +252,9 @@ are processes and one is killed; internal/daemonclient's upgrade tests force its
 `scheduled-message-race`, whose kill is the operating system's; internal/daemon's `TestScheduler_Killed*` and
 `TestScheduler_LostAnswerIsNotRetried` do. Nor is `proxy-config-race`: its order is one pause, which two
 `TestRace*` tests force; nor `flow-stop-race`, whose one pause internal/proxy's `TestFlowStop_*` force with a
-held response writer; nor `autorestart-prune-race`, whose two orders `TestRaceAutostartPrune*` force.
+held response writer; nor `autorestart-prune-race`, whose two orders `TestRaceAutostartPrune*` force;
+nor `daemon-stop-race`, whose order internal/daemon's `TestStop_WaitsForProcessesTheHubIsStopping` forces. The
+driver of the lifecycle models checks its result: a launched process that outlives `agnt daemon stop` is a fault (`world.close`).
 
 In `testwalk.kdl`: each race model's `check` and `tlc` are in the `models` tier, the unprotected variants in
 `models-races-unprotected` (`expect-violations.sh`), and the driven runs in the named-only `models-races` tier.
