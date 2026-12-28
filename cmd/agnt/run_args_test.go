@@ -1,8 +1,11 @@
 package main
 
 import (
+	"os"
 	"reflect"
 	"testing"
+
+	"github.com/standardbeagle/agnt/internal/daemonclient"
 )
 
 func TestRunHelpRequestedOnlyBeforeWrappedCommand(t *testing.T) {
@@ -139,4 +142,81 @@ func resetRunFlagGlobalsForTest() {
 	useTermOverlay = true
 	sessionCode = ""
 	skipAutostart = false
+}
+
+// TestParseRunCommandArgsHonorsRootSocketFlag: run disables cobra flag parsing,
+// so the root persistent --socket (`agnt --socket X run claude`) reached the
+// manual parser as plain args and was exec'd as the wrapped command. It must be
+// consumed and select the daemon socket for this process and its children (the
+// wrapped agent's own `agnt mcp` reads the same AGNT_SOCKET).
+func TestParseRunCommandArgsHonorsRootSocketFlag(t *testing.T) {
+	for _, args := range [][]string{
+		{"--socket", "/tmp/x.sock", "claude", "--resume"},
+		{"--socket=/tmp/x.sock", "claude", "--resume"},
+	} {
+		t.Run(args[0], func(t *testing.T) {
+			resetRunFlagGlobalsForTest()
+			t.Setenv("AGNT_SOCKET", "")
+			got, err := parseRunCommandArgs(args)
+			if err != nil {
+				t.Fatalf("parseRunCommandArgs returned error: %v", err)
+			}
+			if want := []string{"claude", "--resume"}; !reflect.DeepEqual(got, want) {
+				t.Fatalf("command args = %v, want %v", got, want)
+			}
+			if p := os.Getenv("AGNT_SOCKET"); p != "/tmp/x.sock" {
+				t.Fatalf("AGNT_SOCKET = %q, want /tmp/x.sock", p)
+			}
+		})
+	}
+	t.Run("missing value", func(t *testing.T) {
+		resetRunFlagGlobalsForTest()
+		if _, err := parseRunCommandArgs([]string{"--socket"}); err == nil {
+			t.Fatal("--socket with no value must be an error")
+		}
+	})
+	t.Run("help after socket", func(t *testing.T) {
+		if !runHelpRequested([]string{"--socket", "/tmp/x.sock", "--help"}) {
+			t.Fatal("agnt --socket X run --help must show run help")
+		}
+	})
+}
+
+// TestWrappedCommandDefaultsInitAfterAgntFlags: `agnt init` defaults the agent
+// to claude, but only checked for zero raw args, so `agnt init --no-autostart`
+// or `agnt --socket X init` parsed down to no command and failed with
+// "command is required". The default applies after agnt's flags are removed,
+// and only for init.
+func TestWrappedCommandDefaultsInitAfterAgntFlags(t *testing.T) {
+	resetRunFlagGlobalsForTest()
+	t.Setenv("AGNT_SOCKET", "")
+	got, err := wrappedCommand([]string{"--socket", "/tmp/x.sock", "--no-autostart"}, true)
+	if err != nil {
+		t.Fatalf("wrappedCommand: %v", err)
+	}
+	if want := []string{"claude"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("init command = %v, want %v", got, want)
+	}
+
+	resetRunFlagGlobalsForTest()
+	if _, err := wrappedCommand([]string{"--no-autostart"}, false); err == nil {
+		t.Fatal("agnt run with only agnt flags must still require a command")
+	}
+}
+
+// TestExportSocketFlag_ReachesDefaultSocketPath: callers that never see the
+// cobra command (acp shim registration, PATH shims, child agents) resolve the
+// daemon through DefaultSocketPath, so the root --socket must land there.
+func TestExportSocketFlag_ReachesDefaultSocketPath(t *testing.T) {
+	t.Setenv("AGNT_SOCKET", "")
+	f := rootCmd.PersistentFlags().Lookup("socket")
+	prev := f.Value.String()
+	t.Cleanup(func() { _ = f.Value.Set(prev) })
+	if err := f.Value.Set("/tmp/x.sock"); err != nil {
+		t.Fatal(err)
+	}
+	exportSocketFlag()
+	if got := daemonclient.DefaultSocketPath(); got != "/tmp/x.sock" {
+		t.Fatalf("DefaultSocketPath() = %q after --socket /tmp/x.sock", got)
+	}
 }
