@@ -1,6 +1,8 @@
 // The fonts the page has, found without fetching any, and whether each can be drawn.
-window.__devtool_style_editor_part('font-catalog', ['editor'], function(editor) {
+window.__devtool_style_editor_part('font-catalog', ['kit', 'editor'], function(kit, editor) {
   'use strict';
+
+  var ui = kit.ui;
 
   var FONT_GENERIC_LIST = ['serif', 'sans-serif', 'monospace', 'system-ui', 'cursive'];
   var FONT_ALL_GENERICS = {
@@ -522,7 +524,7 @@ window.__devtool_style_editor_part('font-catalog', ['editor'], function(editor) 
     var allNodes = document.querySelectorAll ? document.querySelectorAll('*') : [];
     var pageElements = [];
     for (var ni = 0; ni < allNodes.length; ni++) {
-      if (!editor.isAgntDOMNode(allNodes[ni])) {
+      if (!kit.isAgntDOMNode(allNodes[ni])) {
         pageElements.push(allNodes[ni]);
       }
     }
@@ -674,7 +676,7 @@ window.__devtool_style_editor_part('font-catalog', ['editor'], function(editor) 
     });
     function loaded() { return faces.every(function(face) { return face.status === 'loaded'; }); }
     if (faces.length ? loaded() : createCanvasFontMeasurer()(name)) return;
-    var note = row.appendChild(editor.ui.caption(name + ' is not loaded. The board may show a fallback.'));
+    var note = row.appendChild(ui.caption(name + ' is not loaded. The board may show a fallback.'));
     faces.forEach(function(face) {
       if (face.loaded) face.loaded.then(function() { if (loaded()) note.remove(); }, function() {});
     });

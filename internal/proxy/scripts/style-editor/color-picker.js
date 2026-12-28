@@ -1,12 +1,13 @@
 // The color picker.
 window.__devtool_style_editor_part('color-picker', [
-  'theme', 'color-values', 'editor'
+  'theme', 'color-values', 'kit'
 ], function(
-  theme, colorValues, editor
+  theme, colorValues, kit
 ) {
   'use strict';
 
   var TOKENS = theme.TOKENS;
+  var ui = kit.ui;
 
   // ColorPicker(value, onChange) — Reusable color picker control.
   // Returns a DOM element containing a native color swatch, hex text input,
@@ -91,7 +92,7 @@ window.__devtool_style_editor_part('color-picker', [
     ].join(';');
     if (board && parsed.a < 1) {
       // Keep the native picker clickable over the same checker as Inspect.
-      var swatch = mainRow.appendChild(editor.ui.swatch(value, 22));
+      var swatch = mainRow.appendChild(ui.swatch(value, 22));
       colorInput.style.cssText += ';position:absolute;inset:0;opacity:0';
       swatch.appendChild(colorInput);
     } else mainRow.appendChild(colorInput);
@@ -235,7 +236,7 @@ window.__devtool_style_editor_part('color-picker', [
       colorInput.setAttribute('aria-label', (hasAlpha ? 'Choose RGB for ' : 'Choose ') + board.property);
       if (!colorValues.parseColor(value)) {
         colorInput.remove();
-        if (value) mainRow.insertBefore(editor.ui.swatch(value, 18), hexInput);
+        if (value) mainRow.insertBefore(ui.swatch(value, 18), hexInput);
       }
       hexInput.onchange = function() { onChange(hexInput.value); };
       hexInput.onkeydown = function(e) {

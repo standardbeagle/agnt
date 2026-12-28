@@ -1,12 +1,13 @@
 // The font-family row and its picker. It keeps the rest of the font stack.
 window.__devtool_style_editor_part('font-picker', [
-  'theme', 'state', 'font-catalog', 'editor'
+  'theme', 'state', 'kit', 'font-catalog', 'editor'
 ], function(
-  theme, state, fontCatalog, editor
+  theme, state, kit, fontCatalog, editor
 ) {
   'use strict';
 
   var TOKENS = theme.TOKENS;
+  var ui = kit.ui;
   var FONT_CSS_KEYWORDS = fontCatalog.FONT_CSS_KEYWORDS;
   var FONT_WEIGHT_STEPS = fontCatalog.FONT_WEIGHT_STEPS;
 
@@ -262,7 +263,7 @@ window.__devtool_style_editor_part('font-picker', [
       picker.setAttribute('role', 'dialog');
       picker.setAttribute('aria-label', 'Font family picker');
       picker.tabIndex = -1;
-      editor.ui.popover(picker, 'Font family', closeFontPicker).remove();
+      ui.popover(picker, 'Font family', closeFontPicker).remove();
       picker.style.gap = '6px';
 
       // Search / type-a-family row
@@ -430,9 +431,9 @@ window.__devtool_style_editor_part('font-picker', [
       var weightStrip = document.createElement('div');
       weightStrip.setAttribute('role', 'group');
       weightStrip.setAttribute('aria-label', 'Preview weight');
-      weightStrip.style.cssText = editor.ui.row + 'flex-wrap:wrap;gap:4px';
-      weightStrip.appendChild(editor.ui.caption('Weight'));
-      var more = editor.ui.button('More', function() {
+      weightStrip.style.cssText = ui.row + 'flex-wrap:wrap;gap:4px';
+      weightStrip.appendChild(ui.caption('Weight'));
+      var more = ui.button('More', function() {
         expandedWeights = !expandedWeights;
         renderWeightStrip(inspectedEntry);
       });
@@ -584,7 +585,7 @@ window.__devtool_style_editor_part('font-picker', [
       weightSection.appendChild(weightStrip);
       picker.appendChild(weightSection);
       [searchRow, weightSection].forEach(function(el) { el.style.margin = '0 12px'; });
-      var listEl = editor.ui.body(picker);
+      var listEl = ui.body(picker);
       listEl.setAttribute('role', 'listbox');
       listEl.setAttribute('data-font-list', '1');
       listEl.style.gap = '2px';
@@ -773,8 +774,8 @@ window.__devtool_style_editor_part('font-picker', [
               statusBadge.style.cssText = 'font-size: 10px; color: ' + TOKENS.colors.textMuted + '; flex-shrink: 0; font-family: system-ui;';
               item.appendChild(statusBadge);
             }
-            item.appendChild(editor.ui.caption(entry.kind === 'generic' ? 'generic' : entry.declared ? 'web' : 'system'));
-            if (entry === rendered) item.appendChild(editor.ui.caption('✓'));
+            item.appendChild(ui.caption(entry.kind === 'generic' ? 'generic' : entry.declared ? 'web' : 'system'));
+            if (entry === rendered) item.appendChild(ui.caption('✓'));
 
             item.addEventListener('mouseenter', function() {
               item.style.background = TOKENS.colors.surfaceAlt;
