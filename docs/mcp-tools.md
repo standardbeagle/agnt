@@ -47,7 +47,7 @@ for an explicit audit request, not routine debugging.
 | `session` | Agent sessions: list, send a message to one, schedule a delayed message, tasks, cancel, get |
 | `store` | Scoped key/value store (get, set, delete, list, clear, get_all) |
 | `browser` | Launch and manage a real browser against a URL or proxy (start, stop, status, list) |
-| `automation` | Headless chromedp sessions (start, stop, status, list, screenshot, navigate, evaluate) |
+| `automation` | Headless chromedp sessions (start, stop, status, list, screenshot, navigate, evaluate). A session or `browser` whose Chrome ended on its own stays on `status` and `list` for 15 minutes with its exit status and the end of its output |
 | `error_queue` | Queue an external failure (CI, deploy, hosted service) — it appears in `get_incidents` with source `external` for every session on that project, and in `proc snapshot` |
 | `walkthrough` | Live in-browser walkthrough step list (load, start, stop, next, prev, play, pause, status, list) |
 | `devauth` | Dev OIDC personas (personas, as, token, handoffs, handoff) — see [devauth](#devauth-dev-oidc-personas) |
@@ -79,7 +79,7 @@ Cursor-based pull from the always-active incident inbox. This is the authoritati
 | `severity` | string[] | all | Filter: `critical`, `error`, `warning`, `info` |
 | `since` | string | beginning | Cursor from a prior pull (RFC3339) or duration like `5m` |
 | `fingerprints` | string[] | — | Retrieve specific incident fingerprints |
-| `sources` | string[] | all | Filter by source: `browser_js`, `browser_js_untrusted`, `http_5xx`, `http_5xx_untrusted`, `http_4xx`, `transport_err`, `proxy_diag`, `process_alert`, `process_output`, `process_crash`, `build_fail`, `chaos_swallowed_error`, `chaos_reported_error`, `external`. `chaos_reported_error` (severity info) is an app error that came within 2s of a chaos-injected failure on the same proxy: the page reporting the injected failure, not a new defect. The `_untrusted` sources are reports from a connection the proxy does not trust and are not matched by their trusted counterparts. `process_output` is a declared source that no monitor emits yet. A response on agnt's own routes (`/__agnt/*`, `/__devtool*`) is never an `http_*` incident or overlay-forwarded error; it stays in the traffic log. The persona chip asks `/__agnt/oidc/state` only when a dev-oidc issuer is mounted |
+| `sources` | string[] | all | Filter by source: `browser_js`, `browser_js_untrusted`, `http_5xx`, `http_5xx_untrusted`, `http_4xx`, `transport_err`, `proxy_diag`, `process_alert`, `process_output`, `process_crash`, `browser_crash`, `automation_crash`, `build_fail`, `chaos_swallowed_error`, `chaos_reported_error`, `external`. `chaos_reported_error` (severity info) is an app error that came within 2s of a chaos-injected failure on the same proxy: the page reporting the injected failure, not a new defect. The `_untrusted` sources are reports from a connection the proxy does not trust and are not matched by their trusted counterparts. `process_output` is a declared source that no monitor emits yet. A response on agnt's own routes (`/__agnt/*`, `/__devtool*`) is never an `http_*` incident or overlay-forwarded error; it stays in the traffic log. The persona chip asks `/__agnt/oidc/state` only when a dev-oidc issuer is mounted |
 | `proxy_id` / `process_id` | string | — | Filter to a specific proxy/process |
 | `detail` | string | `summary` | `full` hydrates from the caller session's bounded blob store; evicted payloads fall back to summary |
 | `mark_read` | bool | false | Advance cursor and mark returned incidents read. With an active `profile`, the daemon projects the page first, so exactly the rendered rows are marked read and dropped rows raise `truncated` instead of being swept past the cursor |
@@ -106,7 +106,9 @@ incidents. A pull that carries `since`, and any pull with `profile:"full"`, is
 successive `since=<replay_cursor>` pulls sweep the inbox with no gaps.
 
 **Severity.** `critical` is a managed process crashing (`process_crash` with
-reason `crash`); its ping bypasses rate limiting and coalescing. Every other
+reason `crash`) or a Chrome agnt started crashing (`browser_crash` for the
+`browser` tool, `automation_crash` for `automation`; one that quits with exit
+code 0 without being asked is an `error`); its ping bypasses rate limiting and coalescing. Every other
 source lands in `error`, `warning` or `info`. Build-lifecycle progress lines
 (`build succeeded`, `rebuilding`, `page reload`) are not incidents.
 

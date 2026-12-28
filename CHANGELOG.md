@@ -68,6 +68,13 @@
   `not-a-tablet` the tablet size. It now takes a preset, an alias such as
   `phone`, or the start of exactly one preset name, and otherwise lists the
   valid names.
+- **A Chrome that crashes is reported.** A browser started with the `browser` or
+  `automation` tool that ended on its own used to vanish, and `status` answered
+  "not found". The agent session that started it now gets an incident
+  (`browser_crash` or `automation_crash`), and the project's startup log an
+  entry. For 15 minutes `status` and `list` show it as `crashed`, or `exited`
+  for exit code 0, with the exit status and the end of its output. `stop`
+  dismisses that record.
 
 ## [0.19.0] - 2026-12-25
 

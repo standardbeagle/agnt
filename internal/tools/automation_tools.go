@@ -40,6 +40,9 @@ type AutomationOutput struct {
 	Path      string `json:"path,omitempty"`
 	StartedAt string `json:"started_at,omitempty"`
 	Error     string `json:"error,omitempty"`
+	// Set for a session whose Chrome went away without a requested stop.
+	ExitStatus string `json:"exit_status,omitempty"`
+	StderrTail string `json:"stderr_tail,omitempty"`
 	// Success is set by every action that has an outcome, so a failure arrives
 	// as false. Actions that only read leave it nil and it is left out.
 	Success  *bool             `json:"success,omitempty"`
@@ -78,7 +81,7 @@ Actions:
   start: Start a chromedp automation session
   stop: Stop a running session
   status: Get session status
-  list: List all active sessions
+  list: List sessions: running, or on record after ending on their own
   screenshot: Take a screenshot (viewport, fullpage, element, or clip)
   navigate: Navigate to a URL
   evaluate: Execute JavaScript in the page
@@ -103,6 +106,11 @@ Examples:
   automation {action: "evaluate", session_id: "auto-1234", script: "!!document.getElementById('__wt_panel')", frame: "top"}
   automation {action: "list"}
   automation {action: "stop", id: "auto-1234"}
+
+A session whose Chrome crashes or quits on its own is reported as an incident
+(source automation_crash) and stays on record for 15 minutes: status and list
+show state "crashed" (or "exited"), the exit status and the end of Chrome's
+output. stop on such a session dismisses the record.
 
 Screenshot Types:
   viewport: Capture visible viewport only
@@ -222,15 +230,17 @@ func (dt *DaemonTools) handleAutomationStatus(input AutomationInput) (*mcp.CallT
 	}
 
 	output := AutomationOutput{
-		ID:        getString(result, "id"),
-		State:     getString(result, "state"),
-		Headless:  getBool(result, "headless"),
-		URL:       getString(result, "url"),
-		ProxyURL:  getString(result, "proxy_url"),
-		Path:      getString(result, "path"),
-		StartedAt: getString(result, "started_at"),
-		Error:     getString(result, "error"),
-		Sessions:  []AutomationEntry{},
+		ID:         getString(result, "id"),
+		State:      getString(result, "state"),
+		Headless:   getBool(result, "headless"),
+		URL:        getString(result, "url"),
+		ProxyURL:   getString(result, "proxy_url"),
+		Path:       getString(result, "path"),
+		StartedAt:  getString(result, "started_at"),
+		Error:      getString(result, "error"),
+		ExitStatus: getString(result, "exit_status"),
+		StderrTail: getString(result, "stderr_tail"),
+		Sessions:   []AutomationEntry{},
 	}
 
 	return nil, output, nil
