@@ -264,7 +264,7 @@ Intentional; do not track: `setsid cmd &`, double-fork daemons, `systemd-run`, c
 | cleanup ordering, lifecycle gate, `doCleanupExact` | `internal/daemon/daemon_session_cleanup.go` |
 | `ReplaceExact` / `UnregisterExact`, `SessionPGID`, `Kind` | `internal/daemon/session.go` |
 | orphan scan + config gate | `internal/daemon/daemon_orphan_pgid.go` |
-| classic PGID capture | `cmd/agnt/pty_common.go`, `internal/daemon/client.go` |
+| classic PGID capture | `cmd/agnt/pty_common.go`, `internal/daemonclient/client.go` |
 | tests | `daemon_session_pgid_test.go`, `daemon_orphan_pgid_test.go`, `daemon_session_containment_test.go`, `hub_sessionhost_test.go`, `sessionhost_test.go` |
 
 ### Cross-Platform Note
