@@ -588,6 +588,7 @@ func TestComponent_FailedStateReadClearsStaleStates(t *testing.T) {
 			st.AddWithStates(pRoot.Obs, oldTime, &StatesPage{
 				Version:  StatesVersion,
 				RuleKeys: []string{"rule-a", "rule-b-removed"},
+				Counts:   map[string]int{"rules": 2},
 				Variants: []VariantStates{
 					{Family: famA, FP: "aaaa1111", Examples: 1, Records: []StateRecord{hoverRec(0, ".a:hover")}},
 					{Family: famB, FP: "bbbb1111", Examples: 1, Records: []StateRecord{hoverRec(1, ".b-removed:hover")}},
@@ -635,6 +636,7 @@ func TestComponent_FailedStateReadClearsStaleStates(t *testing.T) {
 				rootFamilies = append(rootFamilies, v.Family)
 			}
 			require.Equal(t, []string{famA}, rootFamilies, "famB's stale states must be cleared on failed re-read")
+			require.Equal(t, 1, stored["/"].States.Counts["rules"], "a cleared rule is not counted")
 
 			// A subsequent stored plan (RenderInputsFor) must not see the removed rule from "/".
 			statesSum, _ := st.RenderInputsFor([]string{"/", "/b"})
@@ -694,6 +696,33 @@ func TestComponent_FailedStateReadClearsStaleStates(t *testing.T) {
 		statesSum, _ := st.RenderInputsFor([]string{"/story"})
 		require.NotContains(t, statesSum.RuleKeys, "rule-story")
 	})
+}
+
+// A component crawl that would take the library over its file limit is refused.
+// It used to report success and drop every component's states to make room.
+func TestComponent_PublishOverBudgetChangesNothing(t *testing.T) {
+	st, old := libraryStore(t)
+	require.NoError(t, st.SetStateGraph(old))
+	fill := func(n int) string {
+		st.EndCrawl(Crawl{StatesRendered: true, Stopped: "done", Notes: []string{strings.Repeat("x", n)}})
+		raw, err := json.Marshal(st.data)
+		require.NoError(t, err)
+		return string(raw)
+	}
+	before := fill(MaxFileBytes - len(fill(0)) - 20)
+	require.NoError(t, st.Save())
+	old = st.StateGraph()
+	require.NotNil(t, old)
+
+	page := componentPage("/new", comp(famB, "bbbb1111"), comp(famB, "bbbb4444"))
+	page.States = &StatesPage{Version: StatesVersion}
+	err := st.PublishComponent(old, specGraph(familySpec{famB, 4, "#3730a3", false}), famB, []Page{page},
+		Refresh{At: time.Now(), Name: "button", Routes: 1}, nil, false)
+	require.ErrorContains(t, err, "limit of 16 MB")
+	require.Same(t, old, st.StateGraph())
+	raw, err := json.Marshal(st.data)
+	require.NoError(t, err)
+	require.True(t, before == string(raw), "the library changed")
 }
 
 // A component crawl whose save fails must leave the library as it was, in

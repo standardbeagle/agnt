@@ -540,7 +540,7 @@ func (s *Store) ensureDirLocked() error {
 func (s *Store) Save() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.saveLocked(false)
+	return s.saveLocked(saveShedding)
 }
 
 // Checkpoint saves partial crawl progress only when there is no published
@@ -548,11 +548,24 @@ func (s *Store) Save() error {
 func (s *Store) Checkpoint() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.saveLocked(true)
+	return s.saveLocked(saveCheckpoint)
 }
 
-func (s *Store) saveLocked(checkpoint bool) (err error) {
-	if checkpoint && s.published != nil {
+// saveMode says what saveLocked does beyond writing the library.
+type saveMode int
+
+const (
+	// saveShedding drops the state graph, then the oldest pages, until the
+	// library fits MaxFileBytes.
+	saveShedding saveMode = iota
+	// saveCheckpoint is saveShedding, skipped while a published graph stands.
+	saveCheckpoint
+	// saveWhole drops nothing: a library that does not fit is an error.
+	saveWhole
+)
+
+func (s *Store) saveLocked(mode saveMode) (err error) {
+	if mode == saveCheckpoint && s.published != nil {
 		return nil
 	}
 	defer func() {
@@ -581,6 +594,9 @@ func (s *Store) saveLocked(checkpoint bool) (err error) {
 		raw, err := json.Marshal(s.data)
 		if err != nil {
 			return err
+		}
+		if len(raw) > MaxFileBytes && mode == saveWhole {
+			return fmt.Errorf("the design library would exceed its limit of %d MB", MaxFileBytes>>20)
 		}
 		// A recheck that does not fit is refused. An earlier crawl's graph that
 		// no longer fits beside the new pages must not fail their save.

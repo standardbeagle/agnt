@@ -235,7 +235,7 @@ func (s *Store) PublishComponent(old, fresh *StateGraph, family string, pages []
 			written[fp] = prev
 		}
 	}
-	return s.saveLocked(false)
+	return s.saveLocked(saveWhole)
 }
 
 func (s *Store) applyComponent(old, fresh *StateGraph, family string, pages []Page, info Refresh, replace bool) error {
@@ -565,6 +565,10 @@ func stripFamilyStates(p *StatesPage, family string) *StatesPage {
 		}
 	}
 	next.RuleKeys = keys
+	if n, ok := p.Counts["rules"]; ok {
+		next.Counts = maps.Clone(p.Counts)
+		next.Counts["rules"] = n - (len(p.RuleKeys) - len(keys))
+	}
 	return &next
 }
 
