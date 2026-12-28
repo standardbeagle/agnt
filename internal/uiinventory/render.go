@@ -63,6 +63,10 @@ var pageTmpl = template.Must(template.New("page").Parse(`<!DOCTYPE html>
 <details><summary>Measured values</summary><table>{{range .Props}}<tr><th scope="row">{{.Prop}}</th><td><code>{{.A}}</code></td></tr>{{end}}</table></details>
 {{range .Declared}}<details><summary>:{{.State}} (declared in the CSS, not measured)</summary><table>{{range .Props}}<tr><th scope="row">{{.Prop}}</th><td><code>{{.A}}</code></td></tr>{{end}}</table></details>{{end}}
 <details><summary>Where it is ({{len .Samples}})</summary>{{template "samples" .Samples}}{{if .Dropped}}<p class="mut">{{.Dropped}} more not listed.</p>{{end}}</details></section></article>{{end}}
+{{define "used"}}<article class="v"><header><h3><a href="{{.Href}}">{{.Name}}</a></h3>{{if .Sub}}<span class="mut">{{.Sub}}</span>{{end}}{{if .State}}<span class="warn">{{.State}}</span>{{end}}<span class="mut">used {{.Times}} here</span></header>
+{{if .Picture}}<div class="stage{{if .Dark}} dark{{end}}" aria-hidden="true">{{.Picture}}</div>{{end}}
+<section><p>{{if .Pages}}Pages: {{range $i,$p := .Pages}}{{if $i}}, {{end}}<a href="{{$p.Href}}">{{$p.Text}}</a>{{end}}{{end}}{{if .Components}}Components: {{range $i,$c := .Components}}{{if $i}}, {{end}}{{if $c.Href}}<a href="{{$c.Href}}">{{$c.Text}}</a>{{else}}<span class="mut">{{$c.Text}}</span>{{end}}{{end}}{{end}}</p>
+<details><summary>Where it is ({{len .Samples}})</summary>{{template "samples" .Samples}}</details></section></article>{{end}}
 {{define "samples"}}<div class="wide"><table><tr><th>Page</th><th>Element</th><th>Component</th><th>Source</th></tr>{{range .}}<tr><td>{{.Page}}{{if .Href}}<br><a href="{{.Href}}">Show on the page</a>{{end}}</td><td>{{if .Label}}{{.Label}}<br>{{end}}<code>{{.Selector}}</code></td><td>{{if .Component}}{{.Component}}{{else}}<span class="mut">unknown</span>{{end}}</td><td>{{if .Source}}<code>{{.Source}}</code>{{else}}<span class="mut">unknown</span>{{end}}</td></tr>{{end}}</table></div>{{end}}
 {{define "findings"}}<ol class="finds">{{range .}}<li><strong>{{.Title}}</strong>{{range .Evidence}}<p class="mut">{{.}}</p>{{end}}<p>{{.Fix}}{{range .Links}} <a href="{{.Href}}">{{.Text}}</a>{{end}}</p></li>{{end}}</ol>{{end}}
 {{define "fonts"}}<div class="wide"><table><tr><th>Shown in</th><th>Size</th><th>Weight</th><th>Line height</th><th>Used</th><th>Pages</th><th>Components</th><th></th></tr>{{range .}}<tr id="{{.ID}}"><td>{{.Family}}{{if .Missing}}<br><span class="warn">asked for {{.Missing}}</span>{{end}}</td><td>{{.Size}}</td><td>{{.Weight}}</td><td>{{.LineHeight}}</td><td>{{.Count}}</td><td>{{range $i,$p := .Pages}}{{if $i}}, {{end}}<a href="{{$p.Href}}">{{$p.Text}}</a>{{end}}</td><td>{{range $i,$c := .Components}}{{if $i}}, {{end}}{{if $c.Href}}<a href="{{$c.Href}}">{{$c.Text}}</a>{{else}}<span class="mut">{{$c.Text}}</span>{{end}}{{end}}</td><td>{{if .Show}}<a href="{{.Show}}">Show on the page</a>{{end}}</td></tr>{{end}}</table></div>{{end}}`))
@@ -71,7 +75,7 @@ var bodies = map[string]string{
 	"index": `<h1>UI inventory: {{.Inv.Name}}</h1><p class="mut">Measured {{.Inv.Start.Format "2006-01-02 15:04"}} from {{.Inv.Captures}} measurement(s) of the running app.</p>
 <ul class="big">{{range .Counts}}<li><b>{{.Before}}</b>{{.Label}}</li>{{end}}</ul>
 <h2>Findings</h2>{{if .Findings}}{{template "findings" .Findings}}{{else}}<p>None.</p>{{end}}
-<h2>Not seen or left out</h2><ul>{{range .Inv.Limits}}<li>{{.}}</li>{{end}}<li>Pages and window widths nobody opened, and anything inside a closed shadow root.</li></ul>
+<h2>Not seen or left out</h2><ul>{{range .Inv.Limits}}<li>{{.}}</li>{{end}}<li>Pages and window widths nobody opened, and anything inside a closed shadow root.</li>{{if .Omitted}}<li>{{.Omitted}} page or component file(s) of this catalogue list no styles: together they reached {{.MaxMB}} MB.</li>{{end}}</ul>
 <h2>How it was measured</h2><p>Styles are the browser's computed values. Two elements share a style when every measured property is equal. "Almost the same" means at most 3 properties differ: colours by at most {{.T.Color}} in CIE Lab distance, lengths by {{.T.Length}} px, font sizes by {{.T.Font}} px, weights by {{.T.Weight}}. Counts are the most seen at once on a page.</p>
 <p>The font shown is found by measuring Latin text. A system that answers one font name with another's file reads as the name asked for. Pictures are redrawn from the measured values with masked text, and use a page's web fonts only if they are installed here.</p>`,
 	"kind":   `<h1>{{.Title}}</h1><p class="mut">{{.Lead}}</p>{{range .Variants}}{{template "variant" .}}{{else}}<p>None were on the pages measured.</p>{{end}}`,
@@ -79,7 +83,7 @@ var bodies = map[string]string{
 	"tokens": `<h1>Colours, radii, shadows and spacing</h1>{{range .Roles}}<h2>{{.Text}} ({{len .Tokens}})</h2><div class="wide"><table><tr><th>Value</th><th>Used</th><th>Pages</th><th>Components</th><th></th></tr>{{range .Tokens}}<tr id="{{.ID}}"><td>{{if .Swatch}}<span class="sw {{.Swatch}}"></span>{{end}}<code>{{.Value}}</code></td><td>{{.Count}}</td><td>{{range $i,$p := .Pages}}{{if $i}}, {{end}}<a href="{{$p.Href}}">{{$p.Text}}</a>{{end}}</td><td>{{range $i,$c := .Components}}{{if $i}}, {{end}}{{if $c.Href}}<a href="{{$c.Href}}">{{$c.Text}}</a>{{else}}<span class="mut">{{$c.Text}}</span>{{end}}{{end}}</td><td>{{if .Show}}<a href="{{.Show}}">Show on the page</a>{{end}}</td></tr>{{end}}</table></div>{{end}}`,
 	"list":   `<h1>{{.Title}}</h1><p class="mut">{{.Lead}}</p><div class="wide"><table><tr>{{range .Head}}<th>{{.}}</th>{{end}}</tr>{{range .Rows}}<tr><td><a href="{{.Href}}">{{.Text}}</a></td>{{range .Cells}}<td>{{.}}</td>{{end}}</tr>{{end}}</table></div>`,
 	"one": `<h1>{{.Title}}</h1><p class="mut">{{.Lead}}</p>{{if .Links}}<p>{{range .Links}}<a href="{{.Href}}">{{.Text}}</a> {{end}}</p>{{end}}
-{{if .Fonts}}<h2>Fonts</h2>{{template "fonts" .Fonts}}{{end}}<h2>Styles</h2>{{range .Variants}}{{template "variant" .}}{{else}}<p>No buttons, links, fields, headings, surfaces or icons were measured here.</p>{{end}}`,
+{{if .Fonts}}<h2>Fonts</h2>{{template "fonts" .Fonts}}{{end}}<h2>Styles</h2>{{if .Omitted}}<p class="warn">Not repeated here: this catalogue's page and component files reached {{.MaxMB}} MB. Every style is in the lists above.</p>{{else}}{{range .Variants}}{{template "used" .}}{{else}}<p>No buttons, links, fields, headings, surfaces or icons were measured here.</p>{{end}}{{end}}`,
 }
 
 var bodyTmpls = func() map[string]*template.Template {
@@ -167,6 +171,8 @@ type pageData struct {
 	Roles       []roleView
 	Head        []string
 	Rows        []rowView
+	Omitted     int // files without their styles, over maxOutput
+	MaxMB       int
 	T           thresholds
 }
 
@@ -177,13 +183,18 @@ type renderer struct {
 	comps map[string]string // component name → file
 	out   map[string]File
 	css   strings.Builder // extra rules of the page being built
+	limit int             // for size
+	size  int             // bytes of the page and component files so far
+	omit  int             // how many of them hold no styles
 	n     int             // class counter of the page being built
 }
 
 // Render builds the catalogue: file name → page. Names are fixed or derived
 // from hashes, never from measured text.
-func Render(inv *Inventory, mode Mode) (map[string]File, error) {
-	r := &renderer{inv: inv, mode: mode, near: map[string][]Near{}, comps: map[string]string{}, out: map[string]File{}}
+func Render(inv *Inventory, mode Mode) (map[string]File, error) { return render(inv, mode, maxOutput) }
+
+func render(inv *Inventory, mode Mode, limit int) (map[string]File, error) {
+	r := &renderer{inv: inv, mode: mode, limit: limit, near: map[string][]Near{}, comps: map[string]string{}, out: map[string]File{}}
 	for _, n := range inv.Near {
 		r.near[n.A] = append(r.near[n.A], n)
 		flip := Near{A: n.B, B: n.A}
@@ -208,10 +219,6 @@ func Render(inv *Inventory, mode Mode) (map[string]File, error) {
 		fv = append(fv, v)
 	}
 	steps := []func() error{
-		func() error {
-			return r.page("index.html", "index", pageData{Title: "Overview", Counts: inv.Counts(), Findings: fv,
-				T: thresholds{NearColor, NearLength, NearFontSize, NearWeight}})
-		},
 		func() error { return r.page("fonts.html", "fonts", pageData{Title: "Fonts", Fonts: r.fonts(nil)}) },
 		func() error {
 			var roles []roleView
@@ -256,6 +263,9 @@ func Render(inv *Inventory, mode Mode) (map[string]File, error) {
 	}, func() error {
 		return r.page("pages.html", "list", pageData{Title: "Pages", Lead: "Addresses with changing parts are one page.",
 			Head: []string{"Page", "Window widths", "Elements", "Cost of measuring"}, Rows: pr})
+	}, func() error { // last: it says what the others left out
+		return r.page("index.html", "index", pageData{Title: "Overview", Counts: inv.Counts(), Findings: fv, Omitted: r.omit, MaxMB: maxOutput >> 20,
+			T: thresholds{NearColor, NearLength, NearFontSize, NearWeight}})
 	})
 	for _, s := range steps {
 		if err := s(); err != nil {
@@ -274,45 +284,95 @@ func sourceOr(s string) string {
 	return s
 }
 
+// component and appPage show a style as it is used there and link to its full
+// record in its kind's list, which alone holds the values and every place.
 func (r *renderer) component(c *Component) error {
-	var vv []variantView
-	for _, v := range c.Variants {
-		x := r.variant(v)
-		var own []sampleView
-		for _, s := range x.Samples {
-			if s.Component == c.Name {
-				own = append(own, s)
-			}
-		}
-		x.Samples = own
-		vv = append(vv, x)
-	}
 	var links []link
 	for _, p := range c.Pages {
 		links = append(links, link{Href: hashID("page", p) + ".html", Text: p})
 	}
-	return r.page(r.comps[c.Name], "one", pageData{Title: c.Name, Lead: "Source: " + sourceOr(c.Source) + ". On these pages:", Links: links, Variants: vv,
-		Fonts: r.fonts(func(f *Font) bool {
+	return r.one(r.comps[c.Name], pageData{Title: c.Name, Lead: "Source: " + sourceOr(c.Source) + ". On these pages:", Links: links},
+		func(v *Variant) *variantView {
+			i := slices.IndexFunc(v.Components, func(o Owner) bool { return o.Name == c.Name })
+			if i < 0 {
+				return nil
+			}
+			x := r.used(v, v.Components[i].N, func(s Sample) bool { return s.Component == c.Name })
+			for _, p := range v.Components[i].Pages {
+				x.Pages = append(x.Pages, link{Href: hashID("page", p) + ".html", Text: p})
+			}
+			return x
+		},
+		func(f *Font) bool {
 			return slices.ContainsFunc(f.Components, func(o Owner) bool { return o.Name == c.Name })
-		})})
+		})
 }
 
 func (r *renderer) appPage(p *Page) error {
-	on := func(uses []Use) bool {
-		return slices.ContainsFunc(uses, func(u Use) bool { return u.Page == p.Template })
-	}
-	var vv []variantView
-	for i := range r.inv.Variants {
-		if v := &r.inv.Variants[i]; on(v.Pages) {
-			vv = append(vv, r.variant(v))
-		}
-	}
+	here := func(u Use) bool { return u.Page == p.Template }
 	var links []link
 	if href := r.pageURL(p.Path); href != "" {
 		links = []link{{Href: href, Text: "Open this page in the app"}}
 	}
-	return r.page(p.ID+".html", "one", pageData{Title: p.Template, Lead: plural(p.Elements, "element") + " measured.", Links: links, Variants: vv,
-		Fonts: r.fonts(func(f *Font) bool { return on(f.Pages) })})
+	return r.one(p.ID+".html", pageData{Title: p.Template, Lead: plural(p.Elements, "element") + " measured.", Links: links},
+		func(v *Variant) *variantView {
+			i := slices.IndexFunc(v.Pages, here)
+			if i < 0 {
+				return nil
+			}
+			x := r.used(v, v.Pages[i].N, func(s Sample) bool { return s.Page == p.Template })
+			var on []Owner
+			for _, o := range v.Components {
+				if slices.Contains(o.Pages, p.Template) {
+					on = append(on, o)
+				}
+			}
+			x.Components = r.owners(on)
+			return x
+		},
+		func(f *Font) bool { return slices.ContainsFunc(f.Pages, here) })
+}
+
+// one renders a page or component file, within maxOutput for all of them.
+func (r *renderer) one(file string, d pageData, view func(*Variant) *variantView, font func(*Font) bool) error {
+	d.MaxMB = maxOutput >> 20
+	if r.size >= r.limit {
+		r.omit++
+		d.Omitted = 1
+	} else {
+		for i := range r.inv.Variants {
+			if x := view(&r.inv.Variants[i]); x != nil {
+				d.Variants = append(d.Variants, *x)
+			}
+		}
+		d.Fonts = r.fonts(font)
+	}
+	err := r.page(file, "one", d)
+	r.size += len(r.out[file].Body)
+	return err
+}
+
+// used is a style as one page or component uses it.
+func (r *renderer) used(v *Variant, n int, own func(Sample) bool) *variantView {
+	x := &variantView{Href: kindFile(v.Kind) + "#" + v.ID, Name: v.Name, Sub: v.Sub, State: v.State, Times: times(n)}
+	r.draw(x, v)
+	for _, s := range v.Samples {
+		if own(s) {
+			x.Samples = append(x.Samples, sampleView{Sample: s, Href: r.show(s)})
+		}
+	}
+	return x
+}
+
+// draw adds the style's picture.
+func (r *renderer) draw(x *variantView, v *Variant) {
+	if v.Picture == nil {
+		return
+	}
+	var b strings.Builder
+	r.picture(&b, v.Picture, 0)
+	x.Picture = template.HTML(b.String()) // span tags, generated classes and escaped text only
+	x.Dark = wantsDark(v.Picture)
 }
 
 func (r *renderer) pages(uses []Use) []link {
@@ -374,12 +434,7 @@ func props(m map[string]string) []Diff {
 func (r *renderer) variant(v *Variant) variantView {
 	x := variantView{ID: v.ID, Href: kindFile(v.Kind) + "#" + v.ID, Name: v.Name, Sub: v.Sub, State: v.State, Times: times(v.Count),
 		Pages: r.pages(v.Pages), Components: r.owners(v.Components), Props: props(v.Style), Dropped: v.SamplesDropped}
-	if v.Picture != nil {
-		var b strings.Builder
-		r.picture(&b, v.Picture, 0)
-		x.Picture = template.HTML(b.String()) // span tags, generated classes and escaped text only
-		x.Dark = wantsDark(v.Picture)
-	}
+	r.draw(&x, v)
 	for _, n := range r.near[v.ID] {
 		if o := r.inv.Variant(n.B); o != nil {
 			x.Near = append(x.Near, nearView{Href: kindFile(o.Kind) + "#" + o.ID, Name: o.Name, Diffs: n.Diffs})

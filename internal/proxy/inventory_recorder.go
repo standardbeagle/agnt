@@ -103,8 +103,11 @@ var (
 	// ErrInventoryStopping answers a second stop while the first one saves.
 	ErrInventoryStopping = errors.New("this UI inventory is already being saved")
 	// ErrInventoryEmpty ends a recording that measured nothing.
-	ErrInventoryEmpty  = errors.New("the UI inventory ended with nothing measured, so nothing was saved: start one again and open a page of your app through the proxy")
-	errNoInventoryBase = errors.New("UI inventory is not available on this proxy")
+	ErrInventoryEmpty = errors.New("the UI inventory ended with nothing measured, so nothing was saved: start one again and open a page of your app through the proxy")
+	// ErrInventoryUnreadable is Save's refusal of a recording in which no
+	// capture can be read. No later stop could save it, so it ends.
+	ErrInventoryUnreadable = errors.New("the UI inventory ended with no readable measurement, so nothing was saved")
+	errNoInventoryBase     = errors.New("UI inventory is not available on this proxy")
 )
 
 // SetInventoryBackend installs the daemon's store and licence gate.
@@ -142,7 +145,9 @@ func (ps *ProxyServer) StartInventory(name string) error {
 
 // StopInventory ends the recording, has the backend analyse and store it, and
 // returns the stored summary. The recording holds its place until it is stored:
-// if storing fails it is still running, with what was measured meanwhile.
+// if storing fails it is still running, with what was measured meanwhile. A
+// successful stop keeps what had arrived when it was asked for; a page measured
+// after that is not part of the inventory.
 func (ps *ProxyServer) StopInventory() (any, error) {
 	b, err := ps.inventoryStore()
 	if err != nil {
@@ -162,14 +167,33 @@ func (ps *ProxyServer) StopInventory() (any, error) {
 		return nil, ErrInventoryEmpty
 	}
 	sum, err := b.Save(&rec)
+	if errors.Is(err, ErrInventoryUnreadable) {
+		ps.inventory.CompareAndSwap(ir, nil)
+		return nil, err
+	}
 	if err != nil {
 		ir.mu.Lock()
 		ir.saving = false
 		ir.mu.Unlock()
-		return nil, fmt.Errorf("%w (the recording is still running; nothing was lost)", err)
+		return nil, fmt.Errorf("%w (the recording is still running and nothing was lost: stop again, or discard it)", err)
 	}
 	ps.inventory.CompareAndSwap(ir, nil)
 	return sum, nil
+}
+
+// DiscardInventory ends the recording without saving it: the way out when
+// saving keeps failing.
+func (ps *ProxyServer) DiscardInventory() error {
+	ir := ps.inventory.Load()
+	if ir == nil {
+		return ErrNoInventory
+	}
+	if _, ok := ir.beginSave(); !ok {
+		return ErrInventoryStopping
+	}
+	ps.inventory.CompareAndSwap(ir, nil)
+	ps.broadcastInventoryState()
+	return nil
 }
 
 // beginSave returns the recording as it stands, or false when another stop is
@@ -232,16 +256,15 @@ func (ps *ProxyServer) broadcastInventoryState() {
 	ps.broadcastTrusted(data)
 }
 
-// greetInventory tells a browser that just connected about a running recording
-// and a pending "show on the page". An untrusted connection is told neither.
+// greetInventory tells a browser that just connected whether an inventory is
+// recording (a page that missed the stop must hear that none is) and about a
+// pending "show on the page". An untrusted connection is told neither.
 func (ps *ProxyServer) greetInventory(conn wsJSONWriter, trusted bool) {
 	if !trusted {
 		return
 	}
-	if ps.inventory.Load() != nil {
-		if err := conn.WriteJSON(ps.inventoryStateMessage()); err != nil {
-			debug.Log("proxy", "inventory state not sent to a new connection: %v", err)
-		}
+	if err := conn.WriteJSON(ps.inventoryStateMessage()); err != nil {
+		debug.Log("proxy", "inventory state not sent to a new connection: %v", err)
 	}
 	if r := ps.inventoryReveal.Load(); r != nil && time.Now().Before(r.expires) {
 		if err := conn.WriteJSON(map[string]any{"type": "inventory_reveal", "payload": r}); err != nil {
@@ -323,6 +346,11 @@ func (ps *ProxyServer) inventoryRequest(action string, params map[string]any) (a
 		return ps.InventoryStatus(), nil
 	case "stop":
 		return ps.StopInventory()
+	case "discard":
+		if err := ps.DiscardInventory(); err != nil {
+			return nil, err
+		}
+		return ps.InventoryStatus(), nil
 	case "list", "compare", "findings":
 		return b.Request(action, params)
 	case "start":
@@ -334,7 +362,7 @@ func (ps *ProxyServer) inventoryRequest(action string, params map[string]any) (a
 		}
 		return ps.InventoryStatus(), nil
 	}
-	return nil, fmt.Errorf("unknown inventory action %q (want start, stop, status, list, compare or findings)", action)
+	return nil, fmt.Errorf("unknown inventory action %q (want start, stop, discard, status, list, compare or findings)", action)
 }
 
 // serveInventory serves the catalogue to the developer: pages at
@@ -356,6 +384,10 @@ func (ps *ProxyServer) serveInventory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name, file, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, inventoryPrefix), "/")
+	if name == "" {
+		http.NotFound(w, r)
+		return
+	}
 	if !ok {
 		http.Redirect(w, r, inventoryPrefix+name+"/", http.StatusFound)
 		return

@@ -127,6 +127,44 @@ func TestInventoryStopEndsAnEmptyRecording(t *testing.T) {
 	require.NoError(t, ps.StartInventory("x"))
 }
 
+// A recording nothing can save must still have a way out: an unreadable one
+// ends by itself, and any other can be discarded.
+func TestInventoryAlwaysHasAWayOut(t *testing.T) {
+	ps, f := inventoryProxy(t)
+	record := func() {
+		require.NoError(t, ps.StartInventory("x"))
+		ps.inventory.Load().add([]byte("{}"), "/")
+	}
+	record()
+	f.saveErr = ErrInventoryUnreadable
+	_, err := ps.StopInventory()
+	assert.ErrorIs(t, err, ErrInventoryUnreadable)
+	assert.False(t, ps.InventoryStatus().Recording)
+
+	record()
+	f.saveErr = errors.New("read-only")
+	_, err = ps.inventoryRequest("stop", nil)
+	assert.ErrorContains(t, err, "discard it")
+	assert.True(t, ps.InventoryStatus().Recording)
+	_, err = ps.inventoryRequest("discard", nil)
+	require.NoError(t, err)
+	assert.False(t, ps.InventoryStatus().Recording)
+	assert.ErrorIs(t, ps.DiscardInventory(), ErrNoInventory)
+	assert.Nil(t, f.saved)
+}
+
+// A page that missed the stop hears on connecting that nothing records.
+func TestInventoryGreetingSaysNothingIsRecording(t *testing.T) {
+	ps, _ := inventoryProxy(t)
+	c, stub := newGateConn(t, ps, true)
+	ps.greetInventory(c.asyncConn, true)
+	require.NoError(t, c.asyncConn.Close())
+	frames := stub.frames(t)
+	require.Len(t, frames, 1)
+	assert.Equal(t, "inventory_state", frames[0]["type"])
+	assert.Equal(t, false, frames[0]["payload"].(map[string]any)["recording"])
+}
+
 func TestInventoryCapsAreCounted(t *testing.T) {
 	ir := &InventoryRecorder{pages: map[string]bool{}}
 	ir.add(make([]byte, InventoryMaxCapture+1), "/")
@@ -248,6 +286,7 @@ func TestInventoryCatalogueIsTheDevelopersOnly(t *testing.T) {
 	assert.Equal(t, "default-src 'none'", w.Header().Get("Content-Security-Policy"))
 	assert.Equal(t, "nosniff", w.Header().Get("X-Content-Type-Options"))
 	assert.Equal(t, []string{"page first/fonts.html"}, f.asked)
+	assert.Equal(t, http.StatusNotFound, inventoryGet(ps, inventoryPrefix, nil).Code, "no name, no redirect")
 }
 
 func TestInventoryGotoStaysOnTheApp(t *testing.T) {

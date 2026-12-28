@@ -1,6 +1,7 @@
 package uiinventory
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -151,12 +152,13 @@ func Analyze(rec *proxy.InventoryRecording) (*Inventory, error) {
 	}
 	if len(caps) == 0 {
 		if refusedCaps > 0 {
-			return nil, fmt.Errorf("none of the %d measurement(s) could be read", refusedCaps)
+			return nil, fmt.Errorf("%w: %d measurement(s) refused", proxy.ErrInventoryUnreadable, refusedCaps)
 		}
 		return nil, fmt.Errorf("nothing was measured: open a page of your app through the proxy while the inventory records")
 	}
 	inv.Captures = len(caps)
 	captured := inv.pages(caps)
+	lostComponents := capComponents(captured)
 
 	// A control caught hovered or focused whose style is also the resting one
 	// of another instance simply has no such style: count it as resting.
@@ -277,9 +279,52 @@ func Analyze(rec *proxy.InventoryRecording) (*Inventory, error) {
 
 	var lostPairs int
 	inv.Near, lostPairs = nearPairs(inv.Variants)
-	inv.limits(rec, refusedCaps, refusedParts, lostVariants, lostTokens, lostPairs, len(caps)-len(captured))
+	inv.limits(rec, refusedCaps, refusedParts, lostVariants, lostTokens, lostPairs, lostComponents, len(caps)-len(captured))
 	inv.Findings = findings(inv)
 	return inv, nil
+}
+
+// capComponents keeps the most used component names and folds the rest into
+// OtherComponents: each name becomes a file of the catalogue. It returns how
+// many were folded.
+func capComponents(caps []*wireCapture) int {
+	used := map[string]int{}
+	var all []map[string]int
+	for _, c := range caps {
+		for i := range c.Items {
+			all = append(all, c.Items[i].Comps)
+		}
+		for i := range c.Fonts {
+			all = append(all, c.Fonts[i].Comps)
+		}
+		for i := range c.Tokens {
+			all = append(all, c.Tokens[i].Comps)
+		}
+	}
+	for _, comps := range all {
+		for name, n := range comps {
+			used[name] += n
+		}
+	}
+	delete(used, OtherComponents)
+	names := slices.SortedFunc(maps.Keys(used), func(a, b string) int {
+		return cmp.Or(cmp.Compare(used[b], used[a]), cmp.Compare(a, b))
+	})
+	if len(names) <= maxComponents {
+		return 0
+	}
+	for _, name := range names[:maxComponents] {
+		delete(used, name)
+	}
+	for _, comps := range all {
+		for name, n := range comps {
+			if _, lost := used[name]; lost {
+				delete(comps, name)
+				comps[OtherComponents] += n
+			}
+		}
+	}
+	return len(used)
 }
 
 // pages builds the page list and returns the captures on pages that fit it.
@@ -393,7 +438,7 @@ func plural(n int, one string) string {
 	return strconv.Itoa(n) + " " + one + "s"
 }
 
-func (inv *Inventory) limits(rec *proxy.InventoryRecording, refusedCaps, refusedParts, lostVariants, lostTokens, lostPairs, lostPages int) {
+func (inv *Inventory) limits(rec *proxy.InventoryRecording, refusedCaps, refusedParts, lostVariants, lostTokens, lostPairs, lostComponents, lostPages int) {
 	add := func(n int, text string) {
 		if n > 0 {
 			inv.Limits = append(inv.Limits, strconv.Itoa(n)+" "+text)
@@ -407,6 +452,7 @@ func (inv *Inventory) limits(rec *proxy.InventoryRecording, refusedCaps, refused
 	add(lostPages, fmt.Sprintf("measurement(s) left out: over %d pages", maxPages))
 	add(lostVariants, fmt.Sprintf("style(s) left out: over %d in one inventory", maxVariants))
 	add(lostTokens, fmt.Sprintf("value(s) left out: over %d in one inventory", maxTokens))
+	add(lostComponents, fmt.Sprintf("component(s) listed as others: over %d in one inventory", maxComponents))
 	add(lostPairs, fmt.Sprintf("more near-duplicate pair(s) not listed: over %d", maxNearPairs))
 	for _, p := range inv.Pages {
 		for _, k := range slices.Sorted(maps.Keys(p.Missed)) {
@@ -426,7 +472,7 @@ func (inv *Inventory) limits(rec *proxy.InventoryRecording, refusedCaps, refused
 	add(unknown, "element(s) have an unknown component: the framework does not expose a readable name")
 	for i := range inv.Fonts {
 		if inv.Fonts[i].How == "unknown" {
-			inv.Limits = append(inv.Limits, "rendered fonts are unknown: this browser gave no canvas to measure with")
+			inv.Limits = append(inv.Limits, "some rendered fonts are unknown: the font was still loading, or this browser gave no canvas to measure with")
 			break
 		}
 	}
@@ -435,13 +481,14 @@ func (inv *Inventory) limits(rec *proxy.InventoryRecording, refusedCaps, refused
 // missedText says what a page's missed count means.
 var missedText = map[string]string{
 	"elements":    "element(s) not measured (over 5000)",
-	"variants":    "style(s) not kept (over 400)",
+	"variants":    "style(s) not kept (over 400, or over the size of one measurement)",
 	"tokens":      "colour or size value(s) not kept (over 400)",
 	"frames":      "cross-origin frame(s) agnt cannot see into",
 	"canvases":    "canvas(es), whose drawing has no elements to measure",
 	"sheets":      "stylesheet(s) from another origin, so their hover and focus rules are unread",
 	"animating":   "element(s) skipped while moving",
-	"state_rules": "hover or focus rule(s) not checked (over 400)",
+	"state_rules": "hover or focus rule(s) not checked (over 400, or in a stylesheet of over 20000 rules)",
+	"trimmed":     "style(s) kept with fewer examples or no picture, to fit one measurement",
 }
 
 // Variant returns the variant with id, nil when there is none.

@@ -12,6 +12,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/standardbeagle/agnt/internal/license"
+	"github.com/standardbeagle/agnt/internal/uiinventory"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -29,11 +30,15 @@ func TestInventoryVerbs_EndToEnd(t *testing.T) {
 	require.NoError(t, err)
 	addr := res["listen_addr"].(string)
 
-	_, err = client.ProxyInventoryStop("inv")
+	_, err = client.ProxyInventoryStop("inv", false)
 	assert.ErrorContains(t, err, "no UI inventory is recording")
 	assert.Error(t, client.ProxyInventoryStart("inv", "../escape"), "the store's name rule applies")
 	require.NoError(t, client.ProxyInventoryStart("inv", "first"))
 	assert.ErrorContains(t, client.ProxyInventoryStart("inv", "second"), `"first"`)
+	sum, err := client.ProxyInventoryStop("inv", true)
+	require.NoError(t, err)
+	assert.Equal(t, uiinventory.Summary{Name: "first"}, *sum, "discarded, not saved")
+	require.NoError(t, client.ProxyInventoryStart("inv", "first"))
 
 	_, port, _ := strings.Cut(addr, "]:")
 	if port == "" {
@@ -65,7 +70,7 @@ func TestInventoryVerbs_EndToEnd(t *testing.T) {
 		}
 	}
 
-	sum, err := client.ProxyInventoryStop("inv")
+	sum, err = client.ProxyInventoryStop("inv", false)
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(project, ".agnt", "inventory", "first"), sum.Dir)
 	assert.FileExists(t, filepath.Join(sum.Dir, "index.html"))

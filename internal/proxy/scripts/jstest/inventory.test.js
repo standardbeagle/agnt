@@ -105,6 +105,60 @@ describe('when it runs', () => {
     expect(env.win.document.documentElement.outerHTML).toBe(before);
   });
 
+  it('measures again when a recording of the same name starts anew', async () => {
+    const env = boot('<button>Go</button>');
+    const state = (start) => env.push({ type: 'inventory_state', payload: { recording: true, name: 'one', start } });
+    state('2026-01-01T10:00:00Z');
+    await captures(env);
+    state('2026-01-01T10:00:00Z'); // the live count: not a new recording
+    await wait(1100);
+    expect((await captures(env)).length).toBe(1);
+    state('2026-01-01T11:00:00Z');
+    expect((await captures(env, 2)).length).toBe(2);
+  });
+
+  it('measures again after a capture that agnt was not connected to receive', async () => {
+    let online = false;
+    const env = boot('<button>Go</button>');
+    const send = env.win.__devtool_core.send;
+    let tried = 0;
+    env.win.__devtool_core.send = (t, d) => { tried++; return online ? send(t, d) : false; };
+    env.start();
+    for (let i = 0; i < 100 && !tried; i++) await wait(30);
+    expect(tried).toBe(1);
+    online = true;
+    env.start();
+    expect((await captures(env)).length).toBe(1);
+  });
+
+  it('slows down on a page that keeps moving and measures the same', async () => {
+    const env = boot('<button>Go</button>');
+    let walks = 0;
+    const real = env.win.getComputedStyle.bind(env.win);
+    const button = env.win.document.querySelector('button');
+    env.win.getComputedStyle = (el, p) => { if (el === button) walks++; return real(el, p); };
+    env.start();
+    await captures(env);
+    const per = walks;
+    // Four changes that look the same, each given time to settle: the fourth
+    // waits for the slower pace.
+    for (let i = 0; i < 4; i++) { env.win.document.body.setAttribute('data-state', String(i)); await wait(1000); }
+    expect(walks).toBe(per * 4);
+    // Another route is measured at the usual pace.
+    env.win.history.pushState({}, '', '/other');
+    env.win.document.body.setAttribute('data-state', 'x');
+    expect((await captures(env, 2))[1].path).toBe('/other');
+  }, 15000);
+
+  it('shortens a page that is over the size of one capture, and says so', async () => {
+    let html = '';
+    for (let i = 0; i < 390; i++) html += `<button style="padding:${i + 1}px;color:rgb(${i % 250},1,2)"><b>aa</b><i>bb</i><u>cc</u><s>dd</s></button>`;
+    const c = await measure(html);
+    expect(new TextEncoder().encode(JSON.stringify(c).replace(/[<>&]/g, 'xxxxxx')).length).toBeLessThan(256 * 1024);
+    expect(kinds(c, 'button').length).toBeGreaterThan(50);
+    expect(c.missed.trimmed).toBeGreaterThan(0);
+  }, 30000);
+
   it('stays quiet in a frame nested inside the app', async () => {
     const env = boot('<button>Go</button>', { before: (w) => { w.__devtool_context = { isPassive: () => true, isContent: () => false, isChrome: () => false }; } });
     env.start();
@@ -128,6 +182,14 @@ describe('privacy', () => {
     expect(labels).toContain('Call 000-0000 … …');
     expect(labels).toContain('Send 00');
     expect(all).toContain('Xxxxxxx xxxx Xxx Xxxxx');
+  });
+
+  it('never reads a field as a button, or one inside a button', async () => {
+    const c = await measure(`<input type="text" role="button" value="typed-secret">
+      <div role="button" id="d">Pick<textarea>area-secret</textarea><select><option>option-secret</option></select><span contenteditable="true">edit-secret</span></div>`);
+    expect(JSON.stringify(c)).not.toMatch(/secret/);
+    expect(kinds(c, 'input').length).toBeGreaterThan(0);
+    expect(kinds(c, 'button').map((i) => i.samples[0].label)).toEqual(['Pick']);
   });
 
   it('names an element by id, test id or position', async () => {
@@ -180,6 +242,27 @@ describe('fonts', () => {
     expect(by.monospace).toMatchObject({ family: 'monospace', how: 'generic' });
   });
 
+  it('does not call a font that is still loading a fallback, and measures again when it arrives', async () => {
+    const listeners = [];
+    const face = { family: '"Late Sans"', status: 'loading' };
+    const fonts = {
+      status: 'loading', ready: Promise.resolve(), forEach: (f) => f(face),
+      addEventListener: (t, f) => listeners.push([t, f]), removeEventListener: (t, f) => { listeners.splice(listeners.findIndex((l) => l[1] === f), 1); },
+    };
+    const env = boot('<p style="font-family:\'Late Sans\',serif">a</p>', { before: (w) => Object.defineProperty(w.document, 'fonts', { value: fonts }) });
+    env.start();
+    expect((await captures(env))[0].fonts[0]).toMatchObject({ how: 'unknown', missing: [] });
+    try {
+      WIDTH['Late Sans'] = 170;
+      face.status = fonts.status = 'loaded';
+      expect(listeners.map((l) => l[0])).toEqual(['loadingdone']);
+      listeners[0][1]();
+      expect((await captures(env, 2))[1].fonts[0]).toMatchObject({ family: 'Late Sans', how: 'measured' });
+    } finally { delete WIDTH['Late Sans']; }
+    env.stop();
+    expect(listeners).toEqual([]);
+  });
+
   it('says unknown when it cannot measure', async () => {
     const c = await measure('<p style="font-family:\'Gone Sans\',serif">a</p>', { noCanvas: true });
     expect(c.fonts[0]).toMatchObject({ family: '', how: 'unknown', missing: [] });
@@ -211,6 +294,10 @@ describe('states declared in the CSS', () => {
     expect(decl).toContainEqual({ hover: { 'background-color': 'rgb(1, 2, 3)' } });
     expect(decl.filter((d) => d.focus).length).toBe(1);
     expect(JSON.stringify(decl)).not.toContain('"color"');
+  });
+  it('lets the later of two rules win, nested ones included', async () => {
+    const c = await measure('<button class="p">A</button>', { css: '.p:hover{color:rgb(1,1,1)}@media all{.p:hover{color:rgb(2,2,2)}}' });
+    expect(kinds(c, 'button')[0].declared.hover.color).toBe('rgb(2, 2, 2)');
   });
 });
 
@@ -285,6 +372,18 @@ describe('the panel card', () => {
     p.click('Send findings');
     await p.answer('findings', { text: 'AUDIT' });
     expect(p.composed).toEqual(['AUDIT']);
+  });
+
+  it('offers to discard a recording only after a stop that failed', async () => {
+    const p = panel();
+    p.win.__devtool_inventory_panel.open();
+    p.push({ type: 'inventory_state', payload: { recording: true, name: 'x', pages: 1, captures: 1 } });
+    expect(p.root().textContent).not.toContain('Discard');
+    p.click('Stop and build');
+    await p.answer('stop', null, 'disk full');
+    p.click('Discard');
+    await p.answer('discard', { recording: false });
+    expect(p.root().textContent).toContain('Nothing is measured until you press Start');
   });
 
   it('shows a refusal, and keeps the recording in sight when closed', async () => {

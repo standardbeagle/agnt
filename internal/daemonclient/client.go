@@ -1533,8 +1533,8 @@ func (c *Client) ProxyInventoryStart(id, name string) error {
 
 // ProxyInventoryStop ends a proxy's UI inventory. The daemon analyses and
 // saves it; the reply names where.
-func (c *Client) ProxyInventoryStop(id string) (*uiinventory.Summary, error) {
-	raw, err := c.conn.Request(protocol.VerbProxy, protocol.SubVerbInventoryStop, id).Bytes()
+func (c *Client) ProxyInventoryStop(id string, discard bool) (*uiinventory.Summary, error) {
+	raw, err := c.conn.Request(protocol.VerbProxy, protocol.SubVerbInventoryStop, id).WithJSON(map[string]bool{"discard": discard}).Bytes()
 	if err != nil {
 		return nil, err
 	}

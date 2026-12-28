@@ -31,6 +31,7 @@
   var error = '';
   var note = '';
   var busy = false;
+  var stopFailed = false; // offers Discard: a save that keeps failing must have a way out
 
   // ---------------------------------------------------------------------------
   // Requests
@@ -63,7 +64,7 @@
       status = msg.payload || { recording: false };
       // Started or stopped elsewhere (the AI's tool, another tab).
       if (was && !status.recording && !busy) { result = null; refreshSaved(); }
-      if (status.recording) result = null;
+      if (status.recording) result = null; else stopFailed = false;
       render();
     }
   });
@@ -147,6 +148,7 @@
     if (lost) body.appendChild(muted(plural(lost, 'measurement') + ' did not fit the recording limits'));
     var r = row();
     r.appendChild(kit.button({ label: busy ? 'Building…' : 'Stop and build', icon: 'stop', variant: 'primary', disabled: busy, onClick: stop }));
+    if (stopFailed) r.appendChild(kit.button({ label: 'Discard', title: 'End the recording without saving it', variant: 'ghost', disabled: busy, onClick: discard }));
     body.appendChild(r);
   }
 
@@ -207,7 +209,11 @@
   }
   function start(name) { return act(request('start', { name: String(name || '').trim() }), function(s) { status = s; result = null; }); }
   function stop() {
-    return act(request('stop'), function(s) { status = { recording: false }; result = s; refreshSaved(); });
+    stopFailed = false;
+    return act(request('stop').catch(function(e) { stopFailed = true; throw e; }), function(s) { status = { recording: false }; result = s; refreshSaved(); });
+  }
+  function discard() {
+    return act(request('discard'), function() { status = { recording: false }; stopFailed = false; result = null; });
   }
   function compare(before, after) { return act(request('compare', { before: before, after: after }), function(r) { note = r.text; }); }
   function sendFindings(name) {

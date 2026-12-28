@@ -1395,7 +1395,7 @@ func ServedByProxy(path string) bool {
 	case "/__devtool_metrics", beaconPath, "/__devtool_axe", "/__devtool_html2canvas", "/__devtool_impeccable":
 		return true
 	}
-	for _, prefix := range []string{"/__devtool/", outboxPrefix, mocksPrefix, designlib.ViewPath, devoidc.Prefix + "/"} {
+	for _, prefix := range []string{"/__devtool/", outboxPrefix, mocksPrefix, inventoryPrefix, designlib.ViewPath, devoidc.Prefix + "/"} {
 		if strings.HasPrefix(path, prefix) {
 			return true
 		}

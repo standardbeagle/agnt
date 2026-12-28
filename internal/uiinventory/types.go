@@ -22,7 +22,12 @@ const (
 	maxTokens      = 1500
 	maxNearPairs   = 200
 	maxItemsPerCap = 500
+	maxComponents  = 500
 )
+
+// maxOutput bounds the page and component files of one catalogue, which repeat
+// the styles they hold. Past it they say so and link to the style lists.
+const maxOutput = 32 << 20
 
 // Near-duplicate thresholds. The catalogue states them.
 const (
@@ -43,7 +48,7 @@ var TokenRoles = []string{"text", "background", "border", "icon", "radius", "sha
 // ColorRoles are the token roles whose values are colours.
 var ColorRoles = []string{"text", "background", "border", "icon"}
 
-// OtherComponents stands for components past the per-capture limit.
+// OtherComponents stands for components past the per-capture or the per-inventory limit.
 const OtherComponents = "+other"
 
 // Use is how often something appears on one page: the most seen at once at

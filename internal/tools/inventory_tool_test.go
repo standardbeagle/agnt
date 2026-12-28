@@ -22,7 +22,10 @@ func (f *fakeInventoryClient) ProxyInventoryStart(id, name string) error {
 	return nil
 }
 
-func (f *fakeInventoryClient) ProxyInventoryStop(string) (*uiinventory.Summary, error) {
+func (f *fakeInventoryClient) ProxyInventoryStop(_ string, discard bool) (*uiinventory.Summary, error) {
+	if discard {
+		return &uiinventory.Summary{Name: "one"}, nil
+	}
 	raw := json.RawMessage(`{"v":1,"path":"/","width":1280,"items":[
 		{"kind":"button","style":{"padding":"8px"},"n":2,"samples":[{"sel":"#a","comp":"Button"}],"comps":{"Button":2}},
 		{"kind":"button","style":{"padding":"9px"},"n":1,"samples":[{"sel":"#b","comp":"Cart"}],"comps":{"Cart":1}}]}`)
@@ -81,6 +84,7 @@ func TestInventoryTool_StopAndReadingNeedNoLicence(t *testing.T) {
 	h := inventoryHandlerFor(fc)
 	for _, in := range []InventoryInput{
 		{Action: "stop", ProxyID: "dev"},
+		{Action: "stop", ProxyID: "dev", Discard: true},
 		{Action: "show", Name: "one"},
 		{Action: "compare", Before: "one", After: "one"},
 	} {

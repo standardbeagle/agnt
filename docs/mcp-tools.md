@@ -1624,7 +1624,7 @@ Elements of one kind and state with equal computed values are one style. Each st
 | Action | Parameters | Licence |
 |---|---|---|
 | `start` | `proxy_id`, `name` | Pro |
-| `stop` | `proxy_id` — analyses, saves `.agnt/inventory/<name>/`, returns findings and the catalogue URL. If the name was taken since the start, `-2` is added | Free |
+| `stop` | `proxy_id` — analyses, saves `.agnt/inventory/<name>/`, returns findings and the catalogue URL. If the name was taken since the start, `-2` is added. `discard: true` ends the recording unsaved, for when saving keeps failing | Free |
 | `status` | `proxy_id` | Pro |
 | `show` | `name`, `what` — findings, or one kind, `fonts`, `colors`, a style, a component or a page | Free |
 | `compare` | `before`, `after` — counts and findings of two inventories | Free |
@@ -1634,9 +1634,9 @@ Elements of one kind and state with equal computed values are one style. Each st
 
 **The catalogue.** `stop` writes linked pages under `.agnt/inventory/<name>/`; the proxy serves them at `/__agnt/inventory/<name>/` to the developer's own browser only. They hold no scripts and no page markup. "Show on the page" opens the app and outlines the element. `.agnt/inventory/.gitignore` keeps inventories out of git, since they describe one machine's fonts; remove it to commit them.
 
-**Bounds.** 500 measurements, 256 KB each, 8 MB in all; 5000 elements and 400 styles per measurement; 10 measurements per page view. Each bound hit is listed as a limit. Measuring yields to the page every 12 ms.
+**Bounds.** 500 measurements, 256 KB each, 8 MB in all; 5000 elements and 400 styles per measurement; 10 measurements per page view; 500 components, the most used first. A page over 256 KB keeps fewer examples and pictures. The page and component files of one catalogue hold at most about 32 MB of styles; past that they link to the full lists. A page that keeps changing but measures the same is measured every 10 seconds. A page measured after Stop is pressed is not part of the inventory. Each bound hit is listed as a limit. Measuring yields to the page every 12 ms.
 
-**Daemon verbs.** `PROXY INVENTORY-START <id>` (`{name}` payload), `PROXY INVENTORY-STOP <id>` (analyses, saves, returns the summary), `PROXY INVENTORY-STATUS <id>`. These are ID-scoped.
+**Daemon verbs.** `PROXY INVENTORY-START <id>` (`{name}` payload), `PROXY INVENTORY-STOP <id>` (optional `{discard}` payload; analyses, saves, returns the summary), `PROXY INVENTORY-STATUS <id>`. These are ID-scoped.
 
 **Key files.** `internal/proxy/scripts/inventory.js`, `inventory-panel.js`, `internal/proxy/inventory_recorder.go`, `internal/uiinventory/`, `internal/daemon/inventory.go`, `internal/tools/inventory_tool.go`. Design: `docs/design/2026-12-14-ui-inventory-pro.md`.
 

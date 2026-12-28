@@ -53,18 +53,33 @@ func (d *Daemon) hubHandleProxyInventoryStart(conn *hubpkg.Connection, cmd *hubp
 	return writeInventoryJSON(conn, p.InventoryStatus())
 }
 
-// hubHandleProxyInventoryStop handles PROXY INVENTORY-STOP <id>: analyse, save
-// into the proxy's project, reply with the summary.
+type inventoryStopRequest struct {
+	Discard bool `json:"discard"`
+}
+
+// hubHandleProxyInventoryStop handles PROXY INVENTORY-STOP <id> {discard}:
+// analyse, save into the proxy's project, reply with the summary. With discard
+// the recording ends unsaved and the summary holds only its name.
 func (d *Daemon) hubHandleProxyInventoryStop(conn *hubpkg.Connection, cmd *hubproto.Command) error {
 	p, err := d.inventoryProxy(conn, cmd)
 	if p == nil {
 		return err
 	}
-	sum, err := p.StopInventory()
+	req, err := unmarshalCommand[inventoryStopRequest](cmd)
+	if err != nil {
+		return conn.WriteErr(hubproto.ErrInvalidArgs, "invalid inventory stop payload: "+err.Error())
+	}
+	var sum any
+	if req.Discard {
+		sum = uiinventory.Summary{Name: p.InventoryStatus().Name}
+		err = p.DiscardInventory()
+	} else {
+		sum, err = p.StopInventory()
+	}
 	if errors.Is(err, proxy.ErrNoInventory) {
 		return conn.WriteErr(hubproto.ErrNotFound, err.Error()+" (a proxy restart discards a running recording)")
 	}
-	if errors.Is(err, proxy.ErrInventoryStopping) || errors.Is(err, proxy.ErrInventoryEmpty) {
+	if errors.Is(err, proxy.ErrInventoryStopping) || errors.Is(err, proxy.ErrInventoryEmpty) || errors.Is(err, proxy.ErrInventoryUnreadable) {
 		return conn.WriteErr(hubproto.ErrInvalidState, err.Error())
 	}
 	if err != nil {

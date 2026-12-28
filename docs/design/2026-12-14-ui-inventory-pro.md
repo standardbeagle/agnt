@@ -85,6 +85,8 @@ Every cap is counted and shown as a limit in the catalogue, the tool and the pan
 | one capture | 256 KB |
 | all captures | 8 MB |
 | samples kept per variant | 40 |
+| components per inventory | 500, the most used; the rest are "others" |
+| page and component files of one catalogue | 32 MB together |
 | near-duplicate pairs | 200 |
 
 ## Cost

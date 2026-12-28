@@ -15,7 +15,7 @@ import (
 // *daemonclient.Client satisfies it; tests inject a fake.
 type inventoryClient interface {
 	ProxyInventoryStart(id, name string) error
-	ProxyInventoryStop(id string) (*uiinventory.Summary, error)
+	ProxyInventoryStop(id string, discard bool) (*uiinventory.Summary, error)
 	ProxyInventoryStatus(id string) (*proxy.InventoryStatusInfo, error)
 }
 
@@ -28,6 +28,7 @@ type InventoryInput struct {
 	Before    string `json:"before,omitempty" jsonschema:"compare: the earlier inventory's name."`
 	After     string `json:"after,omitempty" jsonschema:"compare: the later inventory's name."`
 	Directory string `json:"directory,omitempty" jsonschema:"Project directory whose .agnt/inventory store to read. Defaults to the session project."`
+	Discard   bool   `json:"discard,omitempty" jsonschema:"stop: end the recording without saving it."`
 	Raw       bool   `json:"raw,omitempty" jsonschema:"show and compare: return the full JSON instead of the compact text."`
 }
 
@@ -78,7 +79,8 @@ instructions.
 
 Actions:
   start   {proxy_id, name}    begin recording
-  stop    {proxy_id}          end, analyse, save, report findings (works without a license)
+  stop    {proxy_id}          end, analyse, save, report findings (works without a license);
+                              discard: true ends it unsaved, for when saving keeps failing
   status  {proxy_id}          pages and measurements so far
   show    {name, what}        findings, or one kind, style, component or page (free)
   compare {before, after}     counts and findings before and after a change (free)
@@ -191,9 +193,12 @@ func (h *inventoryHandler) handle(in InventoryInput) (*mcp.CallToolResult, Inven
 		}
 		return nil, InventoryOutput{Summary: s}, nil
 	}
-	sum, err := client.ProxyInventoryStop(in.ProxyID)
+	sum, err := client.ProxyInventoryStop(in.ProxyID, in.Discard)
 	if err != nil {
 		return fail[InventoryOutput]("stop inventory: " + err.Error())
+	}
+	if in.Discard {
+		return nil, InventoryOutput{Summary: fmt.Sprintf("discarded the recording %q; nothing was saved", sum.Name)}, nil
 	}
 	out := InventoryOutput{Path: sum.Dir, URL: sum.URL}
 	inv, err := uiinventory.LoadDir(sum.Dir)

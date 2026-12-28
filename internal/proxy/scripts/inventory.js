@@ -29,6 +29,9 @@
   var SETTLE_MS = 800;
   var SETTLE_MAX_MS = 3000; // a page that never stops changing is measured anyway
   var FONT_WAIT_MS = 3000;
+  var SAME_LIMIT = 3;          // equal results in a row before measuring slows down
+  var SAME_WAIT_MS = 10000;
+  var MAX_BYTES = 240 * 1024;  // the proxy drops a capture over 256 KB
   var ICON_MAX = 48;
   var SURFACE_MIN_W = 80;
   var SURFACE_MIN_H = 40;
@@ -157,6 +160,18 @@
 
   function quoted(name) { return '"' + name.replace(/["\\]/g, '') + '"'; }
 
+  // loadingFont: whether a face of this family is still on its way.
+  function loadingFont(name) {
+    var set = page.doc().fonts;
+    var found = false;
+    if (set && set.status === 'loading' && set.forEach) {
+      set.forEach(function(f) {
+        if (f.status === 'loading' && String(f.family).replace(/["']/g, '').toLowerCase() === name.toLowerCase()) found = true;
+      });
+    }
+    return found;
+  }
+
   // available: whether naming this family changes the width of the probe text
   // against two different generic baselines. null: cannot tell.
   function available(name, style, weight) {
@@ -168,6 +183,8 @@
     if (mono !== null) {
       v = measure(pre + quoted(name) + ', monospace') !== mono ||
           measure(pre + quoted(name) + ', serif') !== measure(pre + 'serif');
+      // Not drawn yet is not a fallback: loadingdone measures the page again.
+      if (!v && loadingFont(name)) v = null;
     }
     fontCache[key] = v;
     return v;
@@ -326,7 +343,7 @@
     var role = el.getAttribute('role') || '';
     if (tag === 'svg') return { kind: 'icon', sub: 'svg' };
     if (tag === 'img') return rect.width <= ICON_MAX && rect.height <= ICON_MAX ? { kind: 'icon', sub: 'img' } : null;
-    if (tag === 'button' || role === 'button') return { kind: 'button', sub: '' };
+    // Fields before roles: a field with role=button still holds the user's value.
     if (tag === 'input') {
       var t = (el.getAttribute('type') || 'text').toLowerCase();
       if (t === 'hidden') return null;
@@ -334,6 +351,7 @@
       return { kind: 'input', sub: INPUT_GROUP[t] || 'text' };
     }
     if (tag === 'textarea' || tag === 'select') return { kind: 'input', sub: tag };
+    if (tag === 'button' || role === 'button') return { kind: 'button', sub: '' };
     if (tag === 'a' && el.hasAttribute('href')) {
       var pad = Math.min(parseFloat(cs.paddingLeft) || 0, parseFloat(cs.paddingRight) || 0);
       var drawn = color(cs.backgroundColor) || paint(cs) || borders(cs).full;
@@ -423,7 +441,7 @@
         if (n.nodeType === 3 && /\S/.test(n.nodeValue || '')) {
           if (left <= 0) break;
           left--;
-          out.c.push({ t: 'text', x: e.isContentEditable ? 'xxxx' : keepWords ? label(n.nodeValue) : shape(n.nodeValue) });
+          out.c.push({ t: 'text', x: editable(e) ? 'xxxx' : keepWords ? label(n.nodeValue) : shape(n.nodeValue) });
         } else if (n.nodeType === 1 && depth < TREE_DEPTH && !page.isAgntNode(n)) {
           var c = node(n, depth + 1);
           if (c) out.c.push(c);
@@ -584,29 +602,34 @@
     }
   };
 
-  // stateRules lists the page's own rules that name a state, resolving CSS
-  // nesting. Sheets from other origins cannot be read: counted.
-  Capture.prototype.collectRules = function() {
-    var out = [];
-    var self = this;
-    var budget = 20000;
-    function visit(rule, ctx) {
-      if (--budget < 0) return;
-      var sel = rule.selectorText;
-      if (sel && ctx) sel = sel.indexOf('&') !== -1 ? sel.replace(/&/g, ':is(' + ctx + ')') : ':is(' + ctx + ') ' + sel;
-      sel = sel || ctx || '';
-      if (rule.style && rule.style.length && sel && STATE_RE.test(sel)) {
-        if (out.length >= MAX_STATE_RULES) self.missed.state_rules++;
-        else out.push({ sel: sel, style: rule.style });
-      }
-      var kids = null;
-      try { kids = rule.cssRules; } catch (e) { kids = null; }
-      for (var i = 0; kids && i < kids.length; i++) visit(kids[i], sel);
-    }
+  // startRules and nextRule list the page's own rules that name a state, one
+  // rule a step, resolving CSS nesting. Sheets from other origins cannot be
+  // read: counted.
+  Capture.prototype.startRules = function() {
     var rules = page.cssRules();
     this.missed.sheets = rules.inaccessible || 0;
-    for (var r = 0; r < rules.length; r++) visit(rules[r], '');
-    return out;
+    this.rules = [];
+    this.ruleBudget = 20000;
+    this.ruleStack = [];
+    for (var i = rules.length - 1; i >= 0; i--) this.ruleStack.push([rules[i], '']);
+  };
+  Capture.prototype.nextRule = function() {
+    var next = this.ruleStack.pop();
+    if (!next) return false;
+    if (--this.ruleBudget < 0) { this.ruleStack = []; this.missed.state_rules++; return false; }
+    var rule = next[0];
+    var ctx = next[1];
+    var sel = rule.selectorText;
+    if (sel && ctx) sel = sel.indexOf('&') !== -1 ? sel.replace(/&/g, ':is(' + ctx + ')') : ':is(' + ctx + ') ' + sel;
+    sel = sel || ctx || '';
+    if (rule.style && rule.style.length && sel && STATE_RE.test(sel)) {
+      if (this.rules.length >= MAX_STATE_RULES) this.missed.state_rules++;
+      else this.rules.push({ sel: sel, style: rule.style });
+    }
+    var kids = null;
+    try { kids = rule.cssRules; } catch (e) { kids = null; }
+    for (var i = (kids ? kids.length : 0) - 1; i >= 0; i--) this.ruleStack.push([kids[i], sel]);
+    return true;
   };
 
   Capture.prototype.applyRule = function(rule) {
@@ -652,8 +675,9 @@
       return true;
     }
     if (this.phase === 'rules') {
-      if (!this.rules) { this.rules = this.collectRules(); return true; }
-      var r = this.rules.pop();
+      if (!this.rules) { this.startRules(); return true; }
+      if (this.nextRule()) return true;
+      var r = this.rules.shift(); // in sheet order, so a later rule wins
       if (r) { this.applyRule(r); return true; }
       this.phase = 'write';
       this.out = { items: [], fonts: [], tokens: [] };
@@ -688,9 +712,19 @@
     return false;
   };
 
+  // words: the text of a button, without what a user typed or chose in it.
   function words(el) {
-    if (el.localName === 'input') return el.getAttribute('value') || '';
-    return el.textContent || '';
+    if (el.localName === 'input') return BUTTON_INPUT[(el.getAttribute('type') || '').toLowerCase()] ? el.getAttribute('value') || '' : '';
+    if (el.localName === 'textarea' || el.localName === 'select' || editable(el)) return '';
+    var out = '';
+    for (var n = el.firstChild; n; n = n.nextSibling) {
+      if (n.nodeType === 3) out += n.nodeValue;
+      else if (n.nodeType === 1) out += words(n);
+    }
+    return out;
+  }
+  function editable(el) {
+    return el.isContentEditable || (el.hasAttribute('contenteditable') && el.getAttribute('contenteditable') !== 'false');
   }
 
   Capture.prototype.run = function(done) {
@@ -718,8 +752,9 @@
   // ---------------------------------------------------------------------------
   // When to capture
   // ---------------------------------------------------------------------------
-  var rec = null;      // {name} while recording
-  var view = null;     // {key, count, skipped}
+  var rec = null;      // {name, start} while recording
+  var view = null;     // {key, count, skipped, same, until}
+  var unsent = false;  // a measurement was made while agnt was not connected
   var running = false;
   var again = false;
   var timer = 0;
@@ -739,7 +774,11 @@
     if (!rec) return;
     clearTimeout(timer);
     if (!waitingSince) waitingSince = now();
-    timer = setTimeout(capture, Math.max(0, Math.min(ms, waitingSince + SETTLE_MAX_MS - now())));
+    var wait = Math.max(0, Math.min(ms, waitingSince + SETTLE_MAX_MS - now()));
+    // A page that keeps moving and keeps measuring the same is not measured
+    // every few seconds for the whole recording. Another route or width is.
+    if (view && view.until && view.key === viewKey()) wait = Math.max(wait, view.until - now());
+    timer = setTimeout(capture, wait);
   }
 
   function capture() {
@@ -747,18 +786,19 @@
     if (!rec) return;
     if (running) { again = true; return; }
     var key = viewKey();
-    if (!view || view.key !== key) view = { key: key, count: 0, skipped: 0 };
+    if (!view || view.key !== key) view = { key: key, count: 0, skipped: 0, same: 0, until: 0 };
     if (view.count >= MAX_CAPTURES_PER_VIEW) {
       view.skipped++;
       core.send('inventory_skipped', { name: rec.name });
       return;
     }
     running = true;
-    var name = rec.name;
+    var mine = rec;
+    fontCache = {}; // a font may have arrived since
     var c = new Capture();
     c.run(function(r) {
       running = false;
-      if (r && rec && rec.name === name && viewKey() === key) send(r, key);
+      if (r && rec === mine && viewKey() === key) send(r, key);
       if (r && r.missed.animating) schedule(SETTLE_MS / 2);
       if (again) { again = false; schedule(SETTLE_MS); }
     });
@@ -772,10 +812,12 @@
     out.fonts.sort(by(function(f) { return f.family + f.declared + f.size + f.weight + f.lh + f.style; }));
     out.tokens.sort(by(function(t) { return t.role + t.value; }));
     var body = JSON.stringify(out);
-    if (lastBody[key] === body) return;
-    lastBody[key] = body;
-    view.count++;
-    core.send('inventory_capture', {
+    if (lastBody[key] === body) {
+      if (++view.same >= SAME_LIMIT) view.until = now() + SAME_WAIT_MS;
+      return;
+    }
+    fit(out, c.missed, body);
+    var sent = core.send('inventory_capture', {
       name: rec.name,
       capture: {
         v: 1, path: route(), width: width(), height: page.win().innerHeight || 0,
@@ -784,14 +826,55 @@
         items: out.items, fonts: out.fonts, tokens: out.tokens
       }
     });
+    if (sent === false) { unsent = true; return; } // the next inventory_state asks again
+    lastBody[key] = body;
+    view.count++;
+    view.same = view.until = 0;
+  }
+
+  // bytes: the size the proxy counts, which spells < > and & with six bytes.
+  function bytes(s) {
+    var n = 0;
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      n += c === 60 || c === 62 || c === 38 ? 6 : c < 0x80 ? 1 : c < 0x800 ? 2 : 3;
+    }
+    return n;
+  }
+
+  // fit shortens a capture that is over the proxy's limit, least useful parts
+  // first, and counts what went. Without it the whole page would be dropped.
+  function fit(out, missed, body) {
+    if (bytes(body) <= MAX_BYTES) return;
+    var cuts = [
+      function(it) { it.samples = it.samples.slice(0, 2); },
+      function(it) { it.samples = it.samples.slice(0, 1); },
+      function(it) { delete it.tree; }
+    ];
+    missed.trimmed = out.items.length;
+    for (var i = 0; i < cuts.length; i++) {
+      out.items.forEach(cuts[i]);
+      if (bytes(JSON.stringify(out)) <= MAX_BYTES) return;
+    }
+    out.items.sort(function(a, b) { return b.n - a.n; });
+    while (out.items.length && bytes(JSON.stringify(out)) > MAX_BYTES) {
+      var keep = Math.floor(out.items.length * 0.7);
+      missed.variants += out.items.length - keep;
+      out.items = out.items.slice(0, keep);
+    }
   }
 
   function onChange() { schedule(SETTLE_MS); }
 
-  function begin(name) {
-    if (rec && rec.name === name) return;
+  // begin: start tells two recordings of one name apart.
+  function begin(name, start) {
+    if (rec && rec.name === name && rec.start === start) {
+      if (unsent) { unsent = false; schedule(SETTLE_MS); }
+      return;
+    }
     end();
-    rec = { name: name };
+    rec = { name: name, start: start };
+    unsent = false;
     view = null;
     lastBody = {};
     fontCache = {};
@@ -799,6 +882,8 @@
     win.addEventListener('resize', onChange);
     win.addEventListener('popstate', onChange);
     win.addEventListener('hashchange', onChange);
+    var fonts = page.doc().fonts;
+    if (fonts && fonts.addEventListener) fonts.addEventListener('loadingdone', onChange);
     if (typeof MutationObserver === 'function' && page.html()) {
       observer = new MutationObserver(function(list) {
         for (var i = 0; i < list.length; i++) if (!page.isAgntNode(list[i].target)) { onChange(); return; }
@@ -810,7 +895,7 @@
 
   function whenSettled(fn) {
     var done = false;
-    var go = function() { if (!done) { done = true; fontCache = {}; fn(); } };
+    var go = function() { if (!done) { done = true; fn(); } };
     var fonts = function() {
       var d = page.doc();
       setTimeout(go, FONT_WAIT_MS);
@@ -830,6 +915,8 @@
     win.removeEventListener('resize', onChange);
     win.removeEventListener('popstate', onChange);
     win.removeEventListener('hashchange', onChange);
+    var fonts = page.doc().fonts;
+    if (fonts && fonts.removeEventListener) fonts.removeEventListener('loadingdone', onChange);
     if (observer) { observer.disconnect(); observer = null; }
   }
 
@@ -894,7 +981,7 @@
     if (!msg || typeof msg.type !== 'string' || msg.type.indexOf('inventory_') !== 0 || nested()) return;
     if (msg.type === 'inventory_state') {
       var p = msg.payload || {};
-      if (p.recording && p.name) begin(String(p.name)); else end();
+      if (p.recording && p.name) begin(String(p.name), String(p.start || '')); else end();
     } else if (msg.type === 'inventory_reveal') {
       reveal(msg.payload);
     }

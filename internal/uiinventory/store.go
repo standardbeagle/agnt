@@ -36,6 +36,10 @@ func CheckName(project, name string) error {
 	if project == "" {
 		return errors.New("this proxy belongs to no project directory, so an inventory has nowhere to be saved")
 	}
+	// A cloned project must not choose where on this computer agnt writes.
+	if st, err := os.Lstat(Dir(project)); err == nil && !st.IsDir() {
+		return fmt.Errorf("%s is not a directory: agnt does not follow a link for its inventories", Dir(project))
+	}
 	if _, err := os.Lstat(filepath.Join(Dir(project), name)); err == nil {
 		return fmt.Errorf("%w: %q; choose another name", errNameTaken, name)
 	} else if !errors.Is(err, os.ErrNotExist) {

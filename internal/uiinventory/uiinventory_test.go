@@ -271,6 +271,64 @@ func TestCatalogueLinksResolveBothWays(t *testing.T) {
 	assert.Contains(t, string(cat[buy].Body), "buttons.html#"+inv.Variants[0].ID)
 }
 
+// A page or component file shows only what is there, and its share of the
+// catalogue is bounded: past the bound the files say so, and links still work.
+func TestPageAndComponentFilesAreBounded(t *testing.T) {
+	inv := analyze(t,
+		capture("/cart", 1280, button(1, "Buy", blue, "#in-cart"), button(1, "Pay", with(blue, "padding", "30px"), "#pay")),
+		capture("/", 1280, button(1, "Buy", blue, "#at-home")))
+	cat, err := Render(inv, Served)
+	require.NoError(t, err)
+	cart, buy := string(cat[hashID("page", "/cart")+".html"].Body), string(cat[hashID("component", "Buy")+".html"].Body)
+	assert.Contains(t, cart, "#in-cart")
+	assert.NotContains(t, cart, "#at-home")
+	assert.NotContains(t, cart, "Measured values")
+	assert.NotContains(t, buy, "#pay")
+
+	small, err := render(inv, Served, 1)
+	require.NoError(t, err)
+	assert.Len(t, small, len(cat))
+	short := 0
+	for _, f := range small {
+		if strings.Contains(string(f.Body), "Not repeated here") {
+			short++
+		}
+	}
+	assert.Equal(t, 3, short, "two components and two pages, the first of them whole")
+	assert.Contains(t, string(small["index.html"].Body), "3 page or component file(s)")
+	assert.NotContains(t, string(cat["index.html"].Body), "page or component file(s)")
+}
+
+func TestComponentsAreCapped(t *testing.T) {
+	var items []m
+	for i := range maxItemsPerCap {
+		items = append(items, button(1, fmt.Sprintf("Rare%d", i), with(blue, "padding", fmt.Sprintf("%dpx", i)), "#a"))
+	}
+	inv := analyze(t, capture("/", 1280, items...), capture("/two", 1280, button(9, "Common", blue, "#c"), button(1, "ZLast", blue, "#z")))
+	names := map[string]bool{}
+	for _, c := range inv.Components() {
+		names[c.Name] = true
+	}
+	assert.Len(t, names, maxComponents)
+	assert.True(t, names["Common"], "the most used are kept")
+	assert.False(t, names["ZLast"])
+	assert.Contains(t, strings.Join(inv.Limits, "\n"), "2 component(s) listed as others")
+}
+
+func TestStoreDoesNotFollowALink(t *testing.T) {
+	dir, outside := t.TempDir(), t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, ".agnt"), 0o700))
+	if err := os.Symlink(outside, Dir(dir)); err != nil {
+		t.Skipf("no symlinks here: %v", err)
+	}
+	assert.ErrorContains(t, CheckName(dir, "x"), "does not follow a link")
+	_, _, err := Save(dir, recording(t, capture("/", 1280, button(1, "A", blue, "#a"))))
+	assert.Error(t, err)
+	ents, err := os.ReadDir(outside)
+	require.NoError(t, err)
+	assert.Empty(t, ents)
+}
+
 func TestFindingsNameStylesAndDrawers(t *testing.T) {
 	inv := analyze(t, capture("/", 1280,
 		button(5, "Button", blue, "#a"), button(1, "Cart", with(blue, "border-radius", "0px"), "#b"), button(1, "Login", with(blue, "padding", "20px"), "#c")))
@@ -359,6 +417,10 @@ func TestSaveLoadListAndNoOverwrite(t *testing.T) {
 func TestNothingMeasuredIsAnError(t *testing.T) {
 	_, err := Analyze(recording(t))
 	assert.ErrorContains(t, err, "open a page of your app")
+	rec := recording(t)
+	rec.Captures = []json.RawMessage{json.RawMessage(`{"v":9}`)}
+	_, err = Analyze(rec)
+	assert.ErrorIs(t, err, proxy.ErrInventoryUnreadable, "no later stop could save it")
 }
 
 func TestBackend(t *testing.T) {

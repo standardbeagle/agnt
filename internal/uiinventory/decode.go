@@ -94,7 +94,7 @@ var (
 		"border-left", "border-radius", "box-shadow", "padding", "width", "height", "min-height", "fill", "stroke",
 		"display", "flex-direction", "align-items", "justify-content", "gap")
 	declaredProp = regexp.MustCompile(`^(color|background|border|outline|box-shadow|text-decoration|opacity|transform|filter)[a-z-]{0,40}$`)
-	missedSet    = set("elements", "variants", "tokens", "frames", "canvases", "sheets", "animating", "state_rules")
+	missedSet    = set("elements", "variants", "tokens", "frames", "canvases", "sheets", "animating", "state_rules", "trimmed")
 	howSet       = set("measured", "generic", "default", "unknown")
 
 	valueChars = regexp.MustCompile(`^[A-Za-z0-9 #%.,()/+*_"'-]{1,300}$`)
