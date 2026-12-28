@@ -11,15 +11,16 @@ import (
 	"github.com/standardbeagle/agnt/internal/config"
 )
 
-// DaemonShutdownBudget bounds a daemon's own stop. The first grace goes to the
-// managed programs, which all get SIGTERM together; every later step
-// (scheduler, tunnels, browsers, proxies, state flush, goroutine wait) shares
-// the rest, so the budget is well above the grace.
+// DaemonShutdownBudget bounds a daemon's own stop. Crawl runs reset their apps
+// first: they have config.CrawlResetShutdownWindow, plus one grace for a reset
+// hook that is stopped when the window ends. The next grace goes to the managed
+// programs, which all get SIGTERM together. Every later step (scheduler,
+// tunnels, browsers, proxies, state flush, goroutine wait) shares the last 15 s.
 func DaemonShutdownBudget(grace time.Duration) time.Duration {
 	if grace <= 0 {
 		grace = config.DefaultGracefulTimeout
 	}
-	return grace + 15*time.Second
+	return config.CrawlResetShutdownWindow + grace + grace + 15*time.Second
 }
 
 // DaemonStopBound is how long a client waits for a stopping daemon to exit: its

@@ -394,7 +394,8 @@ func newCrawlRun(parent context.Context, seed uint64) *crawlRun {
 	}
 	lifetime, interrupt := context.WithCancelCause(parent)
 	ctx, cancel := context.WithCancelCause(lifetime)
-	return &crawlRun{lifetime: lifetime, interrupt: interrupt, id: id, seed: seed, ctx: ctx, cancel: cancel, finished: make(chan struct{})}
+	resetCtx, cutReset := context.WithCancelCause(context.Background())
+	return &crawlRun{resetCtx: resetCtx, cutReset: cutReset, lifetime: lifetime, interrupt: interrupt, id: id, seed: seed, ctx: ctx, cancel: cancel, finished: make(chan struct{})}
 }
 
 // acquire transfers the verified resources to the run. The canary budget
