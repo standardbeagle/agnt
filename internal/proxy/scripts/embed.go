@@ -311,6 +311,9 @@ var (
 	//go:embed api.js
 	apiJS string
 
+	//go:embed react-component.js
+	reactComponentJS string
+
 	//go:embed markup-walk.js
 	markupWalkJS string
 
@@ -461,6 +464,7 @@ var moduleOrder = []moduleEntry{
 	// Shared role: the content frame analyses and draws, the shell formats
 	// the text the AI gets.
 	{"page-structure", []string{"utils", "page-dom", "layout"}},
+	{"react-component", nil},
 	{"markup-walk", nil},
 	{"provenance", []string{"core", "markup-walk"}},
 	{"interactive", []string{"utils"}},
@@ -557,7 +561,7 @@ var moduleOrder = []moduleEntry{
 	// style-editor-loader stands in for the ~21k-line style editor, which is
 	// served on demand from StyleEditorAssetPath() the first time Inspect
 	// opens (style-editor-loader.js). The editor itself is not in any bundle.
-	{"style-editor-loader", []string{"core", "utils"}},
+	{"style-editor-loader", []string{"core", "utils", "react-component"}},
 	// override-store injects the delta stylesheet; transform renders the
 	// geometry handles, listens for design.js's palette-show, snaps drags, and
 	// emits design_edit. transform depends on the store + core + utils, and
@@ -607,7 +611,7 @@ var moduleOrder = []moduleEntry{
 	{"agent-loop", []string{"core", "frames", "ui-tokens", "shadow-root", "ui-kit", "api-tracker"}},
 	// inventory measures the page for the UI inventory (Pro) while one records;
 	// idle otherwise. inventory-panel is its start/stop card in the shell.
-	{"inventory", []string{"core", "frames", "utils", "page-dom", "ui-tokens", "style-editor", "toast"}},
+	{"inventory", []string{"core", "frames", "utils", "page-dom", "ui-tokens", "react-component", "toast"}},
 	{"inventory-panel", []string{"core", "ui-tokens", "shadow-root", "ui-kit", "indicator"}},
 	{"snapshot-helper", []string{"core"}},
 	{"diagnostics", []string{"utils", "core", "page-dom"}},
@@ -760,6 +764,7 @@ var moduleScript = map[string]string{
 	"visual":                visualJS,
 	"layout":                layoutJS,
 	"page-structure":        pageStructureJS,
+	"react-component":       reactComponentJS,
 	"markup-walk":           markupWalkJS,
 	"provenance":            provenanceJS,
 	"interactive":           interactiveJS,

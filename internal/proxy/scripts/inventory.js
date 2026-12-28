@@ -291,19 +291,16 @@
   function readable(n) { return typeof n === 'string' && n.length > 2 && n.length <= 80 ? n : ''; }
 
   // componentOf: the component that drew el, from what agnt already reads:
-  // the live style editor's React helper, Vue 2's __vue__, and custom-element
+  // React's fiber (react-component.js), Vue 2's __vue__, and custom-element
   // tag names. {name:'', src:''} when unknown; never a guess from class names.
   function componentOf(el) {
-    var ed = window.__devtool_style_editor;
-    if (ed && ed.detectReactComponent) {
-      var r = null;
-      try { r = ed.detectReactComponent(el); } catch (e) { r = null; }
-      if (r) {
-        var src = '';
-        if (r.source && r.source.fileName) src = String(r.source.fileName) + (r.source.lineNumber ? ':' + r.source.lineNumber : '');
-        var name = readable(r.componentName);
-        return { name: name, src: name ? src.slice(-200) : '' };
-      }
+    var r = null;
+    try { r = window.__devtool_react_component.detect(el); } catch (e) { r = null; }
+    if (r) {
+      var src = '';
+      if (r.source && r.source.fileName) src = String(r.source.fileName) + (r.source.lineNumber ? ':' + r.source.lineNumber : '');
+      var name = readable(r.componentName);
+      return { name: name, src: name ? src.slice(-200) : '' };
     }
     for (var cur = el, i = 0; cur && i < 256; i++) {
       if (cur.nodeType === 11) { cur = cur.host; continue; }

@@ -17,7 +17,7 @@ const WIDTH = { monospace: 100, serif: 200, 'Real Sans': 150 };
 function boot(html, opts = {}) {
   const sent = [];
   const handlers = [];
-  rt = loadModules(['utils', 'page-dom', 'ui-tokens', 'inventory'], {
+  rt = loadModules(['utils', 'page-dom', 'ui-tokens', 'react-component', 'inventory'], {
     html: `<!doctype html><html><head><style>${opts.css || ''}</style></head><body>${html}</body></html>`,
     url: opts.url || 'http://proxy.test/products/42?token=secret#top',
     before: (win) => {
@@ -187,14 +187,20 @@ describe('fonts', () => {
 });
 
 describe('components', () => {
-  const fake = (name) => (w) => { w.__devtool_style_editor = { detectReactComponent: (el) => (el.id === 'a' ? { componentName: name, source: { fileName: 'src/Buy.jsx', lineNumber: 7 } } : null) }; };
-  it('uses the React name and source the style editor already reads', async () => {
-    const c = await measure('<button id="a">A</button>', { before: fake('BuyButton') });
-    expect(kinds(c, 'button')[0].samples[0]).toMatchObject({ comp: 'BuyButton', src: 'src/Buy.jsx:7' });
+  // The fiber React keeps on a node it drew. The style editor is not loaded:
+  // names must not wait for Inspect to be opened.
+  async function drawnBy(name) {
+    const env = boot('<button id="a">A</button>');
+    const type = { [name]: function () {} }[name];
+    env.win.document.getElementById('a').__reactFiber$x1 = { type: 'button', return: { type, _debugSource: { fileName: 'src/Buy.jsx', lineNumber: 7 }, return: null } };
+    env.start();
+    return kinds((await captures(env))[0], 'button')[0].samples[0];
+  }
+  it('uses the React name and source, with the style editor not loaded', async () => {
+    expect(await drawnBy('BuyButton')).toMatchObject({ comp: 'BuyButton', src: 'src/Buy.jsx:7' });
   });
   it('treats a minified name as unknown', async () => {
-    const c = await measure('<button id="a">A</button>', { before: fake('tn') });
-    expect(kinds(c, 'button')[0].samples[0]).toMatchObject({ comp: '', src: '' });
+    expect(await drawnBy('tn')).toMatchObject({ comp: '', src: '' });
   });
 });
 
