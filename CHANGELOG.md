@@ -26,7 +26,8 @@
   meant.** Windows gives a dead process's PID to a new one quickly, and agnt
   killed by PID alone. When you answered a port-conflict question after the
   program had exited, or a lifecycle hook ran out of time, an unrelated program
-  could die. agnt now checks that it is still the same process. Clearing a port
+  could die, also when agnt runs under WSL. agnt now checks that it is still the
+  same process, or still holds the port. Clearing a port
   for autostart also ends the children of the program that held it. Ctrl+C in
   `agnt ai` has the same check on every system.
 - **`agnt --socket PATH run claude` works.** `--socket` was started as the
