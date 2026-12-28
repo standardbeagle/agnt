@@ -84,6 +84,11 @@
   needed.** Instead of failing with `Cannot find module 'stream/promises'`, the
   postinstall script prints the running Node version and states that Node >=18
   is required.
+- **A password typed into a page no longer reaches the agent inside the page's
+  HTML.** Some pages, such as React forms, copy what is typed into the field's
+  `value` attribute. The mutation log, DOM captures and snapshots, element info,
+  accessibility and DOM audits, and the context sent from Design and Inspect
+  passed that attribute on. They now show `[redacted]` in its place.
 - **A misspelt screenshot viewport is refused.** `automation {action:
   "screenshot"}` guessed at a name it did not know: `p` gave the mobile size and
   `not-a-tablet` the tablet size. It now takes a preset, an alias such as
