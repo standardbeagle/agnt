@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -132,6 +133,12 @@ func (m *Manager) Stop(ctx context.Context, id string) error {
 // running browser hides an ended record under the same id.
 func (m *Manager) all() map[string]*Browser {
 	out := m.ended.Snapshot()
+	maps.Copy(out, m.running())
+	return out
+}
+
+func (m *Manager) running() map[string]*Browser {
+	out := map[string]*Browser{}
 	m.browsers.Range(func(key, value any) bool {
 		out[key.(string)] = value.(*Browser)
 		return true
@@ -150,37 +157,32 @@ func (m *Manager) Get(id string) (*Browser, error) {
 // If pathFilter is non-empty, only browsers with matching Path are considered for fuzzy lookup.
 // Exact matches are always returned regardless of path filter.
 func (m *Manager) GetWithPathFilter(id, pathFilter string) (*Browser, error) {
-	// First try exact match (lock-free read) - always works regardless of path
-	if val, ok := m.browsers.Load(id); ok {
-		return val.(*Browser), nil
+	// A running browser wins over the record of an ended one: the record must
+	// not hide it, nor make its short name ambiguous.
+	found, err := matchBrowser(m.running(), id, pathFilter)
+	if errors.Is(err, ErrBrowserNotFound) {
+		return matchBrowser(m.ended.Snapshot(), id, pathFilter)
 	}
-	if b, ok := m.ended.Get(id); ok {
-		return b, nil
+	return found, err
+}
+
+func matchBrowser(entries map[string]*Browser, id, pathFilter string) (*Browser, error) {
+	// An exact match works regardless of path.
+	if found, ok := entries[id]; ok {
+		return found, nil
 	}
 
-	// Normalize path filter for comparison
-	normalizedFilter := pathutil.NormalizeTrailingSlash(pathFilter)
-
-	// Fuzzy match: look for browser where the ID contains the search string as a component
+	// Fuzzy match: the ID contains the search string as a component.
 	// Compound ID format: {project-hash}:{browser-name}
+	normalizedFilter := pathutil.NormalizeTrailingSlash(pathFilter)
 	var matches []*Browser
-	for browserID, browser := range m.all() {
-		// If path filter is specified, only consider browsers in that path
-		if normalizedFilter != "" && normalizedFilter != "." {
-			browserPath := pathutil.NormalizeTrailingSlash(browser.Path())
-			if browserPath != normalizedFilter {
-				continue
-			}
+	for entryID, entry := range entries {
+		if normalizedFilter != "" && normalizedFilter != "." &&
+			pathutil.NormalizeTrailingSlash(entry.Path()) != normalizedFilter {
+			continue
 		}
-
-		// Check if search string matches a component of the compound ID
-		// Split by ":" and check each part
-		parts := strings.Split(browserID, ":")
-		for _, part := range parts {
-			if part == id {
-				matches = append(matches, browser)
-				break
-			}
+		if slices.Contains(strings.Split(entryID, ":"), id) {
+			matches = append(matches, entry)
 		}
 	}
 

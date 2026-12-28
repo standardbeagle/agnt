@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -381,6 +382,12 @@ func (m *SessionManager) Stop(ctx context.Context, id string) error {
 // running session hides an ended record under the same id.
 func (m *SessionManager) all() map[string]*AutomationSession {
 	out := m.ended.Snapshot()
+	maps.Copy(out, m.running())
+	return out
+}
+
+func (m *SessionManager) running() map[string]*AutomationSession {
+	out := map[string]*AutomationSession{}
 	m.sessions.Range(func(key, value any) bool {
 		out[key.(string)] = value.(*AutomationSession)
 		return true
@@ -399,37 +406,32 @@ func (m *SessionManager) Get(id string) (*AutomationSession, error) {
 // If pathFilter is non-empty, only sessions with matching Path are considered for fuzzy lookup.
 // Exact matches are always returned regardless of path filter.
 func (m *SessionManager) GetWithPathFilter(id, pathFilter string) (*AutomationSession, error) {
-	// First try exact match (lock-free read) - always works regardless of path
-	if val, ok := m.sessions.Load(id); ok {
-		return val.(*AutomationSession), nil
+	// A running session wins over the record of an ended one: the record must
+	// not hide it, nor make its short name ambiguous.
+	found, err := matchAutomationSession(m.running(), id, pathFilter)
+	if errors.Is(err, ErrSessionNotFound) {
+		return matchAutomationSession(m.ended.Snapshot(), id, pathFilter)
 	}
-	if s, ok := m.ended.Get(id); ok {
-		return s, nil
+	return found, err
+}
+
+func matchAutomationSession(entries map[string]*AutomationSession, id, pathFilter string) (*AutomationSession, error) {
+	// An exact match works regardless of path.
+	if found, ok := entries[id]; ok {
+		return found, nil
 	}
 
-	// Normalize path filter for comparison
-	normalizedFilter := pathutil.NormalizeTrailingSlash(pathFilter)
-
-	// Fuzzy match: look for session where the ID contains the search string as a component
+	// Fuzzy match: the ID contains the search string as a component.
 	// Compound ID format: {project-hash}:{session-name}
+	normalizedFilter := pathutil.NormalizeTrailingSlash(pathFilter)
 	var matches []*AutomationSession
-	for sessionID, session := range m.all() {
-		// If path filter is specified, only consider sessions in that path
-		if normalizedFilter != "" && normalizedFilter != "." {
-			sessionPath := pathutil.NormalizeTrailingSlash(session.Path())
-			if sessionPath != normalizedFilter {
-				continue
-			}
+	for entryID, entry := range entries {
+		if normalizedFilter != "" && normalizedFilter != "." &&
+			pathutil.NormalizeTrailingSlash(entry.Path()) != normalizedFilter {
+			continue
 		}
-
-		// Check if search string matches a component of the compound ID
-		// Split by ":" and check each part
-		parts := strings.Split(sessionID, ":")
-		for _, part := range parts {
-			if part == id {
-				matches = append(matches, session)
-				break
-			}
+		if slices.Contains(strings.Split(entryID, ":"), id) {
+			matches = append(matches, entry)
 		}
 	}
 
