@@ -332,7 +332,7 @@
     // Store element reference
     state.selectedElement = element;
     state.selector = getUtils().generateSelector(element);
-    state.xpath = generateXPath(element);
+    state.xpath = getUtils().generateXPath(element);
     state.originalHTML = element.innerHTML;
     state.currentIndex = 0;
     state.alternatives = [element.innerHTML]; // Start with original
@@ -426,36 +426,6 @@
     // Inspect mode, not Design — so we deliberately do not fire the palette
     // selection event here. Inspect mode reaches the palette via
     // style-editor.open() instead.
-  }
-
-  // Generate XPath for element
-  function generateXPath(element) {
-    if (element.id) {
-      return '//*[@id="' + element.id + '"]';
-    }
-
-    var path = '';
-    var node = element;
-
-    while (node && node.nodeType === Node.ELEMENT_NODE) {
-      var index = 0;
-      var sibling = node.previousSibling;
-
-      while (sibling) {
-        if (sibling.nodeType === Node.ELEMENT_NODE && sibling.nodeName === node.nodeName) {
-          index++;
-        }
-        sibling = sibling.previousSibling;
-      }
-
-      var tagName = node.nodeName.toLowerCase();
-      var pathIndex = index > 0 ? '[' + (index + 1) + ']' : '';
-      path = '/' + tagName + pathIndex + path;
-
-      node = node.parentNode;
-    }
-
-    return path;
   }
 
   // captureContext summarises the parent: its opening tag, the target in full

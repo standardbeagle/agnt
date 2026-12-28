@@ -3,7 +3,7 @@ package scripts
 
 import (
 	"crypto/sha256"
-	_ "embed"
+	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"sort"
@@ -220,8 +220,8 @@ var (
 	//go:embed palette.js
 	paletteJS string
 
-	//go:embed style-editor.js
-	styleEditorJS string
+	//go:embed style-editor.js style-editor/*.js
+	styleEditorFiles embed.FS
 
 	//go:embed style-editor-loader.js
 	styleEditorLoaderJS string
@@ -967,10 +967,33 @@ func GetImpeccableDetect() string {
 	return impeccableDetectJS
 }
 
-// GetHtml2Canvas returns the bundled html2canvas-pro library, served on demand
-// (not inlined into the always-injected bundle) from /__devtool_html2canvas.
-// GetStyleEditor returns the style editor served on demand (style-editor.js,
-// with its own IIFE intact).
+// styleEditorParts lists the files that make the style editor, in the order
+// they are joined and built. style-editor/parts.js defines how a file declares
+// what it takes and offers; style-editor.js starts them, so it stays last.
+// jstest/load-bundle.js reads this list.
+var styleEditorParts = []string{
+	"style-editor/parts.js",
+	"style-editor.js",
+}
+
+// styleEditorJS is the style editor as the page receives it: every part joined.
+var styleEditorJS = joinStyleEditorParts()
+
+func joinStyleEditorParts() string {
+	var b strings.Builder
+	for _, name := range styleEditorParts {
+		src, err := styleEditorFiles.ReadFile(name)
+		if err != nil {
+			panic("scripts: style editor part is not embedded: " + err.Error())
+		}
+		b.Write(src)
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+// GetStyleEditor returns the style editor served on demand: its parts, joined
+// into one script.
 func GetStyleEditor() string {
 	return styleEditorJS
 }
@@ -990,6 +1013,8 @@ var styleEditorAssetPath = sync.OnceValue(func() string {
 // StyleEditorAssetPrefix is the reserved path prefix of the style editor asset.
 const StyleEditorAssetPrefix = "/__devtool/style-editor."
 
+// GetHtml2Canvas returns the bundled html2canvas-pro library, served on demand
+// (not inlined into the always-injected bundle) from /__devtool_html2canvas.
 func GetHtml2Canvas() string {
 	return html2canvasProJS
 }
