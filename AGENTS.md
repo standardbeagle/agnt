@@ -84,6 +84,7 @@ The first three listeners are hardened to public standard in every posture: read
 
 ## Conventions
 
+- One word per concept, from `docs/glossary.md`, in screens, tool texts, docs and new names. A new concept gets its entry in the same change; renaming existing code is a change of its own.
 - KDL for app config (`.agnt.kdl`); JSON for content data, API contracts, and LLM-facing formats.
 - MCP tool errors are `CallToolResult{IsError: true}`, never Go errors.
 - `github.com/standardbeagle/go-sdk` is a fork of the MCP go-sdk adding `ServerSession.Notify`; used without a `replace` so `go install` works. Swap back when upstream PR #898 merges.
@@ -100,5 +101,6 @@ The first three listeners are hardened to public standard in every posture: read
 | Hooks, channel mode | `docs/hook-dispatcher.md`, `docs/hook-rules.md`, `docs/channel-mode.md` |
 | Public walkthroughs | `docs/public-walkthroughs.md` |
 | Flake registry | `docs/testing-flake-registry.md` |
+| Glossary | `docs/glossary.md` |
 | Doc index | `docs/README.md` |
 | Codebase map | `search` skill |
