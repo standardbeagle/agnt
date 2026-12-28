@@ -657,9 +657,9 @@ func runAiClaudeOverlay(ctx context.Context, opts *claude.AgentOptions, daemonHa
 		// command the user is interrupting is usually one of those.
 		tree := newTurnTree()
 		lineEditor.SetInterruptHandler(func() {
-			pids := tree.capture()
+			captured := tree.capture()
 			cancelTurn()
-			go tree.stop(pids)
+			go tree.stop(captured)
 		})
 
 		// Disable line editor during streaming

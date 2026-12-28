@@ -22,6 +22,13 @@
   Not on Windows. See `docs/beagleterm.md`.
 
 ### Fixed
+- **On Windows, agnt no longer kills a process that only got the PID of one it
+  meant.** Windows gives a dead process's PID to a new one quickly, and agnt
+  killed by PID alone. When you answered a port-conflict question after the
+  program had exited, or a lifecycle hook ran out of time, an unrelated program
+  could die. agnt now checks that it is still the same process. Clearing a port
+  for autostart also ends the children of the program that held it. Ctrl+C in
+  `agnt ai` has the same check on every system.
 - **`agnt daemon stop` no longer leaves scripts running.** The daemon could exit
   while it was still stopping its scripts, and one that had not ended by then
   kept running with nothing tracking it. `agnt daemon restart` and
