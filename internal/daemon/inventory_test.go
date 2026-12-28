@@ -72,7 +72,7 @@ func TestInventoryVerbs_EndToEnd(t *testing.T) {
 
 	sum, err = client.ProxyInventoryStop("inv", false)
 	require.NoError(t, err)
-	assert.Equal(t, filepath.Join(project, ".agnt", "inventory", "first"), sum.Dir)
+	assert.Equal(t, filepath.Join(normalizePath(project), ".agnt", "inventory", "first"), sum.Dir)
 	assert.FileExists(t, filepath.Join(sum.Dir, "index.html"))
 	st, err := client.ProxyInventoryStatus("inv")
 	require.NoError(t, err)
