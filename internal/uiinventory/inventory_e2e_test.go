@@ -401,10 +401,21 @@ func TestE2E_InventoryDoesNotBlockThePage(t *testing.T) {
 // Every step of starting an inventory is pressed with a real mouse at the
 // centre of its control, and only where that control is the topmost element:
 // a menu entry that is drawn but clipped or covered fails here. Nothing is
-// recorded until Start is pressed.
+// recorded until Start is pressed, and without a licence not then either: the
+// card says why.
 func TestE2E_InventoryStartsFromThePanel(t *testing.T) {
+	for _, licensed := range []bool{true, false} {
+		t.Run(fmt.Sprintf("licensed=%v", licensed), func(t *testing.T) { startFromThePanel(t, licensed) })
+	}
+}
+
+func startFromThePanel(t *testing.T, licensed bool) {
 	var fixed atomic.Bool
-	ps := startProxy(t, startApp(t, &fixed).URL, t.TempDir())
+	project := t.TempDir()
+	ps := startProxy(t, startApp(t, &fixed).URL, project)
+	if !licensed {
+		ps.SetInventoryBackend(uiinventory.NewBackend(project, license.NewManagerForTest(license.Status{State: license.StateMissing})))
+	}
 	ctx := chrome(t)
 	require.NoError(t, cdp.Run(ctx, cdp.Navigate(ps.ListenerOrigin()+"/")))
 	press := func(what, find string) {
@@ -432,5 +443,16 @@ func TestE2E_InventoryStartsFromThePanel(t *testing.T) {
 	press("UI inventory", `e.classList.contains('__devtool-tool-btn') && e.textContent.trim() === 'UI inventory'`)
 	assert.False(t, ps.InventoryStatus().Recording, "opening the card must not start a recording")
 	press("Start", `e.tagName === 'BUTTON' && e.textContent.trim() === 'Start' && e.closest('#__devtool-inventory')`)
+	if !licensed {
+		var said string
+		require.NoError(t, cdp.Run(ctx, cdp.Poll(`(() => {
+			const all = (r) => [...r.querySelectorAll('*')].flatMap((e) => e.shadowRoot ? [e, ...all(e.shadowRoot)] : [e]);
+			const a = all(document).find((e) => e.getAttribute('role') === 'alert' && e.closest('#__devtool-inventory') && e.getBoundingClientRect().width);
+			return a ? a.textContent : '';
+		})()`, &said, cdp.WithPollingTimeout(15*time.Second))))
+		assert.Equal(t, uiinventory.ErrLicense.Error(), said)
+		assert.False(t, ps.InventoryStatus().Recording)
+		return
+	}
 	require.Eventually(t, func() bool { return ps.InventoryStatus().Captures == 1 }, 15*time.Second, 50*time.Millisecond)
 }
