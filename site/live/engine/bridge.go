@@ -36,6 +36,9 @@ func jsBytes(b []byte) js.Value {
 func (e *engine) request(args []js.Value) (any, error) {
 	in := args[0]
 	path, pre := e.paths.split(in.Get("path").String())
+	if pre == e.paths.replay && in.Get("navigate").Bool() && e.replayPage != nil {
+		return e.replayPage(path)
+	}
 	req, err := http.NewRequest(in.Get("method").String(), "http://"+proxyAddr+path, bytes.NewReader(bytesOf(in.Get("body"))))
 	if err != nil {
 		return nil, err

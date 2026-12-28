@@ -1,9 +1,9 @@
 // Routes the sample app's requests to the engine in the demo's own tab. It
-// answers only for pages under run/, in/ and crawl/; everything else on the
+// answers only for pages under run/, in/, crawl/ and replay/; everything else on the
 // docs site goes to the network untouched.
 'use strict';
 const BASE = new URL('./', self.location).pathname;
-const RUN = new RegExp('^' + BASE + '(?:run|in|crawl)/([a-z0-9]+)(?:[/?#]|$)');
+const RUN = new RegExp('^' + BASE + '(?:run|in|crawl|replay)/([a-z0-9]+)(?:[/?#]|$)');
 const owners = new Map(); // demo id -> client id of the tab running its engine
 
 self.addEventListener('install', () => self.skipWaiting());

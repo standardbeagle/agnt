@@ -145,7 +145,41 @@ const backends = {
   })(),
 };
 
-self.agntLiveBackend = async (app, path) => {
-  const u = new URL(path, 'http://app');
+// serverOf runs an app's own server.js, which the visitor can read and edit.
+// It gets the few things a Node server of its size would import. An edit to
+// server.js restarts it, as a dev server's watcher would.
+let running = {};
+function serverOf(files, env) {
+  const source = files['server.js'];
+  if (running.source === source) { running.files = files; return running.serve; }
+  const me = { source, files };
+  const { fetch: http, mail } = self.agntLiveNet;
+  const libs = {
+    'node:fs': { readFileSync(name) { if (!(name in me.files)) throw new Error('no such file: ' + name); return me.files[name]; } },
+    nodemailer: { createTransport: ({ host, port }) => ({ sendMail: (m) => mail(String(host), String(port), m) }) },
+  };
+  const fetch = async (url, { method = 'GET', headers = {}, body = '' } = {}) => {
+    const r = await http(method, String(url), body instanceof URLSearchParams ? { 'Content-Type': 'application/x-www-form-urlencoded', ...headers } : headers, String(body));
+    return { ok: r.status < 400, status: r.status, text: async () => r.body, json: async () => JSON.parse(r.body) };
+  };
+  const mod = {};
+  new Function('module', 'require', 'process', 'fetch', source)(mod, (n) => { if (!libs[n]) throw new Error('this demo has no module ' + n); return libs[n]; }, { env }, fetch);
+  if (typeof mod.exports !== 'function') throw new Error('server.js exports no handler');
+  me.serve = mod.exports;
+  running = me;
+  return me.serve;
+}
+
+self.agntLiveBackend = async (app, req, files, env) => {
+  const u = new URL(req.url, 'http://app');
+  if (files['server.js']) {
+    try {
+      const r = await serverOf(files, env)({ ...req, path: u.pathname, query: u.searchParams });
+      return r && { status: r.status, body: JSON.stringify(r.json) };
+    } catch (e) {
+      console.error('server.js: ' + (e && e.message || e));
+      return { status: 500, body: JSON.stringify({ error: 'the server hit an error' }) };
+    }
+  }
   return (backends[app] && await backends[app](u.pathname, u.searchParams)) || null;
 };

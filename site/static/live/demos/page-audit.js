@@ -43,7 +43,7 @@ export default {
       actions: [{
         label: 'Apply the edits and score it again',
         async run(c, tell) {
-          await c.call('fix');
+          await c.call('edit');
           await c.editor.load();
           await c.reload();
           const now = (await audit(c)).score;
