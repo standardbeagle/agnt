@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"runtime"
+	"slices"
 	"sort"
 	"time"
 
@@ -337,6 +338,32 @@ func killListenerPID(pid int) error {
 	return nil
 }
 
+// killListenerTree is killListenerPID for native Windows, where the listener's
+// children go too. One of them may be the next listener in the list.
+func killListenerTree(pid int) error {
+	if err := platform.KillWindowsPID(pid); err != nil && pidAlive(pid) {
+		return err
+	}
+	return nil
+}
+
+// stillHolding returns the Windows-side PIDs, found earlier, that a new scan
+// still names as holders of the port. The others exited since, and their PIDs
+// may be other programs' now. An error means the holders are unknown.
+func stillHolding(ctx context.Context, port int, pids []int) ([]int, error) {
+	_, now, err := findPortListeners(ctx, port)
+	if err != nil {
+		return nil, err
+	}
+	var held []int
+	for _, pid := range pids {
+		if slices.Contains(now, pid) {
+			held = append(held, pid)
+		}
+	}
+	return held, nil
+}
+
 // KillResult reports what happened for each conflict.
 type KillResult struct {
 	PortConflict
@@ -352,7 +379,8 @@ type KillResult struct {
 // may be the PID of an unrelated process. On native Windows a holder's children
 // go with it, as taskkill /T does under WSL.
 //
-// Windows-side PIDs seen from WSL go through platform.KillWindowsPID, which
+// Windows-side PIDs seen from WSL are checked against a new scan too
+// (stillHolding), then go through platform.KillWindowsPID, which
 // shells to taskkill.exe — required because they live in a different kernel
 // namespace and syscall.Kill returns ESRCH for them.
 //
@@ -387,7 +415,7 @@ func killPortBlockers(ctx context.Context, pm *goprocess.ProcessManager, eventHu
 		if len(c.PIDs) > len(remoteWindows) {
 			ops := hostPortKillOps(pm)
 			if windowsPIDsAreLocal {
-				ops.killPID = platform.KillWindowsPID
+				ops.killPID = killListenerTree
 			}
 			_, protected, err := killPortHolders(ctx, c.Port, ops)
 			if err != nil {
@@ -400,6 +428,12 @@ func killPortBlockers(ctx context.Context, pm *goprocess.ProcessManager, eventHu
 			}
 		}
 
+		if len(remoteWindows) > 0 {
+			var err error
+			if remoteWindows, err = stillHolding(ctx, c.Port, remoteWindows); err != nil {
+				fail(fmt.Sprintf("port %d: Windows-side holders not stopped: %v", c.Port, err))
+			}
+		}
 		for _, pid := range remoteWindows {
 			if err := platform.KillWindowsPID(pid); err != nil {
 				fail(fmt.Sprintf("port %d: failed to kill Windows-side pid %d: %v", c.Port, pid, err))
