@@ -76,8 +76,9 @@ export default {
           c.app().document.querySelector('#shifts').scrollIntoView({ block: 'center' });
           sketch(c).compare(true);
           const { boxes } = sketch(c).compareInfo();
-          document.body.dataset.built = boxes.filter((b) => b.status === 'built').length;
-          tell(boxes.map((b) => b.text).join('. ') + '.');
+          const built = boxes.filter((b) => b.status === 'built').length;
+          document.body.dataset.built = built;
+          tell(built === boxes.length ? 'Every box you drew is built where you drew it.' : built + ' of ' + boxes.length + ' boxes are built where you drew them. The labels on the page say how far off each one is.');
         },
       }],
     },
