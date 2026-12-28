@@ -333,9 +333,9 @@
     state.selectedElement = element;
     state.selector = getUtils().generateSelector(element);
     state.xpath = getUtils().generateXPath(element);
-    state.originalHTML = element.innerHTML;
+    state.originalHTML = getUtils().passwordSafeInnerHTML(element);
     state.currentIndex = 0;
-    state.alternatives = [element.innerHTML]; // Start with original
+    state.alternatives = [state.originalHTML]; // Start with original
 
     // Capture context (parent with siblings)
     state.contextHTML = captureContext(element);
@@ -444,6 +444,7 @@
       var child = kids[i];
       if (child === element) {
         var marked = element.cloneNode(true);
+        getUtils().redactPasswordValueAttrs(marked);
         marked.setAttribute('data-design-target', 'true');
         parts.push(marked.outerHTML);
         continue;
@@ -583,7 +584,7 @@
         if (el === element || element.contains(el) || el.contains(element)) continue;
         var shared = classes.some(function (c) { return el.classList.contains(c); });
         if (!shared) continue;
-        var html = el.outerHTML;
+        var html = getUtils().passwordSafeOuterHTML(el);
         if (html && html.length > 20) out.push(html.slice(0, 800));
       }
       return out.length ? out : null;
@@ -1723,7 +1724,7 @@
       var nm = a.name.toLowerCase();
       if (nm === 'style' && skipStyle) continue;
       if (nm === oidAttr || nm === SWAP_ATTR || nm.indexOf('on') === 0) continue;
-      out += ' ' + a.name + '="' + escAttr(a.value) + '"';
+      out += ' ' + a.name + '="' + escAttr(getUtils().exportAttrValue(el, a)) + '"';
     }
     return out;
   }
@@ -2968,6 +2969,7 @@
   function part(el, extra) {
     if (!el) return '';
     var c = el.cloneNode(true);
+    getUtils().redactPasswordValueAttrs(c);
     var os = window.__devtool_override_store;
     if (os && os.OID_ATTR) c.removeAttribute(os.OID_ATTR);
     if (extra) c.setAttribute('style', [(c.getAttribute('style') || ''), extra].filter(Boolean).join(';'));
@@ -3063,7 +3065,7 @@
       if (mp) return buildMetricVariants(element, scheme, mp);
 
       var cs = pageDom.computed(element);
-      var inner = element.innerHTML;
+      var inner = getUtils().passwordSafeInnerHTML(element);
       var steps = pxSteps(scheme.spacing);
       var pad = parseFloat(cs.paddingTop) || 0;
       var smaller = steps.filter(function (v) { return v < pad; }).pop();
@@ -3392,7 +3394,7 @@
   // askMatch sends the measured differences back as a "match" request.
   function askMatch(rec, el, diffs, statusRow) {
     var html = '';
-    try { html = el.outerHTML.slice(0, 4000); } catch (e) { html = ''; }
+    try { html = getUtils().passwordSafeOuterHTML(el).slice(0, 4000); } catch (e) { html = ''; }
     var ref = sendTracked('design_chat', {
       timestamp: Date.now(),
       message: 'The source for “' + rec.name + '” differs from the preview after the reload: ' + diffs.join('; '),

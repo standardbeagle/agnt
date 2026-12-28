@@ -959,6 +959,60 @@
       return false;
     }
 
+    // Password values in serialised markup. A page that mirrors what is typed
+    // into a password field's value attribute (React's controlled inputs do)
+    // puts the password into every outerHTML of that field or an ancestor.
+    // Markup and attribute maps that leave the page go through the helpers
+    // below, which put '[redacted]' in its place.
+    var REDACTED_PASSWORD = '[redacted]';
+
+    // isPasswordInput reports whether el is an <input type="password">.
+    function isPasswordInput(el) {
+      try {
+        if (!el || !el.tagName || String(el.tagName).toLowerCase() !== 'input') return false;
+        return String(el.type || el.getAttribute('type') || '').toLowerCase() === 'password';
+      } catch (e) {
+        return true; // unknown: redact rather than risk recording the text
+      }
+    }
+
+    // passwordValueInputs lists the password inputs with a value attribute in
+    // root's subtree, root included.
+    function passwordValueInputs(root) {
+      return [root].concat(Array.prototype.slice.call(root.querySelectorAll('input[value]')))
+        .filter(function(el) { return isPasswordInput(el) && el.getAttribute('value'); });
+    }
+
+    // redactPasswordValueAttrs rewrites the password values in root, in place.
+    // Only for a detached clone, never for the live page.
+    function redactPasswordValueAttrs(root) {
+      passwordValueInputs(root).forEach(function(el) { el.setAttribute('value', REDACTED_PASSWORD); });
+    }
+
+    // passwordSafe is el itself when it holds no password value, else a
+    // redacted copy. The copy belongs to an inert document: cloning into the
+    // page's own would run custom element constructors and load images.
+    function passwordSafe(el) {
+      if (passwordValueInputs(el).length === 0) return el;
+      var copy = el.ownerDocument.implementation.createHTMLDocument('').importNode(el, true);
+      redactPasswordValueAttrs(copy);
+      return copy;
+    }
+
+    function passwordSafeOuterHTML(el) {
+      return passwordSafe(el).outerHTML || '';
+    }
+
+    function passwordSafeInnerHTML(el) {
+      return passwordSafe(el).innerHTML || '';
+    }
+
+    // exportAttrValue is the value of el's attribute attr as it may leave the
+    // page, for attribute maps built from el.attributes.
+    function exportAttrValue(el, attr) {
+      return attr.name === 'value' && attr.value && isPasswordInput(el) ? REDACTED_PASSWORD : attr.value;
+    }
+
     // generateXPath names an element by its id, or by its path from the root.
     // Inspect, Design and the resize handles all send it to the agent.
     function generateXPath(element) {
@@ -1009,7 +1063,12 @@
           stackingContextTriggers: stackingContextTriggers,
           containingBlockTrap: containingBlockTrap,
           isFlexOrGridItem: isFlexOrGridItem,
-          isDevtoolElement: isDevtoolElement
+          isDevtoolElement: isDevtoolElement,
+          isPasswordInput: isPasswordInput,
+          redactPasswordValueAttrs: redactPasswordValueAttrs,
+          passwordSafeOuterHTML: passwordSafeOuterHTML,
+          passwordSafeInnerHTML: passwordSafeInnerHTML,
+          exportAttrValue: exportAttrValue
         };
       }
     } catch (e) {

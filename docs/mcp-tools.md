@@ -2075,6 +2075,8 @@ Returns shell command string for streaming daemon events via `agnt monitor` CLI.
   Escape, Tab, arrows) keep `key`/`code`, as do keys pressed outside an
   editable target.
 - `mutations.getHistory/highlightRecent()`
+- The `value` attribute of a password field is `[redacted]` in all page markup
+  and attribute maps these functions return and in what Design and Inspect send
 - `transport` (= `window.__devtool_transport_diag`) — control-WebSocket
   diagnostics: `getHistory()`, `getRecent(n=20)`, `getByCategory(cat)`,
   `subscribe(cb)` (returns an unsubscribe function), `getStats()`, `clear()`,

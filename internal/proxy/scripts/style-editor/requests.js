@@ -258,7 +258,7 @@ window.__devtool_style_editor_part('requests', [
 
   function queueRemove(el) {
     if (!state.isOpen || el !== state.selectedElement || frameOwnerEdits.isElementLockedByFrame(el)) return false;
-    var excerpt = el.outerHTML.slice(0, 200);
+    var excerpt = kit.getUtils().passwordSafeOuterHTML(el).slice(0, 200);
     var selector = state.selector;
     var source = stylesheets.authoredSourceFor(el, 'display');
     var change = {
