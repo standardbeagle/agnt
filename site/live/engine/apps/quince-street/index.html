@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saturday bread box | Quince Street Bakery</title>
+<link rel="icon" href="loaf.svg">
+<link rel="stylesheet" href="styles.css">
+<script src="https://js.stripe.com/v3/"></script>
+</head>
+<body>
+<header><img src="loaf.svg" alt="" width="40" height="40"><span>Quince Street Bakery</span></header>
+<main>
+  <form id="buy">
+    <h1>The Saturday bread box</h1>
+    <p>A sourdough, six rolls and whatever fruit bun came out best. Collect it after eight.</p>
+    <p class="price">$24</p>
+    <div id="card"><p class="muted">Getting the card form…</p></div>
+    <button id="pay" disabled>Pay $24</button>
+    <p id="said" role="status"></p>
+  </form>
+  <section aria-labelledby="k">
+    <h2 id="k">Kitchen’s packing list</h2>
+    <table>
+      <thead><tr><th>Order</th><th>Payment</th><th>Boxes</th></tr></thead>
+      <tbody id="list"><tr><td colspan="3" class="muted">No orders yet this morning.</td></tr></tbody>
+    </table>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

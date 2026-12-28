@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Checkout | Chain &amp; Cobble</title>
+<link rel="icon" href="/favicon.svg">
+<style>
+  :root { --cobalt: #1d3fbb; --ink: #131a33; --sun: #ffd23f; --line: #cfd6ea; --soft: #eef2fc; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff; color: var(--ink); font: 17px/1.5 "Segoe UI", Roboto, "Helvetica Neue", sans-serif; }
+  header { background: var(--cobalt); color: #fff; padding: 18px 48px; display: flex; align-items: center; gap: 14px; font-size: 22px; font-weight: 700; }
+  header svg { width: 34px; height: 34px; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: 64px; padding: 44px 48px; max-width: 1180px; }
+  h1 { font-size: 34px; line-height: 1.15; margin: 0 0 24px; }
+  label { display: block; font-weight: 600; margin: 0 0 18px; }
+  input { display: block; width: 100%; margin-top: 6px; padding: 12px 14px; font: inherit; color: inherit; border: 1px solid #7583ac; border-radius: 4px; background: #fff; }
+  input:focus-visible, button:focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
+  button { padding: 14px 26px; border: 0; border-radius: 4px; background: var(--cobalt); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+  button:disabled { opacity: .6; }
+  section { background: var(--soft); border-radius: 4px; padding: 24px 28px; align-self: start; }
+  h2 { font-size: 20px; margin: 0 0 10px; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 10px 0; border-top: 1px solid var(--line); }
+  td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  tr:last-child td { font-weight: 700; border-top: 2px solid var(--ink); }
+  #done { margin: 20px 0 0; padding: 14px 18px; background: var(--sun); border-radius: 4px; font-weight: 600; }
+  #done[hidden] { display: none; }
+</style>
+</head>
+<body>
+<header><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="11" fill="none" stroke="#ffd23f" stroke-width="5" stroke-dasharray="4.9 3.74"/></svg>Chain &amp; Cobble</header>
+<main>
+  <form id="order">
+    <h1>Checkout</h1>
+    <label>Name <input name="name" value="Rae Lindqvist" autocomplete="off" required></label>
+    <label>Email <input name="email" type="email" value="rae@example.com" autocomplete="off" required></label>
+    <button id="place">Place order</button>
+    <p id="done" role="status" hidden></p>
+  </form>
+  <section aria-label="Your basket">
+    <h2>Your basket</h2>
+    <table>
+      <tr><td>Nine-speed chain</td><td>£24.00</td></tr>
+      <tr><td>Cobbled-road tyre, 32 mm</td><td>£38.50</td></tr>
+      <tr><td>Total</td><td>£62.50</td></tr>
+    </table>
+  </section>
+</main>
+<script>
+  const form = document.getElementById('order'), done = document.getElementById('done'), place = document.getElementById('place');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    place.disabled = true;
+    const items = [{name: 'Nine-speed chain', price: 24}, {name: 'Cobbled-road tyre, 32 mm', price: 38.5}];
+    const r = await fetch('/api/orders', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...Object.fromEntries(new FormData(form)), items})});
+    const o = await r.json();
+    done.textContent = r.ok ? `Order ${o.number} placed. We have emailed your confirmation.` : o.error;
+    done.hidden = false;
+    place.disabled = false;
+  });
+</script>
+</body>
+</html>
