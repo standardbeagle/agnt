@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -79,7 +80,7 @@ func newWorld(ctx context.Context) (*world, error) {
 	w := &world{root: root, env: env, projects: map[string]string{}, apps: map[string]*app{},
 		clients: map[string]*mcpClient{}, sessions: map[string]*session{}}
 	if _, err := w.agnt(ctx, "", "daemon", "ensure"); err != nil {
-		w.close()
+		_ = w.close()
 		return nil, err
 	}
 	return w, nil
@@ -122,7 +123,9 @@ func (w *world) project(ctx context.Context, name, kdl string) (string, error) {
 	return dir, nil
 }
 
-func (w *world) close() {
+// close ends the world. It reports the processes the world's daemon had launched that outlived
+// `agnt daemon stop`, which stops them before it returns, and kills them.
+func (w *world) close() error {
 	for _, c := range w.clients {
 		c.close()
 	}
@@ -135,14 +138,63 @@ func (w *world) close() {
 	if pid := w.daemonPID(); pid > 0 {
 		_ = syscall.Kill(pid, syscall.SIGKILL)
 	}
+	var left []string
+	for _, p := range w.launched() {
+		left = append(left, p.String())
+		_ = syscall.Kill(p.pid, syscall.SIGKILL)
+	}
 	for _, a := range w.apps {
 		a.close()
 	}
+	var err error
+	if len(left) > 0 {
+		err = fmt.Errorf("still running after `agnt daemon stop`: %s", strings.Join(left, "; "))
+	}
 	if os.Getenv("AGNT_DRIVER_KEEP") != "" {
 		logf("driver: kept the world at %s", w.root)
-		return
+		return err
 	}
 	_ = os.RemoveAll(w.root)
+	return err
+}
+
+// proc is one process as /proc shows it.
+type proc struct {
+	pid  int
+	args []string
+	env  []string
+}
+
+func (p proc) String() string { return fmt.Sprintf("pid %d (%s)", p.pid, strings.Join(p.args, " ")) }
+
+// procs lists the processes whose environment carries this world's socket. A process that has
+// ended, a zombie too, has no environment left to read.
+func (w *world) procs() []proc {
+	sock := "AGNT_SOCKET=" + filepath.Join(w.root, "d.sock")
+	entries, _ := os.ReadDir("/proc")
+	var found []proc
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil || pid == os.Getpid() {
+			continue
+		}
+		environ, _ := os.ReadFile(filepath.Join("/proc", e.Name(), "environ"))
+		env := strings.Split(string(environ), "\x00")
+		if !slices.Contains(env, sock) {
+			continue
+		}
+		cmdline, _ := os.ReadFile(filepath.Join("/proc", e.Name(), "cmdline"))
+		args := strings.Split(strings.TrimRight(string(cmdline), "\x00"), "\x00")
+		found = append(found, proc{pid: pid, args: args, env: env})
+	}
+	return found
+}
+
+// launched lists the live processes the world's daemon launched: they carry AGNT_LAUNCHED_BY.
+func (w *world) launched() []proc {
+	return slices.DeleteFunc(w.procs(), func(p proc) bool {
+		return !slices.ContainsFunc(p.env, func(kv string) bool { return strings.HasPrefix(kv, "AGNT_LAUNCHED_BY=") })
+	})
 }
 
 // daemonUp reports whether `agnt daemon status` says the world's daemon runs.
@@ -154,23 +206,9 @@ func (w *world) daemonUp(ctx context.Context) bool {
 // daemonPID finds the world's daemon: the process whose environment carries this world's socket.
 // Used only for the crash environment action and for clean-up.
 func (w *world) daemonPID() int {
-	sock := "AGNT_SOCKET=" + filepath.Join(w.root, "d.sock")
-	entries, _ := os.ReadDir("/proc")
-	for _, e := range entries {
-		pid, err := strconv.Atoi(e.Name())
-		if err != nil || pid == os.Getpid() {
-			continue
-		}
-		cmdline, _ := os.ReadFile(filepath.Join("/proc", e.Name(), "cmdline"))
-		args := strings.Split(string(cmdline), "\x00")
-		if len(args) < 2 || !strings.HasPrefix(filepath.Base(args[0]), "agnt") || args[1] != "daemon" {
-			continue
-		}
-		environ, _ := os.ReadFile(filepath.Join("/proc", e.Name(), "environ"))
-		for _, kv := range strings.Split(string(environ), "\x00") {
-			if kv == sock {
-				return pid
-			}
+	for _, p := range w.procs() {
+		if len(p.args) >= 2 && strings.HasPrefix(filepath.Base(p.args[0]), "agnt") && p.args[1] == "daemon" {
+			return p.pid
 		}
 	}
 	return 0
