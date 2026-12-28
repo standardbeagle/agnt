@@ -4,6 +4,8 @@ title: "Mock services"
 description: "Run stand-ins for Stripe, PayPal, email and SMS services on your machine, write your own, and check what your app does when they fail."
 ---
 
+import LiveDemo from '@site/src/components/LiveDemo';
+
 # Mock services
 
 Run your checkout, your receipts and your text messages without an account at
@@ -16,6 +18,13 @@ Each mock answers part of the provider's API, listed in
 [Coverage](/features/mock-coverage). Test against the provider's own sandbox
 before you launch.
 :::
+
+<LiveDemo demo="mocks" title="Try it on a sample shop">
+
+Pay with a test card, then have agnt deliver the same webhook twice and see
+what the shop packs.
+
+</LiveDemo>
 
 ## Turn it on
 

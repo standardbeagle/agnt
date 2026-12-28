@@ -3,10 +3,12 @@
 ## [Unreleased]
 
 ### Added
-- **Live demos on the docs site.** Five sample apps run with agnt itself, built
-  for the browser, in the visitor's own tab: the design library beside the site
-  it was read from, chaos testing, error alerts, the design audit, and pointing
-  at an element to change it. Nothing to install and no server behind them.
+- **Live demos on the docs site.** Ten guided demos run agnt itself, built for
+  the browser, in the visitor's own tab: the design library beside the site it
+  was read from, chaos testing, error alerts, the design audit, pointing at an
+  element to change it, the Stripe mock and a playbook, the outbox, replay
+  tests, walkthroughs, and sketching. Nothing to install and no server behind
+  them.
 - **UI inventory (Pro).** Start it from the panel (Tools, UI inventory) or ask
   your AI, walk your app, and stop. agnt writes a linked catalogue of what the
   browser really drew on those pages: every font, button, link, input, heading,
