@@ -20,12 +20,28 @@ export { wait } from './clock.js';
 export const SCRIPTS_DIR = process.env.AGNT_JSTEST_SCRIPTS_DIR ||
   join(dirname(fileURLToPath(import.meta.url)), '..');
 
-// The proxy serves some assets as a concatenation (embed.go,
-// styleEditorExtensions). Evaluate them the way a page receives them.
-const COMPOSED = { 'style-editor-ext-source.js': ['source-map.js'] };
+const read = (name) => readFileSync(join(SCRIPTS_DIR, name), 'utf8');
+
+// styleEditorParts returns the files that make the style editor, in the order
+// embed.go joins them. A tree from before the split (AGNT_JSTEST_SCRIPTS_DIR)
+// has no list: there style-editor.js is the whole editor.
+export function styleEditorParts() {
+  const list = read('embed.go').match(/^var styleEditorParts = \[\]string\{\n([\s\S]*?)^\}/m);
+  if (!list) return ['style-editor.js'];
+  const parts = [...list[1].matchAll(/^\t"([^"]+)",/gm)].map((m) => m[1]);
+  if (parts.at(-1) !== 'style-editor.js') throw new Error('styleEditorParts parse did not end at style-editor.js');
+  return parts;
+}
+
+// The proxy serves some assets as a concatenation (embed.go, styleEditorParts
+// and styleEditorExtensions). Evaluate them the way a page receives them.
+const COMPOSED = {
+  'style-editor-ext-source.js': () => ['source-map.js', 'style-editor-ext-source.js'],
+  'style-editor.js': styleEditorParts,
+};
 
 export function shipped(name) {
-  return (COMPOSED[name] || []).concat(name).map((part) => readFileSync(join(SCRIPTS_DIR, part), 'utf8')).join('\n');
+  return (COMPOSED[name] ? COMPOSED[name]() : [name]).map(read).join('\n');
 }
 
 // moduleOrder returns the module names in bundle order, parsed from embed.go.

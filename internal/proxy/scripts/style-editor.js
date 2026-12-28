@@ -2,12 +2,8 @@
 // Floating panel for inspecting and live-editing CSS variables, inline styles,
 // and viewing React props for any selected DOM element.
 
-(function() {
+window.__devtool_style_editor_part('editor', [], function() {
   'use strict';
-
-  // Loaded a second time behind the lazy stand-in: keep the first.
-  var existingEditor = window.__devtool_style_editor;
-  if (existingEditor && existingEditor.__lazyStub && existingEditor.isLoaded && existingEditor.isLoaded()) return;
 
   // Use getters to ensure modules are available at call time, not at parse time
   function getCore() { return window.__devtool_core; }
@@ -230,7 +226,7 @@
     var ledger = {
       element: element,
       selector: safeGenerateSelector(element),
-      xpath: generateXPath(element),
+      xpath: getUtils().generateXPath(element),
       beforeScreenshotId: null,
       changes: [],
       requests: [],
@@ -494,7 +490,7 @@
       selection: getSelection, isOpen: isOpen, scope: function() { return state.scope; },
       panel: function() { return state.panel; },
       select: function(el) {
-        reselectElement(el, safeGenerateSelector(el), generateXPath(el), captureElementScreenshot(el));
+        reselectElement(el, safeGenerateSelector(el), getUtils().generateXPath(el), captureElementScreenshot(el));
       },
       popoverClose: popoverClose, styleIconButton: styleIconButton,
       placeMenu: placeMenu, TOKENS: TOKENS, SE_Z: SE_Z, createSection: createSection,
@@ -1998,36 +1994,6 @@
     return pos;
   }
 
-  // Generate XPath for an element
-  function generateXPath(element) {
-    if (element.id) {
-      return '//*[@id="' + element.id + '"]';
-    }
-
-    var path = '';
-    var node = element;
-
-    while (node && node.nodeType === Node.ELEMENT_NODE) {
-      var index = 0;
-      var sibling = node.previousSibling;
-
-      while (sibling) {
-        if (sibling.nodeType === Node.ELEMENT_NODE && sibling.nodeName === node.nodeName) {
-          index++;
-        }
-        sibling = sibling.previousSibling;
-      }
-
-      var tagName = node.nodeName.toLowerCase();
-      var pathIndex = index > 0 ? '[' + (index + 1) + ']' : '';
-      path = '/' + tagName + pathIndex + path;
-
-      node = node.parentNode;
-    }
-
-    return path;
-  }
-
   // Capture a screenshot of the given element's bounding rect via the binary
   // WebSocket pipeline. Returns the context ID synchronously; the actual PNG
   // bytes are sent asynchronously. Falls back to full-page capture when no
@@ -2357,7 +2323,7 @@
       }
 
       var selector = getUtils().generateSelector(element);
-      var xpath = generateXPath(element);
+      var xpath = getUtils().generateXPath(element);
 
       // Remove overlay before screenshot so it does not appear in the capture
       removeOverlay();
@@ -22119,7 +22085,7 @@
       state.ledgers = [];
       var l0 = getLedger(element, true);
       l0.selector = getUtils().generateSelector(element);
-      l0.xpath = generateXPath(element);
+      l0.xpath = getUtils().generateXPath(element);
       l0.beforeScreenshotId = captureElementScreenshot(element);
       syncPrimaryLedger();
       showPanel(element, state.selector);
@@ -23288,7 +23254,7 @@
     if (!el || el.nodeType !== 1) return null;
     var text = sourceText(el).replace(/\s+/g, ' ').trim();
     return {
-      xpath: generateXPath(el),
+      xpath: getUtils().generateXPath(el),
       fingerprint: makeElementFingerprint(el),
       selector: safeGenerateSelector(el),
       text: text.length > 80 ? text.slice(0, 77) + '...' : text
@@ -25301,4 +25267,5 @@
     refreshRowForProperty('width');
     refreshRowForProperty('height');
   });
-})();
+});
+window.__devtool_style_editor_part.start();

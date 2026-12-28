@@ -959,12 +959,44 @@
       return false;
     }
 
+    // generateXPath names an element by its id, or by its path from the root.
+    // Inspect, Design and the resize handles all send it to the agent.
+    function generateXPath(element) {
+      if (element.id) {
+        return '//*[@id="' + element.id + '"]';
+      }
+
+      var path = '';
+      var node = element;
+
+      while (node && node.nodeType === Node.ELEMENT_NODE) {
+        var index = 0;
+        var sibling = node.previousSibling;
+
+        while (sibling) {
+          if (sibling.nodeType === Node.ELEMENT_NODE && sibling.nodeName === node.nodeName) {
+            index++;
+          }
+          sibling = sibling.previousSibling;
+        }
+
+        var tagName = node.nodeName.toLowerCase();
+        var pathIndex = index > 0 ? '[' + (index + 1) + ']' : '';
+        path = '/' + tagName + pathIndex + path;
+
+        node = node.parentNode;
+      }
+
+      return path;
+    }
+
     // Export utilities with existence check
     try {
       if (!window.__devtool_utils) {
         window.__devtool_utils = {
           resolveElement: resolveElement,
           generateSelector: generateSelector,
+          generateXPath: generateXPath,
           replaySelector: replaySelector,
           resolveReplaySelector: resolveReplaySelector,
           isGeneratedId: isGeneratedId,
