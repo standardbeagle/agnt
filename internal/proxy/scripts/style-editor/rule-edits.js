@@ -1,10 +1,11 @@
 // Edits written into a page rule in place, with the checks that they take effect.
 window.__devtool_style_editor_part('rule-edits', [
-  'state', 'css-syntax', 'kit', 'change-ledger', 'visual-guards', 'rule-edit-checks', 'rule-edit-panel',
-  'frame-owner-edits', 'editor'
+  'state', 'css-syntax', 'stylesheets', 'kit', 'change-ledger', 'page-selection', 'edit-scope',
+  'rule-target', 'visual-guards', 'rule-edit-checks', 'rule-edit-panel', 'style-rows', 'attachments',
+  'frame-owner-edits', 'inspect-panel'
 ], function(
-  state, cssSyntax, kit, changeLedger, visualGuards, ruleEditChecks, ruleEditPanel, frameOwnerEdits,
-  editor
+  state, cssSyntax, stylesheets, kit, changeLedger, pageSelection, editScope, ruleTarget, visualGuards,
+  ruleEditChecks, ruleEditPanel, styleRows, attachments, frameOwnerEdits, inspectPanel
 ) {
   'use strict';
 
@@ -13,7 +14,7 @@ window.__devtool_style_editor_part('rule-edits', [
 
   function markGenerated(line, match) {
     line.style.cssText += ';color:#64748b;border:1px dashed #94a3b8;border-radius:5px;cursor:default';
-    line.appendChild(ui.caption(editor.isReset(match) ? 'reset — edit on element' : 'utility — edit on element')).style.cssText +=
+    line.appendChild(ui.caption(stylesheets.isReset(match) ? 'reset — edit on element' : 'utility — edit on element')).style.cssText +=
       ';display:inline-block;background:#f1f5f9;border-radius:10px;padding:1px 6px';
   }
 
@@ -22,41 +23,41 @@ window.__devtool_style_editor_part('rule-edits', [
     var ctx = scan.byRule.get(match.rule);
     if (!ctx) return '';
     var info = scan.sheets.get(ctx.sheet);
-    if (info.marker && editor.isReset(match) && Array.prototype.some.call(match.rule.style, function(key) { return /^--tw-/.test(key); })) return 'Generated reset rule. Edit the element instead.';
+    if (info.marker && stylesheets.isReset(match) && Array.prototype.some.call(match.rule.style, function(key) { return /^--tw-/.test(key); })) return 'Generated reset rule. Edit the element instead.';
     // Nesting wraps a parent list in :is() during resolution. Inspect
     // authored selectors up the chain before touching the page rule.
-    if (!editor.isTargetSheet(ctx.sheet)) {
+    if (!ruleTarget.isTargetSheet(ctx.sheet)) {
       for (var rule = ctx.rule; rule; rule = rule.parentRule) {
         if (rule.selectorText && cssSyntax.splitSelectorList(rule.selectorText).length > 1) return selectorListReason;
       }
     }
-    if (!info.marker || !(ctx.utilities || (info.pure && editor.singleClass(ctx.writtenSelector, '')))) return '';
+    if (!info.marker || !(ctx.utilities || (info.pure && stylesheets.singleClass(ctx.writtenSelector, '')))) return '';
     return ctx.writtenSelector + " is a Tailwind utility generated from your markup; change the element's class instead (the row's source hint names the class)";
   }
 
   function findCandidateRulesForSelection(property, selOverride) {
     var sel = selOverride || changeLedger.activeSelection();
     if (!sel || sel.length === 0) return { candidates: [], unreadable: 0 };
-    var scope = editor.ruleScope();
+    var scope = stylesheets.ruleScope();
     var seenRules = [];
     var candidates = [];
-    var walkInfo = editor.walkReadableRules(function(ctx) {
-      if (!editor.ruleInScope(ctx, scope) || seenRules.indexOf(ctx.rule) !== -1) return;
-      var baseSel = editor.scopeSelectorForRule(ctx, scope);
+    var walkInfo = stylesheets.walkReadableRules(function(ctx) {
+      if (!stylesheets.ruleInScope(ctx, scope) || seenRules.indexOf(ctx.rule) !== -1) return;
+      var baseSel = stylesheets.scopeSelectorForRule(ctx, scope);
       if (!baseSel) return;
       var allMatch = true;
       for (var si = 0; si < sel.length; si++) {
-        if (!editor.matchesSelectorSafe(sel[si], baseSel)) { allMatch = false; break; }
+        if (!stylesheets.matchesSelectorSafe(sel[si], baseSel)) { allMatch = false; break; }
       }
       if (!allMatch) return;
       seenRules.push(ctx.rule);
-      var matchedNodes = editor.queryPageElements(baseSel);
+      var matchedNodes = ruleTarget.queryPageElements(baseSel);
       var extraMatches = matchedNodes.length - sel.length;
       if (extraMatches < 0) extraMatches = 0;
       candidates.push({
         rule: ctx.rule,
         sheet: ctx.sheet,
-        sheetName: editor.sheetLabel(ctx.sheet, ctx.rule),
+        sheetName: stylesheets.sheetLabel(ctx.sheet, ctx.rule),
         selector: ctx.writtenSelector,
         writtenSelector: ctx.writtenSelector,
         resolvedSelector: baseSel,
@@ -72,7 +73,7 @@ window.__devtool_style_editor_part('rule-edits', [
         order: ctx.order
       });
     });
-    var scan = candidates.length && editor.scanUtilities();
+    var scan = candidates.length && stylesheets.scanUtilities();
     candidates.forEach(function(candidate) {
       candidate.unreadable = walkInfo.unreadable;
       candidate.disabledReason = ruleEditReason(candidate, scan);
@@ -95,7 +96,7 @@ window.__devtool_style_editor_part('rule-edits', [
     var allSameRule = true;
     var maxUnreadable = 0;
     for (var i = 0; i < sel.length; i++) {
-      var m = editor.findWinningRuleForElement(sel[i], property, editor.ruleScope());
+      var m = stylesheets.findWinningRuleForElement(sel[i], property, stylesheets.ruleScope());
       if (m.unreadable && m.unreadable > maxUnreadable) maxUnreadable = m.unreadable;
       if (!m || !m.rule || m.inline || m.none) {
         allSameRule = false;
@@ -113,7 +114,7 @@ window.__devtool_style_editor_part('rule-edits', [
     if (allSameRule && sharedRule && firstMatch) {
       return {
         mode: 'apply',
-        disabledReason: ruleEditReason(firstMatch, editor.scanUtilities()),
+        disabledReason: ruleEditReason(firstMatch, stylesheets.scanUtilities()),
         unreadable: maxUnreadable,
         rule: sharedRule,
         sheet: firstMatch.sheet,
@@ -142,7 +143,7 @@ window.__devtool_style_editor_part('rule-edits', [
       }
     }
     try {
-      var scratch = editor.getCssomScratchSheetStyle();
+      var scratch = stylesheets.getCssomScratchSheetStyle();
       if (scratch) {
         scratch.cssText = '';
         scratch.setProperty(property, String(value || ''));
@@ -221,15 +222,15 @@ window.__devtool_style_editor_part('rule-edits', [
   function checkRuleInScope(scope, rule, property, value, priority, members, kept, original) {
     if (!scope) return runToggleCheckOnRule(rule, property, value, priority, members, kept, original);
     var live = [], effective = [], losing = [], lifted = [];
-    var inactiveMedia = scope.indexOf('@media ') === 0 && typeof window.matchMedia === 'function' && !window.matchMedia(editor.scopeCondition(scope).slice(7)).matches;
+    var inactiveMedia = scope.indexOf('@media ') === 0 && typeof window.matchMedia === 'function' && !window.matchMedia(editScope.scopeCondition(scope).slice(7)).matches;
     members.forEach(function(el) {
       if (!el.isConnected) return;
-      if (editor.scopeState(scope) || inactiveMedia || (scope.indexOf('@container ') === 0 && !editor.containerMatches(el, scope))) {
-        var winner = editor.findWinningRuleForElement(el, property, scope);
+      if (editScope.scopeState(scope) || inactiveMedia || (scope.indexOf('@container ') === 0 && !editScope.containerMatches(el, scope))) {
+        var winner = stylesheets.findWinningRuleForElement(el, property, scope);
         (winner.rule === rule ? effective : losing).push(el);
       } else {
         live.push(el);
-        if (kept.indexOf(el) !== -1) lifted.push({ el: el, value: editor.setScopedValue(el, scope, property, '') });
+        if (kept.indexOf(el) !== -1) lifted.push({ el: el, value: editScope.setScopedValue(el, scope, property, '') });
       }
     });
     try {
@@ -239,7 +240,7 @@ window.__devtool_style_editor_part('rule-edits', [
       return { effective: effective.concat(result.effective), losing: losing.concat(result.losing),
         partial: !!(effective.length || losing.length) };
     } finally {
-      lifted.forEach(function(item) { editor.setScopedValue(item.el, scope, property, item.value); });
+      lifted.forEach(function(item) { editScope.setScopedValue(item.el, scope, property, item.value); });
     }
   }
 
@@ -343,7 +344,7 @@ window.__devtool_style_editor_part('rule-edits', [
 
   function checkUtilityConfirmNeeded(ruleMatch, sel) {
     var selectorForQuery = ruleMatch.resolvedSelector || ruleMatch.selector;
-    var matched = editor.queryPageElements(selectorForQuery);
+    var matched = ruleTarget.queryPageElements(selectorForQuery);
     var selTags = {};
     for (var i = 0; i < sel.length; i++) {
       if (sel[i] && sel[i].tagName) selTags[sel[i].tagName.toLowerCase()] = true;
@@ -380,7 +381,7 @@ window.__devtool_style_editor_part('rule-edits', [
       var ledger = changeLedger.getLedger(el, false);
       if (!ledger || !ledger.changes) continue;
       for (var j = 0; j < ledger.changes.length; j++) {
-        if (ledger.changes[j].property === property && ledger.changes[j].scope === editor.editScopeLabel()) {
+        if (ledger.changes[j].property === property && ledger.changes[j].scope === editScope.editScopeLabel()) {
           out.push({ element: el, ledger: ledger, change: ledger.changes[j] });
           break;
         }
@@ -412,10 +413,10 @@ window.__devtool_style_editor_part('rule-edits', [
     if (!el || !property) return null;
     for (var i = state.ruleEdits.length - 1; i >= 0; i--) {
       var re = state.ruleEdits[i];
-      if (!re || re.converted || re.scope !== editor.ruleScope() || re.property !== property) continue;
+      if (!re || re.converted || re.scope !== stylesheets.ruleScope() || re.property !== property) continue;
       if (re.attached) continue;
       var sel = re.resolvedSelector || re.selector;
-      if (sel && editor.matchesSelectorSafe(el, sel)) return re;
+      if (sel && stylesheets.matchesSelectorSafe(el, sel)) return re;
     }
     return null;
   }
@@ -429,7 +430,7 @@ window.__devtool_style_editor_part('rule-edits', [
 
   function needsImportantForPerElementOverride(el, property, ruleEdit) {
     if (ruleEdit && ruleEdit.priority === 'important') return true;
-    return editor.hasAnyImportantRuleForElement(el, property);
+    return stylesheets.hasAnyImportantRuleForElement(el, property);
   }
 
   function getRuleEdits() {
@@ -439,7 +440,7 @@ window.__devtool_style_editor_part('rule-edits', [
   function buildRuleSourceSnapshot(ruleMatch, property, origVal, origPrio) {
     var src = {
       selector: ruleMatch.selector || ruleMatch.writtenSelector || '',
-      sheet: ruleMatch.sheetName || (ruleMatch.sheet ? editor.sheetLabel(ruleMatch.sheet, ruleMatch.rule) : ''),
+      sheet: ruleMatch.sheetName || (ruleMatch.sheet ? stylesheets.sheetLabel(ruleMatch.sheet, ruleMatch.rule) : ''),
       media: ruleMatch.media || '',
       container: ruleMatch.container || '',
       value: origVal || '',
@@ -456,8 +457,8 @@ window.__devtool_style_editor_part('rule-edits', [
   // toggle check, records per-property undo state, and starts revalidation.
   function applyRuleEditCore(ruleMatch, property, newValue, opts) {
     opts = opts || {};
-    var scope = editor.ruleScope();
-    var label = editor.editScopeLabel();
+    var scope = stylesheets.ruleScope();
+    var label = editScope.editScopeLabel();
     if (!state.applyingFrameOp && isAnySelectionFrameLocked()) {
       kit.showNotice('warning', 'Frame session open', 'Rule edits are disabled while editing in responsive mode.');
       return { ok: false, reason: 'frame-locked' };
@@ -468,19 +469,19 @@ window.__devtool_style_editor_part('rule-edits', [
     if (hasUnattachedRuleEdits()) {
       ruleEditChecks.revalidateRuleEdits('edit');
     }
-    var scan = editor.scanUtilities();
+    var scan = stylesheets.scanUtilities();
     var disabledReason = ruleEditReason(ruleMatch, scan);
     if (disabledReason) return { ok: false, reason: disabledReason };
     var loc = scan.byRule.get(ruleMatch.rule);
     if (!loc || scope !== ruleMatch.scope || loc.conditionText !== ruleMatch.conditionText ||
-        !editor.ruleInScope(loc, scope) || editor.scopeSelectorForRule(loc, scope) !== ruleMatch.resolvedSelector) {
+        !stylesheets.ruleInScope(loc, scope) || stylesheets.scopeSelectorForRule(loc, scope) !== ruleMatch.resolvedSelector) {
       return { ok: false, reason: 'rule-not-in-document' };
     }
-    var sel = opts.targeted ? editor.queryPageElements(ruleMatch.resolvedSelector) : changeLedger.activeSelection();
+    var sel = opts.targeted ? ruleTarget.queryPageElements(ruleMatch.resolvedSelector) : changeLedger.activeSelection();
     if (!state.applyingFrameOp && sel.some(frameOwnerEdits.isElementLockedByFrame)) return { ok: false, reason: 'frame-locked' };
     if (sel.length === 0) return { ok: false, reason: 'no-selection' };
 
-    if (!editor.scopeAvailable(state.scope, sel)) {
+    if (!editScope.scopeAvailable(state.scope, sel)) {
       return { ok: false, reason: state.scope.indexOf('cq:') === 0 ? 'no-container' : 'invalid-state' };
     }
     var rule = ruleMatch.rule;
@@ -507,9 +508,9 @@ window.__devtool_style_editor_part('rule-edits', [
       }
     }
 
-    var newRule = !!editor.isTargetSheet(loc.sheet);
-    var evidence = newRule && (existingRe ? existingRe.evidence : editor.placementEvidence(sel, property, scope));
-    var beforeDecl = editor.readRuleDeclForProp(rule, property);
+    var newRule = !!ruleTarget.isTargetSheet(loc.sheet);
+    var evidence = newRule && (existingRe ? existingRe.evidence : ruleTarget.placementEvidence(sel, property, scope));
+    var beforeDecl = stylesheets.readRuleDeclForProp(rule, property);
     var beforeVal = beforeDecl ? beforeDecl.value : (rule.style.getPropertyValue(property) || '').trim();
     var beforePrio = beforeDecl ? beforeDecl.priority : (rule.style.getPropertyPriority(property) || '');
     var priority = opts.priority !== undefined ? String(opts.priority || '') : beforePrio;
@@ -524,12 +525,12 @@ window.__devtool_style_editor_part('rule-edits', [
         var el = ov.element;
         var ledger = ov.ledger;
         var snap = changeLedger.snapshotLedgerFor(ledger, [property], label);
-        var prevInl = scope ? editor.getScopedValue(el, label, property) : el.style ? el.style.getPropertyValue(property) : '';
+        var prevInl = scope ? editScope.getScopedValue(el, label, property) : el.style ? el.style.getPropertyValue(property) : '';
         var prevInlPrio = el.style ? el.style.getPropertyPriority(property) : '';
         var key = property + '|' + label;
         var origRec = ledger.originalValues[key];
         var restoreInline = origRec ? origRec.inline : '';
-        if (scope) editor.setScopedValue(el, label, property, '');
+        if (scope) editScope.setScopedValue(el, label, property, '');
         else if (restoreInline) el.style.setProperty(property, restoreInline);
         else changeLedger.clearInlineProperty(el, property);
         delete ledger.originalValues[key];
@@ -593,17 +594,17 @@ window.__devtool_style_editor_part('rule-edits', [
       for (var di = droppedSubs.length - 1; di >= 0; di--) {
         var ds = droppedSubs[di];
         if (ds.elementRef && ds.elementRef.isConnected) {
-          if (scope) editor.setScopedValue(ds.elementRef, label, ds.property, ds.before);
+          if (scope) editScope.setScopedValue(ds.elementRef, label, ds.property, ds.before);
           else if (ds.before) ds.elementRef.style.setProperty(ds.property, ds.before, ds.beforePriority || '');
           else changeLedger.clearInlineProperty(ds.elementRef, ds.property);
           changeLedger.restoreLedgerFor(changeLedger.getLedger(ds.elementRef, true), [ds.property], label, ds.ledgerSnap);
         }
       }
-      editor.updateAttachButton();
+      inspectPanel.updateAttachButton();
       return { ok: false, reason: 'not-effective', losingMembers: losingMembers };
     }
 
-    var allMatched = opts.targeted ? sel : editor.queryPageElements(resolvedSel);
+    var allMatched = opts.targeted ? sel : ruleTarget.queryPageElements(resolvedSel);
     var top = state.history[state.history.length - 1];
     var coalesce = opts.gesture && existingRe && top && !top.attached && top.ruleEditId === existingRe.id &&
       !droppedSubs.length && top.gesture === opts.gesture;
@@ -614,7 +615,7 @@ window.__devtool_style_editor_part('rule-edits', [
       memberSnaps.push({
         element: mel,
         selector: changeLedger.safeGenerateSelector(mel),
-        desc: editor.describeElementForGroup(mel, changeLedger.safeGenerateSelector(mel))
+        desc: attachments.describeElementForGroup(mel, changeLedger.safeGenerateSelector(mel))
       });
     }
 
@@ -635,7 +636,7 @@ window.__devtool_style_editor_part('rule-edits', [
         id: 're-' + (state.ruleEditSeq++),
         rule: rule,
         reload: reload,
-        sheetFingerprint: editor.fingerprintSheet(loc.sheet),
+        sheetFingerprint: stylesheets.fingerprintSheet(loc.sheet),
         selector: writtenSel,
         resolvedSelector: resolvedSel,
         conditionText: condText,
@@ -663,7 +664,7 @@ window.__devtool_style_editor_part('rule-edits', [
     if (newRule) {
       re.kind = 'new-rule';
       re.evidence = evidence;
-      re.placement = editor.placementText(evidence, null, re.matches);
+      re.placement = ruleTarget.placementText(evidence, null, re.matches);
     }
     var topSeenAt = re.seenAt;
     if (opts.frame) {
@@ -671,7 +672,7 @@ window.__devtool_style_editor_part('rule-edits', [
       re.framePinned = state.frameSession && state.frameSession.pinned;
       re.seenAt = opts.seenAt;
     }
-    if (re.targeted) editor.describeLosses(re);
+    if (re.targeted) ruleTarget.describeLosses(re);
 
     // If overlapping per-element changes were kept, mark overridesRuleEdit and
     // ensure their inline preview wins (including !important when needed).
@@ -711,7 +712,7 @@ window.__devtool_style_editor_part('rule-edits', [
         unreadable: re.unreadable,
         rule: rule,
         sheet: loc.sheet,
-        sheetName: editor.sheetLabel(loc.sheet, rule),
+        sheetName: stylesheets.sheetLabel(loc.sheet, rule),
         selector: ruleMatch.selector || writtenSel,
         writtenSelector: writtenSel,
         resolvedSelector: resolvedSel,
@@ -750,17 +751,17 @@ window.__devtool_style_editor_part('rule-edits', [
       if (state.history.length > 200) state.history.shift();
     }
 
-    if (editor.scopeState(scope)) editor.applyForcedState();
+    if (editScope.scopeState(scope)) editScope.applyForcedState();
     if (scope.indexOf('@media ') === 0) {
       var note = state.panel && state.panel.querySelector('#__devtool-style-scope-note');
       if (note) note.textContent = ruleEditPanel.mediaRuleNotice(scope);
     }
     ruleEditChecks.startRuleEditRevalidation();
     changeLedger.syncPrimaryLedger();
-    editor.updateAttachButton();
-    editor.refreshRowForProperty(property);
+    inspectPanel.updateAttachButton();
+    styleRows.refreshRowForProperty(property);
     if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
-    editor.updateSelectionOutlines();
+    pageSelection.updateSelectionOutlines();
     return {
       ok: true,
       ruleEdit: re,

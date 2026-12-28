@@ -1,8 +1,10 @@
 // "Show at this width", inside the frame: previews edits and sends them to the page.
 window.__devtool_style_editor_part('frame-client', [
-  'theme', 'state', 'kit', 'change-ledger', 'rule-edits', 'frame-protocol', 'frame-owner', 'editor'
+  'theme', 'state', 'stylesheets', 'kit', 'change-ledger', 'page-selection', 'edit-scope', 'rule-target',
+  'rule-edits', 'source-rows', 'frame-protocol', 'frame-owner', 'inspect-panel'
 ], function(
-  theme, state, kit, changeLedger, ruleEdits, frameProtocol, frameOwner, editor
+  theme, state, stylesheets, kit, changeLedger, pageSelection, editScope, ruleTarget, ruleEdits,
+  sourceRows, frameProtocol, frameOwner, inspectPanel
 ) {
   'use strict';
 
@@ -116,24 +118,24 @@ window.__devtool_style_editor_part('frame-client', [
     var rule, saved;
     var selector = change.selector || fc.selector, pinned = change.pinned || fc.pinned;
     try {
-      if (!editor.queryPageElements(selector).length) throw new Error('No elements match ' + selector);
+      if (!ruleTarget.queryPageElements(selector).length) throw new Error('No elements match ' + selector);
       if (pinned) {
-        editor.walkReadableRules(function(ctx) {
+        stylesheets.walkReadableRules(function(ctx) {
           if (ctx.order === pinned.order && ctx.writtenSelector === pinned.selector &&
-              ctx.conditionText === pinned.conditions && editor.ruleInScope(ctx, scope)) rule = ctx.rule;
+              ctx.conditionText === pinned.conditions && stylesheets.ruleInScope(ctx, scope)) rule = ctx.rule;
         });
         if (!rule) throw new Error('The selected rule does not match in this frame.');
-      } else rule = editor.selectorMatch(selector, scope).rule;
+      } else rule = ruleTarget.selectorMatch(selector, scope).rule;
       saved = ruleEdits.captureRuleProps(rule, ruleEdits.touchedPropertiesForRuleEdit(prop, value));
-      var decl = editor.readRuleDeclForProp(rule, prop);
+      var decl = stylesheets.readRuleDeclForProp(rule, prop);
       rule.style.setProperty(prop, value, change.priority || (decl && decl.priority) || '');
       if (!rule.style.getPropertyValue(prop)) throw new Error('The browser refused this declaration.');
       fc.previewApplied.push({ rule: rule, saved: saved, property: prop });
-      if (editor.scopeState(scope)) editor.applyForcedState();
+      if (editScope.scopeState(scope)) editScope.applyForcedState();
       return true;
     } catch (err) {
       if (saved) ruleEdits.restoreRuleProps(rule, saved, prop);
-      if (rule) editor.discardEmptyTargetRule(rule);
+      if (rule) ruleTarget.discardEmptyTargetRule(rule);
       kit.showNotice('warning', 'Cannot preview rule', err.message);
       return false;
     }
@@ -152,21 +154,21 @@ window.__devtool_style_editor_part('frame-client', [
     restoreFrameGesture();
     var fc = state.frameClient;
     if (!fc || fc.paused || fc.fingerprintMismatch || fc.pendingBarrier) return;
-    var scope = editor.editScopeLabel();
+    var scope = editScope.editScopeLabel();
     if (fc.selector) {
       if (!previewFrameRule(fc, { property: property, value: values[0], scope: scope })) return;
       var preview = fc.previewApplied.pop();
       fc.restoreDraft = function() {
         ruleEdits.restoreRuleProps(preview.rule, preview.saved, property);
-        editor.discardEmptyTargetRule(preview.rule);
+        ruleTarget.discardEmptyTargetRule(preview.rule);
       };
       return;
     }
     var restores = fc.elements.map(function(el, i) {
       var value = values.length === 1 ? values[0] : values[i];
       if (scope !== 'inline') {
-        var previous = editor.setScopedValue(el, scope, property, value);
-        return function() { editor.setScopedValue(el, scope, property, previous); };
+        var previous = editScope.setScopedValue(el, scope, property, value);
+        return function() { editScope.setScopedValue(el, scope, property, previous); };
       }
       var saved = ruleEdits.captureRuleProps(el, ruleEdits.touchedPropertiesForRuleEdit(property, value));
       el.style.setProperty(property, value);
@@ -184,12 +186,12 @@ window.__devtool_style_editor_part('frame-client', [
         var p = fc.previewApplied[i];
         if (p.rule) {
           ruleEdits.restoreRuleProps(p.rule, p.saved, p.property);
-          editor.discardEmptyTargetRule(p.rule);
+          ruleTarget.discardEmptyTargetRule(p.rule);
           continue;
         }
         if (!p.element) continue;
         if (p.scope && p.scope !== 'inline') {
-          editor.setScopedValue(p.element, p.scope, p.property, '');
+          editScope.setScopedValue(p.element, p.scope, p.property, '');
         } else if (p.prevInline) {
           p.element.style.setProperty(p.property, p.prevInline);
         } else {
@@ -197,7 +199,7 @@ window.__devtool_style_editor_part('frame-client', [
         }
       }
       fc.previewApplied = [];
-      if (editor.scopeState(state.scope)) editor.applyForcedState();
+      if (editScope.scopeState(state.scope)) editScope.applyForcedState();
     } finally {
       state.applyingFramePreview = false;
     }
@@ -220,7 +222,7 @@ window.__devtool_style_editor_part('frame-client', [
         fc.previewApplied.push({ element: el, property: property, scope: scope, prevInline: prevInline });
       }
       if (scope && scope !== 'inline') {
-        editor.setScopedValue(el, scope, property, value);
+        editScope.setScopedValue(el, scope, property, value);
       } else if (value) {
         el.style.setProperty(property, value);
       } else {
@@ -365,14 +367,14 @@ window.__devtool_style_editor_part('frame-client', [
       }
       fc.element = fc.elements[0];
       fc.elementRef = fc.refs[0];
-      if (fc.condition || editor.scopeState(fc.scopeLabel) || fc.elements.length > 1 || fc.selector) {
-        if (!state.isOpen) editor.open(fc.element);
-        editor.setSelection(fc.elements);
-        editor.setScope(editor.scopeKey(fc.scopeLabel));
+      if (fc.condition || editScope.scopeState(fc.scopeLabel) || fc.elements.length > 1 || fc.selector) {
+        if (!state.isOpen) inspectPanel.open(fc.element);
+        pageSelection.setSelection(fc.elements);
+        editScope.setScope(editScope.scopeKey(fc.scopeLabel));
       }
     }
     applyFrameSyncedPreviews(fc, msg.changes || []);
-    if (state.isOpen) editor.updateAttachButton();
+    if (state.isOpen) inspectPanel.updateAttachButton();
     renderFrameBanner(fc);
   }
 
@@ -419,9 +421,9 @@ window.__devtool_style_editor_part('frame-client', [
       fc.width = msg.width;
       fc.scope = msg.scope;
       fc.scopeLabel = msg.scopeLabel;
-      editor.setScope(msg.scope);
+      editScope.setScope(msg.scope);
       renderFrameBanner(fc);
-      editor.refreshWidths();
+      sourceRows.refreshWidths();
       return;
     }
     if (msg.t === 'ack') {
@@ -466,7 +468,7 @@ window.__devtool_style_editor_part('frame-client', [
             return ch.property !== accepted.property || ch.scope !== accepted.scope;
           });
           fc.syncedChanges.push({ property: accepted.property, scope: accepted.scope, current: accepted.value });
-          editor.updateAttachButton();
+          inspectPanel.updateAttachButton();
         }
         if (fc.lastAcks) fc.lastAcks.push(msg);
       }
@@ -491,7 +493,7 @@ window.__devtool_style_editor_part('frame-client', [
           fc.nextSeq = msg.sync.nextSeq;
         }
         applyFrameSyncedPreviews(fc, msg.sync.changes || []);
-        if (state.isOpen) editor.updateAttachButton();
+        if (state.isOpen) inspectPanel.updateAttachButton();
       }
     }
   }
@@ -616,7 +618,7 @@ window.__devtool_style_editor_part('frame-client', [
 
     var orig = opts.original;
     if (orig === undefined) {
-      try { orig = editor.rowStyle(el, scope).getPropertyValue(property).trim(); } catch (e) { orig = ''; }
+      try { orig = stylesheets.rowStyle(el, scope).getPropertyValue(property).trim(); } catch (e) { orig = ''; }
     }
 
     var msg = {
@@ -652,7 +654,7 @@ window.__devtool_style_editor_part('frame-client', [
         var id = frameProtocol.elementRefKey(fc.refs[i]);
         var memberKey = id + '|' + property + '|' + scope;
         return { ref: fc.refs[i], value: values[i],
-          original: i === 0 ? orig : editor.rowStyle(node, scope).getPropertyValue(property).trim(),
+          original: i === 0 ? orig : stylesheets.rowStyle(node, scope).getPropertyValue(property).trim(),
           base: Math.max(fc.revisions[memberKey] || 0, fc.elementFloors[id] || 0) + earlierOnKey };
       });
       if (fc.selector) {

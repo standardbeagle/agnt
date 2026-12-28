@@ -1,13 +1,18 @@
 // Undo, redo, copy and paste of style edits, and their keys.
 window.__devtool_style_editor_part('undo-history', [
-  'state', 'shadow-values', 'kit', 'change-ledger', 'shadow-control', 'rule-edits', 'rule-edit-checks',
-  'rule-edit-panel', 'style-edits', 'requests', 'frame-owner-edits', 'frame-owner', 'frame-client',
-  'editor'
+  'state', 'shadow-values', 'stylesheets', 'kit', 'change-ledger', 'page-selection', 'edit-scope',
+  'rule-target', 'shadow-control', 'css-variables', 'rule-edits', 'rule-edit-checks', 'rule-edit-panel',
+  'style-edits', 'requests', 'design-state', 'style-rows', 'frame-owner-edits', 'frame-owner',
+  'frame-client', 'inspect-panel', 'editor'
 ], function(
-  state, shadowValues, kit, changeLedger, shadowControl, ruleEdits, ruleEditChecks, ruleEditPanel,
-  styleEdits, requests, frameOwnerEdits, frameOwner, frameClient, editor
+  state, shadowValues, stylesheets, kit, changeLedger, pageSelection, editScope, ruleTarget,
+  shadowControl, cssVariables, ruleEdits, ruleEditChecks, ruleEditPanel, styleEdits, requests,
+  designState, styleRows, frameOwnerEdits, frameOwner, frameClient, inspectPanel, editor
 ) {
   'use strict';
+
+  var SCOPE_OID_ATTR = editScope.SCOPE_OID_ATTR;
+  var scopedRules = editScope.scopedRules;
 
   // undo reverts the last style edit made through Inspect. On the selected
   // element the change ledger follows (a property back at its value from
@@ -30,8 +35,8 @@ window.__devtool_style_editor_part('undo-history', [
         if (item.change.kind === 'remove') requests.restoreRemoval(item.element, item.change);
       }
       state.redo.push(entry);
-      editor.updateAttachButton();
-      editor.updateSelectionOutlines();
+      inspectPanel.updateAttachButton();
+      pageSelection.updateSelectionOutlines();
       if (entry.attached) requests.queueAttachedRevert('The ' + entry.kind + ' request', entry);
       return true;
     }
@@ -56,7 +61,7 @@ window.__devtool_style_editor_part('undo-history', [
             for (var ci = 0; ci < cList.length; ci++) {
               var ce = cList[ci];
               if (ce.elementRef && ce.elementRef.isConnected) {
-                if (ce.scope !== 'inline') editor.setScopedValue(ce.elementRef, ce.scope, ce.property, ce.beforeInline);
+                if (ce.scope !== 'inline') editScope.setScopedValue(ce.elementRef, ce.scope, ce.property, ce.beforeInline);
                 else if (ce.beforeInline) ce.elementRef.style.setProperty(ce.property, ce.beforeInline, ce.beforePrio || '');
                 else changeLedger.clearInlineProperty(ce.elementRef, ce.property);
               }
@@ -80,9 +85,9 @@ window.__devtool_style_editor_part('undo-history', [
             }
           } else if (rsub.type === 'ruleEdit') {
             if (!hadConvert) {
-              if (editor.isRuleInDocument(rsub.rule)) {
+              if (stylesheets.isRuleInDocument(rsub.rule)) {
                 ruleEdits.restoreRuleProps(rsub.rule, rsub.savedProps, rsub.property);
-                editor.discardEmptyTargetRule(rsub.rule);
+                ruleTarget.discardEmptyTargetRule(rsub.rule);
               } else {
                 ruleWasGone = true;
               }
@@ -106,7 +111,7 @@ window.__devtool_style_editor_part('undo-history', [
           } else if (rsub.type === 'change') {
             var chEl = rsub.elementRef;
             if (chEl && chEl.isConnected) {
-              if (rsub.scope !== 'inline') editor.setScopedValue(chEl, rsub.scope, rsub.property, rsub.before);
+              if (rsub.scope !== 'inline') editScope.setScopedValue(chEl, rsub.scope, rsub.property, rsub.before);
               else if (rsub.before) chEl.style.setProperty(rsub.property, rsub.before, rsub.beforePriority || '');
               else changeLedger.clearInlineProperty(chEl, rsub.property);
             }
@@ -115,17 +120,17 @@ window.__devtool_style_editor_part('undo-history', [
             }
           }
         }
-        if (editor.scopeState(state.scope)) editor.applyForcedState();
+        if (editScope.scopeState(state.scope)) editScope.applyForcedState();
         if (againRule && !ruleWasGone && !hadConvert) {
           state.redo.push(againRule);
           if (state.redo.length > 200) state.redo.shift();
         }
         if (!ruleEdits.hasUnattachedRuleEdits()) ruleEditChecks.stopRuleEditRevalidation();
         changeLedger.syncPrimaryLedger();
-        editor.updateAttachButton();
-        if (entry.property) editor.refreshRowForProperty(entry.property);
+        inspectPanel.updateAttachButton();
+        if (entry.property) styleRows.refreshRowForProperty(entry.property);
         if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
-        editor.updateSelectionOutlines();
+        pageSelection.updateSelectionOutlines();
         if (entry.attached) {
           if (ruleWasGone) {
             kit.showNotice('warning', 'Stylesheet reloaded', 'the stylesheet was reloaded; the attachment still carries this change');
@@ -167,7 +172,7 @@ window.__devtool_style_editor_part('undo-history', [
       }
       if (entry.attached) requests.queueAttachedRevert(entry.property, entry);
       frameOwner.bumpFrameRevisionsForKey(entry.narrowKey, entry.property, entry.scope);
-      editor.updateAttachButton();
+      inspectPanel.updateAttachButton();
       return true;
     }
     if (entry.multi && entry.subs && entry.subs.length > 0) {
@@ -187,7 +192,7 @@ window.__devtool_style_editor_part('undo-history', [
             var mrProps = Object.keys(sub.props || {});
             if (entry.scope && entry.scope !== 'inline') {
               for (var mrk = 0; mrk < mrProps.length; mrk++) {
-                editor.setScopedValue(sel, entry.scope, mrProps[mrk], sub.scopedPrev && sub.scopedPrev[mrProps[mrk]] ? sub.scopedPrev[mrProps[mrk]] : '');
+                editScope.setScopedValue(sel, entry.scope, mrProps[mrk], sub.scopedPrev && sub.scopedPrev[mrProps[mrk]] ? sub.scopedPrev[mrProps[mrk]] : '');
               }
             } else {
               var trm = window.__devtool_transform;
@@ -197,7 +202,7 @@ window.__devtool_style_editor_part('undo-history', [
               changeLedger.restoreLedgerFor(sLedger, mrProps, entry.scope || 'inline', sub.ledger);
             }
           } else if (entry.scope && entry.scope !== 'inline') {
-            editor.setScopedValue(sel, entry.scope, sub.property, sub.before);
+            editScope.setScopedValue(sel, entry.scope, sub.property, sub.before);
             if (sub.prevShadowModel !== undefined) {
               shadowControl.setSavedShadowModel(sel, sub.property, entry.scope, sub.prevShadowModel);
             }
@@ -220,20 +225,20 @@ window.__devtool_style_editor_part('undo-history', [
           state.undoing = false;
           return undo();
         }
-        editor.updateAttachButton();
+        inspectPanel.updateAttachButton();
         if (entry.resize) {
-          editor.refreshRowForProperty('width');
-          editor.refreshRowForProperty('height');
+          styleRows.refreshRowForProperty('width');
+          styleRows.refreshRowForProperty('height');
         } else if (entry.property) {
-          editor.refreshRowForProperty(entry.property);
+          styleRows.refreshRowForProperty(entry.property);
           if (typeof state.activeShadowRefresh === 'function') state.activeShadowRefresh(entry.property);
           if (typeof state.activeGradientRefresh === 'function') state.activeGradientRefresh(entry.property);
         }
         if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
-        editor.updateSelectionOutlines();
+        pageSelection.updateSelectionOutlines();
         if (entry.property && !entry.resize && (!entry.scope || entry.scope === 'inline')) {
           var primSub = entry.subs[0];
-          editor.dispatchDesignStateEdit(entry.property, (primSub && primSub.before) || '', undefined);
+          designState.dispatchDesignStateEdit(entry.property, (primSub && primSub.before) || '', undefined);
         }
         if (state.selectedElement) requests.notifyTransformMoved(state.selectedElement);
         if (entry.attached) {
@@ -269,7 +274,7 @@ window.__devtool_style_editor_part('undo-history', [
           }
           break;
         }
-        editor.updateAttachButton();
+        inspectPanel.updateAttachButton();
         for (var ss = 0; ss < state.sections.length; ss++) {
           if (typeof state.sections[ss].refreshRows === 'function') state.sections[ss].refreshRows();
         }
@@ -282,7 +287,7 @@ window.__devtool_style_editor_part('undo-history', [
         var rprops = Object.keys(entry.props || {});
         if (entry.scope && entry.scope !== 'inline') {
           for (var rk = 0; rk < rprops.length; rk++) {
-            editor.setScopedValue(el, entry.scope, rprops[rk], entry.scopedPrev && entry.scopedPrev[rprops[rk]] ? entry.scopedPrev[rprops[rk]] : '');
+            editScope.setScopedValue(el, entry.scope, rprops[rk], entry.scopedPrev && entry.scopedPrev[rprops[rk]] ? entry.scopedPrev[rprops[rk]] : '');
           }
         } else {
           var trq = window.__devtool_transform;
@@ -290,10 +295,10 @@ window.__devtool_style_editor_part('undo-history', [
         }
         if (!entry.attached && el === state.selectedElement && entry.ledger) {
           changeLedger.restoreLedger(rprops, entry.scope || 'inline', entry.ledger);
-          editor.updateAttachButton();
+          inspectPanel.updateAttachButton();
         }
-        editor.refreshRowForProperty('width');
-        editor.refreshRowForProperty('height');
+        styleRows.refreshRowForProperty('width');
+        styleRows.refreshRowForProperty('height');
         if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
         requests.notifyTransformMoved(el);
         if (entry.props.transform && state.activeShadowRefresh) state.activeShadowRefresh('transform');
@@ -309,7 +314,7 @@ window.__devtool_style_editor_part('undo-history', [
         return true;
       }
       if (entry.scope) {
-        editor.setScopedValue(el, entry.scope, entry.property, entry.prevScoped);
+        editScope.setScopedValue(el, entry.scope, entry.property, entry.prevScoped);
         if (entry.prevShadowModel !== undefined) {
           shadowControl.setSavedShadowModel(el, entry.property, entry.scope, entry.prevShadowModel);
         }
@@ -343,7 +348,7 @@ window.__devtool_style_editor_part('undo-history', [
                 scope: entry.scope,
                 original: sOrig.value,
                 current: entry.prevScoped || sOrig.value,
-                token: editor.tokenFor(el, entry.prevScoped || sOrig.value, entry.property, entry.scope, sOrig.source),
+                token: cssVariables.tokenFor(el, entry.prevScoped || sOrig.value, entry.property, entry.scope, sOrig.source),
                 source: sOrig.source
               };
               if (entry.prevFontNote) reScoped.fontNote = entry.prevFontNote;
@@ -354,12 +359,12 @@ window.__devtool_style_editor_part('undo-history', [
             }
           }
           if (el === state.selectedElement) {
-            editor.updateAttachButton();
-            editor.refreshRowForProperty(entry.property);
+            inspectPanel.updateAttachButton();
+            styleRows.refreshRowForProperty(entry.property);
             if (typeof state.activeShadowRefresh === 'function') state.activeShadowRefresh(entry.property);
             if (typeof state.activeGradientRefresh === 'function') state.activeGradientRefresh(entry.property);
           } else {
-            editor.updateAttachButton();
+            inspectPanel.updateAttachButton();
           }
         }
         frameOwner.bumpFrameRevisionsForElement(el, entry.property, entry.scope);
@@ -402,7 +407,7 @@ window.__devtool_style_editor_part('undo-history', [
             scope: 'inline',
             original: orig.value,
             current: restoredVal,
-            token: editor.tokenFor(el, restoredVal, entry.property),
+            token: cssVariables.tokenFor(el, restoredVal, entry.property),
             source: orig.source
           };
           if (entry.prevFontNote) reInline.fontNote = entry.prevFontNote;
@@ -412,14 +417,14 @@ window.__devtool_style_editor_part('undo-history', [
           inLedger.changes.push(reInline);
         }
         if (el === state.selectedElement) {
-          editor.updateAttachButton();
-          editor.refreshRowForProperty(entry.property);
+          inspectPanel.updateAttachButton();
+          styleRows.refreshRowForProperty(entry.property);
           if (typeof state.activeShadowRefresh === 'function') state.activeShadowRefresh(entry.property);
           if (typeof state.activeGradientRefresh === 'function') state.activeGradientRefresh(entry.property);
           if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
-          editor.dispatchDesignStateEdit(entry.property, entry.prevInline || '');
+          designState.dispatchDesignStateEdit(entry.property, entry.prevInline || '');
         } else {
-          editor.updateAttachButton();
+          inspectPanel.updateAttachButton();
         }
       }
       frameOwner.bumpFrameRevisionsForElement(el, entry.property, 'inline');
@@ -481,8 +486,8 @@ window.__devtool_style_editor_part('undo-history', [
         var mVal = '';
         if (mel && mel.isConnected) {
           if (mScope !== 'inline') {
-            var mOid = mel.getAttribute(editor.SCOPE_OID_ATTR);
-            var mRule = mOid && editor.scopedRules[mOid] && editor.scopedRules[mOid][mScope] ? editor.scopedRules[mOid][mScope] : {};
+            var mOid = mel.getAttribute(SCOPE_OID_ATTR);
+            var mRule = mOid && scopedRules[mOid] && scopedRules[mOid][mScope] ? scopedRules[mOid][mScope] : {};
             mVal = mRule[msub.property] || '';
           } else {
             mVal = mel.style.getPropertyValue(msub.property).trim() || msub.after || '';
@@ -536,8 +541,8 @@ window.__devtool_style_editor_part('undo-history', [
     }
     var curShadowModel = shadowControl.getSavedShadowModel(el, entry.property, targetScope);
     if (entry.scope) {
-      var oid = el.getAttribute(editor.SCOPE_OID_ATTR);
-      var rule = oid && editor.scopedRules[oid] && editor.scopedRules[oid][entry.scope] ? editor.scopedRules[oid][entry.scope] : {};
+      var oid = el.getAttribute(SCOPE_OID_ATTR);
+      var rule = oid && scopedRules[oid] && scopedRules[oid][entry.scope] ? scopedRules[oid][entry.scope] : {};
       return { kind: 'scope', element: el, property: entry.property, scope: entry.scope, value: rule[entry.property] || '', fontNote: curFontNote, tracksNote: curTracksNote, layersOff: curLayersOff, shadowModel: curShadowModel };
     }
     return { kind: 'inline', element: el, property: entry.property, value: el.style.getPropertyValue(entry.property).trim(), fontNote: curFontNote, tracksNote: curTracksNote, layersOff: curLayersOff, shadowModel: curShadowModel };
@@ -581,13 +586,13 @@ window.__devtool_style_editor_part('undo-history', [
       if (re.id === step.ruleEditId) re.attached = true;
     });
     changeLedger.syncPrimaryLedger();
-    editor.updateAttachButton();
+    inspectPanel.updateAttachButton();
     return result;
   }
 
   function replay(r) {
     if (r.requests) {
-      if (r.kind === 'remove' && (!r.element.isConnected || !editor.isInSelection(r.element))) {
+      if (r.kind === 'remove' && (!r.element.isConnected || !pageSelection.isInSelection(r.element))) {
         kit.showNotice('warning', 'Nothing redone', 'Redo skipped: the selection has changed.');
         return true;
       }
@@ -597,11 +602,11 @@ window.__devtool_style_editor_part('undo-history', [
     }
     if (r.kind === 'rule-edit') {
       var rWhy = '';
-      if (editor.ruleScope() !== r.ruleMatchSnap.scope) rWhy = 'Scope is set to ' + editor.editScopeLabel() + ', not ' + (r.ruleMatchSnap.scope || 'the base style');
-      else if (r.ruleMatchSnap.newRule && !editor.isRuleInDocument(r.rule)) {
-        r.ruleMatchSnap = editor.selectorMatch(r.ruleMatchSnap.resolvedSelector, editor.ruleScope());
+      if (stylesheets.ruleScope() !== r.ruleMatchSnap.scope) rWhy = 'Scope is set to ' + editScope.editScopeLabel() + ', not ' + (r.ruleMatchSnap.scope || 'the base style');
+      else if (r.ruleMatchSnap.newRule && !stylesheets.isRuleInDocument(r.rule)) {
+        r.ruleMatchSnap = ruleTarget.selectorMatch(r.ruleMatchSnap.resolvedSelector, stylesheets.ruleScope());
         r.ruleMatchSnap.targeted = true;
-      } else if (!editor.isRuleInDocument(r.rule)) rWhy = 'the stylesheet rule is no longer in the page';
+      } else if (!stylesheets.isRuleInDocument(r.rule)) rWhy = 'the stylesheet rule is no longer in the page';
       if (rWhy) {
         kit.showNotice('warning', 'Nothing redone', 'Redo skipped: ' + rWhy + '.');
         return true;
@@ -643,20 +648,20 @@ window.__devtool_style_editor_part('undo-history', [
       if (r.kind === 'multi-resize') {
         for (var i0 = 0; i0 < r.items.length; i0++) {
           if (!r.items[i0].element || !r.items[i0].element.isConnected) { mWhy = 'an element has left the page'; break; }
-          if (!editor.isInSelection(r.items[i0].element)) { mWhy = 'the selection has changed'; break; }
+          if (!pageSelection.isInSelection(r.items[i0].element)) { mWhy = 'the selection has changed'; break; }
         }
-        if (!mWhy && mScope !== editor.editScopeLabel()) mWhy = 'Scope is set to ' + editor.editScopeLabel() + ', not ' + mScope;
+        if (!mWhy && mScope !== editScope.editScopeLabel()) mWhy = 'Scope is set to ' + editScope.editScopeLabel() + ', not ' + mScope;
       } else {
         for (var i1 = 0; i1 < r.subs.length; i1++) {
           var subEl = r.subs[i1].elementRef;
           if (!subEl || !subEl.isConnected) { mWhy = 'an element has left the page'; break; }
-          var selected = editor.isInSelection(subEl);
+          var selected = pageSelection.isInSelection(subEl);
           if (!selected) { mWhy = 'the selection has changed'; break; }
           mTargets.push(subEl);
           mValues.push(r.subs[i1].value);
         }
-        if (!mWhy && r.kind === 'multi-scoped' && editor.editScopeLabel() !== mScope) mWhy = 'Scope is set to ' + editor.editScopeLabel() + ', not ' + mScope;
-        if (!mWhy && r.kind === 'multi-inline' && state.scope !== 'base') mWhy = 'Scope is set to ' + editor.editScopeLabel() + ', not the base style';
+        if (!mWhy && r.kind === 'multi-scoped' && editScope.editScopeLabel() !== mScope) mWhy = 'Scope is set to ' + editScope.editScopeLabel() + ', not ' + mScope;
+        if (!mWhy && r.kind === 'multi-inline' && state.scope !== 'base') mWhy = 'Scope is set to ' + editScope.editScopeLabel() + ', not the base style';
       }
       if (mWhy) {
         kit.showNotice('warning', 'Nothing redone', 'Redo skipped: ' + mWhy + '.');
@@ -679,7 +684,7 @@ window.__devtool_style_editor_part('undo-history', [
         } else {
           if (r.paste) {
             if (r.paste.targets.length !== state.selection.length ||
-                r.paste.targets.some(function(el) { return !editor.isInSelection(el); })) {
+                r.paste.targets.some(function(el) { return !pageSelection.isInSelection(el); })) {
               kit.showNotice('warning', 'Nothing redone', 'The paste selection changed.');
               return false;
             }
@@ -688,7 +693,7 @@ window.__devtool_style_editor_part('undo-history', [
             styleEdits.applyMultiStyleEdit(mTargets, r.property, mValues, undefined, undefined,
               { commitStep: true, seenAt: r.seenAt });
           }
-          editor.refreshRowForProperty(r.property);
+          styleRows.refreshRowForProperty(r.property);
         }
       } finally {
         state.redoing = false;
@@ -699,9 +704,9 @@ window.__devtool_style_editor_part('undo-history', [
     var why = '';
     if (!el || !el.isConnected) why = 'the element has left the page';
     else if (r.kind !== 'variable' && el !== state.selectedElement) why = 'another element is selected now';
-    else if (r.kind === 'scope' && editor.editScopeLabel() !== r.scope) why = 'Scope is set to ' + editor.editScopeLabel() + ', not ' + r.scope;
-    else if (r.kind === 'inline' && state.scope !== 'base') why = 'Scope is set to ' + editor.editScopeLabel() + ', not the base style';
-    else if (r.kind === 'resize' && (r.info.scope || 'inline') !== editor.editScopeLabel()) why = 'Scope is set to ' + editor.editScopeLabel() + ', not ' + (r.info.scope || 'the base style');
+    else if (r.kind === 'scope' && editScope.editScopeLabel() !== r.scope) why = 'Scope is set to ' + editScope.editScopeLabel() + ', not ' + r.scope;
+    else if (r.kind === 'inline' && state.scope !== 'base') why = 'Scope is set to ' + editScope.editScopeLabel() + ', not the base style';
+    else if (r.kind === 'resize' && (r.info.scope || 'inline') !== editScope.editScopeLabel()) why = 'Scope is set to ' + editScope.editScopeLabel() + ', not ' + (r.info.scope || 'the base style');
     if (why) {
       var toast = window.__devtool_toast;
       var msg = 'Redo skipped: ' + why + '.';
@@ -718,7 +723,7 @@ window.__devtool_style_editor_part('undo-history', [
         if (r.layersOff !== null && r.layersOff !== undefined) rOpts.layersOff = r.layersOff;
         if (r.shadowModel !== null && r.shadowModel !== undefined) rOpts.shadowModel = r.shadowModel;
         styleEdits.applyInlineStyleEdit(r.property, r.value, undefined, undefined, rOpts);
-        editor.refreshRowForProperty(r.property);
+        styleRows.refreshRowForProperty(r.property);
         if (typeof state.activeShadowRefresh === 'function') state.activeShadowRefresh(r.property);
         if (typeof state.activeGradientRefresh === 'function') state.activeGradientRefresh(r.property);
       } else if (r.kind === 'scope') {
@@ -728,11 +733,11 @@ window.__devtool_style_editor_part('undo-history', [
         if (r.layersOff !== null && r.layersOff !== undefined) rsOpts.layersOff = r.layersOff;
         if (r.shadowModel !== null && r.shadowModel !== undefined) rsOpts.shadowModel = r.shadowModel;
         styleEdits.applyScopedEdit(el, r.property, r.value, undefined, undefined, rsOpts);
-        editor.refreshRowForProperty(r.property);
+        styleRows.refreshRowForProperty(r.property);
         if (typeof state.activeShadowRefresh === 'function') state.activeShadowRefresh(r.property);
         if (typeof state.activeGradientRefresh === 'function') state.activeGradientRefresh(r.property);
       } else if (r.kind === 'variable') {
-        editor.applyVariableEdit(r.property, r.value, el, r.scopeSelector);
+        cssVariables.applyVariableEdit(r.property, r.value, el, r.scopeSelector);
         for (var ss = 0; ss < state.sections.length; ss++) {
           if (typeof state.sections[ss].refreshRows === 'function') state.sections[ss].refreshRows();
         }
@@ -800,23 +805,23 @@ window.__devtool_style_editor_part('undo-history', [
     if (!inPanel) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    editor.openSelectMatchingChooser(true);
+    ruleTarget.openSelectMatchingChooser(true);
   }
   document.addEventListener('keydown', onSelectAllKey, true);
 
   function clipboardReason() {
-    if (editor.isPseudoElement(state.scope)) return 'Copy and Paste styles are unavailable for a pseudo-element.';
+    if (stylesheets.isPseudoElement(state.scope)) return 'Copy and Paste styles are unavailable for a pseudo-element.';
     if (state.editTarget || (state.frameClient && state.frameClient.selector)) return 'Choose Selected elements to copy or paste styles.';
     return '';
   }
 
   function styleClipboard(action) {
     if (clipboardReason()) return kit.showNotice('warning', 'Inspect', clipboardReason());
-    var selection = changeLedger.getSelection(), scope = editor.editScopeLabel();
+    var selection = changeLedger.getSelection(), scope = editScope.editScopeLabel();
     editor.loadExtension('clipboard').then(function(api) {
       if (!state.isOpen || !state.panel) return;
-      if (state.selection.length !== selection.length || selection.some(function(el) { return !editor.isInSelection(el); }) ||
-          scope !== editor.editScopeLabel() || clipboardReason()) return kit.showNotice('warning', 'Inspect', 'Selection, target or scope changed.');
+      if (state.selection.length !== selection.length || selection.some(function(el) { return !pageSelection.isInSelection(el); }) ||
+          scope !== editScope.editScopeLabel() || clipboardReason()) return kit.showNotice('warning', 'Inspect', 'Selection, target or scope changed.');
       api[action]();
     }, function() {});
   }
@@ -837,7 +842,7 @@ window.__devtool_style_editor_part('undo-history', [
     if (tag === 'textarea' || tag === 'input' || (t && t.isContentEditable)) return;
     e.preventDefault();
     e.stopPropagation();
-    editor.toggle();
+    inspectPanel.toggle();
   }
   window.addEventListener('keydown', onInspectKey, true);
 

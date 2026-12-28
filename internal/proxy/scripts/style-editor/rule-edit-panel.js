@@ -1,8 +1,10 @@
 // The rule choices beside each property row, and the dialogs a rule edit can need.
 window.__devtool_style_editor_part('rule-edit-panel', [
-  'theme', 'state', 'kit', 'change-ledger', 'rule-edits', 'style-edits', 'editor'
+  'theme', 'state', 'stylesheets', 'kit', 'panel-place', 'change-ledger', 'edit-scope', 'rule-target',
+  'rule-edits', 'style-edits', 'style-rows'
 ], function(
-  theme, state, kit, changeLedger, ruleEdits, styleEdits, editor
+  theme, state, stylesheets, kit, panelPlace, changeLedger, editScope, ruleTarget, ruleEdits, styleEdits,
+  styleRows
 ) {
   'use strict';
 
@@ -13,7 +15,7 @@ window.__devtool_style_editor_part('rule-edit-panel', [
 
   function showRuleLosingBanner(property, newValue, losingMembers, totalSelected, rule, scope) {
     var check = { property: property, losingMembers: losingMembers, rule: rule, scope: scope };
-    editor.describeLosses(check);
+    ruleTarget.describeLosses(check);
     var unknown = check.overrides.filter(function(loss) { return loss.selector === 'unknown rule'; }).length;
     var known = losingMembers.length - unknown;
     var group = ' of ' + totalSelected + (state.editTarget ? ' matching' : ' selected') +
@@ -37,7 +39,7 @@ window.__devtool_style_editor_part('rule-edit-panel', [
       var vals = [];
       for (var i = 0; i < losingMembers.length; i++) vals.push(newValue);
       styleEdits.applyMultiStyleEdit(losingMembers, property, vals, undefined, undefined, { commitStep: true, forceQueue: true });
-      editor.refreshRowForProperty(property);
+      styleRows.refreshRowForProperty(property);
       if (banner.parentNode) banner.parentNode.removeChild(banner);
     });
     btn.setAttribute('data-rule-losing-per-element', '1');
@@ -71,7 +73,7 @@ window.__devtool_style_editor_part('rule-edit-panel', [
     };
     state.activeMenuCloser = closer;
     dialogEl._closeMenu = closer;
-    if (anchorEl) editor.placeMenu(anchorEl, dialogEl, state.panel);
+    if (anchorEl) panelPlace.placeMenu(anchorEl, dialogEl, state.panel);
     return closer;
   }
 
@@ -366,13 +368,13 @@ window.__devtool_style_editor_part('rule-edit-panel', [
   }
 
   function cascadeEntries(element, property) {
-    var entries = [], scope = editor.ruleScope();
-    var result = editor.findWinningRuleForElement(element, property, scope, false, entries);
+    var entries = [], scope = stylesheets.ruleScope();
+    var result = stylesheets.findWinningRuleForElement(element, property, scope, false, entries);
     var inherits = /^(color|font(-.*)?|line-height|letter-spacing|word-spacing|white-space.*|text-(align.*|indent|shadow|transform)|cursor|pointer-events|visibility|--.*)$/.test(property);
-    var ancestor = editor.isPseudoElement(scope) ? element : element.parentElement;
+    var ancestor = stylesheets.isPseudoElement(scope) ? element : element.parentElement;
     while (inherits && ancestor) {
       var inherited = [];
-      editor.findWinningRuleForElement(ancestor, property, '', false, inherited);
+      stylesheets.findWinningRuleForElement(ancestor, property, '', false, inherited);
       if (inherited.length) {
         var from = changeLedger.safeGenerateSelector(ancestor);
         inherited.forEach(function(item) { item.from = from; });
@@ -383,7 +385,7 @@ window.__devtool_style_editor_part('rule-edit-panel', [
     }
     entries.sort(function(a, b) {
       if (!!a.from !== !!b.from) return a.from ? 1 : -1;
-      return editor.declarationWins(a, b) ? -1 : 1;
+      return stylesheets.declarationWins(a, b) ? -1 : 1;
     });
     return { entries: entries, unreadable: result.unreadable };
   }
@@ -403,15 +405,15 @@ window.__devtool_style_editor_part('rule-edit-panel', [
       pop.setAttribute('role', 'dialog');
       pop.setAttribute('aria-label', button.title);
       var toolbar = ui.popover(pop, button.title, function() { pop._closeMenu(); button.focus(); });
-      toolbar.textContent = editor.editScopeLabel() === 'inline' ? 'Base style' : editor.editScopeLabel();
+      toolbar.textContent = editScope.editScopeLabel() === 'inline' ? 'Base style' : editScope.editScopeLabel();
       var body = ui.body(pop);
       body.appendChild(ui.caption('Click an editable rule to set it as the edit target'));
       var list = cascadeEntries(state.selectedElement, property);
-      var scan = editor.scanUtilities();
+      var scan = stylesheets.scanUtilities();
       if (!list.entries.length) body.textContent = 'No matching readable declarations.';
       list.entries.forEach(function(item, index) {
         var disabledReason = item.rule && ruleEdits.ruleEditReason(item, scan);
-        var eligible = item.rule && item.scope === editor.ruleScope() &&
+        var eligible = item.rule && item.scope === stylesheets.ruleScope() &&
           !disabledReason && !ruleEdits.isAnySelectionFrameLocked();
         var line = eligible ? ui.button('') : document.createElement('div');
         line.setAttribute('data-cascade-rule', item.selector);
@@ -426,7 +428,7 @@ window.__devtool_style_editor_part('rule-edit-panel', [
           wins.style.cssText += ';margin-left:6px;padding:1px 4px;border-radius:4px;background:' +
             TOKENS.colors.primaryDark + ';color:' + TOKENS.colors.textInverse;
         }
-        line.appendChild(document.createTextNode((item.sheet ? '\n' + editor.sheetLabel(item.sheet, item.rule) : '') +
+        line.appendChild(document.createTextNode((item.sheet ? '\n' + stylesheets.sheetLabel(item.sheet, item.rule) : '') +
           (item.conditionText ? ' ' + item.conditionText : '') +
           (item.from ? '\ninherited from ' + item.from : '')));
         if (disabledReason) {
@@ -440,7 +442,7 @@ window.__devtool_style_editor_part('rule-edit-panel', [
             pop._closeMenu();
             item.selector = item.writtenSelector;
             item.unreadable = list.unreadable;
-            editor.chooseTarget({ kind: 'rule', selector: item.resolvedSelector, match: item });
+            ruleTarget.chooseTarget({ kind: 'rule', selector: item.resolvedSelector, match: item });
             state.panel.querySelector('[data-edit-target]').focus();
           };
         }
@@ -468,10 +470,10 @@ window.__devtool_style_editor_part('rule-edit-panel', [
   // elements selected.
   function rowHasQueuedChange(property, includeAttached) {
     if (state.frameClient) return state.frameClient.syncedChanges.some(function(ch) {
-      return ch.property === property && ch.scope === editor.editScopeLabel();
+      return ch.property === property && ch.scope === editScope.editScopeLabel();
     });
     if (state.editTarget) return state.ruleEdits.some(function(re) {
-      return editor.targetsEdit(re) && re.property === property && (!re.attached || includeAttached);
+      return ruleTarget.targetsEdit(re) && re.property === property && (!re.attached || includeAttached);
     });
     var sel = changeLedger.activeSelection();
     for (var i = 0; i < sel.length; i++) {
@@ -479,13 +481,13 @@ window.__devtool_style_editor_part('rule-edit-panel', [
       var list = ledger ? ledger.changes : (sel[i] === state.selectedElement ? state.changes : null);
       if (!list) continue;
       for (var j = 0; j < list.length; j++) {
-        if (list[j].property === property && list[j].scope === editor.editScopeLabel()) return true;
+        if (list[j].property === property && list[j].scope === editScope.editScopeLabel()) return true;
       }
     }
     for (var k = 0; k < (state.ruleEdits || []).length; k++) {
       var re = state.ruleEdits[k];
-      if (re.property !== property || re.scope !== editor.ruleScope() || re.converted || (re.attached && !includeAttached)) continue;
-      if (sel.some(function(el) { return editor.matchesSelectorSafe(el, re.resolvedSelector); })) return true;
+      if (re.property !== property || re.scope !== stylesheets.ruleScope() || re.converted || (re.attached && !includeAttached)) continue;
+      if (sel.some(function(el) { return stylesheets.matchesSelectorSafe(el, re.resolvedSelector); })) return true;
     }
     return false;
   }
@@ -558,7 +560,7 @@ window.__devtool_style_editor_part('rule-edit-panel', [
       addBtn.type = 'button';
       addBtn.setAttribute('data-add-to-rule', '1');
       addBtn.setAttribute('data-rule-property', property);
-      addBtn.textContent = 'Add to a rule' + (editor.ruleScope() ? ' (' + editor.ruleScope() + ')' : '');
+      addBtn.textContent = 'Add to a rule' + (stylesheets.ruleScope() ? ' (' + stylesheets.ruleScope() + ')' : '');
       addBtn.title = 'Add ' + property + ' to a matching rule';
       if (action.disabledReason) addBtn.title = action.disabledReason;
       addBtn.disabled = !!action.disabledReason || ruleEdits.isAnySelectionFrameLocked();

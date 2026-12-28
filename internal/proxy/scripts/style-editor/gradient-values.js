@@ -1,8 +1,8 @@
 // Reads and writes background-image and its gradients (CSS Images 3 and 4) as layers.
 window.__devtool_style_editor_part('gradient-values', [
-  'css-syntax', 'color-values', 'shadow-values', 'editor'
+  'css-syntax', 'color-values', 'shadow-values', 'stylesheets'
 ], function(
-  cssSyntax, colorValues, shadowValues, editor
+  cssSyntax, colorValues, shadowValues, stylesheets
 ) {
   'use strict';
 
@@ -730,7 +730,7 @@ window.__devtool_style_editor_part('gradient-values', [
   function makeDefaultGradientLayer(element) {
     var bgCol = '';
     if (element) {
-      try { bgCol = editor.rowStyle(element).getPropertyValue('background-color').trim(); } catch (e) { bgCol = ''; }
+      try { bgCol = stylesheets.rowStyle(element).getPropertyValue('background-color').trim(); } catch (e) { bgCol = ''; }
     }
     var parsedBg = colorValues.parseColor(bgCol);
     var c1 = '';
@@ -744,7 +744,7 @@ window.__devtool_style_editor_part('gradient-values', [
     } else {
       var textCol = '';
       if (element) {
-        try { textCol = editor.rowStyle(element).getPropertyValue('color').trim(); } catch (e2) { textCol = ''; }
+        try { textCol = stylesheets.rowStyle(element).getPropertyValue('color').trim(); } catch (e2) { textCol = ''; }
       }
       if (!textCol && document.body) {
         try { textCol = getComputedStyle(document.body).getPropertyValue('color').trim(); } catch (e3) { textCol = ''; }

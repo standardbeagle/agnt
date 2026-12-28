@@ -1,11 +1,14 @@
 // Applies a style edit to the selected elements, on the base style or in a scope.
 window.__devtool_style_editor_part('style-edits', [
-  'state', 'number-values', 'shadow-values', 'kit', 'change-ledger', 'visual-guards', 'shadow-control',
-  'value-controls', 'rule-edits', 'rule-edit-checks', 'rule-edit-panel', 'requests', 'frame-owner-edits',
-  'frame-owner', 'frame-client', 'editor'
+  'state', 'number-values', 'shadow-values', 'stylesheets', 'kit', 'change-ledger', 'page-selection',
+  'edit-scope', 'rule-target', 'visual-guards', 'shadow-control', 'value-controls', 'css-variables',
+  'rule-edits', 'rule-edit-checks', 'rule-edit-panel', 'requests', 'design-state', 'style-rows',
+  'frame-owner-edits', 'frame-owner', 'frame-client', 'inspect-panel'
 ], function(
-  state, numberValues, shadowValues, kit, changeLedger, visualGuards, shadowControl, valueControls,
-  ruleEdits, ruleEditChecks, ruleEditPanel, requests, frameOwnerEdits, frameOwner, frameClient, editor
+  state, numberValues, shadowValues, stylesheets, kit, changeLedger, pageSelection, editScope,
+  ruleTarget, visualGuards, shadowControl, valueControls, cssVariables, ruleEdits, ruleEditChecks,
+  ruleEditPanel, requests, designState, styleRows, frameOwnerEdits, frameOwner, frameClient,
+  inspectPanel
 ) {
   'use strict';
 
@@ -35,12 +38,12 @@ window.__devtool_style_editor_part('style-edits', [
     edits.forEach(function(edit) {
       applyMultiStyleEdit(targets, edit.property, targets.map(function() { return edit.value; }),
         undefined, undefined, { collect: subs, forceQueue: true });
-      editor.refreshRowForProperty(edit.property);
+      styleRows.refreshRowForProperty(edit.property);
     });
     if (!subs.length) return;
     if (!state.redoing) state.redo = [];
     state.history.push({ id: changeLedger.nextHistoryId(), multi: true,
-      paste: { targets: targets, edits: edits }, property: 'paste', scope: editor.editScopeLabel(),
+      paste: { targets: targets, edits: edits }, property: 'paste', scope: editScope.editScopeLabel(),
       element: state.selectedElement, subs: subs, at: Date.now() });
     if (state.history.length > 200) state.history.shift();
   }
@@ -49,7 +52,7 @@ window.__devtool_style_editor_part('style-edits', [
   // element so multi-select can detect mixed values and mixed units accurately.
   function readElementPropertyForMulti(el, property) {
     if (!el) return '';
-    var label = editor.editScopeLabel();
+    var label = editScope.editScopeLabel();
     var ledger = changeLedger.getLedger(el, false);
     if (ledger) {
       for (var i = 0; i < ledger.changes.length; i++) {
@@ -59,7 +62,7 @@ window.__devtool_style_editor_part('style-edits', [
       }
     }
     if (label !== 'inline') {
-      var sv = editor.getScopedValue(el, label, property);
+      var sv = editScope.getScopedValue(el, label, property);
       if (sv) return sv.trim();
       var pending = ruleEdits.findActiveRuleEditForElement(el, property);
       if (pending) return pending.current;
@@ -70,33 +73,33 @@ window.__devtool_style_editor_part('style-edits', [
     if (STRUCTURED_PROPERTIES[property]) {
       if (property === 'font-family') {
         try {
-          var fsrc = editor.authoredSourceFor(el, property, label === 'inline' ? '' : label);
+          var fsrc = stylesheets.authoredSourceFor(el, property, label === 'inline' ? '' : label);
           if (fsrc && fsrc.selector && !fsrc.via && fsrc.value && fsrc.value.indexOf('var(') === -1) {
             return fsrc.value.trim();
           }
         } catch (e) { /* fallback */ }
-        return editor.rowStyle(el).getPropertyValue(property).trim();
+        return stylesheets.rowStyle(el).getPropertyValue(property).trim();
       }
       var vis = visualGuards.readVisualSourceValue(el, property);
       if (vis) return String(vis).trim();
     } else {
       try {
-        var src = editor.authoredSourceFor(el, property, label === 'inline' ? '' : label);
+        var src = stylesheets.authoredSourceFor(el, property, label === 'inline' ? '' : label);
         if (src && src.selector && !src.via && src.value && src.value.indexOf('var(') === -1) {
           return src.value.trim();
         }
       } catch (e2) { /* fallback */ }
     }
-    return editor.rowStyle(el).getPropertyValue(property).trim();
+    return stylesheets.rowStyle(el).getPropertyValue(property).trim();
   }
 
   function inspectMultiProperty(property) {
     var sel = changeLedger.activeSelection();
     if (state.editTarget) {
-      var pending = state.ruleEdits.filter(function(re) { return editor.targetsEdit(re) && re.property === property; });
+      var pending = state.ruleEdits.filter(function(re) { return ruleTarget.targetsEdit(re) && re.property === property; });
       var last = pending[pending.length - 1];
       var match = state.editTarget.match;
-      var decl = match && editor.readRuleDeclForProp(match.rule, property);
+      var decl = match && stylesheets.readRuleDeclForProp(match.rule, property);
       var chosen = last ? last.current : decl ? decl.value : '';
       if (chosen) {
         var numeric = numberValues.parseNumericUnit(chosen);
@@ -138,7 +141,7 @@ window.__devtool_style_editor_part('style-edits', [
         key = parsed.num + '|' + parsed.unit;
       } else {
         allNumeric = false;
-        var norm = editor.normaliseCssValue(property, v);
+        var norm = stylesheets.normaliseCssValue(property, v);
         key = norm.replace(/\s+/g, ' ').trim();
       }
       if (!distinctKeys[key]) {
@@ -162,10 +165,10 @@ window.__devtool_style_editor_part('style-edits', [
   function matchesRenderedValue(el, property, scope, value, rendered) {
     var mount = window.__devtoolGetMountRoot && window.__devtoolGetMountRoot();
     if (!el || !el.isConnected || !mount || !rendered) return false;
-    var css = editor.rowStyle(el, scope);
+    var css = stylesheets.rowStyle(el, scope);
     var context = el.ownerDocument.createElement('div');
     context.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;overflow:hidden';
-    var parent = editor.isPseudoElement(scope) ? el : el.parentElement;
+    var parent = stylesheets.isPseudoElement(scope) ? el : el.parentElement;
     if (parent) {
       // font-size in em or percent resolves against the parent, as do
       // percentage lengths that use the containing block.
@@ -211,10 +214,10 @@ window.__devtool_style_editor_part('style-edits', [
   // as ONE history step whose subs cover every element (per-element ledgers).
   function applyMultiStyleEdit(targets, property, valuesByIndex, beforePrimary, inlineBeforePrimary, opts) {
     if (state.frameClient && state.frameClient.active) {
-      frameClient.commitFrameEdit(property, valuesByIndex[0], { values: valuesByIndex, scope: editor.editScopeLabel() });
+      frameClient.commitFrameEdit(property, valuesByIndex[0], { values: valuesByIndex, scope: editScope.editScopeLabel() });
       return;
     }
-    var label = editor.editScopeLabel();
+    var label = editScope.editScopeLabel();
     var isScoped = state.scope !== 'base';
     var now = Date.now();
     var hasShadowMeta = !!(opts && (opts.layersOff !== undefined || opts.shadowModel !== undefined));
@@ -245,20 +248,20 @@ window.__devtool_style_editor_part('style-edits', [
         var sSnap = changeLedger.snapshotLedgerFor(ledger, [property], label);
         if (!ledger.originalValues[skey]) {
           changeLedger.captureOriginal(ledger.originalValues, property, label, {
-            value: before !== undefined && before !== '' ? String(before).trim() : editor.rowStyle(el).getPropertyValue(property).trim(),
+            value: before !== undefined && before !== '' ? String(before).trim() : stylesheets.rowStyle(el).getPropertyValue(property).trim(),
             scopeElement: el,
             inline: '',
-            source: editor.authoredSource(el, property, '', label)
+            source: stylesheets.authoredSource(el, property, '', label)
           }, opts && opts.seenAt);
         }
         var prevScopedShadowModel = (isPrimary && opts && opts.prevShadowModel !== undefined)
           ? changeLedger.cloneEditorModel(opts.prevShadowModel)
           : shadowControl.getSavedShadowModel(el, property, label);
-        var prevScoped = editor.setScopedValue(el, label, property, newValue);
+        var prevScoped = editScope.setScopedValue(el, label, property, newValue);
         if (opts && opts.shadowModel !== undefined) {
           shadowControl.setSavedShadowModel(el, property, label, opts.shadowModel);
         }
-        var stoken = editor.tokenFor(el, newValue, property, label);
+        var stoken = cssVariables.tokenFor(el, newValue, property, label);
         var sfound = false;
         for (var si = 0; si < ledger.changes.length; si++) {
           if (ledger.changes[si].property === property && ledger.changes[si].scope === label) {
@@ -325,16 +328,16 @@ window.__devtool_style_editor_part('style-edits', [
       if (ov && ov.resize) {
         ov.resize = false;
         ov.inline = inlineNow ? String(inlineNow).trim() : '';
-        editor.rememberWritten(el, property, ov.inline, ov.source);
+        stylesheets.rememberWritten(el, property, ov.inline, ov.source);
         for (var rc = 0; rc < ledger.changes.length; rc++) {
           if (ledger.changes[rc].property === property && ledger.changes[rc].scope === 'inline') delete ledger.changes[rc].resize;
         }
       }
 
       if (!ledger.originalValues[key]) {
-        var rec0 = editor.writtenRecord(el, property);
+        var rec0 = stylesheets.writtenRecord(el, property);
         var prevInlineOrig = rec0 ? rec0.origInline : (inlineNow ? String(inlineNow).trim() : '');
-        var src0 = rec0 ? rec0.source : editor.authoredSource(el, property, prevInlineOrig);
+        var src0 = rec0 ? rec0.source : stylesheets.authoredSource(el, property, prevInlineOrig);
         changeLedger.captureOriginal(ledger.originalValues, property, 'inline', {
           value: before !== undefined && before !== '' ? String(before).trim() : getComputedStyle(el).getPropertyValue(property).trim(),
           scopeElement: el,
@@ -342,7 +345,7 @@ window.__devtool_style_editor_part('style-edits', [
           gridDeclarations: partialGrid,
           source: src0
         }, opts && opts.seenAt);
-        editor.rememberWritten(el, property, prevInlineOrig, src0);
+        stylesheets.rememberWritten(el, property, prevInlineOrig, src0);
       }
 
       var matchingRuleEdit = ruleEdits.findActiveRuleEditForElement(el, property);
@@ -362,7 +365,7 @@ window.__devtool_style_editor_part('style-edits', [
         }
       } catch (e) { /* optional */ }
 
-      var token = editor.tokenFor(el, newValue, property);
+      var token = cssVariables.tokenFor(el, newValue, property);
       var found = false;
       for (var ci = 0; ci < ledger.changes.length; ci++) {
         if (ledger.changes[ci].property === property && ledger.changes[ci].scope === 'inline') {
@@ -462,12 +465,12 @@ window.__devtool_style_editor_part('style-edits', [
       }
     }
 
-    editor.updateAttachButton();
+    inspectPanel.updateAttachButton();
     if (state.boxModelContainer && state.boxModelContainer.refresh) {
       state.boxModelContainer.refresh();
     }
-    editor.updateSelectionOutlines();
-    if (!isScoped) editor.dispatchDesignStateEdit(property, primaryValue, undefined);
+    pageSelection.updateSelectionOutlines();
+    if (!isScoped) designState.dispatchDesignStateEdit(property, primaryValue, undefined);
   }
 
   // before/inlineBefore: the element's computed and inline values before this
@@ -475,10 +478,10 @@ window.__devtool_style_editor_part('style-edits', [
   // style first, so reading computed here would see the new value).
   function applyInlineStyleEdit(property, newValue, before, inlineBefore, opts) {
     if (state.editTarget && !state.frameClient && !state.redoing && !state.applyingFrameOp) {
-      editor.editTargetProperty(property, newValue, opts);
+      ruleTarget.editTargetProperty(property, newValue, opts);
       return;
     }
-    if (!editor.scopeAvailable(state.scope, changeLedger.activeSelection())) {
+    if (!editScope.scopeAvailable(state.scope, changeLedger.activeSelection())) {
       if (inlineBefore !== undefined && state.selectedElement) {
         if (inlineBefore) state.selectedElement.style.setProperty(property, inlineBefore);
         else state.selectedElement.style.removeProperty(property);
@@ -487,7 +490,7 @@ window.__devtool_style_editor_part('style-edits', [
     }
     if (state.frameClient && state.frameClient.active && !state.applyingFramePreview) {
       frameClient.commitFrameEdit(property, newValue, {
-        scope: state.scope !== 'base' ? editor.editScopeLabel() : state.frameClient.scopeLabel,
+        scope: state.scope !== 'base' ? editScope.editScopeLabel() : state.frameClient.scopeLabel,
         original: before
       });
       return;
@@ -541,7 +544,7 @@ window.__devtool_style_editor_part('style-edits', [
     if (ov && ov.resize) {
       ov.resize = false;
       ov.inline = inlineNow ? String(inlineNow).trim() : '';
-      editor.rememberWritten(element, property, ov.inline, ov.source);
+      stylesheets.rememberWritten(element, property, ov.inline, ov.source);
       for (var rc = 0; rc < state.changes.length; rc++) {
         if (state.changes[rc].property === property && state.changes[rc].scope === 'inline') {
           delete state.changes[rc].resize;
@@ -552,19 +555,19 @@ window.__devtool_style_editor_part('style-edits', [
 
     // Capture original on first edit
     if (!state.originalValues[key]) {
-      var rec0 = editor.writtenRecord(element, property);
+      var rec0 = stylesheets.writtenRecord(element, property);
       // An inline value agnt wrote earlier (attached already) is a preview,
       // not the page's style attribute: the page's own inline value and rule
       // come from the first time agnt wrote this property.
       var prevInline = rec0 ? rec0.origInline : (inlineNow ? String(inlineNow).trim() : '');
-      var src0 = rec0 ? rec0.source : editor.authoredSource(element, property, prevInline);
+      var src0 = rec0 ? rec0.source : stylesheets.authoredSource(element, property, prevInline);
       changeLedger.captureOriginal(state.originalValues, property, 'inline', {
         value: before !== undefined && before !== '' ? String(before).trim() : getComputedStyle(element).getPropertyValue(property).trim(),
         scopeElement: element,
         inline: prevInline,
         source: src0
       });
-      editor.rememberWritten(element, property, prevInline, src0);
+      stylesheets.rememberWritten(element, property, prevInline, src0);
     }
 
     var matchingSingleRuleEdit = ruleEdits.findActiveRuleEditForElement(element, property);
@@ -590,7 +593,7 @@ window.__devtool_style_editor_part('style-edits', [
     var tracksNote = opts && opts.tracksNote ? String(opts.tracksNote) : '';
     var hasTracksNoteOpt = !!(opts && opts.tracksNote !== undefined);
     var nextLayersOff = (opts && opts.layersOff && opts.layersOff.length) ? shadowValues.cloneLayersOff(opts.layersOff) : null;
-    var token = editor.tokenFor(element, newValue, property);
+    var token = cssVariables.tokenFor(element, newValue, property);
     var found = false;
     for (var i = 0; i < state.changes.length; i++) {
       if (state.changes[i].property === property && state.changes[i].scope === 'inline') {
@@ -636,7 +639,7 @@ window.__devtool_style_editor_part('style-edits', [
       }
     }
 
-    editor.updateAttachButton();
+    inspectPanel.updateAttachButton();
     if (state.boxModelContainer && state.boxModelContainer.refresh) {
       state.boxModelContainer.refresh();
     }
@@ -645,7 +648,7 @@ window.__devtool_style_editor_part('style-edits', [
     // applyingRemoteDesignState guard skips the dispatch when this edit is
     // itself the result of a palette-originated event we're applying.
     // See the design-state listener below for the shared sync wiring.
-    editor.dispatchDesignStateEdit(property, newValue);
+    designState.dispatchDesignStateEdit(property, newValue);
   }
 
   // applyScopedEdit is applyInlineStyleEdit for a state or breakpoint scope.
@@ -655,13 +658,13 @@ window.__devtool_style_editor_part('style-edits', [
     if (state.frameClient && state.frameClient.active && !state.applyingFramePreview) {
       frameClient.commitFrameEdit(property, newValue, {
         element: element,
-        scope: editor.editScopeLabel(),
+        scope: editScope.editScopeLabel(),
         original: before
       });
       return;
     }
     if (!state.applyingFrameOp && frameOwnerEdits.isElementLockedByFrame(element)) return;
-    var label = editor.editScopeLabel();
+    var label = editScope.editScopeLabel();
     if (inlineBefore !== undefined) {
       if (inlineBefore) element.style.setProperty(property, inlineBefore);
       else element.style.removeProperty(property);
@@ -669,10 +672,10 @@ window.__devtool_style_editor_part('style-edits', [
     var key = property + '|' + label;
     if (!state.originalValues[key]) {
       changeLedger.captureOriginal(state.originalValues, property, label, {
-        value: before !== undefined && before !== '' ? String(before).trim() : editor.rowStyle(element).getPropertyValue(property).trim(),
+        value: before !== undefined && before !== '' ? String(before).trim() : stylesheets.rowStyle(element).getPropertyValue(property).trim(),
         scopeElement: element,
         inline: '',
-        source: editor.authoredSource(element, property, '', label)
+        source: stylesheets.authoredSource(element, property, '', label)
       });
     }
     var prevScopedFontNote = '';
@@ -691,7 +694,7 @@ window.__devtool_style_editor_part('style-edits', [
     var prevScopedShadowModel = (opts && opts.prevShadowModel !== undefined)
       ? changeLedger.cloneEditorModel(opts.prevShadowModel)
       : shadowControl.getSavedShadowModel(element, property, label);
-    var prev = editor.setScopedValue(element, label, property, newValue);
+    var prev = editScope.setScopedValue(element, label, property, newValue);
     if (opts && opts.shadowModel !== undefined) {
       shadowControl.setSavedShadowModel(element, property, label, opts.shadowModel);
     }
@@ -714,7 +717,7 @@ window.__devtool_style_editor_part('style-edits', [
     var scopedTracksNote = opts && opts.tracksNote ? String(opts.tracksNote) : '';
     var hasScopedTracksNoteOpt = !!(opts && opts.tracksNote !== undefined);
     var nextScopedLayersOff = (opts && opts.layersOff && opts.layersOff.length) ? shadowValues.cloneLayersOff(opts.layersOff) : null;
-    var token = editor.tokenFor(element, newValue, property, label);
+    var token = cssVariables.tokenFor(element, newValue, property, label);
     var found = false;
     for (var i = 0; i < state.changes.length; i++) {
       if (state.changes[i].property === property && state.changes[i].scope === label) {
@@ -746,7 +749,7 @@ window.__devtool_style_editor_part('style-edits', [
       ruleEdits.markScopedOverride(element, sEntry);
       state.changes.push(sEntry);
     }
-    editor.updateAttachButton();
+    inspectPanel.updateAttachButton();
   }
 
   // Reset a single inline style edit across all selected elements: removes
@@ -761,12 +764,12 @@ window.__devtool_style_editor_part('style-edits', [
     if (!state.applyingFrameOp && targets.some(frameOwnerEdits.isElementLockedByFrame)) return;
 
     // In a state or width scope the row's reset undoes that scoped edit.
-    var scope = editor.editScopeLabel();
+    var scope = editScope.editScopeLabel();
     for (var rei = state.ruleEdits.length - 1; rei >= 0; rei--) {
       var re = state.ruleEdits[rei];
-      if (!re || re.attached || re.converted || re.property !== property || re.scope !== editor.ruleScope()) continue;
-      if (state.editTarget ? !editor.targetsEdit(re) : !targets.some(function(el) { return editor.matchesSelectorSafe(el, re.resolvedSelector); })) continue;
-      if (editor.isRuleInDocument(re.rule) && re.steps && re.steps.length > 0) {
+      if (!re || re.attached || re.converted || re.property !== property || re.scope !== stylesheets.ruleScope()) continue;
+      if (state.editTarget ? !ruleTarget.targetsEdit(re) : !targets.some(function(el) { return stylesheets.matchesSelectorSafe(el, re.resolvedSelector); })) continue;
+      if (stylesheets.isRuleInDocument(re.rule) && re.steps && re.steps.length > 0) {
         var firstProps = re.steps[0].props;
         if (re.shorthandOrigin && re.shorthandOrigin.shorthand) {
           var sharedShorthand = false;
@@ -793,17 +796,17 @@ window.__devtool_style_editor_part('style-edits', [
           state.history.splice(hi, 1);
         }
       }
-      editor.discardEmptyTargetRule(re.rule);
+      ruleTarget.discardEmptyTargetRule(re.rule);
       state.ruleEdits.splice(rei, 1);
     }
     if (!ruleEdits.hasUnattachedRuleEdits()) ruleEditChecks.stopRuleEditRevalidation();
-    if (editor.scopeState(scope)) editor.applyForcedState();
+    if (editScope.scopeState(scope)) editScope.applyForcedState();
     if (state.editTarget) {
       state.editTarget.refused = null;
       ruleEditPanel.clearRuleLosingBanner();
-      editor.updateAttachButton();
-      editor.updateSelectionOutlines();
-      editor.refreshRowForProperty(property);
+      inspectPanel.updateAttachButton();
+      pageSelection.updateSelectionOutlines();
+      styleRows.refreshRowForProperty(property);
       return;
     }
     for (var ti = 0; ti < targets.length; ti++) {
@@ -812,7 +815,7 @@ window.__devtool_style_editor_part('style-edits', [
       shadowControl.setSavedShadowModel(element, property, scope, null);
       if (scope !== 'inline') {
         var sorig = ledger.originalValues[property + '|' + scope];
-        editor.setScopedValue(element, scope, property, sorig && sorig.resize ? sorig.scopedPrev || '' : '');
+        editScope.setScopedValue(element, scope, property, sorig && sorig.resize ? sorig.scopedPrev || '' : '');
         if (sorig && sorig.resize) requests.dropQueuedResizeHistory(element, property, scope);
         requests.notifyTransformMoved(element);
         delete ledger.originalValues[property + '|' + scope];
@@ -837,7 +840,7 @@ window.__devtool_style_editor_part('style-edits', [
         requests.notifyTransformMoved(element);
         continue;
       }
-      var rec = editor.writtenRecord(element, property);
+      var rec = stylesheets.writtenRecord(element, property);
       if (orig) {
         delete ledger.originalValues[key];
       }
@@ -857,14 +860,14 @@ window.__devtool_style_editor_part('style-edits', [
       }
     }
 
-    editor.updateAttachButton();
+    inspectPanel.updateAttachButton();
     for (var bri = 0; bri < targets.length; bri++) {
       frameOwner.bumpFrameRevisionsForElement(targets[bri], property, scope);
     }
     if (state.boxModelContainer && state.boxModelContainer.refresh) {
       state.boxModelContainer.refresh();
     }
-    editor.updateSelectionOutlines();
+    pageSelection.updateSelectionOutlines();
   }
 
   return {

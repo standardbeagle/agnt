@@ -1,21 +1,23 @@
 // Changes only the AI can finish: resizes, removals and reverts, queued to be sent.
 window.__devtool_style_editor_part('requests', [
-  'state', 'shadow-values', 'kit', 'change-ledger', 'frame-owner-edits', 'editor'
+  'state', 'shadow-values', 'stylesheets', 'kit', 'change-ledger', 'page-selection', 'edit-scope',
+  'css-variables', 'style-rows', 'frame-owner-edits', 'inspect-panel'
 ], function(
-  state, shadowValues, kit, changeLedger, frameOwnerEdits, editor
+  state, shadowValues, stylesheets, kit, changeLedger, pageSelection, editScope, cssVariables, styleRows,
+  frameOwnerEdits, inspectPanel
 ) {
   'use strict';
 
   // scopeResize puts a resize made while editing a state or a width into
   // that scoped preview rule (transform.js calls it on release).
   function scopeResize(element, props) {
-    var label = editor.editScopeLabel();
+    var label = editScope.editScopeLabel();
     if (label === 'inline' || !element || !props) return null;
     // What the scoped rule held before, per property, so undo and reset can
     // put exactly that back.
     var prev = {};
     for (var k in props) {
-      if (Object.prototype.hasOwnProperty.call(props, k)) prev[k] = editor.setScopedValue(element, label, k, props[k]) || '';
+      if (Object.prototype.hasOwnProperty.call(props, k)) prev[k] = editScope.setScopedValue(element, label, k, props[k]) || '';
     }
     return prev;
   }
@@ -30,10 +32,10 @@ window.__devtool_style_editor_part('requests', [
       if (!ledger.originalValues[key]) {
         var orig;
         if (k === 'transform') orig = (info.before && info.before.transform) || (info.prevRule && info.prevRule.transform) || 'none';
-        else orig = info.before && info.before[k] ? info.before[k] : editor.rowStyle(el).getPropertyValue(k).trim();
+        else orig = info.before && info.before[k] ? info.before[k] : stylesheets.rowStyle(el).getPropertyValue(k).trim();
         var src = null;
         if (k !== 'transform' || (info.before && info.before.transform && info.before.transform !== 'none')) {
-          try { src = label === 'inline' ? editor.authoredSourceFor(el, k) : editor.authoredSource(el, k, '', label); } catch (e) { src = null; }
+          try { src = label === 'inline' ? stylesheets.authoredSourceFor(el, k) : stylesheets.authoredSource(el, k, '', label); } catch (e) { src = null; }
         }
         changeLedger.captureOriginal(ledger.originalValues, k, label, {
           value: orig, scopeElement: el, inline: '', source: src, resize: true,
@@ -41,8 +43,8 @@ window.__devtool_style_editor_part('requests', [
           scopedPrev: info.scopedPrev && info.scopedPrev[k] ? info.scopedPrev[k] : ''
         });
       }
-      var box = /^(width|height)$/.test(k) ? editor.rowStyle(el).boxSizing || 'unknown' : '';
-      var token = info.tokens && info.tokens[k] ? info.tokens[k] : (k === 'transform' ? null : editor.tokenFor(el, info.props[k], k, label));
+      var box = /^(width|height)$/.test(k) ? stylesheets.rowStyle(el).boxSizing || 'unknown' : '';
+      var token = info.tokens && info.tokens[k] ? info.tokens[k] : (k === 'transform' ? null : cssVariables.tokenFor(el, info.props[k], k, label));
       var fixedNote = info.fixedNotes && info.fixedNotes[k] ? String(info.fixedNotes[k]) : '';
       var found = false;
       for (var c = 0; c < ledger.changes.length; c++) {
@@ -101,12 +103,12 @@ window.__devtool_style_editor_part('requests', [
       prevRule: info.prevRule, before: info.before, props: info.props, scope: label, layersOff: info.layersOff,
       scopedPrev: info.scopedPrev || null, fixedNotes: info.fixedNotes || null, ledger: snap, at: Date.now() });
     if (state.history.length > 200) state.history.shift();
-    editor.updateAttachButton();
+    inspectPanel.updateAttachButton();
     if (info.props.transform && state.activeShadowRefresh) state.activeShadowRefresh('transform');
-    editor.refreshRowForProperty('width');
-    editor.refreshRowForProperty('height');
+    styleRows.refreshRowForProperty('width');
+    styleRows.refreshRowForProperty('height');
     if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
-    editor.updateSelectionOutlines();
+    pageSelection.updateSelectionOutlines();
     return true;
   }
 
@@ -181,11 +183,11 @@ window.__devtool_style_editor_part('requests', [
         'Switched to fixed px on: ' + fixedList.join('; ')
       );
     }
-    editor.updateAttachButton();
-    editor.refreshRowForProperty('width');
-    editor.refreshRowForProperty('height');
+    inspectPanel.updateAttachButton();
+    styleRows.refreshRowForProperty('width');
+    styleRows.refreshRowForProperty('height');
     if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
-    editor.updateSelectionOutlines();
+    pageSelection.updateSelectionOutlines();
     return true;
   }
 
@@ -228,7 +230,7 @@ window.__devtool_style_editor_part('requests', [
       }));
     } catch (e) { /* handles follow on the next scroll */ }
     // Read obstacles after the handles and palette have repositioned.
-    editor.scheduleOutlineUpdate();
+    pageSelection.scheduleOutlineUpdate();
   }
 
   // Requests share the element ledger and history, but must never coalesce
@@ -249,8 +251,8 @@ window.__devtool_style_editor_part('requests', [
     state.history.push({ id: changeLedger.nextHistoryId(), element: items[0].element,
       kind: items[0].change.kind, requests: items, at: Date.now() });
     if (state.history.length > 200) state.history.shift();
-    editor.updateAttachButton();
-    editor.updateSelectionOutlines();
+    inspectPanel.updateAttachButton();
+    pageSelection.updateSelectionOutlines();
     return true;
   }
 
@@ -258,7 +260,7 @@ window.__devtool_style_editor_part('requests', [
     if (!state.isOpen || el !== state.selectedElement || frameOwnerEdits.isElementLockedByFrame(el)) return false;
     var excerpt = el.outerHTML.slice(0, 200);
     var selector = state.selector;
-    var source = editor.authoredSourceFor(el, 'display');
+    var source = stylesheets.authoredSourceFor(el, 'display');
     var change = {
       kind: 'remove', selector: selector, excerpt: excerpt, property: 'display', scope: 'inline',
       display: el.style.display, priority: el.style.getPropertyPriority('display'),
@@ -307,7 +309,7 @@ window.__devtool_style_editor_part('requests', [
         again.reverts = items;
       }
       items.forEach(function(item) { (item.ledger.requests || item.ledger.changes).push(item.change); });
-      editor.updateAttachButton();
+      inspectPanel.updateAttachButton();
       msg += ' Revert queued in CHANGED.';
     } else {
       msg += ' No exact previous value is available to queue.';
@@ -319,7 +321,7 @@ window.__devtool_style_editor_part('requests', [
     var requests = ledger.requests || ledger.changes;
     var index = requests.indexOf(change);
     if (index >= 0) requests.splice(index, 1);
-    editor.updateAttachButton();
+    inspectPanel.updateAttachButton();
   }
 
   return {

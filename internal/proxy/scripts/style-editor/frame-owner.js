@@ -1,11 +1,12 @@
 // "Show at this width", on the page: the session that owns the frame, its messages in
 // order, restarts and its end.
 window.__devtool_style_editor_part('frame-owner', [
-  'state', 'kit', 'change-ledger', 'rule-edits', 'rule-edit-panel', 'style-edits', 'undo-history',
-  'frame-protocol', 'frame-owner-edits', 'frame-client', 'editor'
+  'state', 'stylesheets', 'kit', 'change-ledger', 'page-selection', 'edit-scope', 'rule-target',
+  'rule-edits', 'rule-edit-panel', 'style-edits', 'undo-history', 'source-rows', 'attachments',
+  'frame-protocol', 'frame-owner-edits', 'frame-client'
 ], function(
-  state, kit, changeLedger, ruleEdits, ruleEditPanel, styleEdits, undoHistory, frameProtocol,
-  frameOwnerEdits, frameClient, editor
+  state, stylesheets, kit, changeLedger, pageSelection, editScope, ruleTarget, ruleEdits, ruleEditPanel,
+  styleEdits, undoHistory, sourceRows, attachments, frameProtocol, frameOwnerEdits, frameClient
 ) {
   'use strict';
 
@@ -16,16 +17,16 @@ window.__devtool_style_editor_part('frame-owner', [
 
   function showAtThisWidth(opts) {
     if (!state.isOpen || !state.selectedElement) return false;
-    var label = editor.editScopeLabel();
+    var label = editScope.editScopeLabel();
     var condition = frameProtocol.mediaConditionFromScope(state.scope, label);
     if (!condition) return false;
     var primary = state.selectedElement;
     if (!primary) return false;
-    if (!editor.targetMembers().length) {
+    if (!ruleTarget.targetMembers().length) {
       kit.showNotice('warning', 'Cannot preview', 'No elements match this selector.');
       return false;
     }
-    if (changeLedger.activeSelection().concat(editor.targetMembers()).some(frameProtocol.hasUnattachedRuleEditMatching)) {
+    if (changeLedger.activeSelection().concat(ruleTarget.targetMembers()).some(frameProtocol.hasUnattachedRuleEditMatching)) {
       kit.showNotice('warning', 'Rule edit active', 'Attach or undo the rule edit first');
       return false;
     }
@@ -200,7 +201,7 @@ window.__devtool_style_editor_part('frame-owner', [
             }
           }
           var redoScope = topR.ruleMatchSnap ? topR.ruleMatchSnap.scope : topR.scope;
-          if (belongs(topR)) state.scope = editor.scopeKey(redoScope);
+          if (belongs(topR)) state.scope = editScope.scopeKey(redoScope);
           try {
             undoHistory.redo();
           } finally {
@@ -218,7 +219,7 @@ window.__devtool_style_editor_part('frame-owner', [
             if (msg.property) styleEdits.resetInlineStyleEdit(msg.property);
             else ruleEdits.pendingRuleEdits().slice().forEach(function(re) {
               if (re.frameSession !== session.id) return;
-              state.scope = editor.scopeKey(re.scope);
+              state.scope = editScope.scopeKey(re.scope);
               styleEdits.resetInlineStyleEdit(re.property);
             });
           } finally {
@@ -233,7 +234,7 @@ window.__devtool_style_editor_part('frame-owner', [
         } else frameOwnerEdits.resetSingleElement(target.element, target.narrowKey);
         bumpMainElementFloor(session, target.elKey);
       } else if (action === 'attach') {
-        var attaching = editor.attachStyleEdits(false);
+        var attaching = attachments.attachStyleEdits(false);
         bumpMainElementFloor(session, target.elKey);
       } else {
         result = 'refused';
@@ -332,7 +333,7 @@ window.__devtool_style_editor_part('frame-owner', [
 
     // If element left DOM in main window after navigation/re-render, take elementGone path
     if (session.element && !session.element.isConnected) {
-      editor.attachPending();
+      attachments.attachPending();
     }
 
     if (typeof session.onNewEpoch === 'function') {
@@ -365,7 +366,7 @@ window.__devtool_style_editor_part('frame-owner', [
     clearMainWatchdog(session);
 
     if (msg.t === 'width') {
-      editor.chooseWidth(msg.label, msg.lo, msg.hi, msg.pseudo);
+      sourceRows.chooseWidth(msg.label, msg.lo, msg.hi, msg.pseudo);
       return;
     }
     if (msg.t === 'hello') {
@@ -413,11 +414,11 @@ window.__devtool_style_editor_part('frame-owner', [
       epoch: epoch,
       width: frameProtocol.clampFrameWidth(width),
       scope: scope || state.scope,
-      scopeLabel: scopeLabel || editor.editScopeLabel(),
+      scopeLabel: scopeLabel || editScope.editScopeLabel(),
       condition: condition || '',
       element: element,
       elementRef: frameProtocol.serializeElementRef(element),
-      elements: editor.isInSelection(element) ? changeLedger.activeSelection().slice() : [element],
+      elements: pageSelection.isInSelection(element) ? changeLedger.activeSelection().slice() : [element],
       target: state.editTarget,
       port: port,
       expectedSeq: 1,
@@ -432,13 +433,13 @@ window.__devtool_style_editor_part('frame-owner', [
       onNewEpoch: typeof opts.onNewEpoch === 'function' ? opts.onNewEpoch : null
     };
     if (session.target && session.target.match) {
-      var ctx = editor.isRuleInDocument(session.target.match.rule);
+      var ctx = stylesheets.isRuleInDocument(session.target.match.rule);
       if (ctx) session.pinned = { order: ctx.order, selector: ctx.writtenSelector, conditions: ctx.conditionText };
     }
     state.frameSession = session;
     bindMainPort(session);
     updateFrameLockUI();
-    editor.refreshWidths();
+    sourceRows.refreshWidths();
     armMainWatchdog(session);
     return session;
   }
@@ -458,7 +459,7 @@ window.__devtool_style_editor_part('frame-owner', [
     var wasResponsive = session.viaResponsive;
     state.frameSession = null;
     updateFrameLockUI();
-    editor.refreshWidths();
+    sourceRows.refreshWidths();
     if (opts.closeResponsive && wasResponsive && window.__devtool_responsive && typeof window.__devtool_responsive.close === 'function') {
       try { window.__devtool_responsive.close(); } catch (e3) { /* ignore */ }
     }

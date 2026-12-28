@@ -1,8 +1,8 @@
 // Grid tracks drawn on the page, with handles for tracks and gaps.
 window.__devtool_style_editor_part('grid-overlay', [
-  'theme', 'grid-values', 'kit', 'visual-guards', 'editor'
+  'theme', 'grid-values', 'kit', 'edit-scope', 'visual-guards'
 ], function(
-  theme, gridValues, kit, visualGuards, editor
+  theme, gridValues, kit, editScope, visualGuards
 ) {
   'use strict';
 
@@ -110,7 +110,7 @@ window.__devtool_style_editor_part('grid-overlay', [
           ') does not match resolved explicit tracks (' + resolved.length + ')';
       }
 
-      if (expanded.reason === 'auto-repeat' && resolved && (board || !editor.isWidthScopeInactive())) {
+      if (expanded.reason === 'auto-repeat' && resolved && (board || !editScope.isWidthScopeInactive())) {
         hooks.model().items.forEach(function(it) {
           if (typeof it.count === 'string' && !it.off)
             overlayNotice = it.count + ' · ' + resolved.length + (resolved.length === 1 ? ' track' : ' tracks') + ' at this width';

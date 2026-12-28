@@ -1,9 +1,9 @@
 // "Show at this width": what the page and the content frame say to each other, and how
 // they name the same element.
 window.__devtool_style_editor_part('frame-protocol', [
-  'state', 'kit', 'change-ledger', 'editor'
+  'state', 'stylesheets', 'kit', 'change-ledger', 'edit-scope', 'editor'
 ], function(
-  state, kit, changeLedger, editor
+  state, stylesheets, kit, changeLedger, editScope, editor
 ) {
   'use strict';
 
@@ -37,7 +37,7 @@ window.__devtool_style_editor_part('frame-protocol', [
       var re = state.ruleEdits[i];
       if (!re || re.attached || re.converted) continue;
       var sel = re.resolvedSelector || re.selector;
-      if (sel && editor.matchesSelectorSafe(element, sel)) return true;
+      if (sel && stylesheets.matchesSelectorSafe(element, sel)) return true;
     }
     return false;
   }
@@ -73,10 +73,10 @@ window.__devtool_style_editor_part('frame-protocol', [
 
   function mediaConditionFromScope(scope, scopeLabel) {
     if (scopeLabel && scopeLabel.indexOf('@media ') === 0) {
-      return editor.scopeCondition(scopeLabel).slice(7).trim();
+      return editScope.scopeCondition(scopeLabel).slice(7).trim();
     }
     if (scope && scope.indexOf('mq:') === 0) {
-      return editor.scopeCondition(scope).slice(3).trim();
+      return editScope.scopeCondition(scope).slice(3).trim();
     }
     var m = /^(max|min):([\d.]+)$/.exec(scope || '');
     if (m) return '(' + m[1] + '-width: ' + m[2] + 'px)';
@@ -247,7 +247,7 @@ window.__devtool_style_editor_part('frame-protocol', [
 
   function serializeElementRef(el) {
     if (!el || el.nodeType !== 1) return null;
-    var text = editor.sourceText(el).replace(/\s+/g, ' ').trim();
+    var text = stylesheets.sourceText(el).replace(/\s+/g, ' ').trim();
     return {
       xpath: kit.getUtils().generateXPath(el),
       fingerprint: makeElementFingerprint(el),
@@ -334,7 +334,7 @@ window.__devtool_style_editor_part('frame-protocol', [
     var wantText = (ref.text || '').replace(/\s+/g, ' ').trim();
     if (wantText) {
       for (var ci = 0; ci < cands.length; ci++) {
-        var ct = editor.sourceText(cands[ci]).replace(/\s+/g, ' ').trim();
+        var ct = stylesheets.sourceText(cands[ci]).replace(/\s+/g, ' ').trim();
         if (ct.length > 80) ct = ct.slice(0, 77) + '...';
         if (ct === wantText) return { status: 'matched', element: cands[ci] };
       }

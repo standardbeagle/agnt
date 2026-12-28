@@ -1,8 +1,8 @@
 // Reads and writes grid track lists, expands repeats and computes drags.
 window.__devtool_style_editor_part('grid-values', [
-  'css-syntax', 'number-values', 'shadow-values', 'editor'
+  'css-syntax', 'number-values', 'shadow-values', 'stylesheets'
 ], function(
-  cssSyntax, numberValues, shadowValues, editor
+  cssSyntax, numberValues, shadowValues, stylesheets
 ) {
   'use strict';
 
@@ -756,7 +756,7 @@ window.__devtool_style_editor_part('grid-values', [
 
   function readResolvedGapPx(element, gapProp) {
     if (!element) return 0;
-    var cs = editor.rowStyle(element);
+    var cs = stylesheets.rowStyle(element);
     var raw = cs.getPropertyValue(gapProp).trim();
     var num = parseFloat(raw);
     if (!isNaN(num)) return Math.max(0, num);
