@@ -68,6 +68,9 @@ jobs:
       - name: Build website
         run: npm run build
 
+      - name: Test trailing-slash redirects
+        run: npm run test:trailing-slash
+
       # The edge cache serves pages for hours after a deploy; they still ask for the script files of their own deploy.
       - name: Keep the script and style files of the last 14 days (20 MB at most)
         if: github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch'

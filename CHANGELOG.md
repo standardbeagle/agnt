@@ -22,6 +22,15 @@
   Not on Windows. See `docs/beagleterm.md`.
 
 ### Fixed
+- **Stopping the daemon during a crawl no longer cuts the app's reset off
+  without a trace.** A reset could take 120 seconds, longer than `agnt daemon
+  stop` or an upgrade waited, and the next daemon's start then killed the old
+  one in the middle of it. All resets now share 30 seconds when the daemon stops,
+  and `agnt daemon stop`, `restart` and upgrades wait long enough for that. A
+  reset that takes longer is stopped and recorded as failed in `run.json`.
+- When autostart prunes a removed script, it also drops the exited process.
+  This prevents restarting it without a script entry. Its old output is no
+  longer available through `PROC`.
 - A config reload could leave a proxy running after the script that printed its URL had stopped.
 - **`go install github.com/standardbeagle/agnt/cmd/agnt` works again.** It
   stopped with "downloaded zip file too large": the docs site's videos had taken

@@ -88,7 +88,7 @@ The crawl run gate precedes mocks lease admission, never the reverse. Callbacks 
 
 Known limits:
 - `ProcessAutoRestarter.monitorProcess` relaunches a crashed process without `resourceOps`. It relies on its own identity and `monitorCtx` checks, so "one restart, stop or start at a time" does not cover crash restarts.
-- `agnt daemon stop` and `restart` wait up to `DaemonStopBound` (30s) for the old process. If its pid is reused right after it exits, they wait out the bound and report the daemon as not stopped.
+- `agnt daemon stop` and `restart` wait up to `DaemonStopBound` (65s with the default grace) for the old process. It counts the time crawl resets have at shutdown (`config.CrawlResetShutdownWindow`, 30s, plus one grace); a new step in the daemon's stop that can take long must be counted in `DaemonShutdownBudget` too. If its pid is reused right after it exits, they wait out the bound and report the daemon as not stopped.
 - go-cli-server's start-up check (`checkExisting`) still kills a daemon that has closed its socket and is still stopping when a new daemon starts in that window (an auto-start during a stop). agnt's own stop, restart, upgrade and overlay reconnect wait for the process instead. The start-up path is upstream: standardbeagle/go-cli-server#4.
 
 ## Port-Kill Guard
@@ -264,7 +264,7 @@ Intentional; do not track: `setsid cmd &`, double-fork daemons, `systemd-run`, c
 | cleanup ordering, lifecycle gate, `doCleanupExact` | `internal/daemon/daemon_session_cleanup.go` |
 | `ReplaceExact` / `UnregisterExact`, `SessionPGID`, `Kind` | `internal/daemon/session.go` |
 | orphan scan + config gate | `internal/daemon/daemon_orphan_pgid.go` |
-| classic PGID capture | `cmd/agnt/pty_common.go`, `internal/daemon/client.go` |
+| classic PGID capture | `cmd/agnt/pty_common.go`, `internal/daemonclient/client.go` |
 | tests | `daemon_session_pgid_test.go`, `daemon_orphan_pgid_test.go`, `daemon_session_containment_test.go`, `hub_sessionhost_test.go`, `sessionhost_test.go` |
 
 ### Cross-Platform Note

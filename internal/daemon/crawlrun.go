@@ -17,6 +17,8 @@ import (
 	"github.com/standardbeagle/agnt/internal/statewalk/proto"
 )
 
+const defaultCrawlResetWindow = config.CrawlResetShutdownWindow
+
 type crawlFailure struct{ id, reason string }
 
 func (f *crawlFailure) Error() string { return f.reason }
@@ -27,6 +29,8 @@ type crawlRun struct {
 	gate                 sync.Mutex
 	lifetime             context.Context
 	interrupt            context.CancelCauseFunc
+	resetCtx             context.Context // not under lifetime: a stopped run still resets
+	cutReset             context.CancelCauseFunc
 	d                    *Daemon
 	id, project, dir     string
 	seed                 uint64
@@ -98,7 +102,7 @@ func (d *Daemon) startCrawl(ctx context.Context, project string, px *proxy.Proxy
 	r.gate.Lock()
 	defer r.gate.Unlock()
 	d.shutdownMu.Lock()
-	if d.shutdown {
+	if d.crawlsEnded {
 		d.shutdownMu.Unlock()
 		r.interrupt(nil)
 		return crawlResult{}, errors.New("daemon shutting down")
@@ -204,7 +208,15 @@ func (r *crawlRun) monitor() {
 	}
 }
 
+// endCrawlRuns refuses new runs and ends the current ones, each with its reset.
+// The resets share crawlResetWindow; then those still running are stopped, so
+// that the daemon ends within the time its clients wait
+// (daemonclient.DaemonShutdownBudget).
 func (d *Daemon) endCrawlRuns() {
+	// startCrawl adds its run under the same lock, so Range misses none.
+	d.shutdownMu.Lock()
+	d.crawlsEnded = true
+	d.shutdownMu.Unlock()
 	var runs []*crawlRun
 	d.crawlProjects.Range(func(_, value any) bool {
 		r := value.(*crawlRun)
@@ -212,11 +224,21 @@ func (d *Daemon) endCrawlRuns() {
 		runs = append(runs, r)
 		return true
 	})
+	window := time.AfterFunc(d.crawlResetWindow, func() {
+		for _, r := range runs {
+			r.cutReset(fmt.Errorf("cut off by the daemon's shutdown after %s", d.crawlResetWindow))
+		}
+	})
+	defer window.Stop()
+	var wg sync.WaitGroup
 	for _, r := range runs {
-		r.gate.Lock()
-		r.end()
-		r.gate.Unlock()
+		wg.Go(func() {
+			r.gate.Lock()
+			defer r.gate.Unlock()
+			r.end()
+		})
 	}
+	wg.Wait()
 }
 
 // end runs with the gate held. A failed close already attempted both resets.
@@ -233,8 +255,10 @@ func (r *crawlRun) end() {
 			}
 		}
 		if r.driver != nil {
-			cause := r.failure()
-			if err := r.driver.closeScenario(cause != nil); err != nil && cause != nil {
+			_ = r.driver.closeScenario(r.failure() != nil) // its errors are in resetErr or stop the run
+			// A run that stopped for another reason first, also during a DRIVE's
+			// reset, does not name the failed reset in its stop reason.
+			if err, f := r.driver.resetErr, r.failure(); err != nil && (f == nil || f.id != "reset") {
 				r.report.Results = append(r.report.Results, crawlsafe.Result{ID: "reset", Status: "fail", Refusal: err.Error()})
 			}
 		}

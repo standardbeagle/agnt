@@ -37,6 +37,12 @@ type Config struct {
 // drift between copies.
 const DefaultGracefulTimeout = 5 * time.Second
 
+// CrawlResetShutdownWindow is the time that all crawl runs together have to
+// reset the app when the daemon stops. A reset still running then is stopped.
+// It is here because the daemon applies it and its clients wait for it
+// (daemonclient.DaemonShutdownBudget).
+const CrawlResetShutdownWindow = 30 * time.Second
+
 // Settings holds global configuration settings.
 type Settings struct {
 	// DefaultTimeout is the default process timeout.

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/testutil/sockdir"
 	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
@@ -46,6 +47,22 @@ func TestDaemonPIDReadsThePidFile(t *testing.T) {
 	}
 	if got := DaemonPID(sock); got != 0 {
 		t.Fatalf("DaemonPID of an exited process = %d, want 0", got)
+	}
+}
+
+// The budget covers each step of a daemon's stop at its longest: the crawl
+// resets' window, a grace for a reset hook stopped at its end, a grace for the
+// managed programs, and time for the rest.
+func TestDaemonShutdownBudgetCoversCrawlResets(t *testing.T) {
+	for _, grace := range []time.Duration{0, time.Second, time.Minute} {
+		effective := grace
+		if grace == 0 {
+			effective = config.DefaultGracefulTimeout
+		}
+		steps := config.CrawlResetShutdownWindow + effective + effective
+		if got := DaemonShutdownBudget(grace); got < steps+10*time.Second {
+			t.Errorf("DaemonShutdownBudget(%s) = %s, want at least %s and 10s for the rest", grace, got, steps)
+		}
 	}
 }
 

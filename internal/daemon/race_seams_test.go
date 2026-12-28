@@ -992,3 +992,28 @@ func TestRaceProxyReapAgainstReturningSession(t *testing.T) {
 		t.Error("the session registered and its project's proxy was then reaped as unclaimed")
 	}
 }
+
+func TestRaceAutostartPruneAfterRestartLookup(t *testing.T) {
+	w := raceWorldFor(t)
+	defer w.close()
+	d := newDriverDaemon(w, DaemonConfig{StartupMonitorTimeout: 150 * time.Millisecond})
+	id, path, parked := parkRelaunchAt(t, w, "proc.autorestart.begin")
+	defer parked.Release()
+	proc, err := d.hub.ProcessManager().GetByPath(id, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	seams.Arm("proc.restart.begin", 1)
+	restart := newActor("restart", func() any {
+		_, err := d.restartProcess(context.Background(), proc, "")
+		return err
+	})
+	w.actors["restart"] = restart
+	mustAdvance(t, restart, "proc.restart.begin")
+	d.registerAndStartScripts(context.Background(), &config.AgntConfig{}, path, &AutostartResult{}, nil)
+	mustAdvance(t, restart, "end")
+	if restart.result != goprocess.ErrProcessNotFound {
+		t.Fatalf("restart returned %v, want process not found", restart.result)
+	}
+}

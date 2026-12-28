@@ -496,8 +496,12 @@ func (d *Daemon) pruneStaleScript(entry *script.Entry, projectPath string) {
 		return
 	}
 	// A failed reconcile stop leaves the process registered.
-	if p, err := d.hub.ProcessManager().Get(entry.ProcessID); err == nil && !p.IsDone() {
-		return
+	pm := d.hub.ProcessManager()
+	if p, err := pm.GetByPath(entry.ProcessID, projectPath); err == nil {
+		if !p.IsDone() {
+			return
+		}
+		pm.RemoveByPath(entry.ProcessID, projectPath)
 	}
 
 	d.scriptRegistry.Remove(entry.Name, projectPath)
