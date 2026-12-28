@@ -5,7 +5,6 @@ import (
 	"errors"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/standardbeagle/go-cli-server/script"
@@ -139,9 +138,15 @@ type ProcessManager struct {
 	// exitGuardHook runs when a process shows as ended but its end is not
 	// recorded yet. Nil in production; a test starts the replacement there.
 	exitGuardHook func(*ManagedProcess)
+	// stopRetryHook runs in a stop that found the process not running, before it
+	// looks at the state again. Nil in production.
+	stopRetryHook func()
 	// groupAskedHook runs in a graceful stop on Unix, when the process group has
 	// got the signal and its descendants outside the group have not.
 	groupAskedHook func()
+	// identity is processIdentity. A test cannot make the system give a pid out
+	// again, so it replaces this to stand for that.
+	identity func(pid int) string
 	// released and after are hasReleasedResources and time.After. A test has no
 	// process that survives a kill, so it replaces them to stand for one.
 	released func(pid int) bool
@@ -157,6 +162,7 @@ func NewProcessManager(config ManagerConfig) *ProcessManager {
 		config:       config,
 		pidTracker:   config.PIDTracker,
 		shutdownChan: make(chan struct{}),
+		identity:     processIdentity,
 		released:     hasReleasedResources,
 		after:        time.After,
 	}
@@ -302,15 +308,32 @@ func (pm *ProcessManager) GetByPID(pid int) *ManagedProcess {
 	return found
 }
 
-// lookupByPID returns the managed process with the given OS PID regardless of
-// its current state. Used internally by the stop/kill path to recover the
-// ManagedProcess after it has transitioned to Stopping/Stopped/Failed so we
-// can still consult cached descendants.
-func (pm *ProcessManager) lookupByPID(pid int) *ManagedProcess {
+// pidReused reports whether another process has proc's pid by now. The system
+// may give it out again once exec.Cmd.Wait has reaped the process, and that can
+// be seconds before proc shows as ended: Wait then waits for its output.
+func (pm *ProcessManager) pidReused(proc *ManagedProcess) bool {
+	return proc.cmd != nil && proc.cmd.Process != nil &&
+		pm.heldByAnother(proc.cmd.Process.Pid, proc.spawnIdentity())
+}
+
+// heldByAnother reports whether pid belongs to a process other than the one
+// identity was captured from. A free pid belongs to none, and without an
+// identity nothing can be told: the answer is no for both.
+func (pm *ProcessManager) heldByAnother(pid int, identity string) bool {
+	if identity == "" {
+		return false
+	}
+	now := pm.identity(pid)
+	return now != "" && !sameStart(now, identity)
+}
+
+// managedAs returns the managed process that pid and identity name, in any
+// state, or nil. The pid alone could also be that of one that has ended.
+func (pm *ProcessManager) managedAs(pid int, identity string) *ManagedProcess {
 	var found *ManagedProcess
 	pm.processes.Range(func(key, value any) bool {
 		proc := value.(*ManagedProcess)
-		if proc.PID() == pid {
+		if proc.PID() == pid && sameStart(proc.spawnIdentity(), identity) {
 			found = proc
 			return false
 		}
@@ -630,13 +653,13 @@ func (pm *ProcessManager) killProcesses(ctx context.Context, pids []int) []int {
 	// during the grace window.
 	identities := make(map[int]string, len(pids))
 	for _, pid := range pids {
-		identities[pid] = processIdentity(pid)
+		identities[pid] = pm.identity(pid)
 	}
 
 	// Phase 1: SIGTERM to process group + descendants. Only report a PID as
 	// killed if the signal was actually delivered (process still present).
 	for _, pid := range pids {
-		if err := pm.signalProcessGroup(pid, syscall.SIGTERM); err == nil {
+		if err := pm.askByPID(pid, identities[pid]); err == nil {
 			killedPids = append(killedPids, pid)
 		}
 	}
@@ -666,7 +689,7 @@ func (pm *ProcessManager) killProcesses(ctx context.Context, pids []int) []int {
 		if id := identities[pid]; id != "" && processIdentity(pid) != id {
 			continue // recycled PID — not our target
 		}
-		cleanupProcessTree(pid)
+		pm.killByPID(pid, identities[pid])
 	}
 
 	// Phase 4: wait for the survivors to actually die. SIGKILL is delivered
