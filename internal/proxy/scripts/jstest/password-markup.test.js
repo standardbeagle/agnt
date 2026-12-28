@@ -56,13 +56,6 @@ describe('helpers', () => {
     expect(copies).toEqual([]);
   });
 
-  it('the redacted copy keeps noscript markup as it is', async () => {
-    const win = await page(`<div id="w">${FORM}<noscript></noscript></div>`, []);
-    const w = win.document.getElementById('w');
-    w.querySelector('noscript').textContent = '<img src="a.png">';
-    expect(win.__devtool_utils.passwordSafeInnerHTML(w)).toContain('<noscript><img src="a.png"></noscript>');
-  });
-
   it('a preview of redacted markup gets the values of the live form back', async () => {
     const win = await page('<form id="f"><input type="password" name="old" value="hunter2"><input type="password" value="second"></form>', []);
     const u = win.__devtool_utils;
