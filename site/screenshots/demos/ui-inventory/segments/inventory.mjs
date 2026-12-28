@@ -77,6 +77,11 @@ async function catalogue(st, d, file) {
   await d.page.goto(`${d.env.PROXY_URL}__agnt/inventory/${st.name}/${file}`, {waitUntil: 'load'});
   await d.stage();
 }
+// The catalogue is longer than the picture: a label needs its element in view.
+async function centre(d, loc, ms = 600) {
+  await loc.evaluate((e) => e.scrollIntoView({block: 'center', behavior: 'smooth'}));
+  await d.sleep(ms);
+}
 async function backToApp(st, d) {
   await st.cdp.send('Page.setBypassCSP', {enabled: false});
   Object.assign(d, st.appFrame);
@@ -153,10 +158,26 @@ export default async function run(d) {
     await catalogue(st, d, 'buttons.html');
     const styles = await d.page.locator('article.v').count();
     need(styles === inv.variants.filter((v) => v.kind === 'button').length, 'the catalogue shows every button style', styles);
-    await d.sleep(900);
-    await d.frame([`#${book.id}`, `#${reserve.id}`], {ms: 900});
+    await d.sleep(500);
+    // Down past all of them, then back to the first of the two.
+    await d.page.evaluate(async (ms) => {
+      const t0 = performance.now(), end = document.documentElement.scrollHeight - innerHeight;
+      await new Promise((done) => (function step() {
+        const t = Math.min(1, (performance.now() - t0) / ms);
+        scrollTo(0, end * (t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) ** 2));
+        if (t < 1) requestAnimationFrame(step); else done();
+      })());
+    }, 2600);
+    await centre(d, d.page.locator(`#${book.id}`), 900);
     const radius = (v) => v.style['border-radius'];
     await d.label(`#${book.id} .stage`, `corners ${radius(book)}`, {tone: 'warn'});
+    await d.sleep(1900);
+    // The catalogue's own link between the two.
+    const twin = d.page.locator(`#${book.id} p.warn a[href$="#${reserve.id}"]`);
+    need(await twin.count() === 1, 'Book links to its near-duplicate', await twin.count());
+    await d.clearLabels();
+    await d.click(twin, {ms: 420, after: 150});
+    await centre(d, d.page.locator(`#${reserve.id}`), 500);
     await d.label(`#${reserve.id} .stage`, `corners ${radius(reserve)}`, {tone: 'warn'});
     await vo4;
     await d.clearLabels();
@@ -165,7 +186,7 @@ export default async function run(d) {
     const vo5 = d.say('n5', {wait: false});
     await catalogue(st, d, 'fonts.html');
     const fell = d.page.locator('td', {has: d.page.locator('.warn')}).first();
-    await fell.scrollIntoViewIfNeeded();
+    await centre(d, fell);
     await d.label(fell, 'brand font asked for, not drawn', {tone: 'bad'});
     await vo5;
     await d.clearLabels();
@@ -174,7 +195,9 @@ export default async function run(d) {
     const vo6 = d.say('n6', {wait: false});
     await catalogue(st, d, `buttons.html#${pay.id}`);
     const where = d.page.locator(`#${pay.id} details`).last();
-    await d.click(where.locator('summary'), {ms: 480, after: 500});
+    await centre(d, where, 400);
+    await d.click(where.locator('summary'), {ms: 480, after: 100});
+    await centre(d, where.locator('table'), 500);
     await d.label(where.locator('table tr:nth-child(2) td:nth-child(3)'), 'the component', {tone: 'good'});
     await d.sleep(900);
     await d.clearLabels();
