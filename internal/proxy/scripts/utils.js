@@ -966,39 +966,79 @@
     // below, which put '[redacted]' in its place.
     var REDACTED_PASSWORD = '[redacted]';
 
-    // isPasswordInput reports whether el is an <input type="password">.
+    // Inputs that have been type="password". A "show password" button switches
+    // the field to type="text"; what is in it is still the password.
+    var passwordInputs = new WeakSet();
+    var typeSwitches = null;
+    function noteTypeSwitches(records) {
+      records.forEach(function(r) {
+        if (String(r.oldValue || '').toLowerCase() === 'password') passwordInputs.add(r.target);
+      });
+    }
+    try {
+      typeSwitches = new MutationObserver(noteTypeSwitches);
+      typeSwitches.observe(document, { subtree: true, attributes: true, attributeFilter: ['type'], attributeOldValue: true });
+    } catch (e) {
+      logError('password_type_observer_failed', e);
+    }
+
+    // isPasswordInput reports whether el is a password field: an <input> whose
+    // type is, or in this document has been, "password", or that is marked for
+    // password managers (a "show password" button can also put another input in
+    // the field's place).
     function isPasswordInput(el) {
       try {
         if (!el || !el.tagName || String(el.tagName).toLowerCase() !== 'input') return false;
-        return String(el.type || el.getAttribute('type') || '').toLowerCase() === 'password';
+        if (String(el.type || el.getAttribute('type') || '').toLowerCase() === 'password' ||
+            /\b(?:current|new)-password\b/i.test(el.getAttribute('autocomplete') || '')) {
+          passwordInputs.add(el);
+          return true;
+        }
+        // A switch made in this same task is not delivered yet.
+        if (typeSwitches) noteTypeSwitches(typeSwitches.takeRecords());
+        return passwordInputs.has(el);
       } catch (e) {
         return true; // unknown: redact rather than risk recording the text
       }
     }
 
-    // passwordValueInputs lists the password inputs with a value attribute in
-    // root's subtree, root included.
-    function passwordValueInputs(root) {
-      return [root].concat(Array.prototype.slice.call(root.querySelectorAll('input[value]')))
-        .filter(function(el) { return isPasswordInput(el) && el.getAttribute('value'); });
+    // inputsWithin lists root and every input below it. A deep clone lists its
+    // counterparts at the same positions.
+    function inputsWithin(root) {
+      return [root].concat(Array.prototype.slice.call(root.querySelectorAll('input')));
     }
 
-    // redactPasswordValueAttrs rewrites the password values in root, in place.
-    // Only for a detached clone, never for the live page.
-    function redactPasswordValueAttrs(root) {
-      passwordValueInputs(root).forEach(function(el) { el.setAttribute('value', REDACTED_PASSWORD); });
+    function hasPasswordValue(el) {
+      return isPasswordInput(el) && !!el.getAttribute('value');
+    }
+
+    // redactPasswordValueAttrs rewrites the password values in clone, an
+    // untouched deep clone of the live element original. Which inputs are
+    // password fields is read from original: a clone does not know that a
+    // field shown as text was one. The clone's own fields are checked too, in
+    // case a custom element changed it while it was made.
+    function redactPasswordValueAttrs(clone, original) {
+      var originals = inputsWithin(original);
+      inputsWithin(clone).forEach(function(el, i) {
+        if (el.getAttribute('value') && (isPasswordInput(el) || (originals[i] && isPasswordInput(originals[i])))) {
+          el.setAttribute('value', REDACTED_PASSWORD);
+        }
+      });
     }
 
     // passwordSafe is el itself when it holds no password value, else a
     // redacted copy. The copy belongs to an inert document: cloning into the
     // page's own would run custom element constructors and load images.
     function passwordSafe(el) {
-      if (passwordValueInputs(el).length === 0) return el;
+      if (!inputsWithin(el).some(hasPasswordValue)) return el;
       var copy = el.ownerDocument.implementation.createHTMLDocument('').importNode(el, true);
+      redactPasswordValueAttrs(copy, el);
       // Scripting is off in the copy's document, where a noscript's text would
       // be serialised escaped. Parsed, it is the markup the page has.
-      Array.prototype.forEach.call(copy.querySelectorAll('noscript'), function(n) { n.innerHTML = n.textContent; });
-      redactPasswordValueAttrs(copy);
+      Array.prototype.forEach.call(copy.querySelectorAll('noscript'), function(n) {
+        n.innerHTML = n.textContent;
+        redactPasswordValueAttrs(n, n);
+      });
       return copy;
     }
 
@@ -1006,12 +1046,18 @@
     // the page: each redacted password input in copy gets the value of live's
     // input of the same name, else of the one at the same position.
     function restorePasswordValues(copy, live) {
-      var from = Array.prototype.filter.call(live.querySelectorAll('input'), isPasswordInput);
-      Array.prototype.filter.call(copy.querySelectorAll('input'), isPasswordInput).forEach(function(el, i) {
+      // A field shown as text counts where its value was redacted: in copy
+      // that is all that tells it from an ordinary one.
+      function counts(el) { return el.type === 'password' || hasPasswordValue(el); }
+      var from = Array.prototype.filter.call(live.querySelectorAll('input'), counts);
+      Array.prototype.filter.call(copy.querySelectorAll('input'), function(el) {
+        return counts(el) || el.getAttribute('value') === REDACTED_PASSWORD;
+      }).forEach(function(el, i) {
         if (el.getAttribute('value') !== REDACTED_PASSWORD) return;
         var name = el.getAttribute('name');
         var source = (name && from.filter(function(f) { return f.getAttribute('name') === name; })[0]) || from[i];
         el.setAttribute('value', (source && source.getAttribute('value')) || '');
+        passwordInputs.add(el); // it may be shown as text
       });
     }
 
@@ -1027,6 +1073,32 @@
     // page, for attribute maps built from el.attributes.
     function exportAttrValue(el, attr) {
       return attr.name === 'value' && attr.value && isPasswordInput(el) ? REDACTED_PASSWORD : attr.value;
+    }
+
+    // passwordSafeValue is a JSON copy of data the page holds about el (a
+    // component's props) without the passwords it can recognise: anything
+    // named like one (password, confirmPassword), the value of an object that
+    // describes a password field, and what is in the page's password fields
+    // now (inside longer text only from 4 characters on). Throws when data has
+    // no JSON form.
+    var PASSWORD_KEY = /^(?:pwd|passphrase|.*passw(?:or)?d)$/i;
+    function passwordSafeValue(data, el) {
+      var typed = [];
+      Array.prototype.forEach.call(document.querySelectorAll('input'), function(input) {
+        if (isPasswordInput(input)) typed.push(input.value, input.getAttribute('value'));
+      });
+      typed = typed.filter(Boolean);
+      var ownField = isPasswordInput(el);
+      var json = JSON.stringify(data, function(key, val) {
+        if ((typeof val !== 'string' && typeof val !== 'number') || val === '') return val;
+        var describesField = (key === 'value' || key === 'defaultValue') &&
+          (String(this.type).toLowerCase() === 'password' || (ownField && this === data));
+        if (describesField || PASSWORD_KEY.test(key) || typed.indexOf(String(val)) !== -1) return REDACTED_PASSWORD;
+        return typed.reduce(function(out, text) {
+          return typeof out === 'string' && text.length >= 4 ? out.split(text).join(REDACTED_PASSWORD) : out;
+        }, val);
+      });
+      return json === undefined ? undefined : JSON.parse(json);
     }
 
     // generateXPath names an element by its id, or by its path from the root.
@@ -1085,7 +1157,8 @@
           passwordSafeOuterHTML: passwordSafeOuterHTML,
           passwordSafeInnerHTML: passwordSafeInnerHTML,
           restorePasswordValues: restorePasswordValues,
-          exportAttrValue: exportAttrValue
+          exportAttrValue: exportAttrValue,
+          passwordSafeValue: passwordSafeValue
         };
       }
     } catch (e) {

@@ -444,7 +444,7 @@
       var child = kids[i];
       if (child === element) {
         var marked = element.cloneNode(true);
-        getUtils().redactPasswordValueAttrs(marked);
+        getUtils().redactPasswordValueAttrs(marked, element);
         marked.setAttribute('data-design-target', 'true');
         parts.push(marked.outerHTML);
         continue;
@@ -2970,7 +2970,7 @@
   function part(el, extra) {
     if (!el) return '';
     var c = el.cloneNode(true);
-    getUtils().redactPasswordValueAttrs(c);
+    getUtils().redactPasswordValueAttrs(c, el);
     var os = window.__devtool_override_store;
     if (os && os.OID_ATTR) c.removeAttribute(os.OID_ATTR);
     if (extra) c.setAttribute('style', [(c.getAttribute('style') || ''), extra].filter(Boolean).join(';'));
