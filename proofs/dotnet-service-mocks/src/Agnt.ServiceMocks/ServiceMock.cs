@@ -63,7 +63,7 @@ internal sealed record CallPlan(Answers? Answers, Fault? Exception, Fault? LostR
 }
 
 /// <summary>
-/// The mock of one registration. Every proxy of the registration, whenever and in
+/// The mock of one registration. Every forwarder of the registration, whenever and in
 /// whatever scope it was created, reads this one object at each call; changing it
 /// therefore changes services that already exist.
 /// </summary>
@@ -116,7 +116,7 @@ internal sealed class ServiceMock
         throw new MockException($"the app has not used {name} yet, so its types are not known; open the window that uses it first. Used so far: {string.Join(", ", _closed.Keys.DefaultIfEmpty("none"))}");
     }
 
-    public object CreateProxy(Type service, Func<object> real)
+    public object CreateForwarder(Type service, Func<object> real)
     {
         Interlocked.Increment(ref _created);
         // With answers in place the real service is created on its first forwarded
@@ -124,7 +124,7 @@ internal sealed class ServiceMock
         // Otherwise it is created now, as it would be without agnt.
         var lazy = new Lazy<object>(real);
         if (Volatile.Read(ref _state).Answers.IsEmpty) _ = lazy.Value;
-        return ForwardingProxy.Create(service, this, lazy);
+        return Forwarder.Create(service, this, lazy);
     }
 
     public CallPlan? Plan(MethodInfo method)

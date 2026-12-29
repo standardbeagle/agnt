@@ -74,7 +74,7 @@ public sealed class ServiceMockTests : IDisposable
         Assert.Equal(1, made[0].Disposed);
         _app!.Dispose();
         Assert.Equal(0, mine.Disposed); // the app made it, so the app disposes it
-        // Scope validation still sees the lifetime through the proxy.
+        // Scope validation still sees the lifetime through the forwarder.
         _services.Clear();
         _services.AddScoped<IPayment, CardPayment>();
         Assert.Throws<InvalidOperationException>(() => { using var root = Rewrap().BuildServiceProvider(validateScopes: true); root.GetRequiredService<IPayment>(); });
@@ -118,7 +118,7 @@ public sealed class ServiceMockTests : IDisposable
         await s.SaveAsync(new(1, "x"));
         await s.FlushAsync();
         Assert.True(s.TryGet(5, out var got));
-        Assert.Equal(5, got!.Id); // out parameters come back through the proxy
+        Assert.Equal(5, got!.Id); // out parameters come back through the forwarder
     }
 
     [Fact]

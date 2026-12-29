@@ -17,7 +17,7 @@ namespace Agnt.ServiceMocks
     /// <summary>
     /// The container only takes a type for an open generic service, never a factory.
     /// This builds that type: class Forwarder&lt;T&gt; : IService&lt;T&gt;, whose members call
-    /// the ForwardingProxy of the closed interface, made in its constructor.
+    /// the Forwarder of the closed interface, made in its constructor.
     /// </summary>
     internal static class OpenGenericForwarder
     {
@@ -29,7 +29,7 @@ namespace Agnt.ServiceMocks
         {
             var (mock, key) = Registered[id];
             var type = Type.GetTypeFromHandle(closed)!;
-            return mock.ClosedFor(type).CreateProxy(type, () => ServiceMockSet.Real(sp, type, key));
+            return mock.ClosedFor(type).CreateForwarder(type, () => ServiceMockSet.Real(sp, type, key));
         }
 
         public static Type Build(Type service, Type implementation, ServiceMock mock, RealKey key)

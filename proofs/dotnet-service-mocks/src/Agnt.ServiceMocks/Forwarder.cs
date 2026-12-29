@@ -6,7 +6,7 @@ using System.Runtime.CompilerServices;
 namespace Agnt.ServiceMocks;
 
 /// <summary>Stands where the service is injected and asks its mock, at each call, whether to answer or to forward.</summary>
-internal class ForwardingProxy : DispatchProxy
+internal class Forwarder : DispatchProxy
 {
     private static readonly ConcurrentDictionary<Type, MethodInfo> AsyncRunners = new();
     private static readonly ConcurrentDictionary<Type, MethodInfo> ValueTaskRunners = new();
@@ -17,9 +17,9 @@ internal class ForwardingProxy : DispatchProxy
 
     public static object Create(Type service, ServiceMock mock, Lazy<object> real)
     {
-        var proxy = Create(service, typeof(ForwardingProxy));
-        (((ForwardingProxy)proxy)._mock, ((ForwardingProxy)proxy)._real) = (mock, real);
-        return proxy;
+        var forwarder = Create(service, typeof(Forwarder));
+        (((Forwarder)forwarder)._mock, ((Forwarder)forwarder)._real) = (mock, real);
+        return forwarder;
     }
 
     protected override object? Invoke(MethodInfo? method, object?[]? args)
@@ -47,7 +47,7 @@ internal class ForwardingProxy : DispatchProxy
     }
 
     private static MethodInfo Runner(ConcurrentDictionary<Type, MethodInfo> cache, string name, ReturnShape shape) =>
-        cache.GetOrAdd(shape.Value!, t => typeof(ForwardingProxy).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.MakeGenericMethod(t));
+        cache.GetOrAdd(shape.Value!, t => typeof(Forwarder).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.MakeGenericMethod(t));
 
     // DoNotWrapExceptions: the caller must see the service's own exception.
     private object? Forward(MethodInfo method, object?[]? args) => method.Invoke(_real.Value, BindingFlags.DoNotWrapExceptions, null, args, null);

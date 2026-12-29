@@ -7,7 +7,7 @@ namespace Agnt.ServiceMocks;
 /// <summary>One row of the list: a registered service, and why it cannot be mocked when it cannot.</summary>
 internal sealed record ServiceRow(string Service, string Lifetime, string Implementation, bool Mockable, string? Reason, int Created, string[] Members);
 
-/// <summary>The mocks of one service collection: puts a forwarding proxy before every mockable registration.</summary>
+/// <summary>The mocks of one service collection: puts a forwarder before every mockable registration.</summary>
 internal sealed class ServiceMockSet : IDisposable
 {
     private sealed record Registration(ServiceDescriptor Original, ServiceMock? Mock, string? Reason);
@@ -64,8 +64,8 @@ internal sealed class ServiceMockSet : IDisposable
             if (d.ImplementationInstance is { } instance)
             {
                 // The container never disposes an instance it was given, so the
-                // proxy is registered as an instance too.
-                _services[i] = new ServiceDescriptor(d.ServiceType, mock.CreateProxy(d.ServiceType, () => instance));
+                // forwarder is registered as an instance too.
+                _services[i] = new ServiceDescriptor(d.ServiceType, mock.CreateForwarder(d.ServiceType, () => instance));
                 _seen.Add(_services[i]);
                 continue;
             }
@@ -78,7 +78,7 @@ internal sealed class ServiceMockSet : IDisposable
             if (d.ImplementationFactory is { } factory)
             {
                 real = ServiceDescriptor.DescribeKeyed(type, key, (sp, _) => factory(sp), d.Lifetime);
-                _services[i] = ServiceDescriptor.Describe(type, sp => mock.CreateProxy(type, () => Real(sp, type, key)), d.Lifetime);
+                _services[i] = ServiceDescriptor.Describe(type, sp => mock.CreateForwarder(type, () => Real(sp, type, key)), d.Lifetime);
             }
             else if (type.IsGenericTypeDefinition)
             {
@@ -88,7 +88,7 @@ internal sealed class ServiceMockSet : IDisposable
             else
             {
                 real = ServiceDescriptor.DescribeKeyed(type, key, d.ImplementationType!, d.Lifetime);
-                _services[i] = ServiceDescriptor.Describe(type, sp => mock.CreateProxy(type, () => Real(sp, type, key)), d.Lifetime);
+                _services[i] = ServiceDescriptor.Describe(type, sp => mock.CreateForwarder(type, () => Real(sp, type, key)), d.Lifetime);
             }
             _seen.Add(_services[i]);
             _services.Insert(++i, real);
