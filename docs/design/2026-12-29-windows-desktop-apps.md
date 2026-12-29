@@ -1,7 +1,7 @@
 # WinForms and WPF apps
 
-Status: design and a small working proof, 2026-12-29. Nothing here ships.
-Build tasks for approval are in § 12.
+Status: design and a small working proof, 2026-12-29. Nothing here ships yet.
+The build tasks in § 12 are approved.
 
 The question: can agnt do for a Windows desktop app what it does for a web page:
 find and inspect controls, click and type, take screenshots, catch errors, and
@@ -371,9 +371,9 @@ What it does not show:
 - Visual Studio, hot reload, .NET Framework, or a locked screen.
 - What the helper costs a busy app.
 
-## 12. Build tasks, for approval
+## 12. Build tasks
 
-In order. Each can be built and tested by itself. Mocks tasks 1 and 2 (the
+All eight are approved (29 December 2026). In order. Each can be built and tested by itself. Mocks tasks 1 and 2 (the
 daemon's verb, the token, the package) are approved there and come first; tasks
 marked M need them.
 
@@ -411,11 +411,9 @@ of agnt that runs inside a .NET desktop app under development" (task 2), and
 Windows" (task 4). **Replay test** and **scenario** would say "a browser or a
 desktop app" (task 5).
 
-## 13. Questions for the user
+## 13. Decided by the user, 29 December 2026
 
-1. **Which tasks are approved?** Recommended: 1 now, 2 and 3 after Mocks tasks 1
-   and 2, and the rest when those are in use.
-2. **The helper's name.** `Agnt.ServiceMocks` was chosen for a package that does
-   mocks. The same assembly would now also report errors and record. Recommended:
-   rename it before the first publication, for example to `Agnt.AppHelper`; after
-   that a rename breaks users. Keeping the name works too.
+1. All eight tasks of § 12 are approved.
+2. The shared assembly and its package are named `Agnt.AppHelper`, because it now
+   does more than mocks. This replaces `Agnt.ServiceMocks` (Mocks § 13) and has to
+   be done before the first publication.
