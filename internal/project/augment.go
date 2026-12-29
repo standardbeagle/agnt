@@ -30,6 +30,9 @@ func augment(p *Project) {
 	augmentCompose(p)
 	augmentProcfile(p)
 	augmentNestedApps(p)
+	// After the nested apps: a desktop app serves nothing, so it must not
+	// make them Manual, and is not made Manual itself.
+	augmentNestedDesktop(p)
 	augmentHugo(p)
 	augmentMkdocs(p)
 	augmentWordPress(p)
