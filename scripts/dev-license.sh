@@ -94,7 +94,7 @@ setup)
 			echo "$h: has a real license installed; left alone (use --force to replace it)"
 			continue
 		fi
-		if printf '%s\n' "$blob" | on "$h" 'agnt activate - >/dev/null'; then
+		if printf '%s\n' "$blob" | on "$h" 'agnt activate --replace - >/dev/null'; then
 			echo "$h: dev license installed, $days days"
 		else
 			echo "$h: activation failed"; rc=1
