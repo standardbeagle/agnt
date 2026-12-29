@@ -72,6 +72,7 @@ func TestSuccessFieldReachesClient(t *testing.T) {
 		{"autorestart enable", "proc", map[string]any{"action": "autorestart", "process_id": "p", "auto_restart_enable": true}, `{"auto_restart":true}`, true},
 		{"autorestart disable", "proc", map[string]any{"action": "autorestart", "process_id": "p"}, `{"auto_restart":false}`, true},
 		{"cleanup_port", "proc", map[string]any{"action": "cleanup_port", "port": 3000}, `{"killed_pids":[1]}`, true},
+		{"proc run failed", "proc", map[string]any{"action": "run", "id": "p", "command": "false"}, `{"process_id":"p","state":"failed","exit_code":1}`, false},
 		{"proc run", "proc", map[string]any{"action": "run", "id": "p", "command": "true"}, `{"process_id":"p","state":"running"}`, true},
 		{"run_group process failed", "proc", map[string]any{"action": "run_group", "processes": []map[string]any{{"id": "p", "command": "true"}}}, `{"count":2,"processes":[{"process_id":"p","state":"starting"},{"process_id":"q","error":"no such file"}]}`, false},
 		{"run_group", "proc", map[string]any{"action": "run_group", "processes": []map[string]any{{"id": "p", "command": "true"}}}, `{"count":1,"processes":[{"process_id":"p","state":"starting"}]}`, true},
