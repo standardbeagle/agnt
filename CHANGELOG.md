@@ -41,6 +41,10 @@
   Not on Windows. See `docs/beagleterm.md`.
 
 ### Fixed
+- **The file of a React component is shown on React 19, and it is the right
+  file.** The design library's "drawn by" and Inspect read a field React 19
+  removed, so the file was missing. On earlier versions it named the file that
+  uses the component; it now names the file the component is written in.
 - **A held port is no longer taken for a free one on a busy machine.** When
   agnt could not name the program on a port, it tried a connection for 100 ms
   and took a timeout for a free port. A free port refuses at once, so a timeout
