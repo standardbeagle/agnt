@@ -64,6 +64,10 @@ const tick = (d, sel, ok) => d.cf().evaluate(([s, good]) => {
     box = document.createElement('div');
     box.id = 'film-ticks';
     box.style.cssText = 'position:fixed;inset:0;z-index:9;pointer-events:none';
+    // They belong to screen 3: away while Back and Next are tried.
+    const css = document.createElement('style');
+    css.textContent = 'body:not([data-step="3"]) ~ #film-ticks { visibility: hidden; }';
+    box.append(css);
     document.documentElement.append(box);
   }
   // On the corner of the control, or of the row that holds it, clear of its name.

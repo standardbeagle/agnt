@@ -30,7 +30,7 @@ export default async function run(d) {
   const t2 = d.now(), vo2 = d.say('h2', {wait: false});
   await d.unfocus({ms: 700});
   // When each click is spoken, as a share of the line.
-  const words = [0.50, 0.57, 0.63, 0.69, 0.74, 0.79, 0.84, 0.93];
+  const words = [0.38, 0.45, 0.51, 0.56, 0.61, 0.66, 0.70, 0.78];
   for (const [i, [action, sel, text]] of PATH.entries()) {
     await d.cf().locator(sel).waitFor();
     await until(d, t2, d.sayDurs.h2 * 1000 * words[i] - 420);
