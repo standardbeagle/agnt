@@ -23,10 +23,10 @@ h1 { margin: 0 0 18px; font-size: 28px; line-height: 1.2; }
 .person:last-child { border-bottom: 0; }
 
 /* buttons, one per component */
-.book { background: #2563eb; color: #fff; border: 1px solid #2563eb; border-radius: 8px; padding: 8px 16px; }
-.reserve { background: #2563eb; color: #fff; border: 1px solid #2563eb; border-radius: 6px; padding: 9px 16px; }
-.hold { background: #fff; color: #2563eb; border: 1px solid #c9d3e0; border-radius: 8px; padding: 8px 16px; }
-.invite { background: #2461e8; color: #fff; border: 1px solid #2461e8; border-radius: 8px; padding: 8px 18px; font-family: Arial, sans-serif; }
-.remove { background: #fff; color: #2563eb; border: 1px solid #c9d3e0; border-radius: 6px; padding: 5px 12px; font-family: Arial, sans-serif; }
-.pay { background: #2563eb; color: #fff; border: 1px solid #2563eb; border-radius: 10px; padding: 10px 18px; }
-.receipt { background: #fff; color: #2563eb; border: 1px solid #c9d3e0; border-radius: 10px; padding: 10px 18px; }
+.book { background: #2563eb; color: #fff; border: 2px solid #2563eb; border-radius: 8px; padding: 8px 16px; }
+.reserve { background: #2563eb; color: #fff; border: 2px solid #2563eb; border-radius: 6px; padding: 9px 16px; }
+.hold { background: #fff; color: #2563eb; border: 2px solid #c9d3e0; border-radius: 8px; padding: 8px 16px; }
+.invite { background: #2461e8; color: #fff; border: 2px solid #2461e8; border-radius: 8px; padding: 8px 18px; font-family: Arial, sans-serif; }
+.remove { background: #fff; color: #2563eb; border: 2px solid #c9d3e0; border-radius: 6px; padding: 5px 12px; font-family: Arial, sans-serif; }
+.pay { background: #2563eb; color: #fff; border: 2px solid #2563eb; border-radius: 10px; padding: 10px 18px; }
+.receipt { background: #fff; color: #2563eb; border: 2px solid #c9d3e0; border-radius: 10px; padding: 10px 18px; }
