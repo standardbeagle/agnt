@@ -18,13 +18,9 @@ env:
   WINAPP_SHA256: 6532dd5f90eadc348f9a781dd181ef12a5ccb090e561497c6b754d30ba235915
 
 jobs:
-  look:
-    strategy:
-      fail-fast: false
-      matrix:
-        scale: [100, 125, 150]
-    runs-on: windows-latest
-    timeout-minutes: 20
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
         with:
@@ -34,8 +30,87 @@ jobs:
           dotnet-version: |
             8.0.x
             10.0.x
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26"
       - run: ./proofs/windows-desktop-pointing/build.sh
-        shell: bash
+      - run: CGO_ENABLED=0 GOOS=windows go test -c -o proofs/windows-desktop-pointing/artifacts/driver.test.exe ./proofs/windows-desktop-pointing/driver
+      - run: cp -r proofs/windows-desktop-pointing/driver/testdata proofs/windows-desktop-pointing/tests/scaled-desktop.ps1 proofs/windows-desktop-pointing/artifacts/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: apps
+          path: proofs/windows-desktop-pointing/artifacts
+          retention-days: 7
+
+  # What needs no Windows, on a recorded window: as it is, and with one guard taken out at a time.
+  recorded:
+    name: recorded window${{ matrix.without && format(' without {0}', matrix.without) || '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { without: "", test: . }
+          - { without: route, test: TestOnlyTrustedCallersSeeTheWindow, says: "not refused: /__devtool_mocks/window/state" }
+          - { without: website, test: TestOnlyTrustedCallersSeeTheWindow/another_website, says: "not refused: /__devtool_mocks/window/state" }
+          - { without: socket, test: TestAVisitorHearsNothing, says: "the visitor reached the AI" }
+          - { without: page-text, test: TestPointing, says: "text of the app ran in the page" }
+          - { without: one-line, test: TestTextOfTheAppIsOneShortLine, says: "\\x1b" }
+          - { without: drawing, test: TestPointing, says: "asked for under the drawing" }
+          - { without: border, test: "TestMarksLineUp$", says: "the marks are off by 7.0" }
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26"
+      - name: Allow Chrome's sandbox (unprivileged user namespaces)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: Take one guard out
+        if: matrix.without != ''
+        run: ./proofs/windows-desktop-pointing/tests/without-guard.sh ${{ matrix.without }}
+      - name: Test
+        if: matrix.without == ''
+        run: go test -count=1 -v ./proofs/windows-desktop-pointing/driver
+      - name: Expect the test to fail
+        if: matrix.without != ''
+        env:
+          SAYS: ${{ matrix.says }}
+        run: |
+          go vet ./proofs/windows-desktop-pointing/driver
+          if go test -count=1 -v -run '${{ matrix.test }}' ./proofs/windows-desktop-pointing/driver > out.txt 2>&1; then
+            cat out.txt; echo "::error::passes without the ${{ matrix.without }} guard"; exit 1
+          fi
+          cat out.txt; grep -qF -- "$SAYS" out.txt || { echo "::error::it failed for another reason"; exit 1; }
+
+  windows:
+    name: ${{ matrix.part }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: lines up at 100%, scale: 100, run: "TestMarksLineUp$" }
+          - { part: lines up at 125%, scale: 125, run: "TestMarksLineUp$|TestNativeOverlay" }
+          - { part: lines up at 150%, scale: 150, run: "TestMarksLineUp$|TestNativeOverlay" }
+          - { part: refresh, run: TestRefresh }
+          - { part: point and sketch, run: TestPointing }
+          - { part: browser, run: TestMarksLineUpInTheBrowser }
+          - { part: the native way, run: TestNativeOverlay }
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - uses: actions/download-artifact@v7
+        with:
+          name: apps
+          path: C:\proof
       - name: Get winapp
         shell: pwsh
         run: |
@@ -43,20 +118,36 @@ jobs:
           if ((Get-FileHash winapp.zip -Algorithm SHA256).Hash -ne $env:WINAPP_SHA256) { throw 'winapp.zip is not the release this was tried with' }
           Expand-Archive winapp.zip C:\winapp
           "PROOF_WINAPP=$((Get-ChildItem C:\winapp -Recurse -Filter winapp.exe | Select-Object -First 1).FullName)" | Add-Content $env:GITHUB_ENV
-      - name: Look
+          "PROOF_ARTIFACTS=C:\proof" | Add-Content $env:GITHUB_ENV
+          "PROOF_SCALE=${{ matrix.scale }}" | Add-Content $env:GITHUB_ENV
+      - name: Test
+        if: matrix.scale != 125 && matrix.scale != 150
         shell: pwsh
         run: |
-          $dir = "$pwd\proofs\windows-desktop-pointing"
-          $look = "$dir\tests\look.ps1"
-          if ('${{ matrix.scale }}' -eq '100') { & $look $env:PROOF_WINAPP "$dir\artifacts\app" "$pwd\seen" }
-          else {
-            icacls $pwd /grant 'Users:(OI)(CI)F' /T /Q | Out-Null
-            & "$dir\tests\scaled-desktop.ps1" -Scale ${{ matrix.scale }} -DoneFile "$pwd\seen\done.txt" -Command "`$env:DOTNET_ROOT='$env:DOTNET_ROOT'; `$env:WINAPP_CLI_TELEMETRY_OPTOUT='1'; & '$look' '$env:PROOF_WINAPP' '$dir\artifacts\app' '$pwd\seen' *> '$pwd\seen-log.txt'"
-          }
+          cd C:\proof
+          .\driver.test.exe '-test.v' '-test.run' '${{ matrix.run }}'
+          exit $LASTEXITCODE
+      - name: Test on a scaled desktop
+        if: matrix.scale == 125 || matrix.scale == 150
+        shell: pwsh
+        run: |
+          Set-Content C:\proof\scaled.ps1 @"
+          `$env:DOTNET_ROOT = '$env:DOTNET_ROOT'; `$env:WINAPP_CLI_TELEMETRY_OPTOUT = '1'
+          `$env:PROOF_WINAPP = '$env:PROOF_WINAPP'; `$env:PROOF_ARTIFACTS = 'C:\proof'; `$env:PROOF_SCALE = '${{ matrix.scale }}'
+          Set-Location C:\proof
+          .\driver.test.exe '-test.v' '-test.run' '${{ matrix.run }}' 2>&1 | Out-File -Encoding utf8 C:\proof\scaled-log.txt
+          Set-Content C:\proof\scaled-exit.txt `$LASTEXITCODE
+          "@
+          icacls C:\proof /grant 'Users:(OI)(CI)F' /T /Q | Out-Null
+          C:\proof\scaled-desktop.ps1 -Scale ${{ matrix.scale }} -DoneFile C:\proof\scaled-exit.txt -Command '& C:\proof\scaled.ps1'
+          Get-Content C:\proof\scaled-log.txt
+          Start-Sleep 1
+          exit [int](Get-Content C:\proof\scaled-exit.txt)
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: look-${{ matrix.scale }}
+          name: seen-${{ strategy.job-index }}
           path: |
-            seen
-            seen-log.txt
+            C:\proof\*.png
+            C:\proof\*.txt
+          retention-days: 30

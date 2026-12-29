@@ -1,0 +1,40 @@
+// The other way, for comparison: a see-through window over the live app. Whoever
+// drags a box over it points at the control behind the middle of the box.
+using System.Text.Json;
+using System.Windows.Automation;
+using System.Windows.Forms;
+using Color = System.Drawing.Color;
+using Point = System.Drawing.Point;
+
+internal static class Program
+{
+    [STAThread]
+    private static void Main(string[] args)
+    {
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        var r = AutomationElement.FromHandle((nint)long.Parse(args[0])).Current.BoundingRectangle;
+        var over = new Form
+        {
+            Name = "pointover", Text = "Point over", FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual,
+            Bounds = new((int)r.X, (int)r.Y, (int)r.Width, (int)r.Height), TopMost = true, Opacity = 0.2, BackColor = Color.SteelBlue,
+        };
+        var from = Point.Empty;
+        over.MouseDown += (_, _) => from = Cursor.Position;
+        over.MouseUp += (_, _) =>
+        {
+            var to = Cursor.Position;
+            over.Hide();
+            // Not from this thread: UI Automation may ask its windows, and it would wait for itself.
+            var seen = Task.Run(() => At((from.X + to.X) / 2, (from.Y + to.Y) / 2)).Result;
+            Console.WriteLine(JsonSerializer.Serialize(seen));
+            Application.Exit();
+        };
+        Application.Run(over);
+    }
+
+    private static object At(int x, int y)
+    {
+        var e = AutomationElement.FromPoint(new(x, y)).Current;
+        return new { id = e.AutomationId, name = e.Name, type = e.ControlType.ProgrammaticName };
+    }
+}

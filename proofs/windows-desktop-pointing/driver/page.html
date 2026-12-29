@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Window</title>
+<style>
+  body { margin: 0; padding: 12px; background: #6b7280; font: 13px/1.4 system-ui, sans-serif; color: #fff; }
+  #bar { height: 28px; }
+  [data-stage] { position: relative; }
+  [data-stage] > img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+  /* A mark lies over its control. Its text is there for agnt's tools and not to be seen. */
+  [data-control] { position: absolute; display: block; box-sizing: border-box; overflow: visible; color: transparent; font-size: 1px; line-height: 1; white-space: nowrap; }
+  [data-control]:hover { outline: 1px solid #2563eb; }
+</style></head>
+<body>
+<div id="bar"><span id="when">Waiting for the window</span> <button id="refresh">Refresh</button></div>
+<div data-stage></div>
+<script>
+(function () {
+  var rev = 0, asked = 0, busy = false;
+  var stage = document.querySelector('[data-stage]'), when = document.getElementById('when');
+
+  function drawing() {
+    var s = window.__devtool_sketch;
+    return !!(s && s.state && s.state.isActive);
+  }
+
+  // Nested as the controls are, in percent, so that the marks stay on the
+  // picture whatever the browser's zoom makes of its size.
+  function build(m, box, into) {
+    var flat = !(m.w > 0 && m.h > 0);
+    var el = into;
+    if (!flat) {
+      el = document.createElement(m.tag);
+      el.setAttribute('data-control', '');
+      if (m.id) el.id = m.id; else { el.className = m.class; el.setAttribute('aria-label', m.label); }
+      if (m.text) el.appendChild(document.createElement('span')).textContent = m.text;
+      el.style.left = 100 * (m.x - box.x) / box.w + '%';
+      el.style.top = 100 * (m.y - box.y) / box.h + '%';
+      el.style.width = 100 * m.w / box.w + '%';
+      el.style.height = 100 * m.h / box.h + '%';
+      into.appendChild(el);
+    }
+    (m.children || []).forEach(function (c) { build(c, flat ? box : m, el); });
+  }
+
+  function show(p) {
+    var img = new Image();
+    return new Promise(function (done, fail) {
+      img.onload = done; img.onerror = function () { fail(new Error('the picture did not load')); };
+      img.alt = '';
+      img.src = '/__devtool_mocks/window/shot.png?rev=' + p.rev;
+    }).then(function () {
+      if (drawing()) return; // it was opened meanwhile: what is drawn on stays
+      stage.textContent = '';
+      // As large as the window would be at 100%: sizes in a sketch are then the app's own units.
+      stage.style.width = p.width / p.scale + 'px';
+      stage.style.height = p.height / p.scale + 'px';
+      stage.appendChild(img);
+      build(p.root, { x: 0, y: 0, w: p.width, h: p.height }, stage);
+      document.title = p.title;
+      rev = p.rev;
+      when.textContent = p.title + ', as of ' + new Date(p.at).toLocaleTimeString() +
+        (p.other ? '. Also open: ' + p.other.join(', ') : '');
+      document.documentElement.setAttribute('data-rev', rev);
+    });
+  }
+
+  function refresh(force) {
+    if (busy || drawing() || document.hidden) return Promise.resolve();
+    busy = true;
+    document.documentElement.setAttribute('data-asked', ++asked);
+    return fetch('/__devtool_mocks/window/state' + (force ? '?force=1' : '')).then(function (r) {
+      return r.json().catch(function () { return { error: 'refused (' + r.status + ')' }; });
+    }).then(function (p) {
+      if (p.error) throw new Error(p.error);
+      if (p.rev !== rev) return show(p);
+    }).catch(function (e) {
+      when.textContent = 'No picture: ' + e.message;
+      document.documentElement.setAttribute('data-error', e.message);
+    }).then(function () { busy = false; });
+  }
+
+  document.getElementById('refresh').onclick = function () { refresh(true); };
+  refresh(false).then(function again() { setTimeout(function () { refresh(false).then(again); }, 1000); });
+})();
+</script>
+</body></html>
