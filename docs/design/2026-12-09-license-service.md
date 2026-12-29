@@ -1,10 +1,10 @@
 # agnt Pro license service: Paddle + our own signer
 
 **Date:** 2026-12-09
-**Changed since (2026-12-22):** the service's signing key is certified by the root inside each license instead of embedded in agnt (§3's online and standby key list is gone), a license states its own grace (`grace_days`), and a withdrawn key does not end the licenses it sold. `docs/licensing.md` describes what agnt does now.
+**Changed since (2026-12-22):** the service's signing key is certified by the root inside each license instead of embedded in agnt (§3; there is no list of online and standby keys any more), a license states its own grace (`grace_days`), and a withdrawn key does not end the licenses it sold. `docs/licensing.md` describes what agnt does now.
 **Status:** Design, round 4, with an implementation in `agnt-license` (§17 lists what is built and what is not). Nothing is deployed and no account exists yet. §16 lists what the operator must provide before go-live.
 **Host:** `https://agnt.standardbeagle.com`, a Cloudflare Worker with a D1 database, Cron Triggers and Postmark.
-**Code:** a new private repository, `agnt-license` (§15). This repo gains only the client side: trusting several signing keys with caps, the new payload fields, and `agnt license redeem` / `agnt license refresh`.
+**Code:** a new private repository, `agnt-license` (§15). This repo gains only the client side: trusting keys that a root certifies, the new payload fields, and `agnt license redeem` / `agnt license refresh`.
 
 ## 1. Goal, promise, non-goals
 
@@ -34,8 +34,6 @@ Enterprise IT should read "removing someone takes effect at their license's expi
 - a second factor for admins. Magic-link sign-in means a compromised admin mailbox is a compromised admin; passkey step-up is the planned follow-up;
 - usage metering.
 
-Multi-year prepaid deals are issued by hand with the root key (`agnt license issue`) outside the service.
-
 ## 2. The shape
 
 ```
@@ -54,33 +52,16 @@ later  `agnt license refresh` (device token) ─► license to the current paid-
 
 ## 3. Signing keys
 
-- **Root key:** the existing key, offline on beagle-ab. Uncapped. Used only for hand issuance.
-- **Online key `online-Y`:** signs from the day it is installed (the first week of December of Y−1, §13.5) to the end of Y. Its **not-after** is the end of Y + 400 days, which is about February 4 of Y+2. The window has no enforced start: installing early only lengthens the time a key sits in the Worker by a month.
-- **Standby key `standby-Y`:** may sign from the day it is installed until the end of Y+1. Its not-after is the end of Y+1 + 400 days. It is installed only by the compromise runbook (§13.4).
+- **Root key:** stays offline. Its public half is in `internal/license/pubkey.b32`, the only place agnt takes trust from. It certifies the service's key and signs the notices that withdraw one.
+- **The service's key:** signs day to day, in the Worker. agnt does not contain it: each license carries the key's certificate (`key_cert`), signed by the root. A new key therefore needs no agnt release.
 
-The binary accepts a license from an online or standby key only when all of these hold:
-- `issued_at` is set and is no more than a day ahead of the clock;
-- `expiry` is after `issued_at`;
-- `expiry` ≤ the key's not-after;
-- `expiry − issued_at` ≤ 400 days.
+**The certificate** names the key and its serial, the last day a license from it may end (`not_after`) and how many days one may run (`max_days`). There is one certificate per key, never a second for the same public key. The format is in `internal/license/keycert.go`; `docs/licensing.md` has the overview.
 
-`internal/license/online_keys.txt` lists each key as `name not-after base32`.
+**Signing window.** A license must end by `not_after`, so the key can sign licenses of full length until `max_days` before it. The binary cannot check when a license was really signed (the thief controls `issued_at`), so the **Worker** does: its signer refuses outside the window (`503`) and `/healthz` fails.
 
-**Signing window.** A key's window is its not-after minus the 400-day term: `online-Y` signs through December 31 of Y, `standby-Y` through December 31 of Y+1. The binary cannot check a window (the thief controls `issued_at`), so the **Worker** does: its signer refuses outside the window (`503`) and `/healthz` fails. From 90 days before the window closes, the operator is alerted weekly, and daily in the last 14 days.
+**What a stolen key can do, honestly:** the thief controls `issued_at`, so they can mint licenses that binaries accept until the certificate's `not_after`, plus the grace. The certificate is what makes the damage end at all. Putting the root key in the Worker would make it permanent.
 
-**Embedding.** Every release made in year Y embeds `online-Y`, `online-Y+1`, `standby-Y−1` and `standby-Y`. Each October, a release adds `online-Y+2` and `standby-Y+1`. So:
-- a binary released in any month carries online keys whose windows run at least 12 months ahead;
-- every binary released since January 1 of Y−1 carries `standby-Y−1`, whose window runs to the end of Y.
-
-A binary never upgraded keeps accepting refreshed licenses for at least 12 months after its release, and then must be upgraded. Licenses it already holds still run to their expiry. Private halves stay offline on beagle-ab with an encrypted backup. A key goes into the Worker only when its window opens, or when the runbook needs a standby.
-
-**Which standby an incident uses.** In year Y, the runbook installs `standby-Y−1` (window ends December 31 of Y), which every binary of the last 12 months or more carries. From January 1 of Y+1 it is replaced by `standby-Y`. Its exposure is therefore the same as an online key's. After a standby has been used, a second compromise before binaries upgrade falls to the next standby, which binaries released before the following October may not carry: those must upgrade.
-
-**What a stolen key can do, honestly:** the thief controls `issued_at`, so they can mint licenses that binaries accept until the key's not-after, plus 14 days of grace:
-- stolen from the Worker (an online key, or a standby installed by the runbook): at most about 25 months away;
-- stolen from the offline store: up to about 40 months after generation, for an online key generated in October two years ahead of its year and for a standby alike.
-
-Dropping the key in a release protects only upgraded binaries. It also invalidates, on upgraded binaries, every legitimate license that key signed; those holders run `agnt license refresh` and get one signed by the standby. The cap is what makes the damage end at all. Putting the root key in the Worker would make it permanent.
+**Withdrawing a key.** The root signs a numbered notice of the withdrawn serials (`internal/license/revocation.go`). It reaches a machine in an agnt release or inside a new license, never by a call of agnt's own. Licenses the key really sold keep working where a list on the machine holds their hash: a release brings the hashes of all of them, and a new license those of its own seat.
 
 **The Cloudflare account is the real trust root,** since anyone who can deploy code can read the key. That account:
 - uses hardware-key 2FA, with no other members;
@@ -94,7 +75,8 @@ Dropping the key in a release protects only upgraded binaries. It also invalidat
 - The root key in the Worker: unbounded and permanent.
 - Signing on beagle-ab over a tunnel: sales depend on a home machine, and the root key becomes reachable.
 - A second license format: two parsers in the binary.
-- Uncapped online keys: the same failure as the root key in the Worker.
+- A service key without a certificate's limits: the same failure as the root key in the Worker.
+- Embedding online and standby keys in agnt, the first version of this section: every new key needed a release, and dropping a stolen one ended the licenses it had sold.
 
 ## 4. License format (unchanged, now written down)
 
@@ -111,7 +93,7 @@ The contract is `internal/license/testdata/vectors.json`, signed with a test key
 - Go-minted blobs, which the service must re-encode byte for byte, one of them with an `r` or `s` shorter than 48 bytes;
 - service-minted blobs, which Go must verify.
 
-**Payload additions:** `team_id`, `seat_id` and `key_id`. All are omitted when empty, and `key_id` is informational. Older binaries ignore them. The first release that embeds the online keys must ship before the first sale.
+**Payload additions:** `team_id`, `seat_id` and `key_id`. All are omitted when empty, and `key_id` is informational. Older binaries ignore them. The first release that reads key certificates must ship before the first sale.
 
 ## 5. Billing model in Paddle
 
@@ -315,7 +297,7 @@ Adjustment *types* (`full`, `partial`, `tax`, `proration`) do not change the rul
 ## 11. The binary's side (this repo)
 
 - `agnt activate <key | file | ->` takes the blob itself, a file holding it (a downloaded license or one from the team zip), or standard input; files over 64 KiB are refused.
-- `internal/license`: trusted keys = root, then online and standby keys with the §3 caps. `ValidateKey` names the key that verified and the cap a license broke. Payload gains `team_id`, `seat_id` and `key_id`.
+- `internal/license`: trusts the root, and a service key through its certificate, within the limits of §3. Payload gains `team_id`, `seat_id`, `key_id`, `key_cert`, `revocations` and `keep`.
 - `agnt license redeem <code> [--server]`:
   - the server is `--server`, or `AGNT_LICENSE_SERVER` (redeem only), or `https://agnt.standardbeagle.com`;
   - it must be HTTPS, or HTTP on loopback, and must be an origin only: no path or credentials;
@@ -386,8 +368,8 @@ Every route is bounded. The routes that need no session are:
    2. Rotate the Cloudflare API tokens and review account members and 2FA.
    3. Roll `PADDLE_API_KEY`, both webhook secrets and `POSTMARK_TOKEN`.
    4. Redeploy from reviewed source.
-   5. Put `standby-Y−1` (in year Y; §3) into `ONLINE_SIGNING_KEY`, with its id, not-after and public key, and clear `SIGNING_DISABLED`. `/healthz` confirms the key matches and is inside its window.
-   6. Ship a release that drops the stolen key and adds a replacement standby.
+   5. Offline, let the root certify a new key and sign a notice that withdraws the stolen one (§3). Put the key, its certificate and the notice into the Worker and clear `SIGNING_DISABLED`. `/healthz` confirms that they belong together.
+   6. Ship a release with the notice and the hashes of the licenses the stolen key really signed.
    7. Mail active seats to upgrade and refresh.
    8. Record the incident.
 
@@ -396,12 +378,7 @@ Every route is bounded. The routes that need no session are:
    - check `team_admins`, `devices` and the override columns against the R2 snapshot and journal for rows no one asked for;
    - check Paddle for seat changes and charges the audit log does not explain;
    - rotate `EMAIL_PEPPER`, keeping the old one offline for 31 days, since R2 objects written before the rotation still need it for a restore.
-5. **Yearly, in October:**
-   1. Generate `online-Y+2` and `standby-Y+1`.
-   2. Ship their public halves.
-   3. Rehearse step 4 in staging.
-
-   In the first week of December, the `online-Y+1` key goes into the Worker. Every binary released since October of Y−1 carries it, so the switch need not wait for January 1, and a month of margin covers an operator who is ill or away. If it hasn't happened, the old key stops signing at its window's end and `/healthz` fails; the alerts start 90 days before. There is no second operator: the encrypted key backup and this runbook are the continuity plan, and enterprise customers are told so (§14).
+5. **Yearly:** let the root certify the next key, offline, and put the key and its certificate into the Worker together, well before the window of the old one closes. No agnt release is needed. Rehearse step 4 in staging. If the change is missed, the old key stops signing at its window's end and `/healthz` fails; the alerts start 90 days before. There is no second operator: the encrypted key backup and this runbook are the continuity plan, and enterprise customers are told so (§14).
 6. **Webhook secret rotation:** add the new secret as `…_NEXT`. Once both have verified in production for 48 hours, promote it and remove the old one.
 7. **D1 and its restore:**
    - Migrations through `wrangler d1 migrations`, and Time Travel (30 days).
@@ -426,7 +403,7 @@ Every route is bounded. The routes that need no session are:
 
    Every change it makes is audited and journaled.
 
-   It cannot sign: one-off licenses are issued with the root key (`agnt license issue`) on beagle-ab.
+   It cannot sign licenses.
 9. **Environments:** `staging` (Paddle sandbox, its own D1 and R2, and a signing key no binary trusts) and `production`.
 
 ## 14. Enterprise paperwork
@@ -467,15 +444,15 @@ The contract is pinned by `vectors.json`, owned here and copied there, plus a cr
      - the CSP hosts Paddle.js needs on the checkout page.
 
      Record each event's timing and confirm §6 and §8 against them.
-2. **Keys:** `scripts/keygen.mjs` on beagle-ab generates `online-2027`, `online-2028`, `standby-2026` and `standby-2027`, so the first release carries the standby the 2027 runbook installs (`standby-2026`, window to December 31, 2027). Sales open no earlier than January 1, 2027, the start of `online-2027`'s window.
-   - Private halves: `online-2027` goes straight into `wrangler secret put`; the others go to an encrypted offline backup.
-   - Public halves go into `online_keys.txt` in an agnt release before the first sale.
+2. **Keys:** a root key pair, made and kept offline with an encrypted backup, and the first service key with its certificate (§3).
+   - The root's public half goes into `internal/license/pubkey.b32` in an agnt release before the first sale.
+   - The service key goes straight into `wrangler secret put`.
 3. **Cloudflare:** hardware-key 2FA; a scoped deploy token; D1 and R2 for staging and production (bucket `agnt-license-snapshots` with a 30-day lifecycle rule and a 30-day bucket lock, bound as `SNAPSHOTS`); the Worker; Cron Triggers; rate-limit bindings; the custom domains `agnt.standardbeagle.com` and the checkout host.
 4. **Postmark:** sender domain (DKIM and Return-Path DNS records on the standardbeagle.com zone), a transactional stream, link tracking **off**.
 5. **Dead-man URL** from a monitoring service.
 6. **Secrets:** `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET` (and `PADDLE_WEBHOOK_SECRET_NEXT` while rotating), `POSTMARK_TOKEN`, `ONLINE_SIGNING_KEY`, `EMAIL_PEPPER` (keyed tags in the R2 journal; keep a copy offline for restores), `OPERATOR_EMAIL`, `DEADMAN_URL`.
    Vars:
-   - `ONLINE_KEY_ID`, `ONLINE_KEY_NOT_AFTER` and `ONLINE_PUBLIC_KEY`, which must equal the key's line in the shipped `online_keys.txt` (a later date makes binaries refuse every license; a public key that does not match the private one stops issuing with `503`); `ONLINE_KEY_SIGN_UNTIL` only to state the window outright;
+   - the root's public key, the certificate of `ONLINE_SIGNING_KEY` and, once there is one, the newest notice of withdrawn keys (a key that does not match its certificate stops issuing with `503`); `ONLINE_KEY_SIGN_UNTIL` only to state the window outright;
    - `PADDLE_API_URL`, `PADDLE_CLIENT_TOKEN`, `CHECKOUT_HOST`, `ORIGIN`, `MAIL_FROM`, `PLANS` (`{"pri_…": {"name", "capabilities": [...], "checkout"?, "label"?}}`), `SETTLE_DAYS` (default 30), `MANUAL_PROVISIONAL_DAYS` (the default `credit_days` for new invoiced teams, 45), `HOLD_ON_CHARGEBACK_WARNING` (hold on a chargeback warning, not only on a chargeback);
    - switches: `SIGNING_DISABLED`, `SALES_OPEN`, `WEBHOOKS_ENABLED`, `MAINTENANCE`;
    - never in production: `ALLOW_NO_RATE_LIMITS` (tests only; without it a missing rate-limit binding fails closed).
