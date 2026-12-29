@@ -29,9 +29,11 @@ import (
 // testdata/keycert_vectors.json pins the format for the service and the
 // offline signing script.
 //
-// Two rules for whoever signs:
+// Rules for whoever signs:
 //   - One certificate per key, never a second for the same public key: revoking
 //     a serial leaves any other certificate of that key standing.
+//   - A revocation notice names every key that was exposed, expired ones too: an
+//     expired stolen key can still sign a license that vouches for others.
 //   - A new rule that restricts needs a certificate with v 2. A new field in the
 //     license itself restricts nothing on older copies, which ignore it.
 const (
@@ -60,9 +62,21 @@ var (
 func verifyKeyCert(text string) (TrustedKey, error) {
 	var k TrustedKey
 	raw, err := openStatement(text, keyCertPrefix, maxKeyCert)
+	if errors.Is(err, ErrUnknownKey) {
+		err = errors.Join(ErrNewerFormat, err) // a root this version lacks
+	}
 	if err != nil {
 		return k, fmt.Errorf("key certificate: %w", err)
 	}
+	if k, err = readKeyCert(raw); err != nil {
+		// The root signed it, so it is newer than this version.
+		return k, errors.Join(ErrNewerFormat, err)
+	}
+	return k, nil
+}
+
+func readKeyCert(raw []byte) (TrustedKey, error) {
+	var k TrustedKey
 	var c keyCert
 	if err := strictJSON(raw, &c, "v", "serial", "name", "pub", "not_after", "max_days"); err != nil {
 		return k, fmt.Errorf("key certificate: %w", err)
