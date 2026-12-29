@@ -237,6 +237,26 @@ func (d *Daemon) designLibAllowed() bool {
 	return d.config.DesignLibrary != nil && d.config.DesignLibrary()
 }
 
+// designLibrary opens a library by name: a saved one, or the project's own.
+func (d *Daemon) designLibrary(project, name string) (*designlib.Store, error) {
+	if name == "" || name == designlib.CurrentLibrary {
+		return d.designStore(project)
+	}
+	return designlib.OpenSaved(normalizePath(project), name)
+}
+
+// mayRecordDesign refuses a recording without both licences, as a crawl of the
+// whole site needs them. The tool and the panel's card both ask it.
+func (d *Daemon) mayRecordDesign() error {
+	if !d.designLibAllowed() {
+		return errors.New(designLibGate)
+	}
+	if !d.wholeSiteAllowed() {
+		return errors.New(designRecordGate)
+	}
+	return nil
+}
+
 func (d *Daemon) wholeSiteAllowed() bool {
 	return d.config.WholeSite != nil && d.config.WholeSite()
 }
@@ -245,11 +265,18 @@ func (d *Daemon) wholeSiteAllowed() bool {
 // hook chooses the caller's store when it runs, as a DESIGNLIB call does.
 func (d *Daemon) mountDesignLibrary(server *proxy.ProxyServer) {
 	path := server.Path
+	project := ""
+	if path != "" {
+		project = normalizePath(path)
+	}
 	server.SetDesignLibrary(&proxy.DesignLibraryHooks{
-		Name:     filepath.Base(path),
-		Open:     func() (*designlib.Store, error) { return d.designStore(path) },
-		OpenFree: func() (*designlib.Store, error) { return d.freeDesignStore(path) },
-		Allowed:  d.designLibAllowed,
+		Name:      filepath.Base(path),
+		Project:   project,
+		Library:   func(name string) (*designlib.Store, error) { return d.designLibrary(path, name) },
+		MayRecord: d.mayRecordDesign,
+		Open:      func() (*designlib.Store, error) { return d.designStore(path) },
+		OpenFree:  func() (*designlib.Store, error) { return d.freeDesignStore(path) },
+		Allowed:   d.designLibAllowed,
 		StoredPlan: func(family, page string) (*designlib.CrawlPlan, error) {
 			q, err := d.pageCrawlQuery(path, family, "", page)
 			if err != nil {
@@ -300,6 +327,8 @@ func (d *Daemon) pageCrawlQuery(project, family, selector, page string) (designQ
 const designLibGate = "the design library is part of agnt Pro (component_extract). `agnt license status` shows what is installed; `agnt activate <key>` installs a licence"
 const designCrawlGate = "crawling a whole site is part of agnt Pro (whole_site). `agnt license status` shows what is installed"
 
+const designRecordGate = "recording the pages you walk is part of agnt Pro (whole_site). `agnt license status` shows what is installed; `agnt activate <key>` installs a licence"
+
 // designLibFreeGate refuses the library and names what is free.
 const designLibFreeGate = designLibGate + ". " + designlib.FreeOption
 
@@ -332,6 +361,10 @@ type designQuery struct {
 	Path        string   `json:"path"`
 	Overwrite   bool     `json:"overwrite"`
 	Selector    string   `json:"selector"`
+	Library     string   `json:"library"` // a saved library's name; empty is the project's own
+	Before      string   `json:"before"`
+	After       string   `json:"after"`
+	Discard     bool     `json:"discard"`
 	Plan        bool     `json:"plan"`
 	// Chosen once per call by designView.
 	store    *designlib.Store
@@ -363,6 +396,16 @@ func (d *Daemon) designLibActions() map[string]handlerFn {
 				"colors": len(sum.Colors), "text_styles": len(sum.TextStyles), "components": len(sum.Components),
 				"off_system": len(sum.Outliers), "last_crawl": sum.Crawl, "view": d.designViewURLs(project),
 				"refreshed": refreshedList(q.store.StateGraph(), sum)}
+			if walks := d.designWalks(project); len(walks) > 0 && q.licensed {
+				out["recordings"] = walks
+			} else if len(walks) > 0 {
+				// Without a licence: only that they run, which is what a stop needs.
+				running := make([]map[string]any, len(walks))
+				for i, w := range walks {
+					running[i] = map[string]any{"recording": true, "proxy_id": w.ProxyID}
+				}
+				out["recordings"] = running
+			}
 			if msg := sum.Crawl.StateMessage(); msg != "" {
 				out["states_message"] = msg
 			}
@@ -379,8 +422,18 @@ func (d *Daemon) designLibActions() map[string]handlerFn {
 			q.recheck = true
 			return d.startDesignCrawl(conn, project, q)
 		}),
-		"STOP": on(true, func(_ *hubpkg.Connection, project string, q designQuery) (any, error) {
-			return d.stopDesignCrawl(project), nil
+		"STOP":   on(true, d.stopDesign),
+		"RECORD": on(true, d.startDesignWalk),
+		"LIST": on(true, func(_ *hubpkg.Connection, project string, q designQuery) (any, error) {
+			saved, err := designlib.ListSaved(project)
+			return map[string]any{"saved": saved}, err
+		}),
+		"COMPARE": on(true, func(_ *hubpkg.Connection, project string, q designQuery) (any, error) {
+			c, err := designlib.CompareNamed(func(name string) (*designlib.Store, error) { return d.designLibrary(project, name) }, q.Before, q.After)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"notice": designLibNotice, "text": c.Text(), "comparison": c}, nil
 		}),
 		"STATES": on(true, func(_ *hubpkg.Connection, project string, query designQuery) (any, error) {
 			return designStates(query.store, query)
@@ -495,7 +548,10 @@ func (d *Daemon) designLibCall(conn *hubpkg.Connection, cmd *hubproto.Command, f
 		// library exists only because someone with a license crawled it: it
 		// stays readable, only filling it is Pro.
 		q.licensed = d.designLibAllowed()
-		if q.store, err = d.designStore(project); err == nil {
+		if q.store, err = d.designLibrary(project, q.Library); err != nil && q.Library != "" {
+			return conn.WriteErr(hubproto.ErrNotFound, err.Error())
+		}
+		if err == nil {
 			free = len(q.store.Pages()) > 0
 		}
 	} else {
@@ -558,10 +614,15 @@ func designSection(s *designlib.Summary, section string, limit, offset int, name
 		}
 		return start, end
 	}
+	if s.Library != "" {
+		head["library"] = s.Library
+	}
 	switch section {
+	case "findings":
+		head["headline"], head["findings"] = s.Headline(), s.Report()
 	case "", "overview":
 		head["counts"] = map[string]int{"colors": len(s.Colors), "text_styles": len(s.TextStyles), "font_families": len(s.Families),
-			"spacing": len(s.Spacing), "radii": len(s.Radii), "shadows": len(s.Shadows), "gradients": len(s.Gradients), "components": len(s.Components), "off_system": len(s.Outliers), "spacing_differences": s.DifferenceCount()}
+			"spacing": len(s.Spacing), "radii": len(s.Radii), "shadows": len(s.Shadows), "gradients": len(s.Gradients), "components": len(s.Components), "off_system": len(s.Outliers), "spacing_differences": s.DifferenceCount(), "font_fallbacks": s.FontFallbacks()}
 		head["token_counts"] = map[string]designlib.TokenCounts{"colors": s.ColorTokens(), "spacing": s.SpacingTokens()}
 		head["spacing_grid"] = s.SpacingGrid
 		lo, hi := bounds("top_outliers", len(s.Outliers), min(limit, 10))
@@ -585,6 +646,8 @@ func designSection(s *designlib.Summary, section string, limit, offset int, name
 	case "typography":
 		head["text_styles"] = designSlice(bounds, "text_styles", s.TextStyles, limit)
 		head["font_families"] = designSlice(bounds, "font_families", s.Families, limit)
+		head["fonts"] = designSlice(bounds, "fonts", s.Fonts, limit)
+		head["fonts_note"] = "fonts is what the browser drew for each family asked for; fallback names one it did not have."
 		head["font_sizes"] = designSlice(bounds, "font_sizes", s.FontSizes, limit)
 		head["font_weights"] = designSlice(bounds, "font_weights", s.FontWeights, limit)
 	case "spacing":
@@ -612,7 +675,7 @@ func designSection(s *designlib.Summary, section string, limit, offset int, name
 			if len(hits) == 0 {
 				for _, c := range s.Components {
 					for i := range c.Variants {
-						if c.Variants[i].Name == name || c.Variants[i].FP == name {
+						if c.Variants[i].Name == name || c.Variants[i].FP == name || c.Variants[i].DrawnBy(name) {
 							hits = append(hits, hit{c: c, v: &c.Variants[i]})
 						}
 					}
@@ -658,6 +721,14 @@ func designSection(s *designlib.Summary, section string, limit, offset int, name
 	case "outliers":
 		head["outliers"] = designSlice(bounds, "outliers", s.Outliers, limit)
 	case "pages":
+		if name != "" {
+			page := s.OnPage(name)
+			if page == nil {
+				return nil, fmt.Errorf("no page %q in the library; section pages lists them", name)
+			}
+			head["page"] = page
+			return head, nil
+		}
 		head["routes"] = designSlice(bounds, "routes", s.Routes, limit)
 		head["crawl"] = s.Crawl
 	case "all":
@@ -666,6 +737,7 @@ func designSection(s *designlib.Summary, section string, limit, offset int, name
 		library.Colors = designSlice(bounds, "colors", s.Colors, limit)
 		library.TextStyles = designSlice(bounds, "text_styles", s.TextStyles, limit)
 		library.Families = designSlice(bounds, "font_families", s.Families, limit)
+		library.Fonts = designSlice(bounds, "fonts", s.Fonts, limit)
 		library.FontSizes = designSlice(bounds, "font_sizes", s.FontSizes, limit)
 		library.FontWeights = designSlice(bounds, "font_weights", s.FontWeights, limit)
 		library.Spacing = designSlice(bounds, "spacing", s.Spacing, limit)
@@ -677,7 +749,7 @@ func designSection(s *designlib.Summary, section string, limit, offset int, name
 		library.Routes = designSlice(bounds, "routes", s.Routes, limit)
 		head["library"] = &library
 	default:
-		return nil, fmt.Errorf("unknown section %q (overview, colors, typography, spacing, shapes, components, differences, outliers, pages, all)", section)
+		return nil, fmt.Errorf("unknown section %q (overview, findings, colors, typography, spacing, shapes, components, differences, outliers, pages, all)", section)
 	}
 	if len(truncated) > 0 {
 		head["truncated"] = truncated
@@ -884,6 +956,87 @@ func (d *Daemon) beginDesignCrawl(project string, q designQuery) (*designRun, er
 	}
 	run.proxyID, run.start, run.budget, run.view = px.ID, start, budget, base+designlib.ViewPath
 	return run, nil
+}
+
+// designWalks lists the project's running recordings.
+func (d *Daemon) designWalks(project string) []proxy.DesignWalkStatus {
+	var out []proxy.DesignWalkStatus
+	for _, p := range d.proxym.ListScoped(scope.Project(project)) {
+		if st := p.DesignWalkStatus(); st.Recording {
+			out = append(out, st)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ProxyID < out[j].ProxyID })
+	return out
+}
+
+// startDesignWalk begins recording the pages a person opens through a proxy.
+func (d *Daemon) startDesignWalk(conn *hubpkg.Connection, project string, q designQuery) (any, error) {
+	if err := d.mayRecordDesign(); err != nil {
+		return nil, err
+	}
+	px, err := d.designWalkProxy(conn, q.ProxyID)
+	if err != nil {
+		return nil, err
+	}
+	if px, err = d.crawlProxy(project, px); err != nil {
+		return nil, err
+	}
+	if err := px.StartDesignWalk(q.Name); err != nil {
+		return nil, err
+	}
+	return map[string]any{"recording": px.DesignWalkStatus(), "open": px.URL()}, nil
+}
+
+// designWalkProxy resolves a proxy the caller named, nil when it named none.
+func (d *Daemon) designWalkProxy(conn *hubpkg.Connection, id string) (*proxy.ProxyServer, error) {
+	if id == "" {
+		return nil, nil
+	}
+	px, err := getSessionScoped(d, conn, id, d.proxym.GetWithPathFilter)
+	if err != nil {
+		return nil, fmt.Errorf("proxy %q: %v", id, err)
+	}
+	return px, nil
+}
+
+// stopDesign ends what runs: a recording, which it saves (or discards), or
+// else the crawl.
+func (d *Daemon) stopDesign(conn *hubpkg.Connection, project string, q designQuery) (any, error) {
+	px, err := d.designWalkProxy(conn, q.ProxyID)
+	if err != nil {
+		return nil, err
+	}
+	if px == nil {
+		walks := d.designWalks(project)
+		if len(walks) > 1 {
+			var ids []string
+			for _, w := range walks {
+				ids = append(ids, w.ProxyID)
+			}
+			return nil, fmt.Errorf("%d recordings are running; name one with proxy_id: %s", len(walks), strings.Join(ids, ", "))
+		}
+		if len(walks) == 0 {
+			if q.Discard {
+				return nil, proxy.ErrNoDesignWalk
+			}
+			return d.stopDesignCrawl(project), nil
+		}
+		if px, err = d.designWalkProxy(conn, walks[0].ProxyID); err != nil {
+			return nil, err
+		}
+	}
+	if q.Discard {
+		if err := px.DiscardDesignWalk(); err != nil {
+			return nil, err
+		}
+		return map[string]any{"stopped": true, "discarded": true}, nil
+	}
+	saved, err := px.StopDesignWalk()
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"stopped": true, "notice": designLibNotice, "saved": saved}, nil
 }
 
 // stopDesignCrawl stops the project's running crawl, whichever store it
