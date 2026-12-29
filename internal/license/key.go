@@ -28,8 +28,9 @@ const maxCertDays = 400
 // A root key (pubkey.b32) signs by hand, offline, and is not bounded. The
 // license service signs with a key that a root key certified (keycert.go):
 // such a license must expire by the certificate's not_after and run at most its
-// max_days, so a stolen service key mints nothing that outlives its
-// certificate, even on a binary that is never upgraded.
+// max_days, so a license minted with a stolen service key ends with the
+// certificate, plus the grace every license may have (DefaultGraceDays), even on
+// a binary that is never upgraded.
 type TrustedKey struct {
 	Name     string
 	Pub      *lk.PublicKey
