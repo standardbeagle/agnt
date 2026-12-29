@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -45,27 +46,25 @@ func TestReconcileRetiresProxyAfterShutdownError(t *testing.T) {
 	d := NewForTest(t, DaemonConfig{EnableStatePersistence: true, StatePath: filepath.Join(t.TempDir(), "state.json")})
 	dir := normalizePath(t.TempDir())
 	id := makeProcessID(dir, "web")
-	active, release := make(chan struct{}), make(chan struct{})
-	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		close(active)
-		<-release
-	}))
+	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer upstream.Close()
-	defer close(release)
 	d.handleExplicitStart(ProxyEvent{ProxyID: id, ProxyName: "web", Path: dir, Config: &config.ProxyConfig{URL: upstream.URL}})
 	p, err := d.proxym.Get(id)
 	require.NoError(t, err)
 	require.Len(t, d.stateMgr.GetProxies(), 1)
-	go func() {
-		if resp, err := http.Get("http://" + p.ListenAddr); err == nil {
-			resp.Body.Close()
-		}
-	}()
-	select {
-	case <-active:
-	case <-time.After(5 * time.Second):
-		t.Fatal("request never reached upstream")
-	}
+	// A connection that never finishes its headers keeps the shutdown busy. An
+	// open request would not: stopping the proxy cancels it, and the shutdown
+	// succeeds if the request ends first.
+	busy, err := net.Dial("tcp", p.ListenAddr)
+	require.NoError(t, err)
+	defer busy.Close()
+	_, err = busy.Write([]byte("GET / HTTP/1.1\r\n"))
+	require.NoError(t, err)
+	// Connections are accepted in order, so an answer on a later one means the
+	// proxy holds the first.
+	resp, err := http.Get("http://" + p.ListenAddr)
+	require.NoError(t, err)
+	resp.Body.Close()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	_, err = d.ReconcileProjectConfig(ctx, dir)
