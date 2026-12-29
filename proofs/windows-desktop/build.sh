@@ -3,5 +3,5 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 for p in src/Agnt.AppHelper src/OutsideRecorder samples/WinFormsEntry samples/WpfEntry; do
-  dotnet build "$p" -c Release -o "artifacts/app/$(basename "$p")" --nologo -v q
+  dotnet build "$p" -c Release -r win-x64 --self-contained false -o "artifacts/app/$(basename "$p")" --nologo -v q
 done

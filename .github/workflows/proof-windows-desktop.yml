@@ -54,7 +54,7 @@ jobs:
           GOOS=windows go build -o ../artifacts/relay.exe .
           GOOS=windows go test -c -o ../artifacts/desktop.test.exe .
           GOOS=linux go test -c -o ../artifacts/desktop.test .
-          cp ../tests/*.ps1 ../../dotnet-service-mocks/tests/listen-as-other-user.ps1 ../artifacts/
+          cp ../../dotnet-service-mocks/tests/listen-as-other-user.ps1 ../artifacts/
       - uses: actions/upload-artifact@v7
         with:
           name: apps${{ matrix.without && format('-without-{0}', matrix.without) || '' }}
@@ -184,8 +184,11 @@ jobs:
 
   # Only looked at, never judged: what winapp's own error capture gives for these apps.
   winapp-debug-output:
-    name: winapp run --debug-output
-    needs: build
+    name: winapp run --debug-output ${{ matrix.app }}
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [WinFormsEntry, WpfEntry]
     runs-on: windows-latest
     timeout-minutes: 10
     continue-on-error: true
@@ -195,10 +198,9 @@ jobs:
           dotnet-version: |
             8.0.x
             10.0.x
-      - uses: actions/download-artifact@v7
+      - uses: actions/checkout@v6
         with:
-          name: apps
-          path: ${{ github.workspace }}/artifacts
+          persist-credentials: false
       - name: Look
         shell: pwsh
         run: |
@@ -206,7 +208,7 @@ jobs:
           if ((Get-FileHash winapp.zip -Algorithm SHA256).Hash -ne $env:WINAPP_SHA256) { throw 'winapp.zip is not the release this was tried with' }
           Expand-Archive winapp.zip winapp
           $exe = (Get-ChildItem winapp -Recurse -Filter winapp.exe | Select-Object -First 1).FullName
-          ./artifacts/look-at-debug-output.ps1 $exe artifacts
+          ./proofs/windows-desktop/tests/look-at-debug-output.ps1 $exe ${{ matrix.app }}
 
   # Only looked at: which ways of starting an app let the helper in.
   dotnet-watch:
