@@ -16,21 +16,27 @@ import (
 // StaticAssetOutcome counts static assets fetched live (from the recorded
 // app URL, or base_url) that did not arrive: refused with 401/403 (the
 // server wants credentials), or never answered (nothing listening). The
-// replay tool's hint says which happened.
+// replay tool's hint says which happened. Missing names the scripts and
+// stylesheets that got another error status, such as 404.
 type StaticAssetOutcome struct {
 	Refused       int    `json:"refused,omitempty"`
 	RefusedStatus int    `json:"refused_status,omitempty"`
 	Unreachable   int    `json:"unreachable,omitempty"`
 	UnreachableBy string `json:"unreachable_error,omitempty"`
+
+	Missing []string `json:"missing,omitempty"`
 }
 
 // Empty reports whether every static asset arrived.
-func (o StaticAssetOutcome) Empty() bool { return o.Refused == 0 && o.Unreachable == 0 }
+func (o StaticAssetOutcome) Empty() bool {
+	return o.Refused == 0 && o.Unreachable == 0 && len(o.Missing) == 0
+}
 
 // Add folds another run's outcome into o.
 func (o *StaticAssetOutcome) Add(p StaticAssetOutcome) {
 	o.Refused += p.Refused
 	o.Unreachable += p.Unreachable
+	o.Missing = append(o.Missing, p.Missing...)
 	if o.RefusedStatus == 0 {
 		o.RefusedStatus = p.RefusedStatus
 	}
@@ -56,6 +62,12 @@ func (rs *replayServer) staticUnreachable(why string) {
 	if rs.static.UnreachableBy == "" {
 		rs.static.UnreachableBy = why
 	}
+	rs.mu.Unlock()
+}
+
+func (rs *replayServer) staticMissing(what string) {
+	rs.mu.Lock()
+	rs.static.Missing = append(rs.static.Missing, what)
 	rs.mu.Unlock()
 }
 
@@ -134,8 +146,11 @@ func (rs *replayServer) serveStatic(ctx context.Context, ev *fetch.EventRequestP
 		fail(err.Error())
 		return
 	}
-	if resp.StatusCode == 401 || resp.StatusCode == 403 {
+	switch {
+	case resp.StatusCode == 401 || resp.StatusCode == 403:
 		rs.staticRefused(resp.StatusCode)
+	case resp.StatusCode >= 400 && (ev.ResourceType == network.ResourceTypeScript || ev.ResourceType == network.ResourceTypeStylesheet):
+		rs.staticMissing(fmt.Sprintf("%s (%d)", to, resp.StatusCode))
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))

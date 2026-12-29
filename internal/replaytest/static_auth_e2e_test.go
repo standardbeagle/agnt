@@ -126,3 +126,21 @@ func TestE2E_ReplayStaticAssetsGetCredentialsForTheirOriginOnly(t *testing.T) {
 	assert.GreaterOrEqual(t, rep.StaticAssets.Unreachable, 1)
 	assert.Zero(t, rep.StaticAssets.Refused)
 }
+
+// The page keeps its recorded text without its script, so only the outcome
+// tells that the build does not serve it.
+func TestE2E_ReplayNamesAMissingStaticScript(t *testing.T) {
+	skipWithoutChrome(t)
+	app := startGuardedStatic(t, "/static/app.js", "app", false)
+	sc := &Scenario{Name: "static-missing", Version: ScenarioVersion, BaseURL: app.srv.URL,
+		Steps: []Step{{Kind: StepNavigate, Selector: "/", Assertions: []Assertion{{Selector: "#app", Type: AssertPresent}}}},
+		Recordings: []Recording{{Match: MatchKey{Method: "GET", Path: "/"}, Kind: KindDocument, Status: 200,
+			Headers: map[string]string{"Content-Type": "text/html; charset=utf-8"}, BodyRef: "blob:0", Hits: 1}},
+		Blobs: map[string]string{"blob:0": `<!DOCTYPE html><html><head><link rel="stylesheet" href="/gone.css"></head><body><main><p id="app"></p></main><script src="/static/app.js"></script><script src="/gone.js"></script></body></html>`}}
+	d := NewDriver("")
+	d.StepErrorsFail, d.NoSandbox, d.AssertWait, d.StaticBaseURL = true, NoSandboxFromEnv(), 3*time.Second, app.srv.URL
+	rep, err := d.RunSeed(context.Background(), sc, "")
+	require.NoError(t, err)
+	require.NotNil(t, rep.StaticAssets)
+	assert.ElementsMatch(t, []string{app.srv.URL + "/gone.css (404)", app.srv.URL + "/gone.js (404)"}, rep.StaticAssets.Missing)
+}
