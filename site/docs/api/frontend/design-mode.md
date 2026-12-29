@@ -11,6 +11,10 @@ AI-assisted UI iteration on an existing element. The developer picks an element 
 
 <ModeVideo src="/img/design-mode.webm" poster="/img/design-mode-poster.webp" label="Design mode active — a prompt at the bottom reads Click an element to start design iteration, ESC to cancel." />
 
+<DemoVideo src="/video/component-designs.webm" poster="/img/component-designs-poster.webp" label="One click each on a stat card, a price card and a list gives a set of designs in place; the AI adds two more to the list, and the shipped one is verified as Matches preview." />
+
+*Several designs from one click: [Click anything. Pick a favorite.](/demos/component-designs).*
+
 <DemoVideo src="/video/design-defaults.webm" poster="/img/design-defaults-poster.webp" label="Design mode refuses a purple-gradient option off the page scheme, flags an option that overflows its slot, and verifies the shipped one as Matches preview." />
 
 *Refusal, fit guard and verified ship: [It refused the purple](/demos/design-defaults).*

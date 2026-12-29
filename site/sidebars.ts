@@ -70,6 +70,7 @@ const sidebars: SidebarsConfig = {
             'demos/board-on-page',
             'demos/hifi-design',
             'demos/design-audit',
+            'demos/component-designs',
             'demos/design-steer',
             'demos/design-defaults',
             'demos/redesign-component',
