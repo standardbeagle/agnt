@@ -31,6 +31,10 @@
   Not on Windows. See `docs/beagleterm.md`.
 
 ### Fixed
+- **A lost answer is in the mock's log before the app can retry.** The mock
+  closed the connection first and logged the call after, so a fast retry could be
+  logged ahead of the call it repeated, and the `charge-timeout-retry` playbook
+  then said "The app did not repeat the call."
 - **On Windows, agnt no longer kills a process that only got the PID of one it
   meant.** Windows gives a dead process's PID to a new one quickly, and agnt
   killed by PID alone. When you answered a port-conflict question after the

@@ -1,6 +1,7 @@
 package mocks
 
 import (
+	"bufio"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/rsa"
@@ -11,6 +12,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -414,6 +416,35 @@ func TestStripeIdempotency(t *testing.T) {
 	r.must(r.stripe("POST", "/v1/payment_intents/"+str(a["id"])+"/cancel", ""), 200)
 	if r.must(r.stripe("POST", "/v1/payment_intents", "amount=100&currency=usd", k...), 200)["status"] != "requires_payment_method" {
 		t.Error("the replay shows later state")
+	}
+}
+
+// hangUp is a response whose connection says when it is closed.
+type hangUp struct {
+	*httptest.ResponseRecorder
+	net.Conn
+	closed func()
+}
+
+func (h hangUp) Hijack() (net.Conn, *bufio.ReadWriter, error) { return h, nil, nil }
+func (h hangUp) Close() error                                 { h.closed(); return nil }
+func (h hangUp) Write(b []byte) (int, error)                  { return h.ResponseRecorder.Write(b) }
+
+// A lost call is in the log before its caller can know the answer is lost: a
+// playbook reads the log in order to tell a retry from the call it repeats.
+func TestLostCallIsLoggedBeforeTheHangUp(t *testing.T) {
+	r := newRig(t, "stripe")
+	srv := r.set.Server("stripe")
+	if err := srv.faults.SetConfig(&proxy.ChaosConfig{Enabled: true, Rules: []*proxy.ChaosRule{{ID: "lost", Type: proxy.ChaosLostResponse, Enabled: true, MaxHits: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	q := httptest.NewRequest("POST", "/v1/payment_intents", strings.NewReader("amount=100&currency=usd"))
+	q.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	q.Header.Set("Authorization", sk)
+	logged := -1
+	srv.Serve(hangUp{ResponseRecorder: httptest.NewRecorder(), closed: func() { logged = len(r.set.Calls("stripe", false, 0)) }}, q)
+	if logged != 1 {
+		t.Errorf("%d calls in the log when the connection closed, want 1 (-1: it never closed)", logged)
 	}
 }
 
