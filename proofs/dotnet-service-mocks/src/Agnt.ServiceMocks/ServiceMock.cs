@@ -1,0 +1,208 @@
+using System.Collections.Concurrent;
+using System.Collections.Immutable;
+using System.Reflection;
+using System.Text.Json;
+
+namespace Agnt.ServiceMocks;
+
+internal sealed record Member(string Signature, string Name, MethodInfo Method)
+{
+    /// <summary>The same for a method of an open interface and of every closing of it.</summary>
+    public static (Module, int) Key(MethodInfo m) => (m.Module, m.MetadataToken);
+}
+
+/// <summary>Ends early the waits that began under an answer or fault which has since been replaced or cleared.</summary>
+internal sealed class Release
+{
+    private readonly TaskCompletionSource _done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public void Set() => _done.TrySetResult();
+
+    public async Task Wait(int ms, CancellationToken cancel)
+    {
+        if (ms <= 0) return;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        await Task.WhenAny(_done.Task, Task.Delay(ms, stop.Token)).ConfigureAwait(false);
+        stop.Cancel(); // the timer goes with the wait
+        cancel.ThrowIfCancellationRequested();
+    }
+}
+
+internal sealed record Answer(JsonElement? Value, int DelayMs);
+
+/// <summary>A mocked member's answers, given in turn; the last one repeats.</summary>
+internal sealed class Answers(Answer[] responses)
+{
+    private int _turn = -1;
+    public Release Release { get; } = new();
+    public Answer Next() => responses[Math.Min(Interlocked.Increment(ref _turn) & int.MaxValue, responses.Length - 1)];
+}
+
+internal sealed class Fault(string id, FaultSpec spec, Func<Exception>? exception)
+{
+    private long _applied;
+    public string Id => id;
+    public FaultSpec Spec => spec;
+    public long Applied => Math.Min(Interlocked.Read(ref _applied), spec.MaxHits > 0 ? spec.MaxHits : long.MaxValue);
+    public Release Release { get; } = new();
+    public Exception NewException() => exception!();
+    public bool TryHit() => Interlocked.Increment(ref _applied) <= spec.MaxHits || spec.MaxHits == 0;
+}
+
+/// <summary>What one call does. Taken once, at its start: a call finishes with the answer it began with.</summary>
+internal sealed record CallPlan(Answers? Answers, Fault? Exception, Fault? LostResponse, Fault? Latency)
+{
+    public Answer? Answer { get; } = Exception is null ? Answers?.Next() : null;
+    public string? FaultId => (Exception ?? LostResponse ?? Latency)?.Id;
+
+    /// <summary>The waits of this call, after the work is done.</summary>
+    public async Task Wait(CancellationToken cancel)
+    {
+        if (Answer is { DelayMs: > 0 } a) await Answers!.Release.Wait(a.DelayMs, cancel).ConfigureAwait(false);
+        if (Latency is not null) await Latency.Release.Wait(Latency.Spec.LatencyMs, cancel).ConfigureAwait(false);
+    }
+}
+
+/// <summary>
+/// The mock of one registration. Every proxy of the registration, whenever and in
+/// whatever scope it was created, reads this one object at each call; changing it
+/// therefore changes services that already exist.
+/// </summary>
+internal sealed class ServiceMock
+{
+    public const int MaxDelayMs = 120_000; // as internal/mocks
+    private const int MaxFaults = 20;
+    private static int _faultSeq;
+
+    private sealed record State(ImmutableDictionary<(Module, int), Answers> Answers, ImmutableList<((Module, int)? Member, Fault Fault)> Faults)
+    {
+        public static readonly State Real = new(ImmutableDictionary<(Module, int), Answers>.Empty, []);
+    }
+
+    private readonly Type _service;
+    private readonly ConcurrentDictionary<string, ServiceMock> _closed = new();
+    private State _state = State.Real;
+    private int _created;
+
+    public string Name { get; }
+    public CallLog Log { get; }
+    public IReadOnlyList<Member> Members { get; }
+    public int Created => _created;
+    public IEnumerable<ServiceMock> Closed => _closed.Values;
+
+    public ServiceMock(string name, Type service, CallLog log)
+    {
+        (Name, _service, Log) = (name, service, log);
+        Members = [.. Mockable.Members(service).Where(m => !AlwaysReal(m)).Select(m =>
+            new Member($"{Plain(m)}({string.Join(", ", m.GetParameters().Select(p => TypeNames.Of(p.ParameterType.IsByRef ? p.ParameterType.GetElementType()! : p.ParameterType)))})", Plain(m), m))];
+    }
+
+    private static string Plain(MethodInfo m) => m.IsSpecialName && m.Name.StartsWith("get_", StringComparison.Ordinal) ? m.Name[4..] : m.Name;
+
+    /// <summary>Disposal, property setters and event accessors: a window that cannot subscribe or be closed is no state worth testing.</summary>
+    private static bool AlwaysReal(MethodInfo m) => IsDispose(m) || (m.IsSpecialName && !m.Name.StartsWith("get_", StringComparison.Ordinal));
+
+    public static bool IsDispose(MethodInfo m) => m.DeclaringType == typeof(IDisposable) || m.DeclaringType == typeof(IAsyncDisposable);
+
+    /// <summary>The mock of one closing of an open generic, such as IRepository&lt;Order&gt;, made when the app first uses it.</summary>
+    public ServiceMock ClosedFor(Type closed) => _closed.GetOrAdd(ClosedName(closed), n => new ServiceMock(n, closed, Log));
+    private string ClosedName(Type closed) => TypeNames.Of(closed) + (Name.IndexOf('#') is >= 0 and var i ? Name[i..] : "");
+
+    public ServiceMock? ClosedNamed(string name)
+    {
+        if (!_service.IsGenericTypeDefinition) return null;
+        if (_closed.TryGetValue(name, out var c)) return c;
+        var open = Name[..Name.IndexOf('<')];
+        if (!name.StartsWith(open + "<", StringComparison.Ordinal)) return null;
+        throw new MockException($"the app has not used {name} yet, so its types are not known; open the window that uses it first. Used so far: {string.Join(", ", _closed.Keys.DefaultIfEmpty("none"))}");
+    }
+
+    public object CreateProxy(Type service, Func<object> real)
+    {
+        Interlocked.Increment(ref _created);
+        // With answers in place the real service is created on its first forwarded
+        // call, so that a mocked service whose backend is missing can be created.
+        // Otherwise it is created now, as it would be without agnt.
+        var lazy = new Lazy<object>(real);
+        if (Volatile.Read(ref _state).Answers.IsEmpty) _ = lazy.Value;
+        return ForwardingProxy.Create(service, this, lazy);
+    }
+
+    public CallPlan? Plan(MethodInfo method)
+    {
+        var s = Volatile.Read(ref _state);
+        if (ReferenceEquals(s, State.Real) || AlwaysReal(method)) return null;
+        var key = Member.Key(method);
+        s.Answers.TryGetValue(key, out var answers);
+        Fault? Hit(string type) => s.Faults.Where(f => f.Fault.Spec.Type == type && (f.Member is null || f.Member == key)).Select(f => f.Fault).FirstOrDefault(f => f.TryHit());
+        // The order internal/mocks acts in: fail, else work and lose the answer; latency holds whatever there is.
+        var exception = Hit("exception");
+        var lost = exception is null ? Hit("lost_response") : null;
+        var plan = new CallPlan(answers, exception, lost, Hit("latency"));
+        return plan is { Answers: null, Exception: null, LostResponse: null, Latency: null } ? null : plan;
+    }
+
+    public void SetAnswers(string member, Answer[] responses)
+    {
+        NotOpen();
+        var m = FindMember(member);
+        if (m.Method.GetParameters().Any(p => p.ParameterType.IsByRef)) throw new MockException($"{m.Signature} has an out or ref parameter, which an answer cannot fill; it can still have a fault");
+        if (responses.Length == 0) throw new MockException("give at least one response");
+        var shape = ReturnShape.Of(m.Method);
+        foreach (var r in responses)
+        {
+            if (r.DelayMs is < 0 or > MaxDelayMs) throw new MockException($"delay_ms must be between 0 and {MaxDelayMs}");
+            if (!m.Method.ContainsGenericParameters) shape.Check(r.Value, m.Signature); // a generic method is checked when it is called
+        }
+        Change(s => s with { Answers = s.Answers.SetItem(Member.Key(m.Method), new Answers(responses)) });
+    }
+
+    public string AddFault(string? member, FaultSpec spec)
+    {
+        NotOpen();
+        var exception = spec.Check();
+        (Module, int)? key = member is null ? null : Member.Key(FindMember(member).Method);
+        var fault = new Fault($"fault-{Interlocked.Increment(ref _faultSeq)}", spec, exception);
+        Change(s => s.Faults.Count >= MaxFaults
+            ? throw new MockException($"{Name} already has {MaxFaults} faults; clear them first")
+            : s with { Faults = s.Faults.Add((key, fault)) });
+        return fault.Id;
+    }
+
+    /// <summary>Removes one fault, or every answer and fault: the real service answers again.</summary>
+    public void Clear(string? faultId)
+    {
+        if (faultId is null) { Change(_ => State.Real); return; }
+        Change(s =>
+        {
+            var left = s.Faults.RemoveAll(f => f.Fault.Id == faultId);
+            if (left.Count == s.Faults.Count) throw new MockException($"{Name} has no fault {faultId}");
+            return left.IsEmpty && s.Answers.IsEmpty ? State.Real : s with { Faults = left };
+        });
+    }
+
+    private void Change(Func<State, State> change)
+    {
+        State before, after;
+        do { before = Volatile.Read(ref _state); after = change(before); }
+        while (Interlocked.CompareExchange(ref _state, after, before) != before);
+        // What is gone lets go of the calls that wait on it.
+        foreach (var a in before.Answers.Values.Except(after.Answers.Values)) a.Release.Set();
+        foreach (var f in before.Faults.Select(f => f.Fault).Except(after.Faults.Select(f => f.Fault))) f.Release.Set();
+    }
+
+    private Member FindMember(string name)
+    {
+        var found = Members.Where(m => m.Signature == name || m.Name == name).ToList();
+        return found.Count switch
+        {
+            1 => found[0],
+            0 => throw new MockException($"{Name} has no member {name}. It has: {string.Join("; ", Members.Select(m => m.Signature))}"),
+            _ => throw new MockException($"{name} has {found.Count} overloads; name one: {string.Join("; ", found.Select(m => m.Signature))}"),
+        };
+    }
+
+    private void NotOpen()
+    {
+        if (_service.IsGenericTypeDefinition) throw new MockException($"{Name} is an open generic; name one closing of it. Used so far: {string.Join(", ", _closed.Keys.DefaultIfEmpty("none"))}");
+    }
+}

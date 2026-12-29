@@ -1,0 +1,294 @@
+using Agnt.ServiceMocks.Tests;
+using Microsoft.Extensions.DependencyInjection;
+using Shop;
+using Xunit;
+
+namespace Agnt.ServiceMocks.Tests;
+
+/// <summary>What a mock does to services in a running app. The set is installed directly, so this runs in every configuration.</summary>
+public sealed class ServiceMockTests : IDisposable
+{
+    private readonly AgntStandIn _agnt = new();
+    private readonly ServiceCollection _services = new();
+    private ServiceMockSet? _set;
+    private ServiceProvider? _app;
+    private const string Orders = "Shop.IOrderService";
+
+    private async Task<IServiceProvider> Build(params object[] first)
+    {
+        var accept = _agnt.Accept(first);
+        _set = await Task.Run(() => ServiceMockSet.Install(_services, _agnt.SocketPath));
+        await accept;
+        return _app = _services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
+    }
+
+    private Task Answer(string service, string member, params object?[] values) =>
+        _agnt.Ask(new { op = "answer", service, member, responses = values.Select(v => new { value = v }) });
+    private async Task<string> Fault(string? member, object fault) => (await _agnt.Ask(new { op = "fault", service = Orders, member, fault }))["fault_id"]!.GetValue<string>();
+    private Task Clear(string service = Orders) => _agnt.Ask(new { op = "clear", service });
+
+    public void Dispose() { _app?.Dispose(); _set?.Dispose(); _agnt.Dispose(); }
+
+    [Theory]
+    [InlineData(ServiceLifetime.Singleton)]
+    [InlineData(ServiceLifetime.Scoped)]
+    [InlineData(ServiceLifetime.Transient)]
+    public async Task A_service_already_created_is_swapped_and_swapped_back(ServiceLifetime lifetime)
+    {
+        _services.Add(ServiceDescriptor.Describe(typeof(IOrderService), typeof(OrderService), lifetime));
+        using var scope = (await Build()).CreateScope();
+        var held = scope.ServiceProvider.GetRequiredService<IOrderService>();
+        Assert.Equal(3, held.Count());
+
+        await Answer(Orders, "Count", 0);
+        Assert.Equal(0, held.Count());
+        await Answer(Orders, "Count", 42);
+        Assert.Equal(42, held.Count());
+        Assert.Equal(42, scope.ServiceProvider.GetRequiredService<IOrderService>().Count());
+
+        await Clear();
+        Assert.Equal(3, held.Count());
+    }
+
+    [Fact]
+    public async Task Lifetimes_and_disposal_stay_the_containers()
+    {
+        _services.AddScoped<IOrderService, OrderService>();
+        var mine = new OrderService();
+        _services.AddSingleton<IOrderService>(mine);
+        var app = await Build();
+        List<OrderService> made = [];
+        IOrderService a, b;
+        using (var one = app.CreateScope())
+        using (var two = app.CreateScope())
+        {
+            a = one.ServiceProvider.GetServices<IOrderService>().First();
+            b = two.ServiceProvider.GetServices<IOrderService>().First();
+            Assert.Same(a, one.ServiceProvider.GetServices<IOrderService>().First());
+            Assert.NotSame(a, b);
+            var key = _services.Single(d => d.IsKeyedService && d.Lifetime == ServiceLifetime.Scoped).ServiceKey;
+            made.Add((OrderService)one.ServiceProvider.GetRequiredKeyedService<IOrderService>(key));
+            Assert.Equal(0, made[0].Disposed);
+        }
+        Assert.Equal(1, made[0].Disposed);
+        _app!.Dispose();
+        Assert.Equal(0, mine.Disposed); // the app made it, so the app disposes it
+        // Scope validation still sees the lifetime through the proxy.
+        _services.Clear();
+        _services.AddScoped<IPayment, CardPayment>();
+        Assert.Throws<InvalidOperationException>(() => { using var root = Rewrap().BuildServiceProvider(validateScopes: true); root.GetRequiredService<IPayment>(); });
+    }
+
+    private ServiceCollection Rewrap()
+    {
+        using var agnt = new AgntStandIn();
+        var accept = agnt.Accept();
+        using var set = ServiceMockSet.Install(_services, agnt.SocketPath);
+        accept.GetAwaiter().GetResult();
+        return _services;
+    }
+
+    [Fact]
+    public async Task Every_way_of_returning_is_answered()
+    {
+        _services.AddSingleton<IOrderService, OrderService>();
+        var s = (await Build()).GetRequiredService<IOrderService>();
+        var bo = new { id = 7, customer = "Bo" };
+        await Answer(Orders, "Title", "mocked");
+        await Answer(Orders, "GetOrdersAsync", (object)new[] { bo });
+        await Answer(Orders, "CountAsync", 9);
+        await Answer(Orders, "StreamAsync", (object)new[] { bo, bo });
+        await Answer(Orders, "ReadAsync", "text");
+        await Answer(Orders, "Find(System.String)", "mocked");
+        await _agnt.Ask(new { op = "answer", service = Orders, member = "Touch", responses = new[] { new { } } });
+        await _agnt.Ask(new { op = "answer", service = Orders, member = "SaveAsync", responses = new[] { new { } } });
+
+        Assert.Equal("mocked", s.Title);
+        Assert.Equal([new Order(7, "Bo")], await s.GetOrdersAsync());
+        Assert.NotSame(await s.GetOrdersAsync(), await s.GetOrdersAsync());
+        Assert.Equal(9, await s.CountAsync());
+        var streamed = new List<Order>();
+        await foreach (var o in s.StreamAsync()) streamed.Add(o);
+        Assert.Equal(2, streamed.Count);
+        Assert.Equal("text", await s.ReadAsync<string>("k"));
+        Assert.Equal("mocked", s.Find("x"));
+        Assert.Equal("by id", s.Find(1)); // an overload with no answer stays real
+        s.Touch(); // the real one throws
+        await s.SaveAsync(new(1, "x"));
+        await s.FlushAsync();
+        Assert.True(s.TryGet(5, out var got));
+        Assert.Equal(5, got!.Id); // out parameters come back through the proxy
+    }
+
+    [Fact]
+    public async Task What_is_not_mocked_behaves_as_without_agnt()
+    {
+        var real = new OrderService();
+        _services.AddSingleton<IOrderService>(real);
+        var s = (await Build()).GetRequiredService<IOrderService>();
+        Assert.Equal("the service's own", Assert.Throws<InvalidOperationException>(s.Touch).Message);
+        var raised = 0;
+        s.Changed += (_, _) => raised++;
+        real.Raise();
+        Assert.Equal(1, raised);
+    }
+
+    [Fact]
+    public async Task Answers_are_given_in_turn_and_the_last_repeats()
+    {
+        _services.AddSingleton<IOrderService, OrderService>();
+        var s = (await Build()).GetRequiredService<IOrderService>();
+        await Answer(Orders, "Count", 1, 2);
+        Assert.Equal([1, 2, 2], new[] { s.Count(), s.Count(), s.Count() });
+    }
+
+    [Fact]
+    public async Task A_delay_holds_the_call_until_it_is_cleared_or_cancelled()
+    {
+        _services.AddSingleton<IOrderService, OrderService>();
+        var s = (await Build()).GetRequiredService<IOrderService>();
+        var id = await Fault(null, new { type = "latency", latency_ms = 120_000 });
+        var waiting = s.GetOrdersAsync();
+        using var cancel = new CancellationTokenSource();
+        var cancelled = s.GetOrdersAsync(cancel.Token);
+        var blocked = Task.Run(s.Count);
+        Assert.Equal("running", (await _agnt.Ask(new { op = "log" }))["calls"]![0]!["outcome"]!.GetValue<string>());
+        Assert.False(waiting.IsCompleted);
+        cancel.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+        await _agnt.Ask(new { op = "clear", service = Orders, fault_id = id });
+        Assert.Equal([new Order(1, "Ada")], await waiting.WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.Equal(3, await blocked.WaitAsync(TimeSpan.FromSeconds(30)));
+
+        await _agnt.Ask(new { op = "answer", service = Orders, member = "CountAsync", responses = new[] { new { value = 5, delay_ms = 120_000 } } });
+        var slow = s.CountAsync().AsTask();
+        Assert.False(slow.IsCompleted);
+        await Answer(Orders, "CountAsync", 6);
+        Assert.Equal(5, await slow.WaitAsync(TimeSpan.FromSeconds(30))); // it ends with the answer it began with
+        Assert.Equal(6, await s.CountAsync());
+    }
+
+    [Fact]
+    public async Task Faults_fail_as_a_service_fails()
+    {
+        var real = new OrderService();
+        _services.AddSingleton<IOrderService>(real);
+        var s = (await Build()).GetRequiredService<IOrderService>();
+
+        await Fault("SaveAsync", new { type = "exception", exception = "System.Net.Http.HttpRequestException", message = "503", max_hits = 1 });
+        var save = s.SaveAsync(new(1, "x")); // a failed task, not a throw at the call
+        Assert.Equal("503", (await Assert.ThrowsAsync<HttpRequestException>(() => save)).Message);
+        Assert.Equal(0, real.Saved);
+        await s.SaveAsync(new(1, "x"));
+        Assert.Equal(1, real.Saved);
+
+        await Fault("SaveAsync", new { type = "lost_response" });
+        await Assert.ThrowsAsync<TimeoutException>(() => s.SaveAsync(new(2, "y")));
+        Assert.Equal(2, real.Saved); // the work was done, the answer was lost
+
+        await Fault("StreamAsync", new { type = "exception", exception = "System.TimeoutException" });
+        await using var read = s.StreamAsync().GetAsyncEnumerator();
+        await Assert.ThrowsAsync<TimeoutException>(async () => await read.MoveNextAsync());
+
+        await Fault("Count", new { type = "exception", exception = "System.TimeoutException" });
+        Assert.Throws<TimeoutException>(() => s.Count());
+    }
+
+    [Fact]
+    public async Task An_open_generic_service_is_mocked_per_closing()
+    {
+        _services.AddSingleton(typeof(IRepository<>), typeof(Repository<>));
+        var app = await Build();
+        var orders = app.GetRequiredService<IRepository<Order>>();
+        var names = app.GetRequiredService<IRepository<string>>();
+        Assert.Null(await orders.FindAsync(1));
+        await Answer("Shop.IRepository<Shop.Order>", "FindAsync", new { id = 1, customer = "Bo" });
+        await Answer("Shop.IRepository<Shop.Order>", "First", new { id = 2, customer = "Cy" });
+        Assert.Equal(new Order(1, "Bo"), await orders.FindAsync(1));
+        Assert.Equal(new Order(2, "Cy"), orders.First()); // from the inherited interface
+        Assert.Null(await names.FindAsync(1));
+        Assert.Equal("Ada", orders.Convert(new Order(1, "Ada"), o => o.Customer));
+        var b = 1;
+        Assert.True(names.Same(2, ref b));
+        Assert.Equal(2, b);
+        Assert.Contains("name one closing", (await Assert.ThrowsAsync<RefusedByApp>(() => Answer("Shop.IRepository<T>", "FindAsync", 1))).Message);
+    }
+
+    [Fact]
+    public async Task Several_registrations_of_one_interface_are_mocked_apart()
+    {
+        _services.AddSingleton<IPayment, CardPayment>().AddSingleton<IPayment, CashPayment>();
+        var app = await Build();
+        await Answer("Shop.IPayment#2", "Pay", "mock");
+        Assert.Equal(["card", "mock"], app.GetServices<IPayment>().Select(p => p.Pay()));
+        Assert.Contains("registered 2 times", (await Assert.ThrowsAsync<RefusedByApp>(() => Answer("Shop.IPayment", "Pay", "x"))).Message);
+    }
+
+    [Fact]
+    public async Task Answers_sent_before_ready_spare_a_service_that_cannot_be_created()
+    {
+        _services.AddSingleton<IPayment, Unreachable>();
+        var app = await Build(new { op = "answer", service = "Shop.IPayment", member = "Pay", responses = new[] { new { value = "mock" } } });
+        var tries = Unreachable.Tries;
+        Assert.Equal("mock", app.GetRequiredService<IPayment>().Pay());
+        Assert.Equal(tries, Unreachable.Tries);
+    }
+
+    [Fact]
+    public async Task The_list_names_every_service_and_why_one_cannot_be_mocked()
+    {
+        _services.AddLogging().AddSingleton<PriceCalculator>().AddSingleton<ISpanReader, SpanReader>().AddKeyedSingleton<IPayment, CardPayment>("card")
+            .AddScoped<IOrderService, OrderService>();
+        await Build();
+        _services.AddSingleton<IPayment, CashPayment>(); // too late
+        var rows = (await _agnt.Ask(new { op = "list" }))["services"]!.AsArray();
+        string? Reason(string service) => rows.First(r => r!["service"]!.GetValue<string>() == service)!["reason"]?.GetValue<string>();
+        Assert.Null(Reason(Orders));
+        Assert.Contains("is a class", Reason("Shop.PriceCalculator"));
+        Assert.Contains("ref struct", Reason("Shop.ISpanReader"));
+        Assert.Contains("part of .NET", Reason("Microsoft.Extensions.Logging.ILoggerFactory"));
+        Assert.Contains(rows, r => r!["service"]!.GetValue<string>() == "Shop.IPayment" && r["reason"]!.GetValue<string>().Contains("keyed"));
+        Assert.Contains(rows, r => r!["service"]!.GetValue<string>() == "Shop.IPayment" && r["reason"]!.GetValue<string>().Contains("registered after"));
+        Assert.Contains("is a class", (await Assert.ThrowsAsync<RefusedByApp>(() => Answer("Shop.PriceCalculator", "Price", 1))).Message);
+        Assert.DoesNotContain(rows, r => r!["service"]!.GetValue<string>() == Orders && r["members"]!.AsArray().Any(m => m!.GetValue<string>().StartsWith("add_")));
+    }
+
+    [Theory]
+    [InlineData("Count", "\"many\"", "cannot be read as System.Int32")]
+    [InlineData("GetOrdersAsync", "[{\"id\":1,\"custmer\":\"x\"}]", "custmer")]
+    [InlineData("Find", "\"x\"", "2 overloads")]
+    [InlineData("TryGet", "true", "out or ref")]
+    [InlineData("Nope", "1", "no member Nope")]
+    [InlineData("Touch", "1", "returns nothing")]
+    public async Task An_answer_that_cannot_be_given_is_refused_when_it_is_set(string member, string json, string says)
+    {
+        _services.AddSingleton<IOrderService, OrderService>();
+        var s = (await Build()).GetRequiredService<IOrderService>();
+        var value = System.Text.Json.Nodes.JsonNode.Parse(json);
+        Assert.Contains(says, (await Assert.ThrowsAsync<RefusedByApp>(() => Answer(Orders, member, value))).Message);
+        Assert.Equal(3, s.Count());
+    }
+
+    [Theory]
+    [InlineData("System.Diagnostics.Process", "is not an exception type")]
+    [InlineData("Some.Assembly.Type, Some.Assembly", "is loaded in the app")]
+    public async Task A_fault_can_only_make_exceptions_the_app_has_loaded(string type, string says)
+    {
+        _services.AddSingleton<IOrderService, OrderService>();
+        await Build();
+        Assert.Contains(says, (await Assert.ThrowsAsync<RefusedByApp>(() => Fault("Count", new { type = "exception", exception = type }))).Message);
+    }
+
+    [Fact]
+    public async Task The_log_says_who_answered_and_holds_no_values()
+    {
+        _services.AddSingleton<IOrderService, OrderService>();
+        var s = (await Build()).GetRequiredService<IOrderService>();
+        s.Find("a-secret-name");
+        await Answer(Orders, "Count", 1);
+        s.Count();
+        var calls = (await _agnt.Ask(new { op = "log" }))["calls"]!.AsArray();
+        Assert.Equal(["real", "mock"], calls.Select(c => c!["answered_by"]!.GetValue<string>()));
+        Assert.DoesNotContain("a-secret-name", calls.ToJsonString());
+    }
+}

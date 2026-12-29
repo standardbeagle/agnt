@@ -1,0 +1,10 @@
+<Window x:Class="WpfOrders.OrdersWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Orders (WPF)" Width="520" Height="320">
+  <DockPanel>
+    <Button x:Name="load" DockPanel.Dock="Top" Height="36" Click="OnLoad">Load</Button>
+    <TextBlock x:Name="status" DockPanel.Dock="Top" Margin="4" Text="Press Load" />
+    <ListBox x:Name="orders" />
+  </DockPanel>
+</Window>
