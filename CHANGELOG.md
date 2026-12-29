@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-29
+
 ### Added
 - **`record-passwords`, for development flows with test accounts.** Set
   `record-passwords true` on a proxy in `.agnt.kdl` and the values typed into
@@ -140,6 +142,18 @@
   entry. For 15 minutes `status` and `list` show it as `crashed`, or `exited`
   for exit code 0, with the exit status and the end of its output. `stop`
   dismisses that record.
+- **The Windows install script works again.** `install.ps1` stopped with "no
+  checksum" for every release that has a `SHA256SUMS` file, because it could not
+  read the file as text.
+- **A script whose port could not be checked no longer starts without a word.**
+  A port scan that failed counted as a free port. agnt now scans again, and
+  records `port_cleanup_failed` with the reason if it never finds the holder.
+- **On Windows, a command keeps its exit code when its session ends.** A shim
+  removed while its command still ran lost it.
+- **On Windows, the daemon no longer leaves its startup lock file behind.** A
+  client that starts during the daemon's own start now waits for it.
+- **agnt's panel is drawn when your app is opened inside another page's frame.**
+  Nothing was drawn there before.
 
 ## [0.19.0] - 2026-12-25
 

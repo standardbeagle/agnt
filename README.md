@@ -124,8 +124,8 @@ pip install agnt                                             # Python 3.10+; or:
 go install github.com/standardbeagle/agnt/cmd/agnt@latest    # Go 1.26+; see below
 ```
 
-`go install` works from the first release after 0.19.0. Until that release is
-out, use npm or pip: the repository was over Go's download limit up to 0.19.0.
+`go install` needs agnt 0.20.0 or later. The last versions before it are over
+Go's download limit; install those with npm or pip.
 
 ### Wrap your AI coding tool
 
