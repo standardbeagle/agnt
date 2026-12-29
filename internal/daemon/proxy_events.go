@@ -47,6 +47,7 @@ func buildProxyServerConfig(id, targetURL, projectPath string, cfg *config.Proxy
 		allowExternal bool
 		publicURL     string
 		statusURL     string
+		recordPw      bool
 	)
 	if cfg != nil {
 		maxLog = cfg.MaxLogSize
@@ -55,6 +56,7 @@ func buildProxyServerConfig(id, targetURL, projectPath string, cfg *config.Proxy
 		allowExternal = cfg.AllowExternal
 		publicURL = cfg.PublicURL
 		statusURL = cfg.StatusURL
+		recordPw = cfg.RecordPasswords
 	}
 	return proxy.ProxyConfig{
 		ID:               id,
@@ -69,6 +71,7 @@ func buildProxyServerConfig(id, targetURL, projectPath string, cfg *config.Proxy
 		AllowExternal:    allowExternal,
 		PublicURL:        publicURL,
 		StatusURL:        statusURL,
+		RecordPasswords:  recordPw,
 		NamedTunnel:      namedTunnelConfig(projectPath, cfg),
 	}
 }
@@ -483,9 +486,14 @@ func (d *Daemon) replaceFallbackProxy(fallback *proxy.ProxyServer, cfg proxy.Pro
 		pinned := cfg
 		pinned.ListenPort = port
 		pinned.StrictListenPort = true
+		// Bound from the start: a live tunnel still reaches this port.
+		publicURL := fallback.GetPublicURL()
+		if publicURL != "" {
+			pinned.PublicURL = publicURL
+		}
 		server, err := d.createWithRetry(pinned, fallbackRebindTimeout)
 		if err == nil {
-			if fallback.GetPublicURL() != "" {
+			if publicURL != "" {
 				server.CopyPublicURLFrom(fallback)
 			}
 			d.recordStartupEntry(scriptID, proxyName, "info", "startup_proxy_fallback_replaced",
