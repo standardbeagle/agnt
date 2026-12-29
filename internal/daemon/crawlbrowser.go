@@ -111,7 +111,11 @@ func (b *crawlBrowser) run(parent context.Context, timeout time.Duration, action
 	if parent.Err() != nil {
 		return context.Cause(parent)
 	}
-	ctx, cancel := context.WithTimeout(b.session.Context(), timeout)
+	session := b.session.Context()
+	if session == nil { // Chrome stopped between two steps
+		return errors.New("the crawl browser was stopped")
+	}
+	ctx, cancel := context.WithTimeout(session, timeout)
 	defer cancel()
 	off := context.AfterFunc(parent, cancel)
 	defer off()
