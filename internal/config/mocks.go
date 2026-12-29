@@ -87,30 +87,32 @@ func validateMocks(m *MocksConfig) error {
 	if m == nil {
 		return nil
 	}
-	// A webhook may carry basic-auth credentials: a receiver can check them,
-	// as a Postmark webhook's settings allow. It is still loopback only.
-	check := func(key, raw string, userinfo bool) error {
-		if raw == "" {
-			return nil
-		}
-		u, err := url.Parse(raw)
-		if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.User != nil && !userinfo {
-			return fmt.Errorf("mocks.%s must be an http:// address (got %q)", key, redactURL(raw))
-		}
-		if h := u.Hostname(); h != "localhost" && !net.ParseIP(h).IsLoopback() {
-			return fmt.Errorf("mocks.%s must be on this machine, such as http://localhost:3000 (got %q)", key, redactURL(raw))
-		}
-		return nil
-	}
-	if err := check("app", m.App, false); err != nil {
+	if err := checkLoopbackURL("mocks.app", m.App, false); err != nil {
 		return err
 	}
 	for _, n := range slices.Sorted(maps.Keys(m.Services)) {
 		if s := m.Services[n]; s != nil {
-			if err := check("services."+n+".webhook", s.Webhook, true); err != nil {
+			// A webhook may carry basic-auth credentials: a receiver can check
+			// them, as a Postmark webhook's settings allow.
+			if err := checkLoopbackURL("mocks.services."+n+".webhook", s.Webhook, true); err != nil {
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+// checkLoopbackURL accepts an empty raw or an HTTP address on this machine.
+func checkLoopbackURL(key, raw string, userinfo bool) error {
+	if raw == "" {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.User != nil && !userinfo {
+		return fmt.Errorf("%s must be an http:// address (got %q)", key, redactURL(raw))
+	}
+	if h := u.Hostname(); h != "localhost" && !net.ParseIP(h).IsLoopback() {
+		return fmt.Errorf("%s must be on this machine, such as http://localhost:3000 (got %q)", key, redactURL(raw))
 	}
 	return nil
 }

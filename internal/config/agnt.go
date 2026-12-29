@@ -92,6 +92,9 @@ type AgntConfig struct {
 	Mocks *MocksConfig `kdl:"mocks"`
 	Crawl *CrawlConfig `kdl:"crawl"`
 
+	// CI names what `agnt ci run` runs (see CIConfig).
+	CI *CIConfig `kdl:"ci"`
+
 	// DesignLibrary declares mutually exclusive component states.
 	DesignLibrary *DesignLibraryConfig `kdl:"design-library"`
 
@@ -1396,6 +1399,10 @@ func ParseAgntConfig(data string) (*AgntConfig, error) {
 	}
 
 	if err := validateMocks(cfg.Mocks); err != nil {
+		return nil, err
+	}
+
+	if err := validateCI(cfg); err != nil {
 		return nil, err
 	}
 
