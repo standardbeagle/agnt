@@ -1012,6 +1012,9 @@ See the [state glossary](mcp-tools.md#state-glossary),
 [budgets, timeouts and `no_shots`](mcp-tools.md#budgets-timeouts-and-no_shots)
 and [Kiln timing example](mcp-tools.md#kiln-timing-and-coverage).
 
+Libraries recorded by walking the app are in `.agnt/design-library/saved/`.
+They hold no page text, titles or screenshots.
+
 The project’s `.agnt/design-library/` stores observations, short button
 and link labels, matched CSS and source locations, measurements, check
 outcomes, findings and PNG previews. See
