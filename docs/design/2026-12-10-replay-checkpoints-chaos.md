@@ -1,7 +1,7 @@
 # Replay at CI scale: cheaper runs, suite export, chaos search, and checkpoints where they pay
 
 **Date:** 2026-12-10
-**Status:** Design, round 3 (review panel median 7.0; target 8.5 not met; open issues in §12a). Reference flows added after review (§1a). Nothing here is built. Phase 0 (§11) can cancel any later phase.
+**Status:** Design, round 3 (review panel median 7.0; target 8.5 not met; open issues in §12a). Reference flows added after review (§1a). The CI runner (§3.1) was extended to playbooks and built on 2026-12-29; the rest is not built. Phase 0 (§11) can cancel any later phase.
 
 **Builds on:**
 - [Replay Pro](2026-12-09-replay-pro.md): record, replay, `compare`.
@@ -112,12 +112,61 @@ What these figures are:
 
 ## 3. Cheaper, CI-shaped runs (lever C)
 
-### 3.1 A suite runner for CI
+### 3.1 One CI runner for replays and playbooks
 
-- **Command:** `agnt replaytest run [--suite <glob>] [--parallel N] [--junit out.xml]`. It runs scenarios from `.agnt/replaytests/` and exits 0 only if all pass.
-- **Output:** per-scenario results and timings in JUnit, plus the drift report (§4.3).
-- **The MCP tool stays** for interactive use. CI uses the CLI and needs no MCP client.
-- **Licensing:** Pro, like the rest of replay, checked once per suite run.
+*(Extended 2026-12-29. It replaces the `agnt replaytest run` command first designed here. User documentation: `docs/ci.md`.)*
+
+**Command:** `agnt ci run [--json]`, in the project directory. A recorded **replay** checks the front end against recorded answers. A **playbook** (`internal/mocks`) checks the back end against a mocked provider that misbehaves. A build job wants one command, one exit code and one report for both.
+
+**What runs is named in the approved `.agnt.kdl`,** never on the command line, so a build cannot silently test less than the project says:
+
+```kdl
+ci {
+    scripts "app"                       // declared scripts to start, in this order
+    app "http://127.0.0.1:4310"         // default: the mocks block's app
+    ready "/healthz"                    // default "/"
+    ready-timeout 60                    // seconds
+    playbooks {
+        webhook-late seed=1
+        payment-ok-email-down seed=1 service="stripe"
+    }
+    replays "checkout"
+}
+```
+
+A playbook without a seed gets seed 1, so every build plays the same story. A name listed twice, an unknown property and a script that is not declared are refused when the file is read.
+
+**A run, in order:**
+
+1. Load the approved config. One that is missing, new or changed ends the run: `agnt allow` is a step of the build job, written where a reviewer sees it.
+2. Check the licence once (`docs/design/2026-12-16-app-coverage-map.md`, "CI licence").
+3. Refuse an app address that already answers. A leftover server would be tested in place of this build.
+4. Start a private daemon inside the command, on a socket in a new temporary directory. Mock addresses, faults and scripts therefore never come from, or reach, a developer's session.
+5. Start the mocks, then the scripts, which get the mock addresses in their environment. Wait until the app answers below 500, or a script dies, or the time is up.
+6. Run the playbooks one after another through the daemon's `MOCKS RUN` and `MOCKS REPORT`. Then run the replays in this process, one after another, through `replaytest.Store.Replay`: the path the MCP tool uses.
+7. Stop the daemon and what it started. Write the reports.
+
+One item that cannot run does not stop the others: the build shows every problem at once.
+
+**Exit codes** are those of `agnt crawl run`. When several apply, the first in this table wins:
+
+| Exit | Meaning |
+|---|---|
+| 2 | Could not run: config, licence, mocks, app or browser, or a playbook that could not run |
+| 1 | A check failed |
+| 3 | Incomplete: nothing selected, a check that was not made, a run cut short, a replay with nothing to compare against |
+| 0 | Every selected item ran to its end, and every check that applies was made and passed |
+
+0 is given only by proof, never by the absence of a failure. An outcome the runner does not know is a 2. The cases that would otherwise pass quietly:
+
+- **A playbook check marked `not_checked`** is a 3, unless the playbook says it does not apply to this app.
+- **A replay step without a DOM baseline** compares against nothing. The MCP tool then records one; the runner never writes to a scenario, and says to replay it once and commit the file.
+- **A replay without steps** tests nothing.
+- **A recording the page no longer asks for** fails the replay (`FailOnUnused`), since part of the recorded flow went untested.
+
+**The report** is kept in `.agnt/ci/runs/<id>/`, which a job uploads as an artifact: `junit.xml`, `report.json`, the full report of each replay, and the output of each script. agnt writes the JUnit itself. In it, each playbook and each replay is a test suite and each check a test case. A check that was not made is an `<error>`, not `<skipped>`, because viewers paint skipped tests green while the job is red. Reports are written for a run that could not start, too.
+
+**Not in this version,** because the proof does not need them: parallel contexts (§3.2), dropping the fixed waits (§3.3), whole bodies beyond what the recorder keeps today (§3.4), fuzz presets, credentials for replays, and the drift report (§4.3).
 
 ### 3.2 One browser per suite, parallel contexts
 
@@ -150,6 +199,18 @@ A 20-scenario suite with 4 contexts finishes in ≤ 35% of serial wall-clock.
 On a recorded app with list responses over 10 KB, replay passes where it fails today.
 
 **These targets are re-derived from Phase 0's re-measurement before Phase 1 starts.**
+
+**Re-derived 2026-12-29.** Phase 0 (§12b) measured how long a browser takes to start. It did not repeat the 30-run replay median, so 2.05s from 5 runs (§2.1) is still the only figure for a whole replay, and no new median is claimed here.
+
+| Per replay | New browser to page loaded | Can 0.7s be met? |
+|---|---|---|
+| Full Chrome, a new browser each time (today) | 801 ms | No. The start alone is over it |
+| Full Chrome, a new context in one browser | 232 ms | Only without the fixed waits as well (about 900 ms in §2.1) |
+| headless-shell, a new browser each time | 200 ms | Only without the fixed waits as well |
+
+- **"Browser setup ≤ 0.2s" is dropped.** Full Chrome needs 232 ms at best. The target is ≤ 0.25s with a reused browser, or with headless-shell.
+- **The 0.7s and 35% targets belong to §3.2 and §3.3.** They are judged when those are built, against a 30-run median taken first.
+- **The runner's own gate is correctness:** one app, five playbooks and one replay, ten runs on fresh GitHub runners without a false failure, and a planted defect that makes the command exit 1. Each report carries `duration_ms`, which gives §3.2 its first figures from a CI machine.
 
 ## 4. Existing suites and drift (lever E)
 
@@ -397,7 +458,7 @@ All additive; older scenarios stay valid.
 | Phase | Scope | Gate (numbers measured; 30 runs unless stated) |
 |---|---|---|
 | 0 | Re-measure §2.1 after the fail-fast fix; run the 23-endpoint benchmark; measure backend wait share on one real suite; grid checks (§6.2); BiDi spike on Firefox; Safari injection check | Every check yields a number against its threshold (§6.2), or a yes/no. Phase 1's targets are re-derived from the result |
-| 1 | §3: CLI suite runner and JUnit, browser reuse, parallel contexts, no fixed sleeps in replay, navigate bound, whole bodies | §3.5 |
+| 1 | §3: CI runner and JUnit (§3.1, built), browser reuse, parallel contexts, no fixed sleeps in replay, navigate bound, whole bodies | §3.5 |
 | 2 | §4: HAR export, drift report (request and response shape), Playwright fixture | A ≥ 10-test Playwright suite passes with the backend stopped, using exported HARs; an injected request change and an injected response-field change are each reported |
 | 3 | §5: chaos sweep, oracle, new fault ops, continue-after-handled, split, ddmin, confirm | On the benchmark: every seeded handling bug found in budget, 0 non-reproducing findings published. On one real app with ≥ 8 route groups: completes in budget and reports coverage |
 | 4 | §6.1: BiDi driver | The same scenario passes in Chrome and Firefox via BiDi |
