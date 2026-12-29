@@ -15,12 +15,15 @@ internal static class Program
         var r = AutomationElement.FromHandle((nint)long.Parse(args[0])).Current.BoundingRectangle;
         var over = new Form
         {
-            Name = "pointover", Text = "Point over", FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual,
+            Text = "Point over", FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual,
             Bounds = new((int)r.X, (int)r.Y, (int)r.Width, (int)r.Height), TopMost = true, Opacity = 0.2, BackColor = Color.SteelBlue,
         };
+        // winapp's wait-for finds controls and not the window itself, so there is one.
+        var glass = new Label { Name = "pointover", Text = "Point at a control", Dock = DockStyle.Fill };
+        over.Controls.Add(glass);
         var from = Point.Empty;
-        over.MouseDown += (_, _) => from = Cursor.Position;
-        over.MouseUp += (_, _) =>
+        glass.MouseDown += (_, _) => from = Cursor.Position;
+        glass.MouseUp += (_, _) =>
         {
             var to = Cursor.Position;
             over.Hide();

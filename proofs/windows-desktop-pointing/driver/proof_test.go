@@ -224,8 +224,16 @@ func TestRefresh(t *testing.T) {
 			do(t, s, "wait-for", "yes", "--timeout", "10000")
 			e := get(false)
 			save(t, t.Name()+"-dialog.png", e.PNG)
-			if e.Width != a.Width || e.Title != a.Title || strings.Join(e.Other, "|") != "Sure?" {
+			if e.Title != "Sure?" || strings.Join(e.Other, "|") != a.Title {
 				t.Fatalf("with a dialog open: %q %dx%d, other windows %q", e.Title, e.Width, e.Height, e.Other)
+			}
+			if y := must(t, e.Root, "yes"); y.X < 0 || y.Y < 0 || y.X+y.W > float64(e.Width) || y.Y+y.H > float64(e.Height) {
+				t.Fatalf("the dialog's button is outside its picture: %+v in %dx%d", y, e.Width, e.Height)
+			}
+			do(t, s, "invoke", "yes")
+			do(t, s, "wait-for", "yes", "--gone", "--timeout", "10000")
+			if f := get(false); f.Title != a.Title || len(f.Other) != 0 {
+				t.Fatalf("after the dialog: %q, other windows %q", f.Title, f.Other)
 			}
 		})
 	}

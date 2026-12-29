@@ -101,18 +101,16 @@ func inspect(ctx context.Context, w Winapp, pid string) ([]Window, []byte, error
 	return a.Windows, tree, nil
 }
 
-// Capture photographs one window (hwnd 0: the first). The controls are read
+// Capture photographs the app's front window, which winapp lists first: with a
+// dialog open, that is the dialog. The controls are read
 // before and after, so that a picture never goes with controls of another moment.
-func Capture(ctx context.Context, w Winapp, pid string, hwnd int64, dir string) (*Picture, error) {
+func Capture(ctx context.Context, w Winapp, pid string, dir string) (*Picture, error) {
 	wins, before, err := inspect(ctx, w, pid)
 	if err != nil {
 		return nil, err
 	}
 	for try := 0; try < 4; try++ {
-		win := choose(wins, hwnd)
-		if win == nil {
-			return nil, errors.New("this window is closed")
-		}
+		win := wins[0]
 		if win.DpiError != "" {
 			return nil, fmt.Errorf("winapp could not read the window's scaling: %s", win.DpiError)
 		}
@@ -134,7 +132,7 @@ func Capture(ctx context.Context, w Winapp, pid string, hwnd int64, dir string) 
 			wins, before = after, tree
 			continue
 		}
-		p, err := combine(*win, shot)
+		p, err := combine(win, shot)
 		if err != nil {
 			return nil, err
 		}
@@ -147,15 +145,6 @@ func Capture(ctx context.Context, w Winapp, pid string, hwnd int64, dir string) 
 		return p, nil
 	}
 	return nil, errors.New("the window keeps changing, so no picture fits its controls")
-}
-
-func choose(wins []Window, hwnd int64) *Window {
-	for i := range wins {
-		if (hwnd == 0 || wins[i].Hwnd == hwnd) && len(wins[i].Elements) > 0 {
-			return &wins[i]
-		}
-	}
-	return nil
 }
 
 // combine puts the controls onto the picture.
@@ -311,7 +300,7 @@ func (s *Service) Refresh(ctx context.Context, force bool) (*Picture, error) {
 			return s.last, nil
 		}
 	}
-	p, err := Capture(ctx, s.Winapp, s.PID, 0, s.Dir)
+	p, err := Capture(ctx, s.Winapp, s.PID, s.Dir)
 	if err != nil {
 		return nil, err
 	}
