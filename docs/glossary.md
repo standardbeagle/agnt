@@ -210,6 +210,11 @@ of the backend. Its file is a **scenario**.
 The saved file of one **replay test**: pages, answers and steps.
 - Avoid: recording file, cassette
 
+**CI run**
+The **playbooks** and **replay tests** the project names for its build, played by `agnt ci run`.
+- See: `docs/ci.md`
+- Avoid: suite, pipeline
+
 **Flow recording**
 The requests of several pages, recorded by the **proxy** to find wasted calls.
 - See: `docs/mcp-tools.md`, "flow Tool"
@@ -253,6 +258,11 @@ The paid part of agnt. A **license** turns it on, one **capability** at a time.
 **License**
 The signed key that turns on **Pro**. It is checked without a network.
 - Avoid: licence, subscription, entitlement
+
+**Team CI key**
+A **license** without a seat that lets a build job start a **CI run**, and does nothing else.
+- See: `docs/licensing.md`
+- Avoid: CI licence, CI token
 
 **Capability**
 One named part of **Pro** that a **license** grants, such as `whole_site`.

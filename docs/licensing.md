@@ -52,7 +52,7 @@ The clock of the machine is trusted. Turning it back makes an ended license work
 
 | Capability | Pro | Always free |
 |---|---|---|
-| `advanced_testing` | `replaytest` record, replay, compare, refine, explore, edit; `mocks` run and fault; the Pro mock services | `replaytest` list, show, stop, cancel, undo; the other `mocks` actions; the basic Stripe, email and SMS mocks; your own mocks |
+| `advanced_testing` | `replaytest` record, replay, compare, refine, explore, edit; `mocks` run and fault; the Pro mock services; `agnt ci run` | `replaytest` list, show, stop, cancel, undo; the other `mocks` actions; the basic Stripe, email and SMS mocks; your own mocks |
 | `whole_site` | `flow` start and status; `crawl` verify; `design_library` crawl of a whole site and record of the pages a person walks (both need `component_extract` too) | `flow` stop, list, report, compare; `crawl` check |
 | `component_extract` | the design library | one component with its states and fonts; stop, list and compare; summary and export of a saved library. Without a license `status` says only that a recording runs, and on which proxy |
 | `analysis_report` | nothing asks for it yet | |
@@ -62,6 +62,16 @@ Ending a recording or a crawl never needs a license, and what a license made sta
 Work is not lost by ending it. A crawl that brings no new state results keeps the last ones and says that they are from an earlier crawl; a whole crawl that finds no component with states drops them. `replaytest` stop keeps the recording it replaces, and `undo` restores it. A flow recording that could not be saved waits for the next `stop`.
 
 Tools ask `license.Manager.Check(capability)` through `proGate` in `internal/tools/pro_gate.go`, so every refusal reads the same. The daemon checks again on its socket.
+
+## Team CI key
+
+A team CI key lets a build job run `agnt ci run` ([ci.md](ci.md)) without a seat. It is an ordinary signed license with the one capability `ci_run`, no seat, and the usual expiry and grace.
+
+- `agnt ci run` reads it from `AGNT_CI_LICENSE` and takes it as `advanced_testing` for that run (`CheckCI` in `internal/license/ci.go`). Every other check refuses it, also when it lists more capabilities. Older versions of agnt do not know `ci_run` and grant nothing for it.
+- `agnt activate` refuses it. Neither the key nor whom it is for is printed.
+- It cannot be withdrawn by itself, only with the key that signed it, so give it a short term.
+
+`agnt license issue --caps ci_run` signs one by hand.
 
 ## The license file
 

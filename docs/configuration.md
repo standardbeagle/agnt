@@ -1231,6 +1231,37 @@ A block approved with `agnt allow` while a session is open starts at the next
 `mocks` or `outbox` call. A script already running needs a restart to get new
 addresses. When the outbox is on, email and texts sent to a mock are in it.
 
+## Build checks (`ci` in `.agnt.kdl`)
+
+What `agnt ci run` plays in a build job, and how the app is started for it. How to
+use it: [ci.md](ci.md).
+
+```kdl
+ci {
+    scripts "app"
+    app "http://127.0.0.1:4310"
+    ready "/healthz"
+    ready-timeout 60
+    playbooks {
+        webhook-late seed=1
+        payment-ok-email-down seed=1 service="stripe"
+    }
+    replays "checkout"
+}
+```
+
+| Key | Default | What it does |
+|---|---|---|
+| `scripts` | none | Scripts of this file to start, in this order. They get the mocks' addresses. agnt does not wait for one to finish before it starts the next, so build the app in a step of the job before. Without it the job must start the app itself. |
+| `app` | the `mocks` block's `app` | The app's address, loopback only. With playbooks it must be the same as the `mocks` block's. |
+| `ready` | `/` | The path that answers below 500 once the app is up. |
+| `ready-timeout` | `60` | Seconds to wait for that, 1 to 600. |
+| `playbooks` | none | One line for each playbook, by its id. `seed` (default 1) fixes its story; `service` names the mock when several fit. |
+| `replays` | none | Names of the scenarios in `.agnt/replaytests/`. |
+
+The block is read strictly: a key it does not know, a name given twice or a script
+that is not declared is an error, so that a typing mistake never leaves a test out.
+
 ## Outbox (`outbox` in `.agnt.kdl`; runtime: `internal/outbox/`, `internal/daemon/outbox.go`)
 
 Catches the email and notifications the project's app sends and shows them in

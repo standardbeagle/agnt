@@ -346,7 +346,8 @@ A seat licence needs a redeem per device (`internal/license/service.go`), which 
 
 - **It has no seat and is never installed.** The job passes it in `AGNT_CI_LICENSE`, from a CI secret. `agnt activate` refuses it.
 - **It is an ordinary signed licence with one capability, `ci_run`.** Only `agnt ci run` accepts that capability, and takes it as `advanced_testing` for its own run. Everywhere else it grants nothing, also when it lists other capabilities beside it. Older versions of agnt do not know `ci_run` and so grant nothing for it. The format, the certificate version and the root key stay as they are.
-- **It is not shown.** The command prints neither the key nor the email, team or customer in it. It takes the variable out of its environment before it starts anything, so the app under test cannot read it.
+- **It is not shown.** The command prints neither the key nor the email, team or customer in it. It takes the variable out of its environment before it starts anything, so the app under test does not inherit it. That is no wall: a program of the same user can still read the environment the command was started with (`/proc/<pid>/environ` on Linux), so code that must not have the key must not run in a job that has it.
+- **Its private daemon trusts the check once.** For the length of one run the daemon grants `advanced_testing` to whoever reaches its socket, which is in a new directory only this user can open. A program of the same user could play its own playbooks there meanwhile.
 - **A bad key ends the run** (exit 2). There is no falling back to an installed licence, which would hide an expired secret. Without the variable, an installed licence with `advanced_testing` runs the command, so a developer can run it locally.
 - **Its end is that of any licence:** the expiry, then the grace it states, with a warning in the log.
 

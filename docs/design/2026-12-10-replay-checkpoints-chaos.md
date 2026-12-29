@@ -161,6 +161,8 @@ One item that cannot run does not stop the others: the build shows every problem
 
 - **A playbook check marked `not_checked`** is a 3, unless the playbook says it does not apply to this app.
 - **A replay step without a DOM baseline** compares against nothing. The MCP tool then records one; the runner never writes to a scenario, and says to replay it once and commit the file.
+- **A mock that did not start as declared** ends the run with a 2: the app would call the real service.
+- **A script or stylesheet the build does not serve** fails the replay, since the recorded page can keep its text without it.
 - **A replay without steps** tests nothing.
 - **A recording the page no longer asks for** fails the replay (`FailOnUnused`), since part of the recorded flow went untested.
 
