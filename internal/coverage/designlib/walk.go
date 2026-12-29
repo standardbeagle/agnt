@@ -74,7 +74,10 @@ func mergeWalk(readings []WalkReading, walk *Walk) []Page {
 		}
 		walk.Moving += max(0, min(r.Moving, 1_000_000))
 		w := widthBucket(obs.W)
-		obs.Title, obs.Links, obs.Widths = "", nil, []int{w}
+		obs.Title, obs.Widths = "", []int{w}
+		// A walk follows no links, so none are missing.
+		obs.Links, obs.LinksTotal, obs.LinksUnsafe = nil, 0, 0
+		obs.Truncated = slices.DeleteFunc(obs.Truncated, func(t string) bool { return t == "links" })
 		for i := range obs.Components {
 			obs.Components[i].Widths = []int{w}
 		}

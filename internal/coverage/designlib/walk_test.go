@@ -61,6 +61,7 @@ func TestWalkCountsAreTheMostSeenAtOnce(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, string(raw), "Ann Smith")
 	assert.NotContains(t, string(raw), "/u/ann")
+	assert.Len(t, sum.Gaps, 1, "a walk follows no links, so it misses none: %v", sum.Gaps)
 }
 
 func TestWalkRoutes(t *testing.T) {
