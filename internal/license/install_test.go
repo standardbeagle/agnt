@@ -282,7 +282,7 @@ func TestActivate_ASeatStaysRefreshable(t *testing.T) {
 	refreshes("with the seat's newer file")
 }
 
-// Versions up to 0.18 kept one device record beside whatever license was
+// Older versions kept one device record beside whatever license was
 // installed. It still refreshes its seat, and no command overwrites it.
 func TestRefresh_ReadsTheOlderDeviceRecord(t *testing.T) {
 	f := newInstallFixture(t)
