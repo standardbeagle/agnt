@@ -50,6 +50,10 @@ type Payload struct {
 	// KeyID names the key that signed the license, for support. It is never
 	// trusted: ValidateKey reports which embedded key actually verified it.
 	KeyID string `json:"key_id,omitempty"`
+
+	// KeyCert is the root's certificate for the key that signed the license
+	// (keycert.go). Empty when a root key signed it.
+	KeyCert string `json:"key_cert,omitempty"`
 }
 
 // Grants reports whether the payload authorizes the given capability.
