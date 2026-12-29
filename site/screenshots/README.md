@@ -319,7 +319,8 @@ below a -16 LUFS voice), plus restrained effects placed at take marks:
 | `whoosh` | `d.wipe`, `d.compare`, `d.lane(w)` opening, every cut into a card, the end of a cold open |
 | `thud` / `chime` / `pop` | `d.badge` with tone `bad` / `good` / other |
 | `chime` | `d.score` landing on a changed value with tone `good` |
-| any | `d.sfx(name, {offsetMs})` — `click whoosh chime thud pop tick` |
+| `scratch` | only `d.sfx('scratch')`: a record stopped by hand, 0.7 s, for the moment a story changes direction (it is loud: once per film) |
+| any | `d.sfx(name, {offsetMs})` — `click whoosh chime thud pop tick scratch` |
 
 The voice is loudness-normalized to -16 LUFS first, the bed and effects are
 added at fixed levels, and a limiter (no auto-level) catches stray peaks, so

@@ -213,6 +213,18 @@ describe('activity bus: derived only from proxy frames', () => {
     expect(root.querySelector('#__devtool-spotlight').hasAttribute('data-tag-end')).toBe(true);
   });
 
+  it('a ring that is leaving still goes when the next one arrives meanwhile', async () => {
+    const { kit, frame, root, win } = boot({ html: '<!doctype html><body><button id="next">Next</button><button id="back">Back</button></body>' });
+    win.HTMLElement.prototype.getBoundingClientRect = () => ({ left: 10, top: 100, right: 90, bottom: 130, width: 80, height: 30 });
+    const rings = () => [...root.querySelectorAll('.agnt-spot')].map((e) => e.textContent);
+    frame({ type: 'execute', id: 'e-1', code: "__devtool.inspect('#next')", frame_id: '' });
+    kit.spotlight.clear();
+    frame({ type: 'execute', id: 'e-2', code: "__devtool.inspect('#back')", frame_id: '' });
+    await expect.poll(rings).toEqual(['AI is inspecting #back']);
+    kit.spotlight.clear();
+    await expect.poll(rings).toEqual([]);
+  });
+
   it('never shows raw JS: code without a helper or selector gets a plain sentence and no ring', () => {
     const { bus, frame, root } = boot();
     frame({ type: 'execute', id: 'exec-2', code: 'JSON.stringify(window.performance.timing)', frame_id: '' });

@@ -665,7 +665,7 @@
   // label. Driven automatically by agent.exec events that name a selector,
   // and by surfaces through spotlight.show().
   // ---------------------------------------------------------------------------
-  var spot = { el: null, tag: null, target: null, selector: '', label: '', tone: 'agent', until: 0, raf: 0, leaveTimer: 0 };
+  var spot = { el: null, tag: null, target: null, selector: '', label: '', tone: 'agent', until: 0, raf: 0 };
   var SPOT_TTL = 4000;
 
   function spotPaint() {
@@ -730,8 +730,6 @@
       spot.el.appendChild(spot.tag);
       root.appendChild(spot.el);
     }
-    if (spot.leaveTimer) { clearTimeout(spot.leaveTimer); spot.leaveTimer = 0; }
-    spot.el.removeAttribute('data-leaving');
     spot.target = target;
     spot.selector = o.selector || '';
     spot.tone = ['agent', 'success', 'warning', 'danger', 'accent'].indexOf(o.tone) !== -1 ? o.tone : 'agent';
@@ -757,8 +755,8 @@
     spot.el = null;
     if (T.motion().reduce) { if (el.parentNode) el.parentNode.removeChild(el); return; }
     el.setAttribute('data-leaving', '');
-    spot.leaveTimer = setTimeout(function() {
-      spot.leaveTimer = 0;
+    // This ring's own timer: the next ring can arrive before it is gone.
+    setTimeout(function() {
       if (el.parentNode) el.parentNode.removeChild(el);
     }, T.dur.fast + 40);
   }
