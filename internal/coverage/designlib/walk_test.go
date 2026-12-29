@@ -263,7 +263,7 @@ func TestWalkPageHoldsNoPageMarkup(t *testing.T) {
 	st := saveWalk(t, project, "one", walked(t, "/", 1280, func(o *PageObs) {
 		c := walkButton("aaaa0001", "buy", 1, nil)
 		c.Name, c.Sel = `<script>alert(1)</script>`, `"><img src=x onerror=alert(1)>`
-		c.Owners = []Owner{{Name: `<b>x</b>`, N: 1}}
+		c.Owners = []Owner{{Name: `<b>x</b>`, Source: "src/ui/<i>Buy.tsx", N: 1}}
 		o.Components = []PageComponent{c}
 		gone(o)
 		o.Fonts[0].Missing = []string{`<i>Gone</i>`}
@@ -273,10 +273,11 @@ func TestWalkPageHoldsNoPageMarkup(t *testing.T) {
 	disk, err := os.ReadFile(filepath.Join(savedRoot(project), "one", "index.html"))
 	require.NoError(t, err)
 	for _, page := range [][]byte{live, disk} {
-		for _, bad := range []string{"<script>alert", "<img src=x", "<b>x</b>", "<i>Gone"} {
+		for _, bad := range []string{"<script>alert", "<img src=x", "<b>x</b>", "<i>Gone", "<i>Buy"} {
 			assert.NotContains(t, string(page), bad)
 		}
 	}
+	assert.Contains(t, string(live), "src/<wbr>ui/<wbr>&lt;i&gt;Buy.tsx", "a path breaks after a slash")
 	assert.Contains(t, string(live), LivePath+"aaaa0001?library=one")
 	assert.NotContains(t, string(disk), LivePath)
 }
