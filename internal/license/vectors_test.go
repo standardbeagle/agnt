@@ -17,7 +17,7 @@ import (
 // builds lk blobs with WebCrypto instead of this package. go_minted blobs are
 // written here and must re-encode byte for byte on the service side;
 // worker_minted blobs are written by the service and must verify here. The
-// keypair is a TEST key: it is never in pubkey.b32 or online_keys.txt.
+// keypair is a TEST key: it is never in pubkey.b32.
 //
 // Regenerate the go_minted half (keeping worker_minted) with:
 //
