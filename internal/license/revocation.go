@@ -128,11 +128,14 @@ func (r *revocations) hear(blob string, p *Payload, k TrustedKey) {
 	}
 }
 
-// tidy drops vouchers that say nothing beyond a newer one from the same key,
-// and the oldest over the limit.
+// tidy drops vouchers of a withdrawn key, those that say nothing beyond a newer
+// one from the same key, and the oldest over the limit.
 func (r *revocations) tidy() {
 	var out []voucher
 	for _, v := range r.vouchers {
+		if r.notice.serials[v.serial] {
+			continue // keeps nothing, and must not push out one that does
+		}
 		covered := slices.ContainsFunc(out, func(newer voucher) bool {
 			return newer.serial == v.serial && !slices.ContainsFunc(v.hashes, func(h string) bool { return !slices.Contains(newer.hashes, h) })
 		})
