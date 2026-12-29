@@ -115,12 +115,6 @@ var (
 	//go:embed react-renders.js
 	reactRendersJS string
 
-	//go:embed inventory.js
-	inventoryJS string
-
-	//go:embed inventory-panel.js
-	inventoryPanelJS string
-
 	//go:embed api-tracker.js
 	apiTrackerJS string
 
@@ -615,10 +609,6 @@ var moduleOrder = []moduleEntry{
 	// chaos_state pushes. Self-contained IIFE (leading comment keeps wrapModule
 	// from merging it into the shared scope); chrome-only like the indicator.
 	{"agent-loop", []string{"core", "frames", "ui-tokens", "shadow-root", "ui-kit", "api-tracker"}},
-	// inventory measures the page for the UI inventory (Pro) while one records;
-	// idle otherwise. inventory-panel is its start/stop card in the shell.
-	{"inventory", []string{"core", "frames", "utils", "page-dom", "ui-tokens", "react-component", "toast"}},
-	{"inventory-panel", []string{"core", "ui-tokens", "shadow-root", "ui-kit", "indicator"}},
 	{"snapshot-helper", []string{"core"}},
 	{"diagnostics", []string{"utils", "core", "page-dom"}},
 	{"session", []string{"core"}},
@@ -692,7 +682,6 @@ var moduleRole = map[string]Role{
 	"walkthrough":         RoleChrome,
 	"outbox":              RoleChrome,
 	"mocks":               RoleChrome,
-	"inventory-panel":     RoleChrome,
 	"design-lib-panel":    RoleChrome,
 
 	// Content-only: page-operating/telemetry modules the shell never
@@ -714,7 +703,6 @@ var moduleRole = map[string]Role{
 	"responsive-risk":  RoleContent,
 	"wireframe":        RoleContent,
 	"react-renders":    RoleContent,
-	"inventory":        RoleContent,
 	"design-lib-walk":  RoleContent,
 }
 
@@ -844,8 +832,6 @@ var moduleScript = map[string]string{
 	"outbox-recorder":       outboxRecorderJS,
 	"outbox":                outboxJS,
 	"mocks":                 mocksJS,
-	"inventory":             inventoryJS,
-	"inventory-panel":       inventoryPanelJS,
 }
 
 // GetCombinedScript returns all JavaScript modules combined into a single script.

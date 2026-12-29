@@ -31,7 +31,7 @@ for an explicit audit request, not routine debugging.
 | `tunnel` | Tunnel management (cloudflare/ngrok/tailscale): start, stop, status, list |
 | `mocks` | Stand-ins for Stripe, PayPal, email and SMS services, their log and coverage, and failure playbooks and faults (`run` and `fault` are Pro) — see [mocks](#mocks-tool) |
 | `crawl` | [Check crawl safety](#crawl-tool) for free or verify mock wiring with GET canaries (Pro `whole_site`) |
-| `design_library` | The app's design library: crawl it through the proxy in headless Chrome, read its colors, text styles, spacing, radii, shadows and component families with screenshots, find off-system values, export `DESIGN.md` (one component and its states are free; the full library needs Pro `component_extract` and whole-site crawls need `whole_site`) — see [design_library](#design_library-tool) |
+| `design_library` | The app's design library: read the fonts as drawn, colors, text styles, spacing, radii, shadows and component families the app really renders, by crawling it in headless Chrome or by recording the pages a person walks. Find off-system values, compare two libraries, export `DESIGN.md` (one component and its states are free; the full library needs Pro `component_extract`, and a crawl or a recording needs `whole_site` too; stop, list, compare and saved libraries are free) — see [design_library](#design_library-tool) |
 | `outbox` | Email and notifications the project's app sent, caught by agnt (list, show, check, clear) — see [outbox](#outbox-tool) |
 | `currentpage` | Inner/content-page inspection: framework triage (default) + layout diagnostics + list/get/summary/clear; responses identify `execution_context` and `frame_id` |
 | `get_incidents` | The error/incident surface — cursor-based, priority-ordered, with remediation hints and retention actions |
@@ -53,7 +53,6 @@ for an explicit audit request, not routine debugging.
 | `devauth` | Dev OIDC personas (personas, as, token, handoffs, handoff) — see [devauth](#devauth-dev-oidc-personas) |
 | `replaytest` | Record browser sessions, replay them over CDP and compare live and replay runs (Pro: `advanced_testing`): record, edit, refine, replay, compare, explore; stop, cancel, undo, list and show are free — see [replaytest](#replaytest-tool) |
 | `flow` | Multi-page flow recording and API-waste report (Pro: `whole_site`): start, status; stop, report, compare and list are free — see [flow](#flow-tool) |
-| `inventory` | UI inventory of a whole app from its live pages: fonts as rendered, button, link, input, heading, surface and icon styles, colours, linked to pages and components (Pro: `whole_site`): start, status; stop, show, compare and list are free. Only when the user asks — see [inventory](#inventory-tool) |
 | `watch` | Get monitor command for streaming events (errors, interactions, process, all) |
 | `channel_reply` | Send messages to developer's browser overlay (channel mode beta; registered only when channel mode and its reply tool are enabled) |
 | `board` | Wireframe and hi-fi design boards in `.agnt/designs` (list, templates, create, validate, export, open). Used only when the user asks for a board or sends one |
@@ -876,7 +875,7 @@ agnt cannot verify
 Read the styles and components your app actually renders, check how they change
 during interaction, and export the results to `DESIGN.md`.
 
-[Quickstart](#quickstart) · [Crawl one component](#crawl-one-component) · [State glossary](#state-glossary) · [Findings catalogue](#findings-catalogue) · [Reference](#reference)
+[Quickstart](#quickstart) · [Crawl one component](#crawl-one-component) · [Record a walk](#record-the-pages-a-person-walks) · [State glossary](#state-glossary) · [Findings catalogue](#findings-catalogue) · [Reference](#reference)
 
 | In the library | In a `design_library` response |
 |---|---|
@@ -900,7 +899,7 @@ design_library {action: "states", detail: "fix"}
 | Preflight | What to expect |
 |---|---|
 | Chrome and license | Needs Chrome or Chromium on the daemon host. agnt looks for an installed browser, then on the `PATH`, then for Playwright's (`npx playwright install chromium`). Crawling one component and its states from one page is free. The full library needs Pro `component_extract`, and whole-site crawls need `whole_site` (`agnt license status`). A saved library stays readable without a license, and `stop` always works. |
-| Signed-out page loads | Pages load signed out at 1280×800 with query strings dropped; use a disposable local app because [page loads](#crawl-safety-limits-and-retention) can change server state. For a screen behind a login or an in-app action, add a development-only route that shows it with fake data, then crawl `start: ["/dev/checkout"], max_pages: 1`. |
+| Signed-out page loads | Pages load signed out at 1280×800 with query strings dropped; use a disposable local app because [page loads](#crawl-safety-limits-and-retention) can change server state. For a screen behind a login or an in-app action, [record a walk](#record-the-pages-a-person-walks), or add a development-only route that shows it with fake data and crawl `start: ["/dev/checkout"], max_pages: 1`. |
 | Sealed state checks | State checks run in disposable browser copies with network access refused. |
 | Fixed budgets | A full crawl: 128 checks per component family and 600 per crawl. A crawl of one component: no per-component limit, only the room the library has left under its 600 (not configurable). See [Budgets, timeouts and `no_shots`](#budgets-timeouts-and-no_shots). |
 | Wait vs crawl timeout | `wait_seconds` defaults to 300 s (max 600 s; `0` returns immediately); `timeout_seconds` defaults to 900 s with states, 300 s otherwise (max 1800 s). If your MCP client gives up on a tool call sooner, pass `wait_seconds: 0` and poll `status`. |
@@ -967,6 +966,56 @@ need Pro.
 
 **Times.** On Kiln, a full crawl with states took about 39 seconds and crawling
 `button` alone about 24 seconds. See [Kiln timing and coverage](#kiln-timing-and-coverage).
+
+### Record the pages a person walks
+
+A crawl reaches what links lead to, signed out. For pages behind a sign-in, an
+in-app action or a certain window width, record a walk: the developer opens the
+pages in their own browser, and agnt reads each one as it is.
+
+```text
+design_library {action: "record", name: "before-cleanup"}
+design_library {action: "status"}                  # pages read so far
+design_library {action: "stop"}
+design_library {action: "compare", before: "before-cleanup", after: "after-cleanup"}
+```
+
+Or use the panel: Tools, **Design library**. Record only when the developer asks
+for it. Recording needs Pro `component_extract` and `whole_site`, as a full crawl
+does. `stop`, `list`, `compare` and everything read from a saved library are free.
+
+**What is read.** Each page opened through the proxy is read once it has settled,
+and again when its content, route or width changes. It is the reading a crawl
+makes, without its screenshots, state checks and copies of HTML. Reading changes
+nothing in the page and presses nothing.
+
+**What is never read.** Page text, titles and field values. URLs lose their query.
+Nothing enters the traffic log, and nothing goes to the AI until the developer
+sends it or the AI calls the tool.
+
+**What is saved.** `stop` merges the readings into one page per route and saves
+them under `.agnt/design-library/saved/<name>/`, all or nothing. A value read
+several times on one page counts as often as the reading that shows it most. A
+saved library never changes: when the name was taken since the start, `-2` is
+added. If saving fails the recording is kept, so `stop` can be tried again;
+`stop` with `discard: true` ends it unsaved. `index.html` in that folder opens
+without agnt.
+
+**What it cannot see.** Pages and widths nobody opened, cross-origin frames,
+closed shadow roots and canvas drawings. Spacing is compared at one window width,
+the one most readings were made at.
+
+**Bounds.** 500 readings and 8 MB in all, 512 KB a reading, 10 readings a page
+view. What does not fit is counted and listed in `gaps`. One recording runs per
+proxy, and restarting the proxy discards it.
+
+### Compare two libraries
+
+`compare` takes two names from `list`. `current` is the library a crawl keeps.
+The answer has the counts of both, the styles only one of them has, and each
+finding as fixed, changed, unchanged, new or not checked. Libraries of different
+pages or window widths are compared with a warning, because fewer styles from
+fewer pages is not a clean-up.
 
 ### Reading your first result
 
@@ -1137,6 +1186,15 @@ separately from single-use and drift exclusions. The States section leads
 with per-family coverage. The appendix holds evidence IDs and role mappings.
 Use the graph ID and crawl timestamp to match the export to a result.
 
+#### Fonts as drawn
+
+The computed `font-family` says what the CSS asks for. agnt measures which font
+of that list the browser drew. A family that was asked for and not drawn is a
+fallback, and `summary` with section `typography` names it with the pages that
+show it. A system font missing from a "use the system's own font" list is not one.
+The measurement uses Latin text, so a fallback for other scripts is not seen, and
+what cannot be measured is `unknown`. A crawl of one component shows its fonts too.
+
 #### Off-system values
 
 A near-duplicate usually needs a reference used by at least three elements
@@ -1164,12 +1222,15 @@ Check the outlier’s `confidence`, selectors and suggested `fix`.
 |---|---|---|
 | `crawl` | `states`, `start`, `max_pages`, `max_depth`, `family`, `selector`, `plan` and the options below | Whole app: crawl status and, on completion, the overview. With `family` or `selector`: plan counts when `plan: true`, otherwise `states` for that family plus `component_crawl`. |
 | `recheck` | Either `finding` or `family`, plus the shared options below | Pass a family, finding ID or list of IDs to repeat affected checks and baselines. See [Verification](#verification). |
+| `record` | `name`, `proxy_id` | Starts reading the pages the developer opens. See [Record the pages a person walks](#record-the-pages-a-person-walks). |
 | `status` | | Progress (`crawl`), last outcome, library counts, `refreshed`, skipped links, `view` URLs, and `holds` (`"one component"` without Pro). |
-| `summary` | `section`, `name`, `limit`, `offset` | Inventory and paging fields. |
+| `summary` | `section`, `name`, `library`, `limit`, `offset` | Inventory and paging fields. |
 | `states` | `family` (component name or fingerprint), `finding`, `evidence_ids`, `status`, `kind`, `severity`, `detail` (`compact`, `fix` or `full`), `offset`, `limit` | Coverage and findings. A family, finding ID, evidence IDs or render status selects evidence in compact and full detail. See the [field reference](#state-field-reference). |
-| `export` | `path` (default `DESIGN.md`), `name`, `overwrite` | Writes [DESIGN.md](https://github.com/google-labs-code/design.md) with YAML tokens, component references, usage guidance and findings. The path must be a project-local Markdown file ending in `.md`. Replacing a file agnt didn’t write requires `overwrite`. |
-| `stop` | | Stops a crawl or recheck. The last published graph survives an interrupted recheck. |
-| `clear` | | Forgets the library and its screenshots. |
+| `list` | | Saved libraries, newest first. |
+| `compare` | `before`, `after` | What changed between two libraries. See [Compare two libraries](#compare-two-libraries). |
+| `export` | `path` (default `DESIGN.md`), `name`, `library`, `overwrite` | Writes [DESIGN.md](https://github.com/google-labs-code/design.md) with YAML tokens, component references, usage guidance and findings. The path must be a project-local Markdown file ending in `.md`. Replacing a file agnt didn’t write requires `overwrite`. |
+| `stop` | `proxy_id`, `discard` | Ends a recording and saves it, or stops a crawl or recheck. The last published graph survives an interrupted recheck. |
+| `clear` | | Forgets the crawled library and its screenshots. Saved libraries stay. |
 
 #### Crawl and recheck options
 
@@ -1218,9 +1279,11 @@ All crawl and state-render limits, timeouts and screenshot semantics live here:
 
 #### Sections and pagination
 
-Use `section` to select `overview` (default), `colors`, `typography`,
+Use `section` to select `overview` (default), `findings` (as text, worst first), `colors`, `typography`,
 `spacing`, `shapes`, `components`, `differences`, `outliers`, `pages` or `all`. For
-`components`, `name` accepts a family or variant name or fingerprint.
+`components`, `name` accepts a family or variant name or fingerprint, or the
+framework component that draws it. For `pages`, `name` is a route. `library`
+reads a saved library instead of the one a crawl keeps.
 
 The default page size is 12 for compact states with an explicit `family` and 40 otherwise.
 The maximum is 500.
@@ -1434,7 +1497,8 @@ still write on the server.
 #### Storage and privacy
 
 `.agnt/design-library/library.json` keeps the latest reading of up to 200
-routes within 16 MB. Without Pro `component_extract`, one-component crawls
+routes within 16 MB. `saved/<name>/` beside it holds each recorded library.
+Without Pro `component_extract`, one-component crawls
 use a separate `.agnt/component-states/` store that holds one component at a
 time. Each directory uses mode 0700 and has its own `.gitignore`; the JSON
 file uses mode 0600. Preview caps and `no_shots` behavior are listed in
@@ -1591,54 +1655,6 @@ All actions take an optional `directory` (default: the session project) and `raw
 - **Storms.** A storm is 20 or more renders inside one second. It is reported once per component per page load as a `custom_log` at `debug` level with `data.kind = "react_render_storm"`. That level keeps it in the traffic log and below every push threshold, which is where `flow stop` reads it.
 - **Pull it.** Use `proxy exec` with target `inner`: `__devtool.react.renders()` returns `{react, reason, commits, renders, storms, components}`.
 - **Status values.** `react` is `present` once a renderer has registered. It is `absent` (with the reason) when none has. It is `unrecognised` when the commit shape is not one it knows, and then the reason says what was wrong.
-
-## inventory Tool
-
-Pro (`whole_site`). Measures the interface elements of every page the developer opens, groups equal ones into styles, and writes a static catalogue. It runs only when asked: the developer presses Start in the panel (Tools, UI inventory), or asks their AI.
-
-**What is measured.** While an inventory records, each page opened through the proxy is measured after load, when its content or route changes, and when its width changes:
-
-- fonts as rendered, with size, weight and line height. A family that is declared first but not drawn is a fallback;
-- buttons (links drawn as buttons included), links, inputs, headings, surfaces and icons;
-- colours by role, radii, shadows and spacing.
-
-Elements of one kind and state with equal computed values are one style. Each style lists its pages (as URL templates), selectors, owning components, and the source file where React exposes it. Anything that cannot be read is "unknown".
-
-**What cannot be seen.** Pages and widths nobody opened; cross-origin frames, closed shadow roots and canvas drawings; hover, focus and active styles unless the element was in that state (a matching CSS rule is shown as "declared, not measured"). The rendered font is found by measuring Latin text, so a fallback for other scripts is not seen. The catalogue and the reply say which of these applied.
-
-**Privacy.** Field values are never read. Text is masked or replaced by its shape. URLs lose their query. Nothing enters the traffic log, and nothing is sent to the AI until the developer sends it or the AI calls the tool.
-
-**Findings.**
-
-| Kind | Rule |
-|---|---|
-| `styles` | How many button, input, heading or surface styles there are, and how many are used once |
-| `near_duplicate` | Two styles of one kind and state that differ in 1 to 3 properties, each by little: colour distance 5 (CIE76), length 2 px, font size 1 px, weight 100 |
-| `font_fallback` | The first declared family is not the one drawn |
-| `fonts` | The number of rendered families |
-| `own_drawing` | Components that each draw their own button |
-| `near_colors` | Colours of one role within the same distance |
-
-**Actions.**
-
-| Action | Parameters | Licence |
-|---|---|---|
-| `start` | `proxy_id`, `name` | Pro |
-| `stop` | `proxy_id` — analyses, saves `.agnt/inventory/<name>/`, returns findings and the catalogue URL. If the name was taken since the start, `-2` is added. `discard: true` ends the recording unsaved, for when saving keeps failing | Free |
-| `status` | `proxy_id` | Pro |
-| `show` | `name`, `what` — findings, or one kind, `fonts`, `colors`, a style, a component or a page | Free |
-| `compare` | `before`, `after` — counts and findings of two inventories | Free |
-| `list` | — | Free |
-
-`show`, `compare` and `list` take an optional `directory` (default: the session project). `show` and `compare` take `raw` (full JSON).
-
-**The catalogue.** `stop` writes linked pages under `.agnt/inventory/<name>/`; the proxy serves them at `/__agnt/inventory/<name>/` to the developer's own browser only. They hold no scripts and no page markup. "Show on the page" opens the app and outlines the element. `.agnt/inventory/.gitignore` keeps inventories out of git, since they describe one machine's fonts; remove it to commit them.
-
-**Bounds.** 500 measurements, 256 KB each, 8 MB in all; 5000 elements and 400 styles per measurement; 10 measurements per page view; 500 components, the most used first. A page over 256 KB keeps fewer examples and pictures. The page and component files of one catalogue hold at most about 32 MB of styles; past that they link to the full lists. A page that keeps changing but measures the same is measured every 10 seconds. A page measured after Stop is pressed is not part of the inventory. Each bound hit is listed as a limit. Measuring yields to the page every 12 ms.
-
-**Daemon verbs.** `PROXY INVENTORY-START <id>` (`{name}` payload), `PROXY INVENTORY-STOP <id>` (optional `{discard}` payload; analyses, saves, returns the summary), `PROXY INVENTORY-STATUS <id>`. These are ID-scoped.
-
-**Key files.** `internal/proxy/scripts/inventory.js`, `inventory-panel.js`, `internal/proxy/inventory_recorder.go`, `internal/uiinventory/`, `internal/daemon/inventory.go`, `internal/tools/inventory_tool.go`. Design: `docs/design/2026-12-14-ui-inventory-pro.md`.
 
 ## api_audit Tool
 

@@ -2513,15 +2513,11 @@
         state.inspectBtn.style.color = TOKENS.colors.textMuted;
       }
     };
-    var inventoryBtn = createToolBtn('UI inventory', ICONS.inspect, function() {
-      if (window.__devtool_inventory_panel) window.__devtool_inventory_panel.open();
-    });
-    inventoryBtn.title = 'UI inventory (Pro) — walk your app, then see every font, button and colour it uses';
     var libraryBtn = createToolBtn('Design library', ICONS.inspect, function() {
       if (window.__devtool_design_library_panel) window.__devtool_design_library_panel.open();
     });
     libraryBtn.title = 'Design library — the fonts, colors, spacing and components your app really uses';
-    [designBtn, boardBtn, onPageBtn, state.inspectBtn, structureBtn, responsiveBtn, libraryBtn, inventoryBtn, refreshBtn].forEach(function(b) {
+    [designBtn, boardBtn, onPageBtn, state.inspectBtn, structureBtn, responsiveBtn, libraryBtn, refreshBtn].forEach(function(b) {
       b.style.borderColor = 'transparent';
       b.addEventListener('click', function() { setHeaderMenu(menu, btn, false); });
       menu.appendChild(b);

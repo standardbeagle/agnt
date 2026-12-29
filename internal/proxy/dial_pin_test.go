@@ -163,7 +163,7 @@ func TestDialPinTransportPoolsAndUpgrade(t *testing.T) {
 
 func TestServedByProxyMatchesTheMux(t *testing.T) {
 	for _, p := range []string{"/__devtool_metrics", "/__devtool_beacon", "/__devtool_axe", "/__devtool_html2canvas", "/__devtool_impeccable",
-		"/__devtool/agnt.js", "/__devtool_outbox/view/1", "/__devtool_mocks/stripe/v1/x", "/__agnt/design-library/", "/__agnt/inventory/one/", "/__agnt/oidc/authorize"} {
+		"/__devtool/agnt.js", "/__devtool_outbox/view/1", "/__devtool_mocks/stripe/v1/x", "/__agnt/design-library/", "/__agnt/oidc/authorize"} {
 		if !ServedByProxy(p) {
 			t.Errorf("%s is on the proxy's mux but ServedByProxy says no", p)
 		}

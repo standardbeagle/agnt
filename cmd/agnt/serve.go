@@ -92,7 +92,7 @@ Available tools:
 - outbox: Read the email and notifications the app sent (caught by agnt, not delivered)
 - mocks: Stand-ins for Stripe, PayPal, email and SMS services, and failure playbooks (running a playbook is Pro)
 - crawl: Check crawl safety for free or verify mock wiring with GET canaries (Pro)
-- design_library: Crawl the app into a design library of its colours, text styles, spacing and components, find off-system values, export DESIGN.md (Pro)
+- design_library: Every font, colour, spacing and component the app really uses: crawl it or record a walk (Pro), find off-system values, compare two states, export DESIGN.md
 - currentpage: Inspect the current page (framework triage, layout diagnosis, sessions)
 - get_incidents: The error/incident surface across processes and proxies — pull this when pinged
 - error_queue: Queue an external (CI/deploy) failure so it appears in get_incidents
@@ -108,7 +108,6 @@ Available tools:
 - automation: Headless browser sessions (screenshot, navigate, evaluate)
 - replaytest: Record and replay deterministic browser replay-tests (Pro)
 - flow: Record a multi-page flow; find duplicate, N+1 and computable API calls and React render storms (Pro)
-- inventory: Audit every font, button and colour an app uses, only when the user asks (Pro)
 - walkthrough: Live in-browser walkthrough step list
 - board: Wireframe and hi-fi design boards in .agnt/designs (list/templates/create/validate/export/open); only when the user asks for one
 - figma_export: Send a browser snapshot to Figma through your Figma MCP connection, only on request
@@ -162,8 +161,6 @@ Available tools:
 	tools.RegisterDesignLibraryTool(server, licMgr, dt)
 	// flow (Pro: whole_site) — multi-page flow recording and API-waste report.
 	tools.RegisterFlowTool(server, licMgr, dt.FlowClient)
-	// inventory (Pro: whole_site) — fonts, styles and colours of the whole app.
-	tools.RegisterInventoryTool(server, licMgr, dt.InventoryClient)
 
 	// Register channel_reply tool when channel mode is enabled and reply-tool is on.
 	if channel.IsEnabled() && channel.ReplyToolEnabled() {
