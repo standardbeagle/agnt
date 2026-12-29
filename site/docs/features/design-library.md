@@ -56,6 +56,7 @@ checkout or a phone-width layout, walk the app yourself:
 Or ask your assistant to do it with `design_library {action: "record", name: "before-cleanup"}`.
 
 agnt reads nothing until you start, and never reads page text or what you type.
+Addresses with an id in them are kept as `/orders/:id`.
 A recorded library has no screenshots and no state checks. Starting one is part
 of Pro. Stopping, reading and comparing always work.
 

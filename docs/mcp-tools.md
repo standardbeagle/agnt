@@ -989,7 +989,11 @@ and again when its content, route or width changes. It is the reading a crawl
 makes, without its screenshots, state checks and copies of HTML. Reading changes
 nothing in the page and presses nothing.
 
-**What is never read.** Page text, titles and field values. URLs lose their query.
+**What is never read.** Page text, titles and field values. URLs lose their query,
+and an address with an id in it is kept as its route (`/orders/:id`), so the
+library has no link to that page. Selectors use an `id` only when the page's own
+CSS names it, and never a test id. A readable word in an address, such as
+`/customers/jane-doe`, cannot be told from a page name and is kept.
 Nothing enters the traffic log, and nothing goes to the AI until the developer
 sends it or the AI calls the tool.
 
@@ -1007,7 +1011,7 @@ the one most readings were made at.
 
 **Bounds.** 500 readings and 8 MB in all, 512 KB a reading, 10 readings a page
 view. What does not fit is counted and listed in `gaps`. One recording runs per
-proxy, and restarting the proxy discards it.
+proxy. Stopping or restarting the proxy discards it, and the proxy log says so.
 
 ### Compare two libraries
 
