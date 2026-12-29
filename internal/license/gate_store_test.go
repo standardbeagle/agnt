@@ -220,7 +220,7 @@ func TestManagerCheck_SeatLicenseSaysRefresh(t *testing.T) {
 // matches the disk, so the next read reloads instead of serving it.
 func TestManagerPublishesStampWithStatus(t *testing.T) {
 	m := NewManager()
-	old := fileStamp{exists: true, size: 1}
+	old := diskStamp{license: fileStamp{exists: true, size: 1}}
 	m.publish(Status{State: StateInvalid}, nil, old)
 	m.mu.RLock()
 	stamp, state := m.stamp, m.status.State

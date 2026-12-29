@@ -70,14 +70,47 @@ func Validate(blob string) (*Payload, error) {
 // ValidateKey is Validate that also names the key that signed the blob: a root
 // key's name, or the name in the certificate.
 func ValidateKey(blob string) (*Payload, string, error) {
-	p, k, err := verify(blob)
+	p, k, err := verify(blob, loadRevocations())
 	if err != nil {
-		return nil, "", errors.Join(ErrInvalidLicense, err)
+		return nil, "", err
 	}
 	return p, k.Name, nil
 }
 
-func verify(blob string) (*Payload, TrustedKey, error) {
+// verify is ValidateKey against what is known of revoked keys. The error wraps
+// ErrInvalidLicense.
+func verify(blob string, known revocations) (*Payload, TrustedKey, error) {
+	p, k, err := verifySigned(blob)
+	if err == nil {
+		err = known.check(blob, p, k)
+	}
+	if err != nil {
+		return nil, TrustedKey{}, errors.Join(ErrInvalidLicense, err)
+	}
+	return p, k, nil
+}
+
+// verifySigned checks everything but revocation: the signature, the
+// certificate, and the bounds of the key.
+func verifySigned(blob string) (*Payload, TrustedKey, error) {
+	p, k, err := openLicense(blob)
+	if err != nil {
+		return nil, TrustedKey{}, err
+	}
+	if err := p.checkGrace(); err != nil {
+		return nil, TrustedKey{}, err
+	}
+	if !k.root() {
+		if err := checkBounds(k, p); err != nil {
+			return nil, TrustedKey{}, err
+		}
+	}
+	return p, k, nil
+}
+
+// openLicense returns the payload of a license whose signature holds, and the
+// key that signed it.
+func openLicense(blob string) (*Payload, TrustedKey, error) {
 	var none TrustedKey
 	blob = strings.TrimSpace(blob)
 	if len(blob) > maxLicenseText {
@@ -98,15 +131,26 @@ func verify(blob string) (*Payload, TrustedKey, error) {
 	if err != nil {
 		return nil, none, err
 	}
-	if err := p.checkGrace(); err != nil {
-		return nil, none, err
-	}
-	if !k.root() {
-		if err := checkBounds(k, p); err != nil {
-			return nil, none, err
-		}
-	}
 	return p, k, nil
+}
+
+// claimedSeat returns the seat a license names, whether or not it verifies: to
+// find this machine's own record of that seat, and for nothing else.
+func claimedSeat(blob string) string {
+	if len(blob) > maxLicenseText {
+		return ""
+	}
+	lic, err := lk.LicenseFromB32String(strings.TrimSpace(blob))
+	if err != nil {
+		return ""
+	}
+	var p struct {
+		SeatID string `json:"seat_id"`
+	}
+	if json.Unmarshal(lic.Data, &p) != nil {
+		return ""
+	}
+	return p.SeatID
 }
 
 // signer returns the key whose signature the license carries: a trusted key, or
@@ -161,6 +205,7 @@ const maxIssuedAhead = 24 * time.Hour
 type Status struct {
 	State    State
 	Payload  *Payload // nil when State is Missing or Invalid
+	Problem  error    // why the license does not verify, when State is Invalid
 	DaysLeft int      // days until block: to Expiry when Valid, to grace-end when Grace; 0 otherwise
 }
 
