@@ -7,6 +7,12 @@
   screenshots of WinForms and WPF windows taken with Microsoft's
   `winapp ui screenshot`; `docs/mcp-tools.md` says how, and what changes such a
   picture.
+- **WinForms and WPF projects.** agnt recognises them, starts the app like any
+  script, and tells your AI how to use Microsoft's `winapp` to inspect, click,
+  type and take screenshots in its window.
+- **Mocks and outbox for Windows apps from WSL.** With agnt in WSL, a Windows
+  program a script starts now gets the addresses of the mocks and the outbox. If
+  Windows cannot reach the mocks, the startup log says so.
 
 ### Fixed
 - **`snapshot` no longer says "No visual changes detected" of a page that

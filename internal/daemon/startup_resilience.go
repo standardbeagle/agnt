@@ -512,6 +512,7 @@ func (d *Daemon) startScriptWithRetry(
 	// The outbox's mail addresses go in here too.
 	env = d.launchEnviron(projectPath, processID, env)
 	record := classifyLaunch(projectPath, env)
+	d.checkMocksFromWindows(projectPath, processID, command, args)
 
 	killDeclined, refusal := d.checkLaunchPorts(ctx, projectPath, processID, expectedPorts)
 	if refusal != nil {

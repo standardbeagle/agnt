@@ -324,3 +324,24 @@ func TestDetectProcRun_SplitsCommandAndArgs(t *testing.T) {
 		}
 	}
 }
+
+func TestDetect_DesktopApp(t *testing.T) {
+	dir := t.TempDir()
+	file := `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>WinExe</OutputType><UseWPF>true</UseWPF></PropertyGroup></Project>`
+	if err := os.WriteFile(filepath.Join(dir, "Entry.csproj"), []byte(file), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, output, err := detectAndFormat(dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if output.Framework != "wpf" || !strings.Contains(output.Desktop, "WPF app") || !strings.Contains(output.Summary, output.Desktop) {
+		t.Errorf("framework %q, desktop %q, summary:\n%s", output.Framework, output.Desktop, output.Summary)
+	}
+	if got := output.Scripts[0]; got.Command != "dotnet.exe run" || strings.Contains(got.ProcWait, "url") {
+		t.Errorf("dev = %+v", got)
+	}
+	if hint := webServerRunHint(RunInput{ScriptName: "dev"}, "dotnet.exe run"); hint != "" {
+		t.Errorf("a desktop app was offered a proxy: %s", hint)
+	}
+}
