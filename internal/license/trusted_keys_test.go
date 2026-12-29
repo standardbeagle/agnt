@@ -134,6 +134,16 @@ func TestValidateKey_RefusesAnUntrustedKey(t *testing.T) {
 	if _, _, err := ValidateKey(chained.mint(t, now, now.Add(time.Hour))); !errors.Is(err, ErrUnknownKey) {
 		t.Fatalf("license under a certificate a certified key signed: %v", err)
 	}
+	// Nor can a trusted key that is no root, as the dev key is in dev builds.
+	devPriv, devPub := keypair(t)
+	t.Cleanup(SetTrustedKeysForTest(append([]TrustedKey{{Name: "dev", Pub: devPub, NotAfter: now.Add(365 * 24 * time.Hour)}}, trustedKeys...)))
+	if _, name, err := ValidateKey(mint(t, devPriv, now, now.Add(time.Hour))); err != nil || name != "dev" {
+		t.Fatalf("premise broken: the bounded key is not trusted: %q, %v", name, err)
+	}
+	byDev := certify(t, devPriv, "online-2028", "00000000000000a3", now.Add(365*24*time.Hour), 400)
+	if _, _, err := ValidateKey(byDev.mint(t, now, now.Add(time.Hour))); !errors.Is(err, ErrUnknownKey) {
+		t.Fatalf("license under a certificate a trusted key that is no root signed: %v", err)
+	}
 }
 
 // Several roots are accepted at once, each with the keys it certified, so the

@@ -1,12 +1,17 @@
 package license
 
 import (
+	"bytes"
 	"context"
+	"encoding/base32"
+	"encoding/gob"
 	"errors"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/hyperboloide/lk"
 )
 
 func contains(t *testing.T, got string, wants ...string) {
@@ -314,4 +319,35 @@ func TestCheckNamesADiskProblem(t *testing.T) {
 	if _, err := m.Check(CapWholeSite); !errors.As(err, &gate) || gate.State != StateMissing {
 		t.Fatalf("still the old answer: %v", err)
 	}
+}
+
+// What an unsigned text holds is never repeated: it would reach the terminal,
+// and the agent through the gate.
+func TestExplain_DoesNotQuoteUnsignedText(t *testing.T) {
+	newInstallFixture(t)
+	type EVILNAME struct{ Data int } // the decoder names it when Data is not bytes
+	var buf bytes.Buffer
+	if err := gob.NewEncoder(&buf).Encode(EVILNAME{1}); err != nil {
+		t.Fatal(err)
+	}
+	evil := bytes.ReplaceAll(buf.Bytes(), []byte("EVILNAME"), []byte("\x1b[2J:RUN"))
+	blob := base32.StdEncoding.EncodeToString(evil)
+	if _, err := lk.LicenseFromB32String(blob); err == nil || !strings.Contains(err.Error(), "\x1b[2J:RUN") {
+		t.Fatalf("premise broken: the decoder does not quote the text: %v", err)
+	}
+	_, err := Activate(blob, false)
+	if err == nil {
+		t.Fatal("installed")
+	}
+	if err := Save(blob); err != nil {
+		t.Fatal(err)
+	}
+	_, gate := NewManager().Check(CapWholeSite)
+	if gate == nil {
+		t.Fatal("served")
+	}
+	for _, got := range []string{err.Error(), Explain(err), gate.Error()} {
+		containsNone(t, got, "\x1b", ":run")
+	}
+	contains(t, Explain(err), "damaged or not an agnt license")
 }
