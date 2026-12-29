@@ -104,7 +104,7 @@ h1{font:700 32px/40px serif;margin:0}
 button,input,a.cta{font:inherit}
 button{border:0;color:rgb(255,255,255);padding:8px 14px;cursor:pointer}
 .btn{background:rgb(37,99,235);border-radius:8px}.btn:hover{background:rgb(29,78,216)}
-.near{background:rgb(37,99,235);border-radius:6px}
+.near{background:rgb(37,99,235);border-radius:7px}
 .danger{background:rgb(185,28,28);border-radius:0}
 .cta{display:inline-block;background:rgb(21,128,61);color:rgb(255,255,255);padding:10px 20px;border-radius:99px;text-decoration:none}
 input{border:1px solid rgb(120,120,120);padding:6px 8px;background:rgb(255,255,255)}
@@ -267,7 +267,7 @@ func TestE2E_DesignWalkKnownAnswers(t *testing.T) {
 	}
 	assert.Equal(t, map[string]use{
 		"#2563eb 8px":  {4, "shop-button=3 pay-form=1"},
-		"#2563eb 6px":  {1, "cart-bar=1"},
+		"#2563eb 7px":  {1, "cart-bar=1"},
 		"#15803d 99px": {1, "promo-box=1"},
 		"#b91c1c 0px":  {1, "danger-zone=1"},
 	}, buttons)
@@ -280,7 +280,7 @@ func TestE2E_DesignWalkKnownAnswers(t *testing.T) {
 		}
 	}
 	require.Len(t, near, 1)
-	assert.Contains(t, near[0], "6px")
+	assert.Contains(t, near[0], "its radius is 7px instead of 8px")
 
 	// No field value and no title reached the disk.
 	require.NoError(t, filepath.WalkDir(designlib.Dir(ps.Path), func(path string, e os.DirEntry, err error) error {
