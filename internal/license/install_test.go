@@ -282,7 +282,7 @@ func TestActivate_ASeatStaysRefreshable(t *testing.T) {
 	refreshes("with the seat's newer file")
 }
 
-// Versions up to 0.18 kept one device record beside whatever license was
+// Older versions kept one device record beside whatever license was
 // installed. It still refreshes its seat, and no command overwrites it.
 func TestRefresh_ReadsTheOlderDeviceRecord(t *testing.T) {
 	f := newInstallFixture(t)
@@ -612,6 +612,11 @@ func TestRedeem_DoesNotSpendTheCodeWhenItCannotSave(t *testing.T) {
 	}{
 		{"the installed license cannot be read", func(t *testing.T) {
 			if err := os.MkdirAll(statePath(), 0o700); err != nil { // a directory in its place
+				t.Fatal(err)
+			}
+		}},
+		{"the lock cannot be taken", func(t *testing.T) {
+			if err := os.MkdirAll(filepath.Join(filepath.Dir(statePath()), "license.lock"), 0o700); err != nil {
 				t.Fatal(err)
 			}
 		}},

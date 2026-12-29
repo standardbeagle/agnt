@@ -53,6 +53,9 @@ type DesignLibraryOutput struct {
 	Result         map[string]interface{} `json:"result,omitempty"`
 	Summary        map[string]interface{} `json:"summary,omitempty"`
 	LicenseWarning string                 `json:"license_warning,omitempty"`
+	// LicenseNote says that this answer is about the free store while the
+	// project has a library, why, and what still reads it.
+	LicenseNote string `json:"license_note,omitempty"`
 }
 
 const designLibraryDescription = `Build and read the app's design library: the colours, text styles, spacing, radii, gradients, shadows and repeated components its pages actually render, and the fonts the browser really drew. It is gathered by crawling the app through the agnt proxy in headless Chrome, or from the pages a person opens (agnt Pro).
@@ -174,18 +177,57 @@ func validateDesignLibraryInput(in DesignLibraryInput) error {
 	return nil
 }
 
-func designLibraryGateMessage(capability license.Capability, what string, err error) string {
-	var gate *license.GateError
-	if !errors.As(err, &gate) {
-		return "design_library: could not read the installed license: " + err.Error() + " — `agnt license status` shows what is installed."
+// The gates of the design library.
+var (
+	designLibraryGate = proGate{Action: "design_library", Is: "The design library is", Capability: license.CapComponentExtract, Free: designlib.FreeOption}
+	// The actions that read more than one component, by name.
+	wholeSiteGates = map[string]proGate{
+		"crawl":  {Action: "design_library crawl", Is: "Crawling a whole site is", Capability: license.CapWholeSite, Free: designlib.FreeOption},
+		"record": {Action: "design_library record", Is: "Recording the pages you walk is", Capability: license.CapWholeSite, Free: designlib.FreeOption},
 	}
-	return fmt.Sprintf("%s is part of agnt Pro (%s). %s `agnt license status` shows what is installed.", what, capability, gate.Error())
-}
+)
 
 // designLibraryPoll is how often crawl waits re-read status.
 var designLibraryPoll = 2 * time.Second
 
 func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(context.Context, *mcp.CallToolRequest, DesignLibraryInput) (*mcp.CallToolResult, DesignLibraryOutput, error) {
+	run := runDesignLibrary(lic, dt)
+	return func(ctx context.Context, req *mcp.CallToolRequest, in DesignLibraryInput) (*mcp.CallToolResult, DesignLibraryOutput, error) {
+		res, out, err := run(ctx, req, in)
+		switch in.Action {
+		case "status", "states", "recheck", "crawl":
+			// Asked again after the answer: the license may have ended while the
+			// tool waited for a crawl.
+			warning, refusal := designLibraryGate.check(lic)
+			if warning != "" {
+				out.LicenseWarning = warning
+			}
+			if refusal != "" {
+				out.LicenseNote = savedLibraryNote(dt, refusal)
+			}
+		}
+		return withLines(res, licenseLine(out.LicenseWarning), out.LicenseNote), out, err
+	}
+}
+
+// savedLibraryNote explains an answer about the free one-component store in a
+// project that has a library, or is empty when it has none.
+func savedLibraryNote(dt *DaemonTools, refusal string) string {
+	if dt == nil || dt.currentClient() == nil {
+		return "" // refused before the daemon was asked
+	}
+	st, err := dt.currentClient().DesignLibrary("STATUS", dt.scopeFilter(nil), nil)
+	if err != nil {
+		return ""
+	}
+	saved, _ := st["saved_library"].(map[string]interface{})
+	if saved == nil {
+		return ""
+	}
+	return fmt.Sprintf("This answer does not cover your saved library (%v pages), which is kept: design_library {action: \"summary\"} and {action: \"export\"} read it. %s", saved["pages"], refusal)
+}
+
+func runDesignLibrary(lic *license.Manager, dt *DaemonTools) func(context.Context, *mcp.CallToolRequest, DesignLibraryInput) (*mcp.CallToolResult, DesignLibraryOutput, error) {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in DesignLibraryInput) (*mcp.CallToolResult, DesignLibraryOutput, error) {
 		var out DesignLibraryOutput
 		if err := validateDesignLibraryInput(in); err != nil {
@@ -195,30 +237,26 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 		// Free: one component and its states, on a store of their own. The
 		// daemon makes the same choice on every call.
 		component := in.Action == "crawl" && (in.Family != "" || in.Selector != "")
-		var gated error // the refusal, if the daemon has no saved library to read
-		warning, err := lic.Check(license.CapComponentExtract)
-		if err != nil {
+		gated := "" // the refusal, if the daemon has no saved library to read
+		warning, refusal := designLibraryGate.check(lic)
+		if refusal != "" {
 			switch {
 			case in.Action == "status" || in.Action == "stop" || in.Action == "states" || in.Action == "recheck" || in.Action == "list" || in.Action == "compare":
 			case in.Action == "summary" || in.Action == "export":
 				// A library made with a license stays readable. The daemon knows
 				// whether there is one, and refuses when there is not.
-				gated = err
+				gated = refusal
 			case component && len(in.Start) == 1:
 			case component:
-				return errorResult(validationError("design_library", errors.New("without the design library a crawl reads one page: name it with exactly one start path"))), out, nil
+				return errorResult(validationError("design_library", errors.New("without the design library a crawl reads one page: name it with exactly one start path")) + " " + refusal), out, nil
 			default:
-				return errorResult(designLibraryGateMessage(license.CapComponentExtract, "The design library", err) + " " + designlib.FreeOption), out, nil
+				return errorResult(refusal), out, nil
 			}
 		}
 		out.LicenseWarning = warning
-		if in.Action == "record" || in.Action == "crawl" && !component {
-			what := "Crawling a whole site"
-			if in.Action == "record" {
-				what = "Recording the pages you walk"
-			}
-			if _, err := lic.Check(license.CapWholeSite); err != nil {
-				return errorResult(designLibraryGateMessage(license.CapWholeSite, what, err)), out, nil
+		if gate, ok := wholeSiteGates[in.Action]; ok && !component {
+			if _, refusal := gate.check(lic); refusal != "" {
+				return errorResult(refusal), out, nil
 			}
 		}
 		if err := dt.ensureConnected(); err != nil {
@@ -254,9 +292,10 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 			params["path"], params["overwrite"], params["name"] = in.Path, in.Overwrite, in.Name
 		}
 		client := dt.currentClient()
+		var err error
 		out.Result, err = client.DesignLibrary(strings.ToUpper(in.Action), dt.scopeFilter(nil), params)
-		if err != nil && gated != nil && strings.Contains(err.Error(), "the design library is part of agnt Pro") {
-			return errorResult(designLibraryGateMessage(license.CapComponentExtract, "The design library", gated) + " " + designlib.FreeOption), out, nil
+		if err != nil && gated != "" && strings.Contains(err.Error(), "the design library is part of agnt Pro") {
+			return errorResult(gated), out, nil
 		}
 		if err != nil {
 			return formatDaemonError(err, "design_library "+in.Action), out, nil
@@ -275,8 +314,9 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 			wait = min(*in.Wait, 600)
 		}
 		deadline := time.Now().Add(time.Duration(wait) * time.Second)
+		run := map[string]interface{}{"run_id": out.Result["run_id"]}
 		for wait > 0 {
-			st, err := client.DesignLibrary("STATUS", dt.scopeFilter(nil), nil)
+			st, err := client.DesignLibrary("STATUS", dt.scopeFilter(nil), run)
 			if err != nil {
 				return formatDaemonError(err, "design_library status"), out, nil
 			}

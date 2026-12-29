@@ -130,6 +130,12 @@ func (s *designCrawlState) snapshotFor(free bool) map[string]any {
 	return s.snapshot()
 }
 
+func (s *designCrawlState) isRun(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.runID == id
+}
+
 func (s *designCrawlState) elapsedLocked() time.Duration {
 	if s.running || s.endedAt.IsZero() {
 		return time.Since(s.startedAt)
@@ -324,10 +330,10 @@ func (d *Daemon) pageCrawlQuery(project, family, selector, page string) (designQ
 	return q, err
 }
 
-const designLibGate = "the design library is part of agnt Pro (component_extract). `agnt license status` shows what is installed; `agnt activate <key>` installs a licence"
-const designCrawlGate = "crawling a whole site is part of agnt Pro (whole_site). `agnt license status` shows what is installed"
+const designLibGate = "the design library is part of agnt Pro (component_extract). `agnt license status` shows what is installed and what to do"
+const designCrawlGate = "crawling a whole site is part of agnt Pro (whole_site). `agnt license status` shows what is installed and what to do"
 
-const designRecordGate = "recording the pages you walk is part of agnt Pro (whole_site). `agnt license status` shows what is installed; `agnt activate <key>` installs a licence"
+const designRecordGate = "recording the pages you walk is part of agnt Pro (whole_site). `agnt license status` shows what is installed and what to do"
 
 // designLibFreeGate refuses the library and names what is free.
 const designLibFreeGate = designLibGate + ". " + designlib.FreeOption
@@ -346,6 +352,7 @@ type designQuery struct {
 	Finding     any      `json:"finding"`
 	Status      string   `json:"status"`
 	ProxyID     string   `json:"proxy_id"`
+	RunID       string   `json:"run_id"`
 	Start       []string `json:"start"`
 	MaxPages    int      `json:"max_pages"`
 	MaxDepth    int      `json:"max_depth"`
@@ -391,11 +398,17 @@ func (d *Daemon) designLibActions() map[string]handlerFn {
 	return map[string]handlerFn{
 		"STATUS": on(true, func(_ *hubpkg.Connection, project string, q designQuery) (any, error) {
 			sum := q.store.Summary()
-			out := map[string]any{"crawl": d.designCrawl(project).snapshotFor(!q.licensed), "pages": sum.Pages,
+			crawl := d.designCrawl(project)
+			out := map[string]any{"crawl": crawl.snapshotFor(!q.licensed), "pages": sum.Pages,
 				"page_inventory_complete": sum.Complete, "gaps": sum.Gaps,
 				"colors": len(sum.Colors), "text_styles": len(sum.TextStyles), "components": len(sum.Components),
 				"off_system": len(sum.Outliers), "last_crawl": sum.Crawl, "view": d.designViewURLs(project),
 				"refreshed": refreshedList(q.store.StateGraph(), sum)}
+			// Whoever has a run's id started it, and hears how it ended even when
+			// the license ended first.
+			if q.RunID != "" && crawl.isRun(q.RunID) {
+				out["crawl"] = crawl.snapshot()
+			}
 			if walks := d.designWalks(project); len(walks) > 0 && q.licensed {
 				out["recordings"] = walks
 			} else if len(walks) > 0 {
@@ -411,6 +424,13 @@ func (d *Daemon) designLibActions() map[string]handlerFn {
 			}
 			if !q.licensed {
 				out["holds"] = "one component"
+				// These numbers are the free store's. Say when there is a
+				// library behind them, or it looks lost.
+				if lib, err := d.designStore(project); err == nil {
+					if n := len(lib.Pages()); n > 0 {
+						out["saved_library"] = map[string]any{"pages": n}
+					}
+				}
 			}
 			return out, nil
 		}),
