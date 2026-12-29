@@ -8,6 +8,9 @@ import (
 	"github.com/hyperboloide/lk"
 )
 
+// testGrace is the grace of a license that does not state its own.
+const testGrace = DefaultGraceDays * 24 * time.Hour
+
 func TestMissingSignature(t *testing.T) {
 	testKeypair(t)
 	blob, err := (&lk.License{Data: []byte("{}")}).ToB32String()
@@ -131,9 +134,9 @@ func TestEvaluateStates(t *testing.T) {
 		{"valid mid-term", base, StateValid, 10},
 		{"valid 1 day left", expiry.Add(-12 * time.Hour), StateValid, 1},
 		{"just expired -> grace", expiry.Add(time.Minute), StateGrace, 14},
-		{"grace last day", expiry.Add(GracePeriod - time.Hour), StateGrace, 1},
-		{"grace boundary -> expired", expiry.Add(GracePeriod), StateExpired, 0},
-		{"long expired", expiry.Add(GracePeriod + 100*24*time.Hour), StateExpired, 0},
+		{"grace last day", expiry.Add(testGrace - time.Hour), StateGrace, 1},
+		{"grace boundary -> expired", expiry.Add(testGrace), StateExpired, 0},
+		{"long expired", expiry.Add(testGrace + 100*24*time.Hour), StateExpired, 0},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
