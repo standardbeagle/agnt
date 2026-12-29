@@ -91,6 +91,7 @@ Plan a page, change the look, or adjust what's already there, in the browser.
 | [Four pixels off](./design-library.md) | A tidy seven-page site hides 14 spacing slips. agnt's design library (Pro) puts each beside the usual spacing, and Claude fixes them all | 1:31 |
 | [Every font. Every button.](./design-library-walk.md) | A four-page booking app looks consistent, yet draws its buttons seven ways. agnt's design library (Pro) names each one, and Claude gets them down to two | 1:34 |
 | [Score: zero](./design-audit.md) | A purple launch page looks AI-made and jumps as it loads. Three rounds of fixes take it from F to A | 1:40 |
+| [Click anything. Pick a favorite.](./component-designs.md) | You know it could look better, but not how. Click a number, a price or a list, get a set of designs for each, and ship your pick | 1:58 |
 | [Say it. See it. Ship it.](./design-steer.md) | A features section works but is forgettable. Describe a better one, choose from versions on the live page, and ship the one that fits | 1:41 |
 | [It refused the purple](./design-defaults.md) | Your AI offers a purple gradient. agnt rejects colours and fonts your site never uses before they reach the page | 1:44 |
 | [Drag it on the page. Get it in the source.](./direct-edit.md) | A headline too heavy, a photo too small. Fix both by hand on the live page, and Claude writes them into your stylesheet | 1:54 |

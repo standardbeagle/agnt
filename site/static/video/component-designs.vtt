@@ -1,0 +1,188 @@
+WEBVTT
+
+00:00:02.602 --> 00:00:04.448
+This is Rookery Bread, a little
+
+00:00:04.448 --> 00:00:06.533
+bread club that bakes on Saturdays.
+
+00:00:06.533 --> 00:00:07.962
+Your AI coding assistant
+
+00:00:07.962 --> 00:00:09.689
+built the page, and honestly,
+
+00:00:09.989 --> 00:00:11.016
+it's fine. It's just
+
+00:00:11.016 --> 00:00:12.762
+that every part of it is the first
+
+00:00:12.762 --> 00:00:14.149
+version anybody thought of.
+
+00:00:14.689 --> 00:00:16.436
+agnt wraps your AI coding tools,
+
+00:00:16.436 --> 00:00:17.909
+and gives them an augmented
+
+00:00:17.909 --> 00:00:19.001
+view of the browser.
+
+00:00:19.541 --> 00:00:21.281
+And it has a design mode, for when
+
+00:00:21.281 --> 00:00:23.174
+you know something could look better,
+
+00:00:23.174 --> 00:00:25.221
+but you couldn't say how. You don't have
+
+00:00:25.221 --> 00:00:27.115
+to describe it. You just click on it.
+
+00:00:27.672 --> 00:00:29.870
+So let's start small, with the number
+
+00:00:29.870 --> 00:00:31.949
+of loaves they've baked. One click,
+
+00:00:32.249 --> 00:00:33.611
+and there's already a new
+
+00:00:33.611 --> 00:00:34.701
+design in its place.
+
+00:00:34.701 --> 00:00:36.009
+agnt makes these itself,
+
+00:00:36.009 --> 00:00:37.426
+from the page's own colors
+
+00:00:37.426 --> 00:00:39.115
+and spacing, so you don't wait.
+
+00:00:39.654 --> 00:00:41.101
+This one puts the number first.
+
+00:00:41.101 --> 00:00:42.547
+This one starts with the change
+
+00:00:42.547 --> 00:00:44.134
+since last week. And this one fits
+
+00:00:44.134 --> 00:00:45.487
+the lot in a neat little row.
+
+00:00:48.237 --> 00:00:49.125
+Now try a price.
+
+00:00:49.125 --> 00:00:50.846
+It's a different sort of thing,
+
+00:00:50.846 --> 00:00:52.955
+so you get a different set of designs.
+
+00:00:53.485 --> 00:00:55.870
+There's a tighter one, a roomier one,
+
+00:00:56.120 --> 00:00:57.727
+one in the page's own yellow,
+
+00:00:57.727 --> 00:00:58.891
+and one that's lifted
+
+00:00:58.891 --> 00:00:59.944
+right off the page.
+
+00:01:02.610 --> 00:01:04.475
+And then there's this Saturday's bread,
+
+00:01:04.475 --> 00:01:06.292
+which is the whole reason you'd visit.
+
+00:01:06.292 --> 00:01:08.014
+You click it, and you get those same
+
+00:01:08.014 --> 00:01:09.592
+four quick ones to flick through.
+
+00:01:10.759 --> 00:01:12.565
+But they're only a start, because
+
+00:01:12.565 --> 00:01:14.481
+every click goes to Claude as well.
+
+00:01:14.481 --> 00:01:16.068
+And it takes along the page's
+
+00:01:16.068 --> 00:01:17.655
+colors and fonts, so whatever
+
+00:01:17.655 --> 00:01:19.297
+comes back still belongs here.
+
+00:01:19.825 --> 00:01:21.956
+And here are Claude's own two ideas,
+
+00:01:21.956 --> 00:01:23.614
+added to the very same list.
+
+00:01:23.914 --> 00:01:25.147
+This one's a menu board,
+
+00:01:25.147 --> 00:01:26.739
+that you could read from across
+
+00:01:26.739 --> 00:01:28.177
+the shop. And this one gives
+
+00:01:28.177 --> 00:01:29.410
+every loaf its own spot.
+
+00:01:29.969 --> 00:01:31.111
+I like the menu board.
+
+00:01:31.111 --> 00:01:32.876
+So you press Ship this, and Claude
+
+00:01:32.876 --> 00:01:34.589
+takes exactly what you're looking
+
+00:01:34.589 --> 00:01:36.614
+at, and writes it into the source file.
+
+00:01:37.162 --> 00:01:38.582
+Then agnt reloads the page,
+
+00:01:38.582 --> 00:01:40.054
+and checks what's been built
+
+00:01:40.054 --> 00:01:41.474
+against the one you picked.
+
+00:01:41.874 --> 00:01:42.923
+And it matches.
+
+00:01:44.581 --> 00:01:45.819
+So that's three clicks,
+
+00:01:45.819 --> 00:01:47.434
+and thirteen designs to choose
+
+00:01:47.434 --> 00:01:49.587
+from. And Saturday's bread finally looks
+
+00:01:49.587 --> 00:01:51.633
+like something you'd set an alarm for.
+
+00:01:52.169 --> 00:01:52.882
+agnt.
+
+00:01:53.382 --> 00:01:54.315
+Click anything.
+
+00:01:54.650 --> 00:01:55.583
+Pick a favorite.
+
