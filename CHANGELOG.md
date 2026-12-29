@@ -3,6 +3,10 @@
 ## [Unreleased]
 
 ### Added
+- **`agnt ci run` (Pro): playbooks and replays as a build check.** Name them in a
+  `ci` block in `.agnt.kdl`. The command starts the app with its mocks, fails the
+  build when a check fails or could not be made, and leaves a JUnit and a JSON
+  report. A build job uses a team CI key from a secret; see `docs/ci.md`.
 - **Snapshots of Windows desktop apps, described.** `snapshot` compares
   screenshots of WinForms and WPF windows taken with Microsoft's
   `winapp ui screenshot`; `docs/mcp-tools.md` says how, and what changes such a
@@ -15,6 +19,8 @@
   Windows cannot reach the mocks, the startup log says so.
 
 ### Fixed
+- **`replaytest` replay names scripts and stylesheets that `base_url` does not
+  serve.** The page could keep its recorded text without them and pass in silence.
 - **`snapshot` no longer says "No visual changes detected" of a page that
   changed a little.** A difference below `diff_threshold` still passes, and is now
   named with its size and its diff image.
