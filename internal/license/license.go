@@ -55,6 +55,9 @@ var ErrInvalidLicense = errors.New("license: signature verification failed")
 // trusts, directly or through a certificate, signed the license.
 var ErrUnknownKey = errors.New("no key this version of agnt trusts signed it")
 
+// errNotALicense is the error for a text that cannot be decoded.
+var errNotALicense = errors.New("the text cannot be decoded")
+
 // maxLicenseText bounds a license's text. One with a certificate and a
 // revocation notice is a few thousand characters.
 const maxLicenseText = 32 << 10
@@ -119,7 +122,9 @@ func openLicense(blob string) (*Payload, TrustedKey, error) {
 	}
 	lic, err := lk.LicenseFromB32String(blob)
 	if err != nil {
-		return nil, none, err
+		// Not the decoder's own words: they quote what the text holds, and nobody
+		// signed that.
+		return nil, none, errNotALicense
 	}
 	if lic.R == nil || lic.S == nil {
 		return nil, none, errors.New("license has no signature")
