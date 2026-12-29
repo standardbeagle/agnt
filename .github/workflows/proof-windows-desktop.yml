@@ -207,3 +207,23 @@ jobs:
           Expand-Archive winapp.zip winapp
           $exe = (Get-ChildItem winapp -Recurse -Filter winapp.exe | Select-Object -First 1).FullName
           ./artifacts/look-at-debug-output.ps1 $exe artifacts
+
+  # Only looked at: which ways of starting an app let the helper in.
+  dotnet-watch:
+    name: hook with ${{ matrix.way }}
+    strategy:
+      fail-fast: false
+      matrix:
+        way: [run, watch, watch-no-hot-reload, watch-e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - run: proofs/windows-desktop/tests/dotnet-watch.sh ${{ matrix.way }} "$RUNNER_TEMP/hook"
