@@ -521,6 +521,10 @@ func (ps *ProxyServer) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	ps.greetInventory(asyncConn, trusted)
+	// A page that missed the stop must hear that nothing records.
+	if trusted {
+		ps.sendDesignWalk(asyncConn)
+	}
 
 	defer func() {
 		// By identity: this close must retire this connection's entry only.

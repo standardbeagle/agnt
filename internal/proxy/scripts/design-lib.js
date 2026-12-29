@@ -28,6 +28,10 @@
 
   var MAX_NODES = 15000;
   var MAX_COMPONENTS = 80;
+  var MAX_FONTS = 60;
+  var MAX_OWNERS = 8;
+  var MAX_READING = 480 * 1024; // of one walk reading; agnt refuses one over 512 KB
+  var SLICE_MS = 12; // a walk reads the page a person is using: never longer at once
   var MAX_LINKS = 1000;
   var MAX_VARS = 400;
   var MAX_EXAMPLES = 2;
@@ -179,6 +183,88 @@
     return first.slice(0, 60);
   }
 
+  // --- fonts as drawn ---------------------------------------------------------
+  //
+  // The computed font-family is what the CSS asks for. Which of its families
+  // this browser draws is measured: naming a family the browser has changes the
+  // width of a probe text set over a generic one.
+
+  var FONT_PROBE = 'mmmMMMwwwlliI10 Rag';
+  var GENERIC_FONT = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-serif|ui-sans-serif|ui-monospace|ui-rounded|math|emoji|fangsong|inherit|initial|unset)$/i;
+
+  function fontList(list) {
+    var out = [];
+    String(list || '').replace(/"([^"]*)"|'([^']*)'|([^,"']+)/g, function(m, d, s, bare) {
+      var n = (d !== undefined ? d : s !== undefined ? s : bare).trim();
+      if (n) out.push(n.slice(0, 60));
+      return m;
+    });
+    return out;
+  }
+
+  // fontReader answers, for a computed style, {asked, drawn, how, missing}:
+  // the first family declared, the one drawn, and the families asked for before
+  // it that are not there. how is "measured", "generic" (the list ran down to
+  // a generic family), "default" (it ran out) or "unknown": no canvas, or a face
+  // is not loaded, which is not a fallback.
+  function fontReader(doc) {
+    var cache = Object.create(null), ctx;
+
+    function width(font) {
+      if (ctx === undefined) {
+        try { ctx = doc.createElement('canvas').getContext('2d') || null; } catch (e) { ctx = null; }
+      }
+      if (!ctx || !ctx.measureText) return null;
+      ctx.font = font;
+      return ctx.measureText(FONT_PROBE).width;
+    }
+
+    // pending: a face of this name is not loaded. Measuring with it would make
+    // the browser fetch it. A family with a failed face is a fallback, not pending.
+    function pending(name, font) {
+      var waits = false, failed = false, loaded = false;
+      if (!doc.fonts || !doc.fonts.forEach) return false;
+      doc.fonts.forEach(function(f) {
+        if (String(f.family).replace(/["']/g, '').toLowerCase() !== name.toLowerCase()) return;
+        if (f.status === 'error') failed = true;
+        else if (f.status === 'loaded') loaded = true;
+        else waits = true;
+      });
+      if (!waits || failed) return false;
+      if (!loaded || !doc.fonts.check) return true;
+      try { return !doc.fonts.check(font, FONT_PROBE); } catch (e) { return true; }
+    }
+
+    // null: cannot tell.
+    function has(name, pre) {
+      var key = 'H|' + pre + name;
+      if (key in cache) return cache[key];
+      var q = '"' + name.replace(/["\\]/g, '') + '"';
+      if (pending(name, pre + q)) return (cache[key] = null);
+      var mono = width(pre + 'monospace'), v = null;
+      if (mono !== null) {
+        v = width(pre + q + ', monospace') !== mono || width(pre + q + ', serif') !== width(pre + 'serif');
+      }
+      return (cache[key] = v);
+    }
+
+    return function(cs) {
+      var pre = (cs.fontStyle === 'italic' ? 'italic' : 'normal') + ' ' + (cs.fontWeight || '400') + ' 72px ';
+      var key = 'R|' + pre + cs.fontFamily;
+      if (cache[key]) return cache[key];
+      var list = fontList(cs.fontFamily), missing = [], drawn = '', how = '';
+      for (var i = 0; i < list.length && !how; i++) {
+        if (GENERIC_FONT.test(list[i])) { drawn = list[i].toLowerCase(); how = 'generic'; break; }
+        var v = has(list[i], pre);
+        if (v === null) { how = 'unknown'; missing = []; }
+        else if (v) { drawn = list[i]; how = 'measured'; }
+        else missing.push(list[i]);
+      }
+      if (!how) how = list.length ? 'default' : 'unknown';
+      return (cache[key] = { asked: list[0] || '', drawn: drawn, how: how, missing: missing.slice(0, 8) });
+    };
+  }
+
   // bump counts one element using a value. An element counts once per
   // value however many of its properties use it (four sides of 16px padding
   // is one use), so counts are elements, not declarations.
@@ -191,6 +277,49 @@
     t.last = el;
     t.n++;
     if (t.ex.length < MAX_EXAMPLES && el) t.ex.push(el);
+  }
+
+  // plainVar is a custom property that is plainly a colour, a length or a
+  // gradient, and null for any other: a property can hold any text of the app.
+  function plainVar(raw, rem) {
+    var entry = { raw: raw.slice(0, 200) };
+    if (/^(repeating-)?(linear|radial|conic)-gradient\([^"'<>]*\)$/i.test(raw)) return entry;
+    var len = /^(-?[\d.]+)(px|rem)$/.exec(raw);
+    if (len) { entry.length = pxToken(parseFloat(len[1]) * (len[2] === 'rem' ? rem : 1)); return entry; }
+    if (!supports('color', raw)) return null;
+    var hex = colorHex(raw);
+    if (hex.charAt(0) !== '#') return null;
+    entry.color = hex;
+    return entry;
+  }
+
+  // bytes is the size agnt counts: it spells < > and & with six bytes.
+  function bytes(s) {
+    var n = 0;
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      n += c === 60 || c === 62 || c === 38 ? 6 : c < 0x80 ? 1 : c < 0x800 ? 2 : 3;
+    }
+    return n;
+  }
+
+  // fit shortens a reading that is over the limit of one, least useful parts
+  // first, and names what went. Without it the whole page would be dropped.
+  function fit(obs, max) {
+    var note = function(what) { if (obs.truncated.indexOf(what) < 0) obs.truncated.push(what); };
+    var over = function() { return bytes(JSON.stringify(obs)) > max; };
+    if (!over()) return obs;
+    note('selectors');
+    Object.keys(obs.tokens).forEach(function(kind) {
+      Object.keys(obs.tokens[kind]).forEach(function(v) { obs.tokens[kind][v].ex.length = Math.min(1, obs.tokens[kind][v].ex.length); });
+    });
+    ['boxes', 'vars', 'components'].forEach(function(part) {
+      if (!over()) return;
+      note(part);
+      if (part === 'vars') { obs.vars = {}; return; }
+      while (obs[part].length && over()) obs[part].length = Math.floor(obs[part].length / 2);
+    });
+    return obs;
   }
 
   // --- visibility -----------------------------------------------------------
@@ -240,12 +369,28 @@
 
   var SEMANTIC = { nav: 'nav', header: 'header', footer: 'footer', aside: 'sidebar', table: 'table', dialog: 'dialog', form: 'form' };
 
+  // layers splits a background-image at its top-level commas.
+  function layers(s) {
+    var out = [], depth = 0, from = 0, quote = '';
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charAt(i);
+      if (quote) { if (c === '\\') i++; else if (c === quote) quote = ''; continue; }
+      if (c === '"' || c === "'") quote = c;
+      else if (c === '(') depth++;
+      else if (c === ')') depth--;
+      else if (c === ',' && depth === 0) { out.push(s.slice(from, i).trim()); from = i + 1; }
+    }
+    out.push(s.slice(from).trim());
+    return out;
+  }
+
   function gradientOf(cs) {
     var bi = cs && cs.backgroundImage;
     if (!bi || bi === 'none') return '';
     bi = ('' + bi).trim();
-    if (bi.toLowerCase().indexOf('gradient(') < 0) return '';
-    return bi.slice(0, 300);
+    // Only the gradients: an image beside one is an address, which can hold a
+    // name or a signed query.
+    return layers(bi).filter(function(l) { return /^[a-z-]*gradient\(/i.test(l) && !/(?:url|image|image-set|src|element)\(/i.test(l); }).join(', ').slice(0, 300);
   }
 
   function boxed(cs) {
@@ -363,8 +508,9 @@
   // nameOf picks a readable name: data-component, else a data-testid with
   // its per-item number removed (product-card-17 is product-card), else a
   // class that reads like a component name (not a utility, not a hash).
-  function nameOf(el, kind) {
-    var given = (el.getAttribute('data-component') || el.getAttribute('data-testid') || '').trim().toLowerCase();
+  // A walk does not use the test id: on a signed-in page it can name a person.
+  function nameOf(el, kind, walk) {
+    var given = (el.getAttribute('data-component') || (walk ? '' : el.getAttribute('data-testid')) || '').trim().toLowerCase();
     given = given.replace(/[-_](?:\d+|[0-9a-f]{6,})$/, '');
     if (given && /^[a-z][\w-]{1,39}$/.test(given)) return given;
     // The most specific (longest) such class names it: "btn btn-primary" is
@@ -510,7 +656,7 @@
     var keys = own.kinds.concat(own.mods).map(function(c) { return '.' + cssIdent(c); });
     if (/^[\w-]{1,40}$/.test(comp)) keys.push('[data-component="' + comp + '"]');
     if (keys.length) return { keys: keys.slice(0, 6), mods: own.mods };
-    var util = (el.getAttribute('class') || '').split(/\s+/).filter(function(c) { return c && !SPACE_UTILITY.test(c); });
+    var util = (el.getAttribute('class') || '').split(/\s+/).filter(function(c) { return c && !SPACE_UTILITY.test(c) && !/\[[^\]]*["'(]|content-\[/.test(c); }); // an arbitrary value can hold text or an address
     if (util.length >= 2 && util.length <= 20) {
       var key = el.localName + util.sort().map(function(c) { return '.' + cssIdent(c); }).join('');
       if (key.length <= 200) return { keys: [key], mods: [] };
@@ -758,6 +904,146 @@
     } catch (e) { return ''; }
   }
 
+  // idsInCSS collects the ids the page's own rules name.
+  function idsInCSS(rules, out) {
+    for (var i = 0; i < (rules ? rules.length : 0); i++) {
+      if (rules[i].selectorText) rules[i].selectorText.replace(/#((?:[\w-]|\\.)+)/g, function(all, id) { out[id] = true; return all; });
+      if (rules[i].cssRules) idsInCSS(rules[i].cssRules, out);
+    }
+    return out;
+  }
+  var styledIds = {}; // idsInCSS of the page being walked
+
+  // structuralSelector builds a selector from positions, starting at an id the
+  // page's CSS names. Other ids, test ids and accessible names can be a
+  // person's ("#row-jane-doe") on a page behind a sign-in. " >>> " enters a shadow root or a
+  // same-origin frame; resolve follows it.
+  function structuralSelector(el, truncated) {
+    var pd = pageDom(), utils = window.__devtool_utils;
+    var root = el.getRootNode ? el.getRootNode() : el.ownerDocument;
+    var parts = [];
+    for (var cur = el, i = 0; cur && cur.nodeType === 1 && i < 64; cur = cur.parentElement, i++) {
+      var anchor = '';
+      if (typeof cur.id === 'string' && cur.id && styledIds[cssIdent(cur.id)] && !utils.isGeneratedId(cur.id)) anchor = '#' + cssIdent(cur.id);
+      if (anchor) {
+        var hits = [];
+        try { hits = root.querySelectorAll(anchor); } catch (e) { hits = []; }
+        if (hits.length === 1) { parts.unshift(anchor); break; }
+      }
+      var n = 1, same = false;
+      for (var s = cur.previousElementSibling; s; s = s.previousElementSibling) if (s.localName === cur.localName) n++;
+      for (var f = cur.nextElementSibling; f && !same; f = f.nextElementSibling) same = f.localName === cur.localName;
+      parts.unshift(cssIdent(cur.localName) + (n > 1 || same ? ':nth-of-type(' + n + ')' : ''));
+    }
+    var sel = parts.join(' > '), host = null;
+    if (root && root.nodeType === 11) host = root.host;
+    else {
+      try { var v = el.ownerDocument.defaultView; host = v && v !== pd.win() ? v.frameElement : null; } catch (e) { host = null; }
+    }
+    if (host) sel = structuralSelector(host) + ' >>> ' + sel;
+    if (sel.length > 300 && truncated) { truncated.push('selectors'); return sel.slice(0, 300); }
+    return sel;
+  }
+
+  // resolve finds the page element a library selector names, or null.
+  function resolve(sel) {
+    var pd = pageDom(), root = pd.doc(), el = null;
+    var parts = String(sel).split(' >>> ');
+    for (var i = 0; i < parts.length; i++) {
+      el = pd.query(parts[i], root);
+      if (!el) return null;
+      try { root = el.shadowRoot || el.contentDocument; } catch (e) { root = null; }
+      if (!root && i < parts.length - 1) return null;
+    }
+    return el;
+  }
+
+  // ownSource is the end of a source path: its start names the computer's user.
+  function ownSource(src) {
+    return src.replace(/\\/g, '/').replace(/^.*?\/(?:home|Users)\/[^\/]+\//, '').split('/').slice(-4).join('/').slice(-200);
+  }
+
+  // ownerOf names the framework component that drew el, and its source file
+  // where the framework says: React's fiber, Vue 2's __vue__, or a custom
+  // element's tag. null when unknown; never a guess from class names.
+  function ownerOf(el) {
+    // A name a person wrote: a minifier's one or two letters is not one.
+    var readable = function(n) { return typeof n === 'string' && n.length > 2 && n.length <= 80; };
+    var r = null;
+    try { r = window.__devtool_react_component.detect(el); } catch (e) { r = null; }
+    if (r) {
+      if (!readable(r.componentName)) return null;
+      var src = r.source && r.source.fileName ? String(r.source.fileName) + (r.source.lineNumber ? ':' + r.source.lineNumber : '') : '';
+      return { name: r.componentName, src: ownSource(src) };
+    }
+    for (var cur = el, i = 0; cur && i < 256; i++) {
+      if (cur.nodeType === 11) { cur = cur.host; continue; }
+      if (cur.__vue__) {
+        var o = cur.__vue__.$options;
+        return o && readable(o.name) ? { name: o.name, src: '' } : null;
+      }
+      if (cur.localName && cur.localName.indexOf('-') !== -1) return { name: cur.localName.slice(0, 80), src: '' };
+      cur = cur.parentNode;
+    }
+    return null;
+  }
+
+  // declaredStates answers {hover, focus}: el's style with what the page's own
+  // rules for that state declare. A walk cannot force a state on the person's
+  // page, so it reads the rule. Rules apply in sheet order; specificity is not
+  // weighed, and a value that does not resolve is left out.
+  var STATE_RE = /(^|[^\\]):(hover|focus-visible|focus-within|focus)(?![\w-])/;
+  function stateRules(pd) {
+    var out = [], left = 20000;
+    (function visit(rules, ctx) {
+      for (var i = 0; i < (rules ? rules.length : 0); i++) {
+        if (--left < 0 || out.length >= 400) return;
+        var r = rules[i];
+        if (r.media && !pd.win().matchMedia(r.media.mediaText).matches) continue;
+        var sel = r.selectorText || '';
+        if (sel && ctx) sel = sel.indexOf('&') !== -1 ? sel.replace(/&/g, ':is(' + ctx + ')') : ':is(' + ctx + ') ' + sel;
+        sel = sel || ctx;
+        if (r.style && r.style.length && STATE_RE.test(sel)) out.push({ sel: sel, style: r.style });
+        var kids = null;
+        try { kids = r.cssRules; } catch (e) { kids = null; }
+        visit(kids, sel);
+      }
+    })(pd.cssRules(), '');
+    return out;
+  }
+  function declaredStates(el, base, rules) {
+    var cs = pageDom().computed(el), out = null;
+    var value = function(style, prop) {
+      var v = style.getPropertyValue(prop);
+      for (var i = 0; i < 5 && /var\(/.test(v); i++) {
+        v = v.replace(/var\(\s*(--[\w-]+)\s*(?:,([^()]*))?\)/g, function(m, name, fallback) { return cs.getPropertyValue(name).trim() || (fallback || '').trim(); });
+      }
+      return /var\(/.test(v) ? '' : v.trim();
+    };
+    rules.forEach(function(rule) {
+      (/[(\[]/.test(rule.sel) ? [rule.sel] : rule.sel.split(',')).forEach(function(part) {
+        var m = STATE_RE.exec(part);
+        if (!m || m[2] === 'focus-within') return;
+        var hit = false;
+        try { hit = el.matches(part.replace(new RegExp(STATE_RE.source, 'g'), '$1').trim() || '*'); } catch (e) { hit = false; }
+        if (!hit) return;
+        var key = m[2] === 'hover' ? 'hover' : 'focus';
+        var st = (out && out[key]) || Object.assign({}, base);
+        var bg = value(rule.style, 'background-color'), fg = value(rule.style, 'color');
+        var bc = value(rule.style, 'border-top-color'), sh = value(rule.style, 'box-shadow');
+        if (bg && supports('color', bg)) st.bg = colorHex(bg);
+        if (fg && supports('color', fg)) st.color = colorHex(fg) || st.color;
+        if (bc && supports('color', bc)) st.border = st.border.replace(/^([\d.]+px [a-z]+ )#[0-9a-f]+$/, function(all, head) { var c = colorHex(bc); return c ? head + c : all; });
+        if (sh && supports('box-shadow', sh)) st.shadow = sh === 'none' ? '' : sh.slice(0, 120);
+        out = out || {};
+        out[key] = st;
+      });
+    });
+    if (!out) return null;
+    Object.keys(out).forEach(function(k) { if (JSON.stringify(out[k]) === JSON.stringify(base)) delete out[k]; });
+    return Object.keys(out).length ? out : null;
+  }
+
   function extract(opts) {
     opts = opts || {};
     var pd = pageDom();
@@ -766,12 +1052,22 @@
     var vw = win.innerWidth || 1280, vh = win.innerHeight || 800;
     var sx = win.scrollX || 0, sy = win.scrollY || 0;
     var maxNodes = opts.maxNodes || MAX_NODES;
+    var nameEl = opts.walk ? structuralSelector : selectorOf;
 
-    var colors = { text: {}, background: {}, border: {}, all: {} };
+    var colors = { text: {}, background: {}, border: {}, icon: {}, all: {} };
     var tokens = { font_family: {}, text_style: {}, font_size: {}, font_weight: {}, spacing: {}, radius: {}, shadow: {}, gradient: {} };
     var comps = {};
     var compOrder = [];
     var boxes = {};
+    var fonts = {}, fontReaders = [];
+    // A frame's own document says which fonts it has.
+    function readFont(el, cs) {
+      var d = el.ownerDocument || doc;
+      for (var i = 0; i < fontReaders.length; i++) if (fontReaders[i].doc === d) return fontReaders[i].read(cs);
+      fontReaders.push({ doc: d, read: fontReader(d) });
+      return fontReaders[fontReaders.length - 1].read(cs);
+    }
+    styledIds = opts.walk ? idsInCSS(pd.cssRules(), Object.create(null)) : {};
     ownNames = spacingClasses(pageDom().cssRules(), Object.create(null));
     var styled = 0, truncated = [], variantsSeen = 0;
     var seenEls = typeof Set === 'function' ? new Set() : null;
@@ -788,10 +1084,16 @@
         var fam = family(cs.fontFamily);
         var size = pxNum(cs.fontSize);
         bump(tokens.font_family, fam, el);
+        var font = readFont(el, cs);
+        if (font.asked) {
+          var fk = JSON.stringify(font);
+          if (!fonts[fk]) fonts[fk] = { font: font, n: 0, el: el };
+          fonts[fk].n++;
+        }
         if (size !== null) bump(tokens.font_size, pxToken(size), el);
         bump(tokens.font_weight, weight(cs.fontWeight), el);
         var lh = pxNum(cs.lineHeight);
-        bump(tokens.text_style, fam + ' ' + (size !== null ? pxToken(size) : '?') + '/' + (lh !== null ? pxToken(lh) : 'normal') + ' ' + weight(cs.fontWeight), el);
+        bump(tokens.text_style, fam + ' ' + (size !== null ? pxToken(size) : '?') + '/' + (lh !== null ? pxToken(lh) : 'normal') + ' ' + weight(cs.fontWeight), el, /^h[1-6]$/.test(tag) ? tag : '');
         if (isField && el.getAttribute('placeholder')) {
           try {
             var pcs = pd.computed(el, '::placeholder');
@@ -802,6 +1104,12 @@
             }
           } catch (e) { /* unsupported pseudo */ }
         }
+      }
+      if (tag === 'svg') {
+        // The browser's own default, a black fill, is not a colour anyone chose.
+        var ic = colorHex(cs.stroke) || (cs.fill === 'rgb(0, 0, 0)' ? '' : colorHex(cs.fill));
+        bump(colors.icon, ic, el, colorHex(cs.stroke) ? 'stroke' : 'fill');
+        bump(colors.all, ic, el);
       }
       var bgc = colorHex(cs.backgroundColor);
       bump(colors.background, bgc, el, 'background-color');
@@ -840,12 +1148,17 @@
       var c = comps[fp];
       if (!c) {
         variantsSeen++;
-        c = comps[fp] = { fp: fp, family: fam2, kind: kind, name: nameOf(el, kind), style: st, n: 0, el: el,
+        c = comps[fp] = { fp: fp, family: fam2, kind: kind, name: nameOf(el, kind, opts.walk), style: st, n: 0, el: el, owners: {},
           state: openState ? 'open' : '',
           rect: opts.ignoreLayout ? null : { x: Math.round(rect.left + sx), y: Math.round(rect.top + sy), w: Math.round(rect.width), h: Math.round(rect.height) } };
         compOrder.push(fp);
       }
       c.n++;
+      var owner = ownerOf(el);
+      if (owner && (c.owners[owner.name] || Object.keys(c.owners).length < MAX_OWNERS)) {
+        c.owners[owner.name] = c.owners[owner.name] || { name: owner.name, src: owner.src, n: 0 };
+        c.owners[owner.name].n++;
+      }
       if (!openState) knownFPs[fp] = true;
     }
 
@@ -872,14 +1185,21 @@
       // Most-used variants first; a page keeps MAX_COMPONENTS.
       compOrder.sort(function(a, b) { return comps[b].n - comps[a].n; });
       if (compOrder.length > MAX_COMPONENTS) { truncated.push('components'); compOrder.length = MAX_COMPONENTS; }
+      var rulesForStates = opts.walk ? stateRules(pd) : [];
       var components = compOrder.map(function(fp) {
         var c = comps[fp];
         var modifiers = Array.from(c.el.classList).filter(function (token) {
           return /^[a-z][\w-]*--[a-z][\w-]*$/i.test(token) && token.length <= 40 && !UTILITY.test(token);
         }).sort().slice(0, 4);
-        var out = { fp: c.fp, family: c.family, kind: c.kind, name: c.name, style: c.style, n: c.n, sel: selectorOf(c.el, truncated), rect: c.rect };
+        var out = { fp: c.fp, family: c.family, kind: c.kind, name: c.name, style: c.style, n: c.n, sel: nameEl(c.el, truncated), rect: c.rect };
         if (modifiers.length) out.modifiers = modifiers;
         if (c.state) out.state = c.state;
+        var owners = Object.keys(c.owners).map(function(k) { return c.owners[k]; });
+        if (owners.length) out.owners = owners.sort(function(a, b) { return b.n - a.n; });
+        if (opts.walk && (c.kind === 'button' || c.kind === 'link' || c.kind === 'input')) {
+          var states = declaredStates(c.el, c.style, rulesForStates);
+          if (states) out.states = states;
+        }
         return out;
       });
 
@@ -888,22 +1208,30 @@
       boxList.sort(function(a, b) { return b.n - a.n; });
       if (boxesTotal > MAX_BOXES) { truncated.push('boxes'); boxList.length = MAX_BOXES; }
       var boxesOut = boxList.map(function(b) {
-        var out = { k: b.k, v: b.v, fs: b.fs, n: b.n, sel: selectorOf(b.el, truncated) };
+        var out = { k: b.k, v: b.v, fs: b.fs, n: b.n, sel: nameEl(b.el, truncated) };
         if (b.m.length) out.m = b.m.slice(0, 4);
         return out;
+      });
+
+      var fontKeys = Object.keys(fonts).sort(function(a, b) { return fonts[b].n - fonts[a].n; });
+      if (fontKeys.length > MAX_FONTS) { truncated.push('fonts'); fontKeys.length = MAX_FONTS; }
+      var fontsOut = fontKeys.map(function(k) {
+        var f = fonts[k].font;
+        return { asked: f.asked, drawn: f.drawn, how: f.how, missing: f.missing, n: fonts[k].n, sel: nameEl(fonts[k].el, truncated) };
       });
 
       var outTokens = {};
       var finish = function(map) {
         var out = {};
         Object.keys(map).forEach(function(k) {
-          out[k] = { n: map[k].n, ex: map[k].ex.map(function(el) { return selectorOf(el, truncated); }).filter(Boolean), props: Object.keys(map[k].props || {}) };
+          out[k] = { n: map[k].n, ex: map[k].ex.map(function(el) { return nameEl(el, truncated); }).filter(Boolean), props: Object.keys(map[k].props || {}) };
         });
         return out;
       };
       outTokens.color_text = finish(colors.text);
       outTokens.color_background = finish(colors.background);
       outTokens.color_border = finish(colors.border);
+      outTokens.color_icon = finish(colors.icon);
       // color_all counts each element once per colour, whatever its roles: the
       // colour's use count (an element with text and border in one colour is
       // one use).
@@ -913,7 +1241,7 @@
       var links = [];
       var linksTotal = 0;
       var seen = {};
-      var anchors = pd.queryAll('a[href]');
+      var anchors = opts.walk ? [] : pd.queryAll('a[href]'); // a walk goes where the person goes
       var origin = '';
       try { origin = win.location.origin; } catch (e) { origin = ''; }
       var linksUnsafe = 0;
@@ -948,10 +1276,22 @@
         var names = Object.keys(declared).sort();
         varsTotal = names.length;
         if (names.length > MAX_VARS) truncated.push('vars');
-        var probe = doc.createElement('span');
-        probe.setAttribute('data-agnt-ui', '');
-        probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;width:0;height:0';
-        (doc.body || doc.documentElement).appendChild(probe);
+        if (opts.walk) { // a walk changes nothing in the page, so it uses no probe
+          var root = pd.computed(pd.html());
+          names.slice(0, MAX_VARS).forEach(function(name) {
+            var entry = plainVar(('' + (root.getPropertyValue(name) || '')).trim(), pxNum(root.fontSize) || 16);
+            if (!entry) return;
+            if (varUses[name]) entry.uses = Object.keys(varUses[name]).sort();
+            vars[name.slice(0, 64)] = entry;
+          });
+          names = [];
+        }
+        var probe = opts.walk ? null : doc.createElement('span');
+        if (probe) {
+          probe.setAttribute('data-agnt-ui', '');
+          probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;width:0;height:0';
+          (doc.body || doc.documentElement).appendChild(probe);
+        }
         names.slice(0, MAX_VARS).forEach(function(name) {
           var raw = ('' + (pd.computed(pd.html()).getPropertyValue(name) || declared[name] || '')).trim();
           var entry = { raw: raw.slice(0, 200) };
@@ -981,7 +1321,7 @@
           }
           vars[name.slice(0, 64)] = entry;
         });
-        probe.remove();
+        if (probe) probe.remove();
       } catch (e) { truncated.push('vars'); }
 
       var path = '';
@@ -989,12 +1329,12 @@
       try {
         var here = new URL(win.location.href);
         here.searchParams.delete('__devtool_frame');
-        path = here.pathname + here.search;
+        path = opts.walk ? here.pathname + (/^#!?\//.test(here.hash) ? here.hash.split('?')[0] : '') : here.pathname + here.search;
       } catch (e) { path = ''; }
       return {
         v: 1,
         url: path.slice(0, 2048),
-        title: (doc.title || '').slice(0, 120),
+        title: opts.walk ? '' : (doc.title || '').slice(0, 120), // it can name a person
         w: vw, h: vh,
         doc_h: Math.round((doc.documentElement && doc.documentElement.scrollHeight) || 0),
         nodes: styled,
@@ -1009,6 +1349,7 @@
         status: docStatus(win),
         truncated: truncated.filter(function(x, i, a) { return a.indexOf(x) === i; }),
         tokens: outTokens,
+        fonts: fontsOut,
         vars: vars,
         components: components,
         boxes: boxesOut,
@@ -1017,6 +1358,44 @@
       };
     }
 
+    // readWalk reads the page in slices, with the shadow roots and same-origin
+    // frames a crawl leaves out, and presses nothing. moving counts elements
+    // skipped part-way through a transition: their values are in-between ones
+    // nobody designed.
+    function readWalk() {
+      var stack = [pd.html()], moving = [], skipped = 0;
+      try {
+        doc.getAnimations().forEach(function(a) {
+          var t = a.playState === 'running' && a.effect && a.effect.target && a.effect.getTiming ? a.effect.getTiming() : null;
+          if (t && t.iterations !== Infinity) moving.push(a.effect.target);
+        });
+      } catch (e) { /* no Web Animations */ }
+      var now = function() { return win.performance ? win.performance.now() : Date.now(); };
+      return new Promise(function(resolve, reject) {
+        (function slice() {
+          var t0 = now();
+          try {
+            while (stack.length && now() - t0 < SLICE_MS) {
+              var el = stack.pop(), kids = pd.children(el), inner = null;
+              for (var i = kids.length - 1; i >= 0; i--) stack.push(kids[i]);
+              for (var s = el.shadowRoot && el.shadowRoot.lastElementChild; s; s = s.previousElementSibling) stack.push(s);
+              if (el.localName === 'iframe') {
+                try { inner = el.contentDocument && el.contentDocument.documentElement; } catch (e) { inner = null; }
+                if (inner) stack.push(inner); else truncated.push('frames');
+              }
+              if (el.localName === 'canvas') truncated.push('canvas');
+              if (moving.indexOf(el) !== -1) { skipped++; continue; }
+              if (visit(el, false) === false) stack.length = 0;
+            }
+            if (stack.length) { setTimeout(slice, 0); return; }
+            if (pd.cssRules().inaccessible) truncated.push('sheets');
+            resolve({ obs: fit(finalize(), opts.maxBytes || MAX_READING), moving: skipped });
+          } catch (e) { reject(e); }
+        })();
+      });
+    }
+
+    if (opts.walk) return readWalk();
     pd.walk(function(el) { return visit(el, false); });
     if (opts.openMenus !== true) {
       return finalize();
@@ -1212,7 +1591,8 @@
 
   window.__devtool_designlib = {
     version: 1,
-    extract: extract,
+    extract: extract, // {walk: true}: a promise of {obs, moving}, see readWalk
+    resolve: resolve,
     familyAt: familyAt,
     styleFor: styleFor,
     settle: settle,

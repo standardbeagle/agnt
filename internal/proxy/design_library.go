@@ -15,10 +15,18 @@ import (
 // owns the stores and the crawl; the proxy only renders. Each crawl hook
 // chooses the caller's store itself, so the page meets the daemon's gate.
 type DesignLibraryHooks struct {
-	Name     string
-	Open     func() (*designlib.Store, error) // the Pro library
-	OpenFree func() (*designlib.Store, error) // the one-component store
-	Allowed  func() bool                      // component_extract, per request
+	Name string
+	// Project is the project's directory, where saved libraries are. Empty: no
+	// library can be recorded on this proxy.
+	Project string
+	// Library opens a library by name: a saved one, or the project's own for
+	// "" and designlib.CurrentLibrary. Reading needs no licence.
+	Library func(name string) (*designlib.Store, error)
+	// MayRecord refuses when no licence grants recording.
+	MayRecord func() error
+	Open      func() (*designlib.Store, error) // the Pro library
+	OpenFree  func() (*designlib.Store, error) // the one-component store
+	Allowed   func() bool                      // component_extract, per request
 	// StoredPlan is a plan from stored readings, nil when only reading the
 	// page can plan. It never starts anything.
 	StoredPlan func(family, path string) (*designlib.CrawlPlan, error)
@@ -70,6 +78,10 @@ func (ps *ProxyServer) serveDesignLibrary(w http.ResponseWriter, r *http.Request
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		http.Error(w, "GET only", http.StatusMethodNotAllowed)
+		return
+	}
+	if name := r.URL.Query().Get("library"); name != "" && src.Library != nil {
+		serveSavedDesignLibrary(w, r, src, name)
 		return
 	}
 	st, ok := openDesignStore(w, src, !licensed)
@@ -124,6 +136,31 @@ func (ps *ProxyServer) serveDesignLibrary(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// serveSavedDesignLibrary serves a library recorded by walking the app: its
+// page, and the page that shows one of its elements on the running app. Both
+// stay readable without a licence.
+func serveSavedDesignLibrary(w http.ResponseWriter, r *http.Request, src *DesignLibraryHooks, name string) {
+	st, err := designlib.OpenSaved(src.Project, name)
+	if err != nil {
+		http.Error(w, "agnt design library: "+err.Error(), http.StatusNotFound)
+		return
+	}
+	switch {
+	case r.URL.Path == designlib.ViewPath:
+		nonce := designlib.NewNonce()
+		page, err := designlib.RenderView(st.Summary(), src.Name, nonce)
+		if err != nil {
+			http.Error(w, "agnt design library: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeDesignPage(w, nonce, page, http.StatusOK)
+	case strings.HasPrefix(r.URL.Path, designlib.LivePath):
+		serveDesignDifference(w, r, src.Name, st)
+	default:
+		http.Error(w, "agnt design library: a saved library has no such path", http.StatusNotFound)
+	}
+}
+
 // serveDesignDifference serves one spacing difference: its saved copy, which
 // is app markup under a policy that runs no script, or the page that shows it
 // on the running app.
@@ -133,7 +170,12 @@ func serveDesignDifference(w http.ResponseWriter, r *http.Request, name string, 
 	if fp, ok := strings.CutPrefix(r.URL.Path, designlib.LivePath); ok {
 		nonce := designlib.NewNonce()
 		page, err := designlib.RenderLive(sum, fp, name, nonce, func(path string) string {
-			return contentFrameSrc(path, frameIDForPath(path))
+			path, frag, hash := strings.Cut(path, "#") // a hash route keeps its fragment last
+			src := contentFrameSrc(path, frameIDForPath(path))
+			if hash {
+				src += "#" + frag
+			}
+			return src
 		})
 		if err != nil {
 			http.Error(w, gone, http.StatusNotFound)

@@ -197,6 +197,7 @@ model was written from a race found in a review of the daemon, and each protecti
 | `flow-stop-race` | a proxied call that ends, a stop of the flow recording | a request is counted when it begins and once it is recorded; the stop waits a moment until none is open and counts the rest (`FlowRecorder.waitIdle`) | a returned recording holds the call or counts it in `in_flight` | the client gets its answer; the stop returns the recording; the proxy then records the call nowhere (check finds a shorter one: a stop while the call still runs) |
 | `autorestart-prune-race` | the auto-restart monitor relaunching a crashed process, autostart pruning scripts that are not in the config | the prune takes the per-process gate and looks the process up under it, and leaves the script alone when the gate is held (`pruneStaleScript`) | a running process has its script entry and is watched by auto-restart | the monitor removes the exited process; the prune finds none and removes entry and registration; the monitor starts the new process, which nothing watches |
 | `daemon-stop-race` | the hub handling a SHUTDOWN command, the daemon's own `Stop` that the command wakes | `Stop` waits for the process manager's one shutdown, whoever began it (`Daemon.awaitProcessesStopped`) | the daemon never exits while a managed process runs | the hub begins to stop the processes; `Stop` finds the hub already stopping and is answered at once; the daemon exits and a script runs on with nothing tracking it |
+| `design-walk-race` | a stop that saves a design library recording, a discard from the other surface (panel or agent) | the recording's phase, which only `designWalk.move` changes: a discard is refused while a stop saves | what was reported as discarded is not on disk | the stop writes the library; the discard ends the recording and says so; the library is then in its place |
 
 ### Pause points
 
@@ -253,7 +254,8 @@ are processes and one is killed; internal/daemonclient's upgrade tests force its
 `TestScheduler_LostAnswerIsNotRetried` do. Nor is `proxy-config-race`: its order is one pause, which two
 `TestRace*` tests force; nor `flow-stop-race`, whose one pause internal/proxy's `TestFlowStop_*` force with a
 held response writer; nor `autorestart-prune-race`, whose two orders `TestRaceAutostartPrune*` force;
-nor `daemon-stop-race`, whose order internal/daemon's `TestStop_WaitsForProcessesTheHubIsStopping` forces. The
+nor `daemon-stop-race`, whose order internal/daemon's `TestStop_WaitsForProcessesTheHubIsStopping` forces.
+Nor is `design-walk-race`: internal/proxy's `TestDesignWalkKeepsItsPlaceWhileSaving` holds the recording in that phase. The
 driver of the lifecycle models checks its result: a launched process that outlives `agnt daemon stop` is a fault (`world.close`).
 
 In `testwalk.kdl`: each race model's `check` and `tlc` are in the `models` tier, the unprotected variants in

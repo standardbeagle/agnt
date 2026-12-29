@@ -136,6 +136,9 @@ func TestDesignLib_CrawlBuildsTheLibrary_RealChrome(t *testing.T) {
 	// One page per route: /products/1..3 are one route, the three blog posts
 	// three routes; ten routes in all, and the logout/delete links never.
 	assert.Zero(t, unsafeHits.Load(), "the crawl followed a logout or delete link")
+	require.NotEmpty(t, s.Fonts, "a crawl reads the fonts as drawn")
+	assert.Equal(t, "Inter", s.Fonts[0].Asked)
+	assert.Contains(t, []string{"measured", "generic"}, s.Fonts[0].How)
 	var routes []string
 	for _, ri := range s.Routes {
 		routes = append(routes, ri.Route)
