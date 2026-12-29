@@ -47,6 +47,37 @@ jobs:
         shell: bash
         run: ./run-tests.sh core ${{ matrix.configuration }}
 
+  without-guard:
+    name: without ${{ matrix.guard }} ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest]
+        guard: [peer, address, release, exception-type]
+        include:
+          - { os: ubuntu-latest, guard: peer }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Listen as another user (Windows)
+        if: runner.os == 'Windows' && matrix.guard == 'peer'
+        shell: pwsh
+        run: ./tests/listen-as-other-user.ps1
+      - name: Listen as another user (Linux)
+        if: runner.os == 'Linux'
+        run: ./tests/listen-as-other-user.sh
+      - name: Expect the test to fail
+        shell: bash
+        run: ./tests/without-guard.sh ${{ matrix.guard }}
+
   windows:
     name: windows ${{ matrix.configuration }}
     strategy:

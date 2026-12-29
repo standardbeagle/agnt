@@ -30,7 +30,7 @@ public sealed class WindowTests
         Assert.Equal("shown", await app.Next()); // from here on the service in the window exists
 
         app.PressLoad();
-        await Shows(app, "Loading…");
+        await Shows(app, "Loading...");
         await Shows(app, "3 orders");
         app.Screenshot("1-real");
 
@@ -38,7 +38,7 @@ public sealed class WindowTests
         var fault = (await agnt.Ask(new { op = "fault", service = Orders, fault = new { type = "latency", latency_ms = 120_000 } }))["fault_id"]!.GetValue<string>();
         await agnt.Ask(new { op = "answer", service = Orders, member = "GetOrdersAsync", responses = new[] { new { value = Array.Empty<object>() } } });
         app.PressLoad();
-        await Shows(app, "Loading…");
+        await Shows(app, "Loading...");
         app.Screenshot("2-loading");
 
         // Empty.
@@ -49,7 +49,7 @@ public sealed class WindowTests
         // Failed.
         await agnt.Ask(new { op = "fault", service = Orders, fault = new { type = "exception", exception = "System.TimeoutException", message = "the order server did not answer" } });
         app.PressLoad();
-        await Shows(app, "Loading…");
+        await Shows(app, "Loading...");
         await Shows(app, "Could not load the orders: the order server did not answer");
         app.Screenshot("4-failed");
 
@@ -57,13 +57,13 @@ public sealed class WindowTests
         await agnt.Ask(new { op = "clear" });
         await agnt.Ask(new { op = "answer", service = Orders, member = "GetOrdersAsync", responses = new[] { new { value = Enumerable.Range(1, 500).Select(i => new { id = i, customer = "Customer " + i, total = i }) } } });
         app.PressLoad();
-        await Shows(app, "Loading…");
+        await Shows(app, "Loading...");
         await Shows(app, "500 orders");
         app.Screenshot("5-full");
 
         await agnt.Ask(new { op = "clear" });
         app.PressLoad();
-        await Shows(app, "Loading…");
+        await Shows(app, "Loading...");
         await Shows(app, "3 orders");
     }
 #else
@@ -75,7 +75,7 @@ public sealed class WindowTests
         Assert.Equal("shown", await app.Next()); // UseAgntMocks would have dialled before the window
         Assert.False(agnt.Dialled);
         app.PressLoad();
-        await Shows(app, "Loading…");
+        await Shows(app, "Loading...");
         await Shows(app, "3 orders");
         Assert.Empty(app.Errors);
 

@@ -19,7 +19,7 @@ internal sealed class OrdersView(IOrderService orders)
 {
     public async Task Load(Action<string, IReadOnlyList<Order>> show)
     {
-        show("Loading…", []);
+        show("Loading...", []);
         try
         {
             var found = await orders.GetOrdersAsync(CancellationToken.None);
