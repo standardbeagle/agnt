@@ -74,7 +74,7 @@ internal class Forwarder : DispatchProxy
             // A slow synchronous service blocks its caller, so this does too.
             plan.Wait(Token(args)).GetAwaiter().GetResult();
             Fail(plan);
-            call.End(null);
+            call.End("ok");
             return result;
         }
         catch (Exception e) { call.End(e); throw; }
@@ -99,7 +99,7 @@ internal class Forwarder : DispatchProxy
             }
             await plan.Wait(Token(args)).ConfigureAwait(false);
             Fail(plan);
-            call.End(null);
+            call.End("ok");
             return result;
         }
         catch (Exception e) { call.End(e); throw; }

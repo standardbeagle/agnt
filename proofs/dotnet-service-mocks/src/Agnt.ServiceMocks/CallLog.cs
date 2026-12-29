@@ -14,7 +14,7 @@ internal sealed class LoggedCall(string service, string member, string answeredB
     public string Outcome { get; private set; } = "running";
     public long Ms { get; private set; }
 
-    public void End(Exception? e) => End(e is null ? "ok" : TypeNames.Of(e.GetType()));
+    public void End(Exception e) => End(TypeNames.Of(e.GetType()));
 
     public void End(string outcome)
     {
