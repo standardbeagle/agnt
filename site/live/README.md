@@ -48,8 +48,9 @@ and `edit` with `false` takes them back.
 
 An app that needs a server has a `server.js` that exports
 `async (req) => ({ status, json })`. The visitor can read and edit it. It gets
-`process.env`, `fetch`, and `require` for `node:fs` and `nodemailer`, and can
-only reach addresses inside the engine. `server.js` and `emails/` are not
+`process.env`, `fetch`, and `require` for `node:fs` and `nodemailer`; its
+requests and mail go to addresses inside the engine. That is no sandbox: it is
+the visitor's own code in the visitor's own tab. `server.js` and `emails/` are not
 served. The older apps answer from `static/live/backends.js` instead.
 
 Everything in them is made up. This repository is public, so no names, data or

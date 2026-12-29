@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -17,13 +18,17 @@ import (
 )
 
 // A sample app with a server.js has a server of its own, which backends.js
-// runs as Node would. This is what that server reaches outside itself:
-// requests and mail to addresses inside this program, and nowhere else.
+// runs as Node would. These are its fetch and its mail: both go to addresses
+// inside this program. It is no sandbox: server.js is the visitor's own code in
+// the visitor's own tab.
 func (e *engine) offerNetwork() {
 	js.Global().Set("agntLiveNet", map[string]any{"fetch": promise(e.serverFetch), "mail": promise(serverMail)})
 }
 
 func (e *engine) serverFetch(args []js.Value) (any, error) {
+	if args[2].Type() != js.TypeObject {
+		return nil, errors.New("headers must be an object")
+	}
 	req, err := http.NewRequest(args[0].String(), args[1].String(), strings.NewReader(args[3].String()))
 	if err != nil {
 		return nil, err
@@ -46,6 +51,9 @@ func (e *engine) serverFetch(args []js.Value) (any, error) {
 
 // serverMail sends {from, to, subject, html} over SMTP to host:port.
 func serverMail(args []js.Value) (any, error) {
+	if args[2].Type() != js.TypeObject {
+		return nil, errors.New("sendMail needs a message")
+	}
 	addr, m := net.JoinHostPort(args[0].String(), args[1].String()), args[2]
 	from, err := mail.ParseAddress(m.Get("from").String())
 	if err != nil {

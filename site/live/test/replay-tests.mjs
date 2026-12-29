@@ -2,6 +2,11 @@ import { walk } from './walk.mjs';
 
 await walk('replay-tests', async ({ page, press, check, shot, app }) => {
   const replayed = (how) => page.waitForSelector(`body[data-replay=${how}]`, { timeout: 30_000 });
+  await page.click('h2 button:text-is("Replay it with the server off")');
+  await press('Switch the server off and replay');
+  await page.waitForFunction(() => /record a booking first/.test(document.querySelector('.now').textContent));
+  check(await app().evaluate(async () => (await fetch('/api/sailings?to=Holm')).status) === 200, 'skipping ahead leaves the server on');
+  await page.click('h2 button:text-is("Start recording")');
   await press('Record');
   await page.waitForSelector('.now button:text-is("Stop recording")');
   await app().waitForFunction(() => window.__devtool_core?.isConnected(), null, { timeout: 15_000 });

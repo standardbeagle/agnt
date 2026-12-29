@@ -55,6 +55,9 @@ async function play(ctx) {
   return '';
 }
 
+// The steps can be opened in any order.
+const recorded = () => { if (!rec) throw new Error('record a booking first, in steps 1 and 2.'); };
+
 export default {
   app: 'skerry-line',
   uses: ['replay'],
@@ -96,7 +99,7 @@ export default {
       text: ['Your clicks are the steps on the right, and the server’s answers were saved with them. So switch the server off and play it back. The page can’t tell the difference.'],
       enter: (c) => c.hold('side'),
       actions: [
-        { label: 'Switch the server off and replay', async run(c, tell) { await c.call('server', false); const bad = await play(c); if (bad) tell(bad, true); else c.next(); } },
+        { label: 'Switch the server off and replay', async run(c, tell) { recorded(); await c.call('server', false); const bad = await play(c); if (bad) tell(bad, true); else c.next(); } },
       ],
     },
     {
@@ -104,7 +107,7 @@ export default {
       text: ['It passed, and nobody wrote a test. Now say you ask your AI to clean up app.js, and while it’s there it renames seats_left to seatsLeft. It reads nicely. Play the test again.'],
       enter: (c) => c.hold('side'),
       actions: [
-        { label: 'Tidy the code and replay', async run(c) { await c.call('edit'); await c.editor.load(); const bad = await play(c); if (!bad) throw new Error('the replay should have caught that.'); c.next(); } },
+        { label: 'Tidy the code and replay', async run(c) { recorded(); await c.call('edit'); await c.editor.load(); const bad = await play(c); if (!bad) throw new Error('the replay should have caught that.'); c.next(); } },
         { label: 'Show me app.js', plain: true, run: (c) => { c.show('files'); c.editor.find('app.js', 'seats_left'); } },
       ],
     },
@@ -115,6 +118,7 @@ export default {
       actions: [{
         label: 'Undo it and replay',
         async run(c, tell) {
+          recorded();
           await c.call('edit', false);
           await c.editor.load();
           const bad = await play(c);

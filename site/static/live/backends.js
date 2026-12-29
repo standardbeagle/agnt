@@ -156,7 +156,7 @@ function serverOf(files, env) {
   const { fetch: http, mail } = self.agntLiveNet;
   const libs = {
     'node:fs': { readFileSync(name) { if (!(name in me.files)) throw new Error('no such file: ' + name); return me.files[name]; } },
-    nodemailer: { createTransport: ({ host, port }) => ({ sendMail: (m) => mail(String(host), String(port), m) }) },
+    nodemailer: { createTransport: ({ host, port }) => ({ sendMail: (m = null) => mail(String(host), String(port), m) }) },
   };
   const fetch = async (url, { method = 'GET', headers = {}, body = '' } = {}) => {
     const r = await http(method, String(url), body instanceof URLSearchParams ? { 'Content-Type': 'application/x-www-form-urlencoded', ...headers } : headers, String(body));
