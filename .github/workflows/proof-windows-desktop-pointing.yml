@@ -1,0 +1,62 @@
+# For the proof branch only; it is not meant to reach main.
+name: Proof - Pointing at a desktop app
+
+on:
+  push:
+    branches: [proof/windows-desktop-pointing]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proof-windows-desktop-pointing
+  cancel-in-progress: true
+
+env:
+  WINAPP_CLI_TELEMETRY_OPTOUT: "1"
+  WINAPP_URL: https://github.com/microsoft/winappCli/releases/download/v0.9.0/winappcli-x64.zip
+  WINAPP_SHA256: 6532dd5f90eadc348f9a781dd181ef12a5ccb090e561497c6b754d30ba235915
+
+jobs:
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        scale: [100, 150]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - run: ./proofs/windows-desktop-pointing/build.sh
+        shell: bash
+      - name: Get winapp
+        shell: pwsh
+        run: |
+          curl.exe -sSfL -o winapp.zip $env:WINAPP_URL
+          if ((Get-FileHash winapp.zip -Algorithm SHA256).Hash -ne $env:WINAPP_SHA256) { throw 'winapp.zip is not the release this was tried with' }
+          Expand-Archive winapp.zip C:\winapp
+          "PROOF_WINAPP=$((Get-ChildItem C:\winapp -Recurse -Filter winapp.exe | Select-Object -First 1).FullName)" | Add-Content $env:GITHUB_ENV
+      - name: Look
+        shell: pwsh
+        run: |
+          $dir = "$pwd\proofs\windows-desktop-pointing"
+          $look = "$dir\tests\look.ps1"
+          if ('${{ matrix.scale }}' -eq '100') { & $look $env:PROOF_WINAPP "$dir\artifacts\app" "$pwd\seen" }
+          else {
+            icacls $pwd /grant 'Users:(OI)(CI)F' /T /Q | Out-Null
+            & "$dir\tests\scaled-desktop.ps1" -Scale ${{ matrix.scale }} -DoneFile "$pwd\seen\done.txt" -Command "`$env:DOTNET_ROOT='$env:DOTNET_ROOT'; `$env:WINAPP_CLI_TELEMETRY_OPTOUT='1'; & '$look' '$env:PROOF_WINAPP' '$dir\artifacts\app' '$pwd\seen' *> '$pwd\seen-log.txt'"
+          }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: look-${{ matrix.scale }}
+          path: |
+            seen
+            seen-log.txt
