@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scale: [100, 150]
+        scale: [100, 125, 150]
     runs-on: windows-latest
     timeout-minutes: 20
     steps:

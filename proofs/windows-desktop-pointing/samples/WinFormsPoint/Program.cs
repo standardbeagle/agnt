@@ -18,6 +18,9 @@ internal sealed class PointForm : Form
     public PointForm()
     {
         (Text, Width, Height, StartPosition) = ("Point (WinForms)", 520, 420, FormStartPosition.CenterScreen);
+        // Windows whose picture has another border than an ordinary one.
+        if (Environment.GetEnvironmentVariable("POINT_WINDOW") == "maximized") WindowState = FormWindowState.Maximized;
+        if (Environment.GetEnvironmentVariable("POINT_WINDOW") == "borderless") FormBorderStyle = FormBorderStyle.None;
         // Two plain colours in opposite corners: a test finds them in the picture without asking anybody.
         var magenta = new Label { Name = "magenta", BackColor = Color.FromArgb(255, 0, 255), Left = 12, Top = 12, Width = 40, Height = 24 };
         var cyan = new Label { Name = "cyan", BackColor = Color.FromArgb(0, 255, 255), Left = 440, Top = 330, Width = 48, Height = 32 };

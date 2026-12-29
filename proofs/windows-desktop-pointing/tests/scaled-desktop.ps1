@@ -8,9 +8,9 @@ Write-Output "::add-mask::$pw"
 New-LocalUser scaled -Password (ConvertTo-SecureString $pw -AsPlainText -Force) | Out-Null
 Add-LocalGroupMember Administrators scaled
 Set-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server' fDenyTSConnections 0
-C:\msys64\usr\bin\bash.exe -lc 'pacman -Sy --noconfirm --needed mingw-w64-x86_64-freerdp' 2>&1 | Select-Object -Last 3
-Get-ChildItem C:\msys64\mingw64\bin\*freerdp*.exe | ForEach-Object Name
-$rdp = @('wfreerdp3','wfreerdp','sdl-freerdp3','sdl3-freerdp','sdl-freerdp') | ForEach-Object { "C:\msys64\mingw64\bin\$_.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+C:\msys64\usr\bin\bash.exe -lc 'pacman -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-freerdp' 2>&1 | Select-Object -Last 3
+Get-ChildItem C:\msys64\ucrt64\bin\*freerdp*.exe | ForEach-Object Name
+$rdp = @('wfreerdp3','wfreerdp','sdl-freerdp3','sdl3-freerdp','sdl-freerdp') | ForEach-Object { "C:\msys64\ucrt64\bin\$_.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $rdp) { throw 'no FreeRDP client' }
 $log = Join-Path $env:RUNNER_TEMP 'rdp'
 $client = Start-Process -PassThru $rdp -ArgumentList '/v:127.0.0.2', '/u:scaled', "/p:$pw", '/cert:ignore', '/size:1920x1200', "/scale-desktop:$Scale", '/scale-device:100' -RedirectStandardOutput "$log.out" -RedirectStandardError "$log.err"
