@@ -63,6 +63,41 @@ func TestSuccessFieldReachesClient(t *testing.T) {
 		{"session list", "session", map[string]any{"action": "list"}, `{"sessions":[]}`, absent},
 		{"session get", "session", map[string]any{"action": "get", "code": "c"}, `{"code":"c"}`, absent},
 		{"session tasks", "session", map[string]any{"action": "tasks"}, `{"tasks":[]}`, absent},
+
+		{"proc stop failed", "proc", map[string]any{"action": "stop", "process_id": "p"}, `{"success":false}`, false},
+		{"proc stop", "proc", map[string]any{"action": "stop", "process_id": "p"}, `{"success":true}`, true},
+		{"proc restart failed", "proc", map[string]any{"action": "restart", "process_id": "p"}, `{"success":false}`, false},
+		{"proc restart", "proc", map[string]any{"action": "restart", "process_id": "p"}, `{"success":true}`, true},
+		{"autorestart not enabled", "proc", map[string]any{"action": "autorestart", "process_id": "p", "auto_restart_enable": true}, `{"auto_restart":false}`, false},
+		{"autorestart enable", "proc", map[string]any{"action": "autorestart", "process_id": "p", "auto_restart_enable": true}, `{"auto_restart":true}`, true},
+		{"autorestart disable", "proc", map[string]any{"action": "autorestart", "process_id": "p"}, `{"auto_restart":false}`, true},
+		{"cleanup_port", "proc", map[string]any{"action": "cleanup_port", "port": 3000}, `{"killed_pids":[1]}`, true},
+		{"proc run failed", "proc", map[string]any{"action": "run", "id": "p", "command": "false"}, `{"process_id":"p","state":"failed","exit_code":1}`, false},
+		{"proc run", "proc", map[string]any{"action": "run", "id": "p", "command": "true"}, `{"process_id":"p","state":"running"}`, true},
+		{"run_group process failed", "proc", map[string]any{"action": "run_group", "processes": []map[string]any{{"id": "p", "command": "true"}}}, `{"count":2,"processes":[{"process_id":"p","state":"starting"},{"process_id":"q","error":"no such file"}]}`, false},
+		{"run_group", "proc", map[string]any{"action": "run_group", "processes": []map[string]any{{"id": "p", "command": "true"}}}, `{"count":1,"processes":[{"process_id":"p","state":"starting"}]}`, true},
+		{"proc status", "proc", map[string]any{"action": "status", "process_id": "p"}, `{"id":"p","state":"running"}`, absent},
+		{"proc output", "proc", map[string]any{"action": "output", "process_id": "p"}, `{}`, absent},
+		{"proc list", "proc", map[string]any{"action": "list"}, `{"processes":[]}`, absent},
+
+		{"proxy start", "proxy", map[string]any{"action": "start", "id": "x", "target_url": "http://localhost:3000"}, `{"id":"x"}`, true},
+		{"proxy stop", "proxy", map[string]any{"action": "stop", "id": "x"}, ``, true},
+		{"proxy restart failed", "proxy", map[string]any{"action": "restart", "id": "x"}, `{"success":false}`, false},
+		{"proxy restart", "proxy", map[string]any{"action": "restart", "id": "x"}, `{"success":true}`, true},
+		{"exec failed", "proxy", map[string]any{"action": "exec", "id": "x", "code": "1"}, `{"success":false}`, false},
+		{"exec", "proxy", map[string]any{"action": "exec", "id": "x", "code": "1"}, `{"success":true}`, true},
+		{"exec describe unknown", "proxy", map[string]any{"action": "exec", "describe": "no_such_function"}, ``, false},
+		{"exec search", "proxy", map[string]any{"action": "exec", "search": "click"}, ``, true},
+		{"proxy navigate failed", "proxy", map[string]any{"action": "navigate", "id": "x", "direction": "reload"}, `{"success":false}`, false},
+		{"proxy navigate", "proxy", map[string]any{"action": "navigate", "id": "x", "direction": "reload"}, `{"success":true}`, true},
+		{"resize failed", "proxy", map[string]any{"action": "resize", "id": "x", "width": 400}, `{"success":false}`, false},
+		{"resize", "proxy", map[string]any{"action": "resize", "id": "x", "width": 400}, `{"success":true}`, true},
+		{"toast failed", "proxy", map[string]any{"action": "toast", "id": "x", "toast_message": "m"}, `{"success":false}`, false},
+		{"toast", "proxy", map[string]any{"action": "toast", "id": "x", "toast_message": "m"}, `{"success":true}`, true},
+		{"chaos enable", "proxy", map[string]any{"action": "chaos", "id": "x", "chaos_operation": "enable"}, ``, true},
+		{"chaos status", "proxy", map[string]any{"action": "chaos", "id": "x", "chaos_operation": "status"}, `{"enabled":true}`, absent},
+		{"proxy status", "proxy", map[string]any{"action": "status", "id": "x"}, `{"id":"x","running":true}`, absent},
+		{"proxy list", "proxy", map[string]any{"action": "list"}, `{"proxies":[]}`, absent},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -97,6 +132,7 @@ func callThroughClient(t *testing.T, reply, tool string, args map[string]any) ma
 	t.Cleanup(func() { _ = dt.Close() })
 
 	server := mcp.NewServer(&mcp.Implementation{Name: "agnt", Version: "test"}, nil)
+	RegisterDaemonTools(server, dt)
 	RegisterDaemonManagementTool(server, dt)
 	RegisterAutomationTool(server, dt)
 	RegisterSessionTool(server, dt)

@@ -162,7 +162,7 @@ func TestHandleExecSearch_SearchRoutesWithoutProxyID(t *testing.T) {
 	if !handled {
 		t.Fatal("expected search request to be handled")
 	}
-	if !out.Success {
+	if out.Success == nil || !*out.Success {
 		t.Fatalf("expected success, got %+v", out)
 	}
 	if out.SearchResult == nil {
@@ -182,7 +182,7 @@ func TestHandleExecSearch_SearchCategoryOnly(t *testing.T) {
 	if !handled {
 		t.Fatal("expected category search to be handled")
 	}
-	if !out.Success || out.SearchResult == nil || out.SearchResult.Count == 0 {
+	if out.Success == nil || !*out.Success || out.SearchResult == nil || out.SearchResult.Count == 0 {
 		t.Fatalf("expected accessibility matches, got %+v", out)
 	}
 	for _, m := range out.SearchResult.Matches {
