@@ -1,6 +1,8 @@
 // The page's side of a live demo: starts the engine, joins the service worker
 // and the sample pages to it, and drives the library crawl.
 const BASE = new URL('./', import.meta.url).pathname;
+// The build's version, ?v=…, for the files this one loads (scripts/live-version.mjs).
+const V = new URL(import.meta.url).search;
 export const sid = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => (b % 36).toString(36)).join('');
 export const runURL = (path) => BASE + 'run/' + sid + path;
 export const replayURL = (path) => BASE + 'replay/' + sid + path;
@@ -31,14 +33,14 @@ export async function start(app, uses, onProgress) {
   });
   navigator.serviceWorker.startMessages();
   const [reg, info, shim] = await Promise.all([
-    navigator.serviceWorker.register(BASE + 'sw.js', { scope: BASE }),
-    fetch(BASE + 'engine.json', { cache: 'no-cache' }).then((r) => {
+    navigator.serviceWorker.register(BASE + 'sw.js' + V, { scope: BASE }),
+    fetch(BASE + 'engine.json' + V, { cache: 'no-cache' }).then((r) => {
       if (!r.ok) throw new Error('The engine is missing from this copy of the site.');
       return r.json();
     }),
-    fetch(BASE + 'shim.js').then((r) => r.text()),
+    fetch(BASE + 'shim.js' + V).then((r) => r.text()),
   ]);
-  worker = new Worker(BASE + 'worker.js');
+  worker = new Worker(BASE + 'worker.js' + V);
   worker.onmessage = (ev) => {
     const m = ev.data;
     if (m.progress !== undefined) { onProgress(m.progress); return; }
@@ -54,7 +56,8 @@ export async function start(app, uses, onProgress) {
 }
 
 function active(reg) {
-  const sw = reg.active || reg.waiting || reg.installing;
+  // The newest first: an earlier visit's worker may still be the active one.
+  const sw = reg.installing || reg.waiting || reg.active;
   if (sw.state === 'activated') return null;
   return new Promise((resolve, reject) => sw.addEventListener('statechange', () => {
     if (sw.state === 'activated') resolve();

@@ -64,6 +64,9 @@ jobs:
       - name: Test the script that fetches the videos
         run: npm run test:media
 
+      - name: Test the live demos' versions
+        run: npm run test:live-version
+
       # Fetches the videos from the site-media branch.
       - name: Build website
         run: npm run build
