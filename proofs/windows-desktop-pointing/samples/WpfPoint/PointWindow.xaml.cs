@@ -18,11 +18,13 @@ public partial class PointWindow
     private void OnMove(object sender, RoutedEventArgs e) => Canvas.SetTop(magenta, Canvas.GetTop(magenta) + 20); // the controls change
     private void OnTint(object sender, RoutedEventArgs e) => chart.Bar = Brushes.DarkOrange;                      // only the picture changes
 
-    private void OnAsk(object sender, RoutedEventArgs e) => new Window
+    private void OnAsk(object sender, RoutedEventArgs e)
     {
-        Owner = this, Title = "Sure?", Width = 260, Height = 160, Left = Left + 60, Top = Top + 120,
-        Content = new Button { Name = "yes", Content = "Yes", Width = 80, Height = 30 },
-    }.Show();
+        var yes = new Button { Name = "yes", Content = "Yes", Width = 80, Height = 30 };
+        var dialog = new Window { Owner = this, Title = "Sure?", Width = 260, Height = 160, Left = Left + 60, Top = Top + 120, Content = yes };
+        yes.Click += (_, _) => dialog.Close();
+        dialog.Show();
+    }
 }
 
 // Draws two bars itself. Windows knows of no control here at all.

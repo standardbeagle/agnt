@@ -44,7 +44,9 @@ internal sealed class PointForm : Form
         ask.Click += (_, _) =>
         {
             var d = new Form { Name = "dialog", Text = "Sure?", Width = 260, Height = 160, StartPosition = FormStartPosition.Manual, Location = new Point(Left + 60, Top + 120) };
-            d.Controls.Add(new Button { Name = "yes", Text = "Yes", Left = 20, Top = 20, Width = 80, Height = 30 });
+            var yes = new Button { Name = "yes", Text = "Yes", Left = 20, Top = 20, Width = 80, Height = 30 };
+            yes.Click += (_, _) => d.Close();
+            d.Controls.Add(yes);
             d.Show(this);
         };
     }
