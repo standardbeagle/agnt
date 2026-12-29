@@ -1,0 +1,14 @@
+<Window x:Class="WpfEntry.EntryWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Entry (WPF)" Width="420" Height="330" WindowStartupLocation="CenterScreen">
+  <StackPanel Margin="20">
+    <TextBox x:Name="customer" Width="200" HorizontalAlignment="Left" Margin="0,0,0,10" />
+    <PasswordBox x:Name="password" Width="200" HorizontalAlignment="Left" Margin="0,0,0,10" />
+    <CheckBox x:Name="express" Content="Express" Margin="0,0,0,10" />
+    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+      <Button x:Name="save" Content="Save" Width="80" Height="32" Click="OnSave" />
+      <Button x:Name="fail" Content="Fail" Width="80" Height="32" Click="OnFail" Margin="10,0,0,0" />
+    </StackPanel>
+    <TextBlock x:Name="status" Text="Ready" />
+    <TextBlock x:Name="total" Text="{Binding Totl}" />
+  </StackPanel>
+</Window>

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- The oldest runtime an app may have; .NET loads it into newer ones too. -->
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Both libraries have a TextBox and an Application; each file names the one it means. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <Using Include="System.IO" />
+    <!-- The same check as the service mocks: one helper is to have one of it. -->
+    <Compile Include="../../../dotnet-service-mocks/src/Agnt.ServiceMocks/PeerCheck.cs" />
+  </ItemGroup>
+</Project>

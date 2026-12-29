@@ -1,0 +1,209 @@
+# For the proof branch only; it is not meant to reach main.
+name: Proof - Windows desktop apps
+
+on:
+  push:
+    branches: [proof/windows-desktop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proof-windows-desktop
+  cancel-in-progress: true
+
+env:
+  WINAPP_CLI_TELEMETRY_OPTOUT: "1"
+  WINAPP_URL: https://github.com/microsoft/winappCli/releases/download/v0.9.0/winappcli-x64.zip
+  WINAPP_SHA256: 6532dd5f90eadc348f9a781dd181ef12a5ccb090e561497c6b754d30ba235915
+
+jobs:
+  build:
+    name: build ${{ matrix.without && format('without {0}', matrix.without) || '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        without: ["", address, peer, token, password, asked]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: proofs/windows-desktop
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.25"
+          cache: false
+      - name: Take one guard out
+        if: matrix.without != ''
+        run: ./tests/without-guard.sh ${{ matrix.without }}
+      - run: ./build.sh
+      - name: Relay and tests
+        working-directory: proofs/windows-desktop/driver
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          GOOS=windows go build -o ../artifacts/relay.exe .
+          GOOS=windows go test -c -o ../artifacts/desktop.test.exe .
+          GOOS=linux go test -c -o ../artifacts/desktop.test .
+          cp ../tests/*.ps1 ../../dotnet-service-mocks/tests/listen-as-other-user.ps1 ../artifacts/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: apps${{ matrix.without && format('-without-{0}', matrix.without) || '' }}
+          path: proofs/windows-desktop/artifacts
+          retention-days: 7
+
+  drive:
+    name: ${{ matrix.part }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: winapp alone, run: "TestWinappDrivesTheApp|TestTheAppsHoldNothingOfAgnts" }
+          - { part: errors, run: TestErrors }
+          - { part: record and replay, run: TestRecordAndReplay }
+          - { part: record from outside, run: TestRecordingFromOutside }
+          - { part: who may drive it, run: TestWhoMayDriveTheHelper, other-user: true }
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps: &prepare
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - uses: actions/download-artifact@v7
+        with:
+          name: apps${{ matrix.without && format('-without-{0}', matrix.without) || '' }}
+          path: ${{ github.workspace }}/artifacts
+      - name: Get winapp
+        shell: pwsh
+        run: |
+          curl.exe -sSfL -o winapp.zip $env:WINAPP_URL
+          if ((Get-FileHash winapp.zip -Algorithm SHA256).Hash -ne $env:WINAPP_SHA256) { throw 'winapp.zip is not the release this was tried with' }
+          Expand-Archive winapp.zip winapp
+          $exe = (Get-ChildItem winapp -Recurse -Filter winapp.exe | Select-Object -First 1).FullName
+          & $exe --version
+          "PROOF_WINAPP=$exe" | Add-Content $env:GITHUB_ENV
+          "PROOF_ARTIFACTS=$env:GITHUB_WORKSPACE\artifacts" | Add-Content $env:GITHUB_ENV
+      # A second user, so that the refusal of another user's socket is a real one.
+      - name: Listen as another user
+        if: matrix.other-user
+        shell: pwsh
+        run: ./artifacts/listen-as-other-user.ps1
+      - name: Test
+        if: matrix.run
+        shell: bash
+        run: ./artifacts/desktop.test.exe -test.v -test.run '${{ matrix.run }}'
+      - name: Expect the test to fail
+        if: matrix.without
+        shell: bash
+        run: |
+          if ./artifacts/desktop.test.exe -test.v -test.run '${{ matrix.test }}' > out.txt 2>&1; then
+            cat out.txt; echo "::error::passes without the ${{ matrix.without }} guard"; exit 1
+          fi
+          cat out.txt; grep -qF '${{ matrix.says }}' out.txt || { echo "::error::it failed for another reason"; exit 1; }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: seen-${{ strategy.job-index }}${{ matrix.without && '-without' || '' }}
+          path: |
+            artifacts/*.txt
+            artifacts/*.png
+            artifacts/flow-*.json
+          retention-days: 30
+
+  without-guard:
+    name: without ${{ matrix.without }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { without: address, test: TestWhoMayDriveTheHelper/another_machine, says: refused for another reason }
+          - { without: peer, test: TestWhoMayDriveTheHelper/another_user, says: "refused for another reason", other-user: true }
+          - { without: token, test: TestWhoMayDriveTheHelper/somebody, says: 'no "stderr"' }
+          - { without: password, test: TestRecordAndReplay/WinFormsEntry, says: 'hunter2' }
+          - { without: asked, test: TestRecordAndReplay, says: a step was sent before a recording was asked for }
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps: *prepare
+
+  # agnt's side is Linux here: the tests run in WSL 2 and the apps on Windows.
+  wsl:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - uses: actions/download-artifact@v7
+        with:
+          name: apps
+          path: ${{ github.workspace }}/artifacts
+      - name: Get winapp and a small Linux
+        shell: pwsh
+        run: |
+          curl.exe -sSfL -o winapp.zip $env:WINAPP_URL
+          curl.exe -sSfL -o alpine.tar.gz https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/alpine-minirootfs-3.25.1-x86_64.tar.gz
+          if ((Get-FileHash winapp.zip -Algorithm SHA256).Hash -ne $env:WINAPP_SHA256) { throw 'winapp.zip is not the release this was tried with' }
+          if ((Get-FileHash alpine.tar.gz -Algorithm SHA256).Hash -ne 'b1382140c8e6c1b83d2aa7a1e2f1ea96d049110e9e75f79ea64af63ec0fa5a53') { throw 'alpine.tar.gz' }
+          Expand-Archive winapp.zip winapp
+          wsl.exe --import proof C:\wsl-proof alpine.tar.gz --version 2
+          if ($LASTEXITCODE) { throw 'no WSL 2 on this runner' }
+          wsl.exe -d proof -- uname -a
+          $exe = (Get-ChildItem winapp -Recurse -Filter winapp.exe | Select-Object -First 1).FullName
+          "PROOF_WINAPP=$(wsl.exe -d proof -- wslpath -u $exe.Replace('\','/'))" | Add-Content $env:GITHUB_ENV
+          "PROOF_ARTIFACTS=$(wsl.exe -d proof -- wslpath -u "$env:GITHUB_WORKSPACE/artifacts".Replace('\','/'))" | Add-Content $env:GITHUB_ENV
+      - name: Test from Linux
+        shell: pwsh
+        run: |
+          wsl.exe -d proof -- env "PROOF_WINAPP=$env:PROOF_WINAPP" "PROOF_ARTIFACTS=$env:PROOF_ARTIFACTS" "$env:PROOF_ARTIFACTS/desktop.test" -test.v -test.run 'TestWinappDrivesTheApp|TestErrors|TestRecordAndReplay'
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: seen-wsl
+          path: |
+            artifacts/*.txt
+            artifacts/*.png
+            artifacts/flow-*.json
+          retention-days: 30
+
+  # Only looked at, never judged: what winapp's own error capture gives for these apps.
+  winapp-debug-output:
+    name: winapp run --debug-output
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - uses: actions/download-artifact@v7
+        with:
+          name: apps
+          path: ${{ github.workspace }}/artifacts
+      - name: Look
+        shell: pwsh
+        run: |
+          curl.exe -sSfL -o winapp.zip $env:WINAPP_URL
+          if ((Get-FileHash winapp.zip -Algorithm SHA256).Hash -ne $env:WINAPP_SHA256) { throw 'winapp.zip is not the release this was tried with' }
+          Expand-Archive winapp.zip winapp
+          $exe = (Get-ChildItem winapp -Recurse -Filter winapp.exe | Select-Object -First 1).FullName
+          ./artifacts/look-at-debug-output.ps1 $exe artifacts
