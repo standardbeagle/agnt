@@ -31,7 +31,7 @@
     "voice": "English_captivating_female1",
     "minimax": {"model": "speech-2.8-hd", "speed": 1.15, "pitch": -1, "timbre": -10},
     "segments": [
-      {"id": "h1", "text": "This is a ferry booking, and it's six screens long. This morning a bug report came in <#0.2#> about screen three."},
+      {"id": "h1", "text": "This is how you book a ferry crossing, and it's six screens long. This morning a bug report came in <#0.2#> about screen three."},
       {"id": "h2", "beat": "walk", "text": "There's no link to screen three. You only get there by filling in the first two. So you pick a day, and a sailing, then you add the family, and the car, and the number plate."},
       {"id": "h3", "beat": "dead", "text": "And here it is, the busiest screen in the whole booking. And yes, <#0.2#> the promo code box is dead."},
       {"id": "h4", "beat": "again", "text": "So you try a fix, the page reloads, and you're back on screen one. You click all the way through again, and it's still dead. So you try another fix, and click through again. And maybe it's the car? So you try it on foot, and again, and again, and again..."},
