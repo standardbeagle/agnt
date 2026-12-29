@@ -9,7 +9,8 @@
 //               a faint shaker. No melody, so it never fights the voice.
 //   effects   : click (cursor press), whoosh (wipe / lane / cut), chime (a
 //               verified result), thud (a failure verdict), pop (a neutral
-//               reveal), tick (a counter step).
+//               reveal), tick (a counter step), scratch (a record stopped by
+//               hand: the story changes direction).
 //
 // The mix (lib/assemble.mjs buildFinalMuxArgs) loops the bed under the whole
 // timeline, ducks it under the voice with a sidechain compressor, and places
@@ -279,6 +280,27 @@ export const SFX = {
     const n = Math.round(0.03 * sr), L = new Float32Array(n);
     for (let i = 0; i < n; i++) { const t = i / sr; L[i] = Math.sin(TAU * 2600 * t) * Math.exp(-t / 0.005); }
     return normalizePeak([L, L.slice()], 0.05);
+  },
+  // A needle dragged on a record: one groove (a buzzy chord with some hiss),
+  // read forward, back, and forward to a stop. Its pitch and its level follow
+  // the speed of the hand, so it is silent where the hand turns round.
+  scratch: (sr) => {
+    const dur = 0.7, n = Math.round(dur * sr), L = new Float32Array(n);
+    const strokes = [[0, 0.14, 2.2], [0.14, 0.38, -3], [0.38, 0.7, 1.7]]; // [from, to, top speed]
+    const rnd = noise(41);
+    const saw = (hz, at) => 2 * (((hz * at) % 1 + 1) % 1) - 1;
+    let at = 1, lp = 0; // seconds along the groove
+    const a = lpCoef(Math.min(5200, sr / 3), sr);
+    for (let i = 0; i < n; i++) {
+      const t = i / sr;
+      const [from, to, top] = strokes.find(([, end]) => t < end) || strokes[2];
+      const speed = top * Math.sin(Math.PI * (t - from) / (to - from));
+      at += speed / sr;
+      const groove = 0.5 * saw(196, at) + 0.35 * saw(293.7, at) + 0.25 * saw(466.2, at) + 0.45 * rnd();
+      lp += a * (groove * Math.abs(speed) - lp);
+      L[i] = lp;
+    }
+    return normalizePeak([L, L.slice()], 0.30);
   },
 };
 export const SFX_NAMES = Object.keys(SFX);
