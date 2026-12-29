@@ -28,12 +28,18 @@ func TestDesignLibraryToolGate(t *testing.T) {
 		{"no licence", license.NewManager(), "clear", "component_extract"},
 		{"no licence names what is free", license.NewManager(), "crawl", designlib.FreeOption},
 		{"other caps", managerWith(t, future, license.CapAdvancedTesting, license.CapWholeSite), "clear", "component_extract"},
+		{"record without a licence", license.NewManager(), "record", "component_extract"},
+		{"record without component_extract", managerWith(t, future, license.CapWholeSite), "record", "component_extract"},
+		{"record without whole_site", managerWith(t, future, license.CapComponentExtract), "record", "whole_site"},
 		{"crawl without whole_site", managerWith(t, future, license.CapComponentExtract), "crawl", "whole_site"},
 	}
 	for _, c := range cases {
 		t.Setenv("HOME", t.TempDir())
 		h := makeDesignLibraryHandler(c.mgr, nil)
 		input := DesignLibraryInput{Action: c.action}
+		if c.action == "record" {
+			input.Name = "x"
+		}
 		res, _, err := h(context.Background(), nil, input)
 		if err != nil || res == nil || !res.IsError || !strings.Contains(mocksText(res), c.want) || !strings.Contains(mocksText(res), "agnt Pro") {
 			t.Errorf("%s: %v %q", c.name, err, mocksText(res))
@@ -91,6 +97,7 @@ func TestDesignLibraryToolValidation(t *testing.T) {
 		{Action: "states", Detail: "invalid"}, {Action: "summary", Detail: "full"},
 		{Action: "status", States: &yes},
 		{Action: "summary", Offset: -1},
+		{Action: "record"}, {Action: "compare"}, {Action: "summary", Before: "a"}, {Action: "crawl", Discard: true}, {Action: "list", Library: "a"},
 		{Action: "status", Global: &yes},
 		{Action: "crawl", Start: []string{"https://evil.example/"}},
 		{Action: "crawl", Start: []string{"//evil.example/"}},
@@ -108,6 +115,36 @@ func TestDesignLibraryToolValidation(t *testing.T) {
 	require.NoError(t, validateDesignLibraryInput(DesignLibraryInput{Action: "crawl", Selector: ".btn", Start: []string{"/settings"}}))
 	if err := validateDesignLibraryInput(DesignLibraryInput{Action: "crawl", States: &yes, Start: []string{"/", "/pricing"}}); err != nil {
 		t.Errorf("refused a good crawl: %v", err)
+	}
+}
+
+// Reading what was recorded, and ending a recording, need no licence.
+func TestDesignLibraryToolSavedLibrariesAreFree(t *testing.T) {
+	project := t.TempDir()
+	t.Chdir(project)
+	for name, radius := range map[string]string{"before": "8px", "after": "6px"} {
+		obs := fmt.Sprintf(`{"v":1,"url":"/","w":1280,"components":[{"fp":"aaaa0001","family":"fa000001","kind":"button","name":"buy","n":1,"sel":"#buy","style":{"bg":"#2563eb","radius":%q}}]}`, radius)
+		_, _, err := designlib.SaveWalk(project, name, time.Now(), []designlib.WalkReading{{Obs: []byte(obs), At: time.Now()}}, designlib.Walk{})
+		require.NoError(t, err)
+	}
+	socket := shortDemoSock(t)
+	daemon.NewForTest(t, daemon.DaemonConfig{SocketPath: socket, MaxClients: 10, WriteTimeout: 5 * time.Second})
+	owner := daemonclient.NewClient(daemonclient.WithSocketPath(socket))
+	require.NoError(t, owner.Connect())
+	t.Cleanup(func() { _ = owner.Close() })
+	_, err := owner.SessionRegister("saved", "-", project, "test", nil)
+	require.NoError(t, err)
+	tools := NewDaemonTools(daemonclient.AutoStartConfig{SocketPath: socket}, "")
+	t.Cleanup(func() { _ = tools.Close() })
+	handler := makeDesignLibraryHandler(license.NewManager(), tools)
+	for _, in := range []DesignLibraryInput{
+		{Action: "list"}, {Action: "status"}, {Action: "stop"}, {Action: "summary", Library: "before"}, {Action: "summary", Library: "after", Section: "findings"},
+		{Action: "compare", Before: "before", After: "after"}, {Action: "export", Library: "after"},
+	} {
+		result, out, err := handler(t.Context(), nil, in)
+		require.NoError(t, err)
+		require.Nil(t, result, "%+v: %s", in, mocksText(result))
+		require.NotEmpty(t, out.Result, "%+v", in)
 	}
 }
 
