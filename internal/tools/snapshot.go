@@ -16,7 +16,7 @@ type SnapshotInput struct {
 	Name          string                 `json:"name,omitempty" jsonschema:"Baseline or screenshot name (required for baseline/compare/delete/get; optional for screenshot)"`
 	Baseline      string                 `json:"baseline,omitempty" jsonschema:"Baseline name to compare against (for compare action)"`
 	Pages         []snapshot.PageCapture `json:"pages,omitempty" jsonschema:"Pages to capture (array of {url viewport screenshot_path|screenshot_data}); screenshot_path bridges from the screenshot action"`
-	DiffThreshold float64                `json:"diff_threshold,omitempty" jsonschema:"Diff sensitivity threshold 0.0-1.0 (default: 0.01)"`
+	DiffThreshold float64                `json:"diff_threshold,omitempty" jsonschema:"For compare: the share of pixels that may differ 0.0-1.0 (default: 0.01). A changed label is often less than 0.005"`
 	// screenshot action — captures the current page of a running proxy
 	ProxyID  string `json:"proxy_id,omitempty" jsonschema:"For screenshot: proxy ID whose current page to capture (preferred)"`
 	ID       string `json:"id,omitempty" jsonschema:"Alias for proxy_id (for screenshot action)"`
@@ -58,6 +58,7 @@ End-to-end flow (screenshot → baseline/compare):
   2. proxylog {proxy_id: "dev", types: ["screenshot"], limit: 1}   // read file_path
   3. snapshot {action: "baseline", name: "v1", pages: [{url: "/", screenshot_path: "<file_path>"}]}
 Each page accepts either screenshot_path (the file from step 2) or inline screenshot_data (base64).
+A Windows desktop app works too: screenshot_path of a ` + "`winapp ui screenshot`" + ` file, and any name as url.
 
 Example screenshot:
   snapshot {action: "screenshot", proxy_id: "dev"}
@@ -310,12 +311,23 @@ func formatCompareResult(result *snapshot.CompareResult) string {
 	message := fmt.Sprintf("Visual Regression Report: %s → current\n", result.BaselineName)
 	message += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
 
+	// A page can differ and still pass: a changed label is less than 1% of it.
+	belowThreshold := 0
+	for _, page := range result.Pages {
+		if !page.HasChanges && page.DiffPercentage > 0 {
+			belowThreshold++
+		}
+	}
+
 	// Summary
 	if result.Summary.HasRegressions {
 		message += fmt.Sprintf("⚠️  %d of %d pages changed (%.1f%% avg diff)\n\n",
 			result.Summary.PagesChanged,
 			result.Summary.TotalPages,
 			result.Summary.AverageDiff)
+	} else if belowThreshold > 0 {
+		message += fmt.Sprintf("✓ No page changed by more than the threshold, but %d of %d differ by less. "+
+			"Look at the diff image, or set a lower diff_threshold.\n\n", belowThreshold, result.Summary.TotalPages)
 	} else {
 		message += fmt.Sprintf("✓ No visual changes detected (%d pages)\n\n", result.Summary.TotalPages)
 	}
@@ -328,7 +340,7 @@ func formatCompareResult(result *snapshot.CompareResult) string {
 		}
 
 		message += fmt.Sprintf("%s %s\n", icon, page.URL)
-		if page.HasChanges {
+		if page.HasChanges || page.DiffPercentage > 0 {
 			message += fmt.Sprintf("   %s\n", page.Description)
 			if page.DiffImagePath != "" {
 				message += fmt.Sprintf("   Diff: %s\n", page.DiffImagePath)
@@ -341,6 +353,8 @@ func formatCompareResult(result *snapshot.CompareResult) string {
 
 	if result.Summary.HasRegressions {
 		message += fmt.Sprintf("Summary: %d unexpected changes found\n", result.Summary.PagesChanged)
+	} else if belowThreshold > 0 {
+		message += "Summary: All pages are within the threshold\n"
 	} else {
 		message += "Summary: All pages match baseline\n"
 	}

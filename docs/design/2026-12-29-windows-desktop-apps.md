@@ -1,6 +1,6 @@
 # WinForms and WPF apps
 
-Status: design and a small working proof, 2026-12-29. Nothing here ships yet.
+Status: design and a small working proof, 2026-12-29. Task 1 of § 12 is built.
 The build tasks in § 12 are approved.
 
 The question: can agnt do for a Windows desktop app what it does for a web page:
@@ -228,7 +228,7 @@ counterpart.
 | Responsive mode, `responsive_audit` | — Window sizes can be tried with `winapp`; no widths to sweep |
 | `get_incidents`, `error_queue`, `diagnose` | Errors of § 5 as incidents (task 3) |
 | `verify_change` | Rechecks findings of page audits, so — here. New errors after a change: `get_incidents` with `since` |
-| `snapshot` | `baseline` and `compare` take image files, so those of `winapp ui screenshot` should do. Not tried (task 6) |
+| `snapshot` | Works on the files of `winapp ui screenshot`, tried on both apps at 100% and 150% scaling (task 6, done): `docs/mcp-tools.md`, "snapshot Tool: Windows desktop apps" |
 | `replaytest` | § 6 (task 5) |
 | `automation` | `winapp ui` |
 | `mocks` | HTTP mocks reach a script agnt starts through its variables; from WSL they need task 1. Injected services: Mocks § 8 |
@@ -380,7 +380,10 @@ marked M need them.
 1. **Desktop projects.** Recognise WinForms and WPF; start the app from
    `.agnt.kdl`; find `winapp`, check its version, and tell the AI coding tool when
    to use it; from WSL, pass agnt's variables on through `WSLENV` and check that
-   the mocks can be reached. Shares detection with Mocks task 3.
+   the mocks can be reached. Shares detection with Mocks task 3. **Built.** Tried
+   on `windows-latest`: a WinForms and a WPF app in Windows reach mocks on WSL 2's
+   `127.0.0.1` under WSL's default settings, and not with
+   `localhostForwarding=false`, which agnt then reports.
 2. **One helper.** (M) Bring errors and recording into the mocks' assembly; the
    hook as a file of its own; a version in the hello; clear the variables once
    read; `-e` for `dotnet watch`; the switch in `.agnt.kdl`; a clear message when
