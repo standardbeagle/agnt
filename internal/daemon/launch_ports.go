@@ -38,7 +38,9 @@ func (d *Daemon) launchPortOps(ctx context.Context, projectPath, processID strin
 		if cfg, err := d.loadExecutionConfig(ctx, projectPath); err == nil && cfg != nil {
 			switch cfg.EffectivePortConflictPolicy() {
 			case "auto-kill":
-				return nil
+				if !d.config.Private {
+					return nil
+				}
 			case "skip":
 				d.portKillDeclined.Store(processID, struct{}{})
 				return errPortCleanupDeclined

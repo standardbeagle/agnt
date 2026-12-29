@@ -31,6 +31,7 @@ func TestLaunchPortPolicy(t *testing.T) {
 		{name: "other daemon", marker: "daemon"},
 		{name: "approved", policy: "auto-kill", launch: true, kill: true},
 		{name: "unapproved", policy: "auto-kill"},
+		{name: "private daemon", policy: "auto-kill"},
 		{name: "skip", policy: "skip", launch: true},
 		{name: "fail", policy: "fail"},
 		{name: "prompt", policy: "prompt"},
@@ -40,6 +41,7 @@ func TestLaunchPortPolicy(t *testing.T) {
 				t.Skip("cannot read process environment")
 			}
 			d := newReviewBatchDaemon(t)
+			d.config.Private = tc.name == "private daemon"
 			dir := normalizePath(t.TempDir())
 			id := makeProcessID(dir, "dev")
 			if tc.policy != "" {
