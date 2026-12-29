@@ -12,6 +12,7 @@ import (
 
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/outbox"
+	"github.com/standardbeagle/agnt/internal/platform"
 	"github.com/standardbeagle/agnt/internal/progresume"
 	"github.com/standardbeagle/agnt/internal/scope"
 	"github.com/standardbeagle/agnt/internal/shims"
@@ -238,14 +239,31 @@ func (d *Daemon) launchMarker(processID string) string {
 
 // launchEnviron builds on the daemon's environment. exec is last-wins:
 // script settings override the outbox, then secrets and finally the marker.
+//
+// In WSL the addresses of the outbox and the mocks are marked to cross to a
+// Windows program. The script's own variables are not: env can be a client's
+// whole environment, and a Linux PATH would break the Windows program. The user
+// names those in WSLENV.
 func (d *Daemon) launchEnviron(projectPath, processID string, env []string) []string {
+	return d.launchEnvironOn(platform.IsWSL(), projectPath, processID, env)
+}
+
+func (d *Daemon) launchEnvironOn(wsl bool, projectPath, processID string, env []string) []string {
 	secrets := d.injectSecretEnv(projectPath, processID, nil)
 	own := append(append([]string(nil), env...), secrets...)
 	caught := append(d.outboxEnv(projectPath, processID, own), d.mocksEnv(projectPath, processID, own)...)
 	base := append(os.Environ(), caught...)
+	all := append(append(base, own...), launchMarkerEnv+"="+d.launchMarker(processID))
+	if wsl {
+		names := make([]string, len(caught))
+		for i, kv := range caught {
+			names[i], _, _ = strings.Cut(kv, "=")
+		}
+		all = platform.CrossToWindows(all, names...)
+	}
 	// A program in the background has no terminal to report to, and a client
 	// may have sent its own whole environment.
-	return progresume.DropToken(shims.DropFromEnv(append(append(base, own...), launchMarkerEnv+"="+d.launchMarker(processID))))
+	return progresume.DropToken(shims.DropFromEnv(all))
 }
 
 // outboxRestartNote names the running scripts that still have the addresses

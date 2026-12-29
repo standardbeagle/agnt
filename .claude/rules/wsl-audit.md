@@ -27,6 +27,10 @@ Any `runtime.GOOS == "windows"` branch needs the WSL question asked. `== "linux"
 | PID → name | `config.ProcessNameByPID(s)` | batched `tasklist.exe` for `/proc` misses |
 | Kill Windows PID | `platform.KillWindowsPID` (port preflight, shutdown) | `taskkill.exe /PID /T /F` |
 | Script shell | `ScriptConfig.ResolveShell` | `cmd.exe /c` for Windows-path `run`/`cwd` |
+| Variables for a Windows program | `platform.CrossToWindows`, from `Daemon.launchEnviron` | mocks and outbox names added to `WSLENV` with `/w`, always under WSL; the user's entries stay. Not the script's `env` or secrets: that slice can be a client's whole Linux environment, `PATH` included |
+| Mocks reachable from Windows | `checkMocksFromWindows` (`internal/daemon/wsl_mocks.go`) | `curl.exe` against WSL's `127.0.0.1`, once per set of mocks, only for a command that names a Windows program; failure → `mocks_unreachable_from_windows` |
+| `winapp` | `internal/winapp` | `winapp.exe` on the PATH |
+| Desktop app start | `internal/project/dotnet.go` | `dotnet.exe`, the Windows SDK, never the Linux `dotnet` |
 | Doctor port owners | `doctor.go` | names via `ProcessNamesByPIDs` |
 
 The Windows-side fallbacks are gated, not always-on: they shell out (~50-150 ms) and the Linux path is hot (autostart, preflight, shutdown). One batched call per miss set, never per PID.

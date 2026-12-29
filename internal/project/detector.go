@@ -83,6 +83,9 @@ type Server struct {
 	// same ports): starting both would double-bind, so the per-app server is
 	// written out ready to run and the developer turns it on.
 	Manual bool `json:"manual,omitempty"`
+	// Desktop is the framework of a Windows desktop app (DesktopWinForms,
+	// DesktopWPF), "" for everything else. Such an app has no address.
+	Desktop string `json:"desktop,omitempty"`
 }
 
 // PortProxy names a fixed local port or a stack-managed URL without an owning script.
@@ -460,12 +463,11 @@ func detectDotnet(path string) *Project {
 	if sln == "" {
 		sln = firstFileWithExt(path, ".slnx")
 	}
-	proj := firstFileWithExt(path, ".csproj")
-	if proj == "" {
-		proj = firstFileWithExt(path, ".fsproj")
-	}
-	if proj == "" {
-		proj = firstFileWithExt(path, ".vbproj")
+	proj := ""
+	for _, ext := range dotnetProjectExts {
+		if proj = firstFileWithExt(path, ext); proj != "" {
+			break
+		}
 	}
 	if sln == "" && proj == "" {
 		return nil
@@ -487,6 +489,11 @@ func detectDotnet(path string) *Project {
 	}
 	if proj != "" {
 		p.Metadata["project"] = filepath.Base(proj)
+		if framework := desktopFramework(proj); framework != "" {
+			p.Metadata["framework"] = strings.ToLower(framework)
+			p.Commands = DefaultDesktopCommands()
+			p.Servers = append(p.Servers, Server{Name: "dev", Run: desktopRunCommand, Desktop: framework})
+		}
 	}
 	return p
 }

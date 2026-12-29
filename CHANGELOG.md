@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+- **WinForms and WPF projects.** agnt recognises them, starts the app like any
+  script, and tells your AI how to use Microsoft's `winapp` to inspect, click,
+  type and take screenshots in its window.
+- **Mocks and outbox for Windows apps from WSL.** With agnt in WSL, a Windows
+  program a script starts now gets the addresses of the mocks and the outbox. If
+  Windows cannot reach the mocks, the startup log says so.
+
 ### Fixed
 - **A crawl no longer crashes the daemon when Chrome stops.** If Chrome stopped
   between two steps of a crawl, the daemon panicked. The crawl now ends with an
