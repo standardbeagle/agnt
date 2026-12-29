@@ -439,6 +439,58 @@ func TestRefresh_SeatInUseTakesTheServersPlan(t *testing.T) {
 	}
 }
 
+// A seat whose answer changes between a trial and a paid license follows the
+// rule for the two, not the end dates.
+func TestRefresh_PaidBeatsATrialOfTheSameSeat(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		curPlan, nextPlan string
+		curDays, nextDays int
+		keep              bool
+	}{
+		{"a longer trial over a paid license", "team", PlanTrial, 5, 30, true},
+		{"a paid license that ends before the trial", PlanTrial, "team", 60, 5, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newInstallFixture(t)
+			cur, next := f.mint(tc.curPlan, "seat_1", tc.curDays), f.mint(tc.nextPlan, "seat_1", tc.nextDays)
+			srv, _ := f.serve(&next, "")
+			if err := SaveDevice(Device{Server: srv.URL, Token: "tok_1", SeatID: "seat_1"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := Save(cur); err != nil {
+				t.Fatal(err)
+			}
+			out, err := Refresh(context.Background(), srv.Client(), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := next
+			if tc.keep {
+				want = cur
+			}
+			f.inUse(want, tc.name)
+			if out.InUse == tc.keep {
+				t.Fatalf("InUse = %v", out.InUse)
+			}
+
+			// The same with the paid license only saved: it is never deleted.
+			if !tc.keep {
+				return
+			}
+			if _, err := Activate(next, true); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Refresh(context.Background(), srv.Client(), ""); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := readSaved(shortHash(cur)); err != nil {
+				t.Fatalf("the paid license is gone: %v", err)
+			}
+		})
+	}
+}
+
 // Commands that run at once lose nothing: afterwards every license is either
 // in use or saved.
 func TestInstall_AtTheSameTime(t *testing.T) {
