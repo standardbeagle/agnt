@@ -347,7 +347,8 @@ func install(blob string, mode installMode) (*Outcome, error) {
 		_, _, err := verify(curBlob, known)
 		errors.As(err, &withdrawn)
 	}
-	refreshed := mode == refreshSeat && cur != nil && cur.SeatID == next.SeatID
+	// Between a trial and a paid license of one seat keepInstalled decides.
+	refreshed := mode == refreshSeat && cur != nil && cur.SeatID == next.SeatID && cur.Trial() == next.Trial()
 	if refreshed && next.ServesUntil().Before(cur.ServesUntil()) {
 		// It may work only because the new license says so, and that one is not kept.
 		return nil, errors.Join(endsSooner(next, cur), known.save())
