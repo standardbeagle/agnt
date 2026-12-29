@@ -43,8 +43,10 @@ const request = (line, socketPath = defaultSocketPath(), timeoutMs = 10000, data
 
 export const ping = (socketPath) => request('PING;;', socketPath);
 
-export const proxyStart = ({id, target, port}, socketPath) =>
-  request(`PROXY START ${id} ${target} ${port};;`, socketPath);
+// path: the project the proxy belongs to; without one it belongs to none.
+export const proxyStart = ({id, target, port, path}, socketPath) => path
+  ? request(`PROXY START ${id} ${target} ${port}`, socketPath, undefined, JSON.stringify({path}))
+  : request(`PROXY START ${id} ${target} ${port};;`, socketPath);
 
 export const proxyStop = (id, socketPath) => request(`PROXY STOP ${id};;`, socketPath);
 

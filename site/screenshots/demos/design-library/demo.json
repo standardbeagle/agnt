@@ -19,7 +19,8 @@
     "proxy": {
       "id": "demo-library",
       "target": "http://127.0.0.1:18920",
-      "port": 18921
+      "port": 18921,
+      "path": "./out/.work/larkfield"
     }
   },
   "brand": {

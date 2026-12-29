@@ -122,6 +122,7 @@ function validateSetup(setup, err) {
     if (!isString(p.id)) err('setup.proxy.id: required string');
     if (!isString(p.target)) err('setup.proxy.target: required string');
     if (!isNumber(p.port)) err('setup.proxy.port: required number');
+    if (p.path !== undefined && !isString(p.path)) err('setup.proxy.path: must be a string (the project folder, from the demo\'s own)');
   }
 }
 

@@ -13,8 +13,8 @@ import {CSS, resetApp} from '../upstream.mjs';
 import {startMCP} from '../../flow-history/segments/mcp.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-// The daemon runs in this directory, so the proxy and its library are the project's.
-const PROJECT = path.resolve(here, '../out/.work/project');
+// The project of the proxy (setup.proxy.path) and of the AI's calls: they share one library.
+const PROJECT = path.resolve(here, '../out/.work/larkfield');
 const LANE = 700;
 const LIBRARY = '__agnt/design-library/';
 
@@ -31,6 +31,9 @@ async function differences(st) {
   const groups = (await library(st, {action: 'summary', section: 'differences', limit: 100})).differences || [];
   return groups.flatMap((g) => g.versions.map((v) => ({group: g.id, selector: g.selector, prop: g.prop, usual: g.usual_value, ...v})));
 }
+// Counted as the library counts them: versions with no usual one among them are
+// one difference fewer than there are versions.
+const count = (slips) => slips.length - new Set(slips.filter((v) => !v.instead_of).map((v) => v.group)).size;
 async function read(st, d) {
   const crawl = (await library(st, {action: 'crawl', proxy_id: d.env.PROXY_ID, wait_seconds: 0})).crawl;
   need(!crawl?.error, 'the library starts reading', crawl);
@@ -116,7 +119,7 @@ export default async function run(d) {
     await readDone(st);
     const slips = await differences(st);
     console.log('  differences:', JSON.stringify(slips.map((v) => [v.selector, v.prop, v.value, v.instead_of, v.uses, v.fix])));
-    need(slips.length === 14, '14 spacing differences', slips.length);
+    need(count(slips) === 14, '14 spacing differences', count(slips));
     const overview = await library(st, {action: 'summary'});
     need(overview.pages === 7, 'seven pages', overview.pages);
     d.mark('w1-b');
@@ -149,7 +152,7 @@ export default async function run(d) {
     await by(v3, 0.45);
     await d.label(odd.locator('.frame'), 'here, 20px', {tone: 'bad', side: 'bottom'});
     await by(v3, 0.74);
-    const line = odd.locator('pre .del').first();
+    const line = odd.locator('pre .add', {hasText: 'padding'}).first(); // + is the rule here, - the usual one
     need(/padding/.test(await line.textContent()), 'the line that causes it is marked', await line.textContent());
     await d.label(line, 'the line that does it', {tone: 'warn', only: true});
     await v3.done;
@@ -159,15 +162,17 @@ export default async function run(d) {
     d.beat('live');
     const v4 = say('n4');
     await openTop(st, d, () => d.click(odd.locator('a.go'), {ms: 500, after: 100}));
-    const said = d.page.locator('#said'), hears = (re, ms = 15000) => d.waitFor((s) => new RegExp(s).test(document.getElementById('said')?.textContent || ''), re.source, {timeout: ms});
-    await hears(/^3 of 3 here have 20px\. The usual is 24px\.$/);
+    const said = d.page.locator('#said');
+    const hears = (re) => d.waitFor((s) => new RegExp(s).test(document.getElementById('said')?.textContent || ''), re.source, {timeout: 15000})
+      .catch(async (e) => need(false, `the page says ${re}`, [d.page.url(), await said.textContent({timeout: 1000}).catch(() => e.message)]));
+    await hears(/^3 of 6 here have 20px\. The usual is 24px\.$/);
     await d.stage();
     const priceCard = d.page.frameLocator('#app').locator('.price-card').first();
     const padding = () => priceCard.evaluate((e) => getComputedStyle(e).paddingTop);
     await by(v4, 0.42);
     const merged = d.page.locator('#pick button', {hasText: 'Merged: 24px'});
     await d.click(merged, {ms: 500});
-    await hears(/^Preview: 3 of 3 here changed from 20px to 24px/);
+    await hears(/^Preview: 3 of 6 here changed from 20px to 24px/);
     need(await padding() === '24px', 'the preview is on the page', await padding());
     need(fs.readFileSync(CSS, 'utf8').includes('.price-card{padding:20px}'), 'the preview left the code alone', null);
     await by(v4, 0.72);
