@@ -24,6 +24,8 @@ type projectMocks struct {
 	*mocks.Set
 	instanceID uint64
 	cfg        *config.MocksConfig
+	// triedFromWindows is the one field that changes (checkMocksFromWindows).
+	triedFromWindows atomic.Bool
 }
 
 func newProjectMocks(set *mocks.Set, cfg *config.MocksConfig) *projectMocks {

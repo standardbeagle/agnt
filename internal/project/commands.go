@@ -269,6 +269,20 @@ func DefaultDotnetCommands() []CommandDef {
 	}
 }
 
+// DefaultDesktopCommands returns the commands for a WinForms or WPF app. They
+// name the Windows SDK, which alone can build and run one (see desktopRunCommand).
+func DefaultDesktopCommands() []CommandDef {
+	cmds := DefaultDotnetCommands()
+	for i := range cmds {
+		cmds[i].Command = "dotnet.exe"
+		if cmds[i].Name == "dev" {
+			cmds[i].Description = "Start the app"
+			cmds[i].Args = []string{"run"}
+		}
+	}
+	return cmds
+}
+
 // DefaultWailsCommands returns the default commands for a Wails (Go desktop) project.
 func DefaultWailsCommands() []CommandDef {
 	return []CommandDef{

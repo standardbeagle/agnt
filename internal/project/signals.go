@@ -7,6 +7,7 @@ import "strings"
 //
 // Heuristics (matched in priority order against script name + command):
 //
+//	dotnet.exe run (desktop app)  → ["error","ready"],      60s
 //	dev/start/serve/watch         → ["url","ready","port"], 30s
 //	build/compile/tsc/cargo/go bld → ["error","warning"],   60s
 //	test/jest/vitest/pytest/go t  → ["error","ready"],      120s
@@ -24,6 +25,15 @@ type SignalHints struct {
 // script, derived from its name and command string. Match is case-insensitive.
 func PredictSignals(name, command string) SignalHints {
 	hay := strings.ToLower(name + " " + command)
+
+	// A desktop app opens a window and never prints a URL, whatever its
+	// script is called.
+	if strings.Contains(hay, desktopRunCommand) {
+		return SignalHints{
+			Signals:   []string{"error", "ready"},
+			TimeoutMs: 60000,
+		}
+	}
 
 	// Dev / serve / watch — long-running servers, want url+ready+port.
 	if containsAnyWord(hay, "dev", "start", "serve", "watch") {

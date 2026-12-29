@@ -378,3 +378,29 @@ func TestGenerate_WordPressAttach(t *testing.T) {
 		require.NotContains(t, kdl, "http.server")
 	}
 }
+
+func TestGenerate_DesktopApp(t *testing.T) {
+	app := func(names ...string) *project.Project {
+		p := &project.Project{Type: project.ProjectDotnet, Name: "Entry", Commands: project.DefaultDesktopCommands(), Metadata: map[string]string{}}
+		for _, n := range names {
+			p.Servers = append(p.Servers, project.Server{Name: n, Run: "dotnet.exe run", Desktop: project.DesktopWPF})
+		}
+		return p
+	}
+	kdl, ok := generate(app("dev"), true)
+	require.True(t, ok)
+	cfg := parseGenerated(t, kdl)
+	assert.Equal(t, "dotnet.exe run", cfg.Scripts["dev"].Run)
+	assert.True(t, cfg.Scripts["dev"].Autostart)
+	assert.Empty(t, cfg.Proxies, "a desktop app has no address")
+
+	kdl, _ = generate(app("dev"), false)
+	assert.False(t, parseGenerated(t, kdl).Scripts["dev"].Autostart, "it cannot start here")
+	assert.Contains(t, kdl, "only with agnt on Windows or in WSL")
+
+	kdl, _ = generate(app("desktop", "till"), true)
+	cfg = parseGenerated(t, kdl)
+	assert.False(t, cfg.Scripts["desktop"].Autostart)
+	assert.False(t, cfg.Scripts["till"].Autostart)
+	assert.Contains(t, kdl, "One of several desktop apps")
+}
