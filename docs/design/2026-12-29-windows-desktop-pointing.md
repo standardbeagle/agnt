@@ -236,8 +236,8 @@ that is loopback-only, "widened only by: nothing".
 
 ## 9. The proof
 
-On the branch `proof/windows-desktop-pointing`, not to be merged:
-[`proofs/windows-desktop-pointing`](https://github.com/standardbeagle/agnt/tree/proof/windows-desktop-pointing/proofs/windows-desktop-pointing).
+At the tag `proof-windows-desktop-pointing`, not to be merged:
+[`proofs/windows-desktop-pointing`](https://github.com/standardbeagle/agnt/tree/proof-windows-desktop-pointing/proofs/windows-desktop-pointing).
 All 16 jobs of [run 52582516534](https://github.com/standardbeagle/agnt/actions/runs/52582516534)
 passed, 2026-12-29, with `winapp` 0.9.0 on GitHub's `windows-latest`.
 
