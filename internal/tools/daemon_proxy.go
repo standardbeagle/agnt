@@ -132,6 +132,7 @@ func (dt *DaemonTools) handleProxyStart(input ProxyInput) (*mcp.CallToolResult, 
 		ListenAddr:  listenAddr,
 		BindAddress: bindAddress,
 		PublicURL:   publicURL,
+		Success:     new(true),
 		Message:     fmt.Sprintf("Proxy started. Access at %s", accessURL),
 	}, nil
 }
@@ -151,7 +152,7 @@ func (dt *DaemonTools) handleProxyStop(input ProxyInput) (*mcp.CallToolResult, P
 	dt.relied.remove(input.ID)
 
 	return nil, ProxyOutput{
-		Success: true,
+		Success: new(true),
 		Message: fmt.Sprintf("Proxy %s stopped", input.ID),
 	}, nil
 }
@@ -170,7 +171,7 @@ func (dt *DaemonTools) handleProxyRestart(input ProxyInput) (*mcp.CallToolResult
 		ID:         getString(result, "id"),
 		TargetURL:  getString(result, "target_url"),
 		ListenAddr: getString(result, "listen_addr"),
-		Success:    getBool(result, "success"),
+		Success:    new(getBool(result, "success")),
 		Message:    getString(result, "message"),
 	}, nil
 }
@@ -269,7 +270,7 @@ func (dt *DaemonTools) handleProxyExec(input ProxyInput) (*mcp.CallToolResult, P
 
 	if input.Help {
 		return nil, ProxyOutput{
-			Success: true,
+			Success: new(true),
 			Message: GetAPIOverview(),
 		}, nil
 	}
@@ -280,12 +281,12 @@ func (dt *DaemonTools) handleProxyExec(input ProxyInput) (*mcp.CallToolResult, P
 
 			names := ListFunctionNames()
 			return nil, ProxyOutput{
-				Success: false,
+				Success: new(false),
 				Message: fmt.Sprintf("Function %q not found.\n\nAvailable functions:\n%v", input.Describe, names),
 			}, nil
 		}
 		return nil, ProxyOutput{
-			Success: true,
+			Success: new(true),
 			Message: doc,
 		}, nil
 	}
@@ -326,7 +327,7 @@ func (dt *DaemonTools) handleProxyExec(input ProxyInput) (*mcp.CallToolResult, P
 	if !success {
 		errorMsg := getString(result, "error")
 		return nil, ProxyOutput{
-			Success:     false,
+			Success:     new(false),
 			ExecutionID: execID,
 			Message:     fmt.Sprintf("JavaScript execution failed: %s", errorMsg),
 		}, nil
@@ -338,7 +339,7 @@ func (dt *DaemonTools) handleProxyExec(input ProxyInput) (*mcp.CallToolResult, P
 
 	if filePath != "" {
 		return nil, ProxyOutput{
-			Success:     true,
+			Success:     new(true),
 			ExecutionID: execID,
 			ExecHints:   execHints,
 			Message: fmt.Sprintf(`JavaScript executed successfully.
@@ -351,7 +352,7 @@ Use the Read tool to view the full result.`, filePath, duration),
 	}
 
 	return nil, ProxyOutput{
-		Success:     true,
+		Success:     new(true),
 		ExecutionID: execID,
 		ExecHints:   execHints,
 		Message:     fmt.Sprintf("JavaScript executed successfully.\nResult: %s\nDuration: %s", resultVal, duration),
@@ -385,12 +386,12 @@ func (dt *DaemonTools) handleProxyNavigate(input ProxyInput) (*mcp.CallToolResul
 	// before the deferred navigation runs; surface it instead of discarding it.
 	if !getBool(result, "success") {
 		return nil, ProxyOutput{
-			Success: false,
+			Success: new(false),
 			Message: fmt.Sprintf("navigate %s failed: %s", input.Direction, getString(result, "error")),
 		}, nil
 	}
 	return nil, ProxyOutput{
-		Success: true,
+		Success: new(true),
 		Message: fmt.Sprintf("navigate %s dispatched: %s", input.Direction, getString(result, "result")),
 	}, nil
 }
@@ -410,11 +411,11 @@ func (dt *DaemonTools) handleProxyResize(input ProxyInput) (*mcp.CallToolResult,
 	// so callers branch on the same shape.
 	if !getBool(result, "success") {
 		return nil, ProxyOutput{
-			Success: false,
+			Success: new(false),
 			Message: fmt.Sprintf("resize failed: %s", getString(result, "error")),
 		}, nil
 	}
-	return nil, ProxyOutput{Success: true, Message: getString(result, "result")}, nil
+	return nil, ProxyOutput{Success: new(true), Message: getString(result, "result")}, nil
 }
 
 func (dt *DaemonTools) handleProxyToast(input ProxyInput) (*mcp.CallToolResult, ProxyOutput, error) {
@@ -444,7 +445,7 @@ func (dt *DaemonTools) handleProxyToast(input ProxyInput) (*mcp.CallToolResult, 
 	sentCount := getInt(result, "sent_count")
 
 	return nil, ProxyOutput{
-		Success: getBool(result, "success"),
+		Success: new(getBool(result, "success")),
 		Message: fmt.Sprintf("Toast sent to %d connected client(s)", sentCount),
 	}, nil
 }
@@ -465,7 +466,7 @@ func (dt *DaemonTools) handleProxyChaos(input ProxyInput) (*mcp.CallToolResult, 
 			return formatDaemonError(err, "chaos"), ProxyOutput{}, nil
 		}
 		return nil, ProxyOutput{
-			Success:      true,
+			Success:      new(true),
 			ChaosEnabled: true,
 			Message:      "Chaos injection enabled",
 		}, nil
@@ -475,7 +476,7 @@ func (dt *DaemonTools) handleProxyChaos(input ProxyInput) (*mcp.CallToolResult, 
 			return formatDaemonError(err, "chaos"), ProxyOutput{}, nil
 		}
 		return nil, ProxyOutput{
-			Success:      true,
+			Success:      new(true),
 			ChaosEnabled: false,
 			Message:      "Chaos injection disabled",
 		}, nil
@@ -520,7 +521,7 @@ func (dt *DaemonTools) handleProxyChaos(input ProxyInput) (*mcp.CallToolResult, 
 		}
 		// Every preset is an enabled config: applying one enables chaos.
 		return nil, ProxyOutput{
-			Success:      true,
+			Success:      new(true),
 			ChaosEnabled: true,
 			Message:      fmt.Sprintf("Chaos preset %q applied", input.ChaosPreset),
 		}, nil
@@ -553,7 +554,7 @@ func (dt *DaemonTools) handleProxyChaos(input ProxyInput) (*mcp.CallToolResult, 
 			return formatDaemonError(err, "chaos"), ProxyOutput{}, nil
 		}
 		return nil, ProxyOutput{
-			Success:      true,
+			Success:      new(true),
 			ChaosEnabled: config.Enabled,
 			Message:      "Chaos configuration applied",
 		}, nil
@@ -572,19 +573,19 @@ func (dt *DaemonTools) handleProxyChaos(input ProxyInput) (*mcp.CallToolResult, 
 		status, err := dt.currentClient().ChaosStatus(input.ID)
 		if err != nil {
 			return nil, ProxyOutput{
-				Success: true,
+				Success: new(true),
 				Message: fmt.Sprintf("Rule %q added; could not read whether chaos is enabled (%v) — check chaos_operation:\"status\"", rule.ID, err),
 			}, nil
 		}
 		if on, _ := status["enabled"].(bool); on {
 			return nil, ProxyOutput{
-				Success:      true,
+				Success:      new(true),
 				ChaosEnabled: true,
 				Message:      fmt.Sprintf("Rule %q added; chaos is on, so it is firing now", rule.ID),
 			}, nil
 		}
 		return nil, ProxyOutput{
-			Success: true,
+			Success: new(true),
 			Message: fmt.Sprintf("Rule %q added but NOT firing: chaos is off (rule armed). Call chaos_operation:\"enable\" to start injecting", rule.ID),
 		}, nil
 
@@ -596,7 +597,7 @@ func (dt *DaemonTools) handleProxyChaos(input ProxyInput) (*mcp.CallToolResult, 
 			return formatDaemonError(err, "chaos"), ProxyOutput{}, nil
 		}
 		return nil, ProxyOutput{
-			Success: true,
+			Success: new(true),
 			Message: fmt.Sprintf("Rule %q removed", input.ChaosRuleID),
 		}, nil
 
@@ -624,7 +625,7 @@ func (dt *DaemonTools) handleProxyChaos(input ProxyInput) (*mcp.CallToolResult, 
 			return formatDaemonError(err, "chaos"), ProxyOutput{}, nil
 		}
 		return nil, ProxyOutput{
-			Success:      true,
+			Success:      new(true),
 			ChaosEnabled: false,
 			Message:      "Chaos configuration cleared",
 		}, nil
