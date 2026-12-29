@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>By hand</title>
+<link rel="icon" href="data:,">
+<style>
+  @font-face { font-family: "Big Shoulders"; src: url(/big-shoulders.woff2) format("woff2"); font-weight: 100 900; font-display: block; }
+  @font-face { font-family: "Overpass"; src: url(/overpass.woff2) format("woff2"); font-weight: 100 900; font-display: block; }
+  * { margin: 0; box-sizing: border-box; }
+  /* The stage moves its camera on <body>, which then holds the fixed boxes. */
+  html, body { height: 100%; }
+  html { background: #0a1033; }
+  body { font: 600 17px/1.2 Overpass, sans-serif; color: #fff; }
+  #desk { position: fixed; inset: 0; overflow: hidden; background: #0a1033; }
+  #tally { position: absolute; left: 22px; right: 22px; top: 14px; height: 60px; display: flex; align-items: baseline; gap: 34px; }
+  #tally p { font: 800 25px/60px "Big Shoulders", sans-serif; color: #c9d3f7; white-space: nowrap; }
+  #tally b { display: inline-block; min-width: 1.1em; margin-right: 8px; font-size: 52px; color: #ffcb1f; font-variant-numeric: tabular-nums; vertical-align: -6px; }
+  #speed { margin-left: auto; }
+  .bench { position: absolute; overflow: hidden; background: #fff; transform-origin: 0 0; transition: transform .7s cubic-bezier(.65,0,.35,1); }
+  /* The other copies wait unseen, and must not catch the first one's clicks. */
+  .bench.copy { transition: opacity .3s; opacity: 0; }
+  .bench.copy, .cap { pointer-events: none; }
+  .grid .bench.copy { opacity: 1; }
+  .bench iframe { position: absolute; left: 0; top: 0; border: 0; }
+  .cap { position: absolute; height: 32px; display: flex; justify-content: space-between; align-items: center; font-size: 18px; opacity: 0; transition: opacity .3s .5s; white-space: nowrap; }
+  .grid .cap { opacity: 1; }
+  .cap em { font-style: normal; font-weight: 800; color: #ff9d8a; visibility: hidden; }
+  .cap.dead em { visibility: visible; }
+  .hand { position: absolute; z-index: 2; width: 84px; height: 84px; left: 0; top: 0; pointer-events: none; opacity: 0; transition: transform .1s linear; }
+  .grid .hand { opacity: 1; }
+  .hit { position: absolute; z-index: 1; width: 120px; height: 120px; margin: -60px; border-radius: 50%; border: 14px solid #ff5c1a; pointer-events: none; animation: hit .25s forwards; }
+  @keyframes hit { from { opacity: 1; scale: .3; } to { opacity: 0; scale: 1; } }
+  .bench.dead::after { content: ""; position: absolute; inset: 0; border: 16px solid #e0341a; }
+
+  #report { position: absolute; left: 50%; top: 50%; translate: -50% -50%; z-index: 5; width: 560px; padding: 24px 28px 22px; border-radius: 10px; background: #fff; color: #111a3f; box-shadow: 0 0 0 100vmax #0a103399, 0 18px 60px #0a1033; transition: opacity .25s, scale .25s; }
+  #report[hidden] { display: block; opacity: 0; scale: .96; pointer-events: none; }
+  #report h1 { font: 800 34px/1.1 "Big Shoulders", sans-serif; }
+  #report p { margin-top: 10px; font-size: 21px; line-height: 1.35; font-weight: 500; }
+  #report small { display: block; margin-top: 14px; font-size: 16px; color: #4a567f; }
+
+  /* The record is stopped by hand: the desk is dragged with the sound (0.7 s,
+     its strokes turn at 0.14 and 0.38 s) and stays there, drained of colour. */
+  .scratch { animation: scratch .7s linear forwards; }
+  @keyframes scratch {
+    0% { transform: none; filter: none; }
+    20% { transform: translateX(-70px) skewX(3deg); }
+    54% { transform: translateX(110px) skewX(-5deg); filter: grayscale(.6); }
+    100% { transform: translateX(-26px) rotate(-1.6deg) scale(1.03); filter: grayscale(1) brightness(.62); }
+  }
+</style>
+</head>
+<body>
+<div id="desk">
+  <div id="tally"><p><b id="trips">0</b>trips to screen 3</p><p><b id="clicks">0</b>clicks</p><p id="speed">Fast forward</p></div>
+</div>
+<div id="report" hidden>
+  <h1>Booking, step 3 of 6</h1>
+  <p>“The promo code box is dead. I click it and nothing happens. The code is HARBOUR15.”</p>
+  <small>Bug report from Marta, customer support</small>
+</div>
+<script type="module" src="/desk.js"></script>
+</body>
+</html>

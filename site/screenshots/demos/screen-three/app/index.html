@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Book a crossing · Tidewell Ferries</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="./">Tidewell</a>
+  <ol id="route" aria-label="Booking steps"></ol>
+</header>
+<div class="booking">
+  <main id="screen"></main>
+  <aside aria-label="Your booking">
+    <h2>Your booking</h2>
+    <ul id="fare"></ul>
+    <p class="total"><span>Total</span><output id="total">€0</output></p>
+    <form id="promo-form" class="promo">
+      <label for="promo">Promo code</label>
+      <div class="promo-row"><input id="promo" name="promo" autocomplete="off" placeholder="Code"><button id="apply" type="submit">Apply</button></div>
+      <p id="promo-note" class="note" role="status"></p>
+    </form>
+  </aside>
+</div>
+<div id="help-chat" role="dialog" aria-label="Help chat">
+  <strong>Ask the crew</strong>
+  <p>Someone on the harbour desk answers in a few minutes.</p>
+</div>
+<button id="help" type="button" aria-expanded="false" aria-controls="help-chat">Help</button>
+<script src="app.js"></script>
+</body>
+</html>
