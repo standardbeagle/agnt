@@ -1,0 +1,75 @@
+# For the proof branch only; it is not meant to reach main.
+name: Proof - .NET service mocks
+
+on:
+  push:
+    branches: [proof/dotnet-service-mocks]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proof-dotnet-service-mocks
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: proofs/dotnet-service-mocks
+
+jobs:
+  core:
+    name: core ${{ matrix.os }} ${{ matrix.configuration }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        configuration: [Debug, Release]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      # A second user, so that the refusal of another user's socket is a real one.
+      - name: Listen as another user (Windows)
+        if: runner.os == 'Windows' && matrix.configuration == 'Debug'
+        shell: pwsh
+        run: ./tests/listen-as-other-user.ps1
+      - name: Listen as another user (Linux)
+        if: runner.os == 'Linux' && matrix.configuration == 'Debug'
+        run: ./tests/listen-as-other-user.sh
+      - name: Test
+        shell: bash
+        run: ./run-tests.sh core ${{ matrix.configuration }}
+
+  windows:
+    name: windows ${{ matrix.configuration }}
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: [Debug, Release]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Drive both apps
+        shell: bash
+        run: ./run-tests.sh windows ${{ matrix.configuration }}
+      - uses: actions/upload-artifact@v7
+        if: always() && matrix.configuration == 'Debug'
+        with:
+          name: windows-screenshots
+          path: proofs/dotnet-service-mocks/artifacts/*.png
+          retention-days: 30

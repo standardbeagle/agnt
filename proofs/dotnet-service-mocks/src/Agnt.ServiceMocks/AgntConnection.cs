@@ -1,5 +1,4 @@
 using System.Net.Sockets;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -58,19 +57,24 @@ internal sealed class AgntConnection : IDisposable
     {
         try
         {
-            var reader = System.IO.Pipelines.PipeReader.Create(_stream);
-            while (true)
+            var buffer = new byte[4096];
+            var held = 0; // bytes of a line whose end has not come yet
+            int read;
+            while ((read = await _stream.ReadAsync(buffer.AsMemory(held)).ConfigureAwait(false)) > 0)
             {
-                var read = await reader.ReadAsync().ConfigureAwait(false);
-                var buffer = read.Buffer;
-                while (System.Buffers.BuffersExtensions.PositionOf(buffer, (byte)'\n') is { } end)
+                var end = held + read;
+                var start = 0;
+                for (var i = held; i < end; i++)
                 {
-                    Send(Handle(set, System.Buffers.BuffersExtensions.ToArray(buffer.Slice(0, end))));
-                    buffer = buffer.Slice(buffer.GetPosition(1, end));
+                    if (buffer[i] != (byte)'\n') continue;
+                    Send(Handle(set, buffer.AsSpan(start, i - start)));
+                    start = i + 1;
                 }
-                if (buffer.Length > MaxLine) throw new IOException("a request from agnt was over 2 MB");
-                reader.AdvanceTo(buffer.Start, buffer.End);
-                if (read.IsCompleted) break;
+                held = end - start;
+                buffer.AsSpan(start, held).CopyTo(buffer);
+                if (held < buffer.Length) continue;
+                if (held >= MaxLine) throw new IOException("a request from agnt was over 2 MB");
+                Array.Resize(ref buffer, buffer.Length * 2);
             }
             Console.Error.WriteLine("agnt: agnt has gone; the mocks stay as they are until the app restarts");
         }
@@ -80,7 +84,7 @@ internal sealed class AgntConnection : IDisposable
         finally { _ready.TrySetResult(); }
     }
 
-    private object Handle(ServiceMockSet set, byte[] line)
+    private object Handle(ServiceMockSet set, ReadOnlySpan<byte> line)
     {
         Request r;
         try { r = JsonSerializer.Deserialize<Request>(line, Json) ?? throw new JsonException("null"); }

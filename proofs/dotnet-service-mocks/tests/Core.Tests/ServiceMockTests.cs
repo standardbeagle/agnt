@@ -1,5 +1,6 @@
 using Agnt.ServiceMocks.Tests;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Shop;
 using Xunit;
 
