@@ -1,0 +1,131 @@
+WEBVTT
+
+00:00:02.201 --> 00:00:03.726
+Here's an online bike shop where
+
+00:00:03.726 --> 00:00:05.204
+the checkout goes through fine,
+
+00:00:05.204 --> 00:00:06.395
+and every order fires off
+
+00:00:06.395 --> 00:00:08.254
+a confirmation email. When did you last
+
+00:00:08.554 --> 00:00:09.824
+actually read yours?
+
+00:00:10.365 --> 00:00:12.282
+agnt wraps your AI coding tools,
+
+00:00:12.282 --> 00:00:14.200
+and gives them an augmented view
+
+00:00:14.200 --> 00:00:16.057
+of the browser. In development,
+
+00:00:16.057 --> 00:00:17.795
+it catches the email your app
+
+00:00:17.795 --> 00:00:19.592
+sends over SMTP too, so nobody
+
+00:00:19.592 --> 00:00:21.689
+accidentally receives a test email.
+
+00:00:22.238 --> 00:00:24.101
+To see what a customer really gets,
+
+00:00:24.101 --> 00:00:25.964
+you place an order, open the Outbox
+
+00:00:25.964 --> 00:00:27.987
+tab in the panel, and click the email,
+
+00:00:27.987 --> 00:00:29.371
+drawn as a mail app would.
+
+00:00:29.897 --> 00:00:31.439
+Three things are wrong here.
+
+00:00:31.439 --> 00:00:32.816
+You click the placeholder
+
+00:00:32.816 --> 00:00:34.083
+in the greeting and ask
+
+00:00:34.083 --> 00:00:35.736
+for the customer's first name.
+
+00:00:35.736 --> 00:00:37.333
+Then you click the misspelled
+
+00:00:37.333 --> 00:00:38.545
+word and type "Total".
+
+00:00:38.545 --> 00:00:40.583
+Since the shop's blue, you click that
+
+00:00:40.883 --> 00:00:43.151
+pink button and ask for blue instead.
+
+00:00:43.675 --> 00:00:45.160
+When you press "Send
+
+00:00:45.160 --> 00:00:46.942
+to your AI", Claude gets
+
+00:00:47.242 --> 00:00:49.030
+one message with all three notes:
+
+00:00:49.030 --> 00:00:51.143
+your words, the exact text you clicked,
+
+00:00:51.143 --> 00:00:52.227
+and where each piece
+
+00:00:52.227 --> 00:00:53.365
+sits in the template.
+
+00:00:53.892 --> 00:00:55.120
+Claude fixes the three
+
+00:00:55.120 --> 00:00:56.850
+mistakes in the email template.
+
+00:00:56.850 --> 00:00:58.803
+Then, to check its own work, it has
+
+00:00:58.803 --> 00:01:00.700
+the shop send another confirmation
+
+00:01:00.700 --> 00:01:02.430
+and reads the new email itself.
+
+00:01:05.491 --> 00:01:06.863
+In Compare, you can see
+
+00:01:06.863 --> 00:01:08.355
+both emails side by side.
+
+00:01:08.355 --> 00:01:10.264
+The greeting says "Thanks, Rae!"
+
+00:01:10.264 --> 00:01:12.233
+and "Total" is spelled correctly.
+
+00:01:12.233 --> 00:01:12.949
+The button's
+
+00:01:13.249 --> 00:01:14.298
+finally blue.
+
+00:01:14.843 --> 00:01:15.556
+agnt.
+
+00:01:15.806 --> 00:01:17.703
+Read your email before your customers...
+
+00:01:18.283 --> 00:01:18.880
+do.
+

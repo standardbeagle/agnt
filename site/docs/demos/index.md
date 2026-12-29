@@ -88,6 +88,7 @@ Plan a page, change the look, or adjust what's already there, in the browser.
 | [Design it with your AI, in the browser.](./hifi-design.md) | Grey boxes become a ferry timetable you'd book from: your photo, a working link, then your brand's look from Claude | 1:52 |
 | [Design one card. Change them all.](./redesign-component.md) | You can picture the card, but words won't get it to your AI. Redesign one copy by hand; all six cards change in the source | 2:37 |
 | [Every look a component can take](./component-states.md) | Hover text that all but vanishes, buttons with no keyboard focus. agnt draws all 137 component states, and Claude fixes both | 2:17 |
+| [Four pixels off](./design-library.md) | A tidy seven-page site hides 14 spacing slips. agnt's design library (Pro) puts each beside the usual spacing, and Claude fixes them all | 1:31 |
 | [Score: zero](./design-audit.md) | A purple launch page looks AI-made and jumps as it loads. Three rounds of fixes take it from F to A | 1:40 |
 | [Say it. See it. Ship it.](./design-steer.md) | A features section works but is forgettable. Describe a better one, choose from versions on the live page, and ship the one that fits | 1:41 |
 | [It refused the purple](./design-defaults.md) | Your AI offers a purple gradient. agnt rejects colours and fonts your site never uses before they reach the page | 1:44 |
@@ -119,12 +120,14 @@ Show a build to someone else, or test it as someone else.
 
 ## Testing
 
-Catch what a fix broke, or test a checkout with its servers off.
+Catch what a fix broke, test a checkout with its servers off, or read the email
+your app sends.
 
 | Demo | What it covers | Length |
 |------|----------------|--------|
 | [Check the fix, then check everything](./release-gate.md) | Claude fixes two phone bugs and both rechecks pass. One look at the whole page finds the new bug the fix caused | 1:29 |
 | [Record once. Replay offline.](./replay-testing.md) | Checkout tests break when a server does. Replay testing (Pro) runs one with every server off, and still catches a real crash | 1:46 |
+| [Read your app's email](./outbox-email.md) | An order email greets a template placeholder and misspells Total. Mark the mistakes on the email, and Claude fixes the template | 1:21 |
 
 ## Remote work
 

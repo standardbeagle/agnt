@@ -1,6 +1,5 @@
 ---
 id: design-library
-draft: true # until the video is rendered, approved and published
 title: "Four pixels off"
 description: A seven-page site has 14 small spacing slips nobody can spot. agnt's design library puts each one beside the usual spacing, previews the fix on the live page, and your AI makes the edits.
 ---

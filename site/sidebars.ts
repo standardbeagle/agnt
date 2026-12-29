@@ -74,6 +74,7 @@ const sidebars: SidebarsConfig = {
             'demos/design-defaults',
             'demos/redesign-component',
             'demos/component-states',
+            'demos/design-library',
             'demos/direct-edit',
           ],
         },
@@ -93,7 +94,7 @@ const sidebars: SidebarsConfig = {
           type: 'category',
           label: 'Testing',
           collapsed: true,
-          items: ['demos/release-gate', 'demos/replay-testing'],
+          items: ['demos/release-gate', 'demos/replay-testing', 'demos/outbox-email'],
         },
         {
           type: 'category',
