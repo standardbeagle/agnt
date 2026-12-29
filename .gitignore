@@ -52,6 +52,14 @@ go.work
 # agnt runtime artifacts
 .agnt/
 **/.agnt/
+# The proof of agnt ci run commits its app.json and its scenario, nothing else.
+!/testdata/webapps/ci-proof/.agnt/
+/testdata/webapps/ci-proof/.agnt/*
+!/testdata/webapps/ci-proof/.agnt/mocks/
+!/testdata/webapps/ci-proof/.agnt/replaytests/
+/testdata/webapps/ci-proof/.agnt/replaytests/*
+!/testdata/webapps/ci-proof/.agnt/replaytests/checkout.json
+/testdata/webapps/ci-proof/ci-proof
 
 # E2E test artifacts
 e2e/test-results/

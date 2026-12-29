@@ -1,0 +1,13 @@
+{
+  "checkout": { "method": "POST", "path": "/api/checkout" },
+  "order_id": "order",
+  "order": {
+    "path": "/api/orders/{order}",
+    "field": "status",
+    "values": { "paid": ["paid"], "unpaid": ["pending"] },
+    "total": "total",
+    "currency": "currency",
+    "fulfilled": "shipments"
+  },
+  "wait_seconds": 5
+}
