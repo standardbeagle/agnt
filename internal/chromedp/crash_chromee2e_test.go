@@ -4,7 +4,9 @@ package chromedp
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -35,14 +37,43 @@ func TestRealChrome_EndingOnItsOwnIsReported(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			m := NewSessionManager()
 			reported := onExit(m)
-			s, err := m.Start(context.Background(), name, SessionConfig{ID: name, UserDataDir: t.TempDir(), URL: "about:blank", Headless: true, NoSandbox: chromecheck.NoSandbox()})
+			profile := t.TempDir()
+			s, err := m.Start(context.Background(), name, SessionConfig{ID: name, UserDataDir: profile, URL: "about:blank", Headless: true, NoSandbox: chromecheck.NoSandbox()})
 			require.NoError(t, err)
+			t.Cleanup(profileRelease(t, profile)) // runs before TempDir's removal
 			tc.end(t, s)
 			require.Same(t, s, wait.For(t, "the exit report", reported))
 			t.Logf("record: %+v", *s.Exit())
 			require.Equal(t, tc.crashed, s.Exit().Crashed)
 			require.Equal(t, tc.status, s.Exit().Status)
 		})
+	}
+}
+
+// profileRelease notes the processes using a Chrome profile and returns a wait
+// for all of them to be gone: Chrome's children outlive a killed main process
+// by some milliseconds and still write to the profile. Call it while Chrome
+// runs, because a process that is exiting no longer shows its arguments.
+func profileRelease(t *testing.T, userDataDir string) func() {
+	t.Helper()
+	users := map[string]bool{}
+	inUse := func() bool {
+		out, err := exec.Command("ps", "-axww", "-o", "pid=,args=").Output()
+		require.NoError(t, err)
+		running := map[string]bool{}
+		for _, line := range strings.Split(string(out), "\n") {
+			pid, args, _ := strings.Cut(strings.TrimSpace(line), " ")
+			if users[pid] || strings.Contains(args, userDataDir) {
+				running[pid] = true
+			}
+		}
+		users = running
+		return len(users) > 0
+	}
+	require.True(t, inUse(), "no process names the profile %s", userDataDir)
+	return func() {
+		wait.Until(t, "Chrome's processes to release the profile", func() bool { return !inUse() },
+			wait.Show(func() string { return fmt.Sprintf("still running: %v", users) }))
 	}
 }
 
