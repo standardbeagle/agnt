@@ -7,8 +7,8 @@ namespace Agnt.ServiceMocks;
 
 internal sealed record Member(string Signature, string Name, MethodInfo Method)
 {
-    /// <summary>The same for a method of an open interface and of every closing of it.</summary>
-    public static (Module, int) Key(MethodInfo m) => (m.Module, m.MetadataToken);
+    /// <summary>With the interface: IMapper&lt;Order&gt;.Map and IMapper&lt;Customer&gt;.Map have the same token.</summary>
+    public static (Type, int) Key(MethodInfo m) => (m.DeclaringType!, m.MetadataToken);
 }
 
 /// <summary>Ends early the waits that began under an answer or fault which has since been replaced or cleared.</summary>
@@ -27,7 +27,8 @@ internal sealed class Release
     }
 }
 
-internal sealed record Answer(JsonElement? Value, int DelayMs);
+/// <summary>Value is undefined when agnt sent none; a JSON null is an answer.</summary>
+internal sealed record Answer(JsonElement Value = default, int DelayMs = 0);
 
 /// <summary>A mocked member's answers, given in turn; the last one repeats.</summary>
 internal sealed class Answers(Answer[] responses)
@@ -73,12 +74,13 @@ internal sealed class ServiceMock
     private const int MaxFaults = 20;
     private static int _faultSeq;
 
-    private sealed record State(ImmutableDictionary<(Module, int), Answers> Answers, ImmutableList<((Module, int)? Member, Fault Fault)> Faults)
+    private sealed record State(ImmutableDictionary<(Type, int), Answers> Answers, ImmutableList<((Type, int)? Member, Fault Fault)> Faults)
     {
-        public static readonly State Real = new(ImmutableDictionary<(Module, int), Answers>.Empty, []);
+        public static readonly State Real = new(ImmutableDictionary<(Type, int), Answers>.Empty, []);
     }
 
     private readonly Type _service;
+    private readonly IReadOnlySet<string> _taken;
     private readonly ConcurrentDictionary<string, ServiceMock> _closed = new();
     private State _state = State.Real;
     private int _created;
@@ -89,11 +91,14 @@ internal sealed class ServiceMock
     public int Created => _created;
     public IEnumerable<ServiceMock> Closed => _closed.Values;
 
-    public ServiceMock(string name, Type service, CallLog log)
+    /// <param name="taken">Names of closed registrations, which a closing of an open one must not share.</param>
+    public ServiceMock(string name, Type service, CallLog log, IReadOnlySet<string> taken)
     {
-        (Name, _service, Log) = (name, service, log);
-        Members = [.. Mockable.Members(service).Where(m => !AlwaysReal(m)).Select(m =>
+        (Name, _service, Log, _taken) = (name, service, log, taken);
+        Member[] members = [.. Mockable.Members(service).Where(m => !AlwaysReal(m)).Select(m =>
             new Member($"{Plain(m)}({string.Join(", ", m.GetParameters().Select(p => TypeNames.Of(p.ParameterType.IsByRef ? p.ParameterType.GetElementType()! : p.ParameterType)))})", Plain(m), m))];
+        var twice = members.GroupBy(m => m.Signature).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+        Members = [.. members.Select(m => twice.Contains(m.Signature) ? m with { Signature = $"{TypeNames.Of(m.Method.DeclaringType!)}.{m.Signature}" } : m)];
     }
 
     private static string Plain(MethodInfo m) => m.IsSpecialName && m.Name.StartsWith("get_", StringComparison.Ordinal) ? m.Name[4..] : m.Name;
@@ -104,17 +109,12 @@ internal sealed class ServiceMock
     public static bool IsDispose(MethodInfo m) => m.DeclaringType == typeof(IDisposable) || m.DeclaringType == typeof(IAsyncDisposable);
 
     /// <summary>The mock of one closing of an open generic, such as IRepository&lt;Order&gt;, made when the app first uses it.</summary>
-    public ServiceMock ClosedFor(Type closed) => _closed.GetOrAdd(ClosedName(closed), n => new ServiceMock(n, closed, Log));
-    private string ClosedName(Type closed) => TypeNames.Of(closed) + (Name.IndexOf('#') is >= 0 and var i ? Name[i..] : "");
+    public ServiceMock ClosedFor(Type closed) => _closed.GetOrAdd(ClosedName(closed), n => new ServiceMock(n, closed, Log, _taken));
+    private string Number => Name.IndexOf('#') is >= 0 and var i ? Name[i..] : "";
+    private string ClosedName(Type closed) => TypeNames.Of(closed) is var n && _taken.Contains(n) ? $"{n} (open){Number}" : n + Number;
 
-    public ServiceMock? ClosedNamed(string name)
-    {
-        if (!_service.IsGenericTypeDefinition) return null;
-        if (_closed.TryGetValue(name, out var c)) return c;
-        var open = Name[..Name.IndexOf('<')];
-        if (!name.StartsWith(open + "<", StringComparison.Ordinal)) return null;
-        throw new MockException($"the app has not used {name} yet, so its types are not known; open the window that uses it first. Used so far: {string.Join(", ", _closed.Keys.DefaultIfEmpty("none"))}");
-    }
+    /// <summary>Whether the name is of a closing of this open interface.</summary>
+    public bool CouldClose(string name) => _service.IsGenericTypeDefinition && name.StartsWith(Name[..(Name.IndexOf('<') + 1)], StringComparison.Ordinal);
 
     public object CreateForwarder(Type service, Func<object> real)
     {
@@ -122,9 +122,22 @@ internal sealed class ServiceMock
         // With answers in place the real service is created on its first forwarded
         // call, so that a mocked service whose backend is missing can be created.
         // Otherwise it is created now, as it would be without agnt.
-        var lazy = new Lazy<object>(real);
+        // PublicationOnly: a constructor that failed is tried again, as the container would.
+        var lazy = new Lazy<object>(() => Guarded(real), LazyThreadSafetyMode.PublicationOnly);
         if (Volatile.Read(ref _state).Answers.IsEmpty) _ = lazy.Value;
         return Forwarder.Create(service, this, lazy);
+    }
+
+    [ThreadStatic] private static List<ServiceMock>? _creating;
+
+    /// <summary>The container cannot see a circular dependency through a factory, and would recurse without end.</summary>
+    private object Guarded(Func<object> real)
+    {
+        var creating = _creating ??= [];
+        if (creating.Contains(this)) throw new InvalidOperationException($"A circular dependency was detected: {string.Join(" -> ", creating.Append(this).Select(m => m.Name))}");
+        creating.Add(this);
+        try { return real(); }
+        finally { creating.Remove(this); }
     }
 
     public CallPlan? Plan(MethodInfo method)
@@ -151,7 +164,7 @@ internal sealed class ServiceMock
         foreach (var r in responses)
         {
             if (r.DelayMs is < 0 or > MaxDelayMs) throw new MockException($"delay_ms must be between 0 and {MaxDelayMs}");
-            if (!m.Method.ContainsGenericParameters) shape.Check(r.Value, m.Signature); // a generic method is checked when it is called
+            shape.Check(r.Value, m.Signature);
         }
         Change(s => s with { Answers = s.Answers.SetItem(Member.Key(m.Method), new Answers(responses)) });
     }
@@ -160,7 +173,7 @@ internal sealed class ServiceMock
     {
         NotOpen();
         var exception = spec.Check();
-        (Module, int)? key = member is null ? null : Member.Key(FindMember(member).Method);
+        (Type, int)? key = member is null ? null : Member.Key(FindMember(member).Method);
         var fault = new Fault($"fault-{Interlocked.Increment(ref _faultSeq)}", spec, exception);
         Change(s => s.Faults.Count >= MaxFaults
             ? throw new MockException($"{Name} already has {MaxFaults} faults; clear them first")

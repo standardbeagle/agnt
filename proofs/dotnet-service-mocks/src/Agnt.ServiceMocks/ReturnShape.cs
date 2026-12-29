@@ -34,16 +34,18 @@ internal sealed record ReturnShape(ReturnKind Kind, Type? Value)
     }
 
     /// <summary>The answer as the member's own type. A new object each time, so that a caller changing it does not change the mock.</summary>
-    public object? Read(JsonElement? json, Type type) => json!.Value.Deserialize(type, Json);
+    public object? Read(JsonElement json, Type type) => json.Deserialize(type, Json);
 
-    public void Check(JsonElement? json, string member)
+    public void Check(JsonElement json, string member)
     {
+        var given = json.ValueKind != JsonValueKind.Undefined;
         if (Value is null)
         {
-            if (json is not null) throw new MockException($"{member} returns nothing; leave value out");
+            if (given) throw new MockException($"{member} returns nothing; leave value out");
             return;
         }
-        if (json is null) throw new MockException($"{member} returns {TypeNames.Of(Value)}; give a value");
+        if (!given) throw new MockException($"{member} returns {TypeNames.Of(Value)}; give a value");
+        if (Value.ContainsGenericParameters) return; // T is known only when the member is called
         var type = Kind == ReturnKind.Stream ? Value.MakeArrayType() : Value;
         try { _ = Read(json, type); }
         catch (Exception e) when (e is JsonException or NotSupportedException or InvalidOperationException)

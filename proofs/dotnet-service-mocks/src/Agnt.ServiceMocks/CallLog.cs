@@ -10,14 +10,16 @@ internal sealed class LoggedCall(string service, string member, string answeredB
     public string Member => member;
     public string AnsweredBy => answeredBy;
     public string? Fault => fault;
-    /// <summary>running, ok, or the exception's type.</summary>
+    /// <summary>running, ok, failed, handed over (its end is not seen), not read to the end, or the exception's type.</summary>
     public string Outcome { get; private set; } = "running";
     public long Ms { get; private set; }
 
-    public void End(Exception? e)
+    public void End(Exception? e) => End(e is null ? "ok" : TypeNames.Of(e.GetType()));
+
+    public void End(string outcome)
     {
         Ms = (long)Stopwatch.GetElapsedTime(_start).TotalMilliseconds;
-        Outcome = e is null ? "ok" : TypeNames.Of(e.GetType());
+        Outcome = outcome;
     }
 }
 
@@ -29,7 +31,7 @@ internal sealed class CallLog
 
     public LoggedCall Begin(string service, string member, CallPlan? plan)
     {
-        var call = new LoggedCall(service, member, plan?.Answers is not null ? "mock" : "real", plan?.FaultId);
+        var call = new LoggedCall(service, member, plan?.Exception is not null ? "fault" : plan?.Answers is not null ? "mock" : "real", plan?.FaultId);
         lock (_calls)
         {
             _calls.Enqueue(call);

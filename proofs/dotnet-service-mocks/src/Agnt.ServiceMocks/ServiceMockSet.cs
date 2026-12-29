@@ -44,56 +44,45 @@ internal sealed class ServiceMockSet : IDisposable
 
     private void Wrap()
     {
-        var names = _services.Where(d => !d.IsKeyedService).GroupBy(d => d.ServiceType).ToDictionary(g => g.Key, g => g.Count());
+        var count = _services.Where(d => !d.IsKeyedService).GroupBy(d => d.ServiceType).ToDictionary(g => g.Key, g => g.Count());
+        var closed = count.Keys.Where(t => !t.IsGenericTypeDefinition).Select(TypeNames.Of).ToHashSet();
         var nth = new Dictionary<Type, int>();
-        for (var i = 0; i < _services.Count; i++)
+        // Built aside and put in place at the end: a failure leaves the app's own registrations.
+        var wrapped = new List<ServiceDescriptor>();
+        foreach (var d in _services)
         {
-            var d = _services[i];
             var reason = Mockable.WhyNot(d);
             if (reason is not null)
             {
                 _registrations.Add(new(d, null, reason));
-                _seen.Add(d);
+                wrapped.Add(d);
                 continue;
             }
-            var name = TypeNames.Of(d.ServiceType);
-            if (names[d.ServiceType] > 1) name += "#" + (nth[d.ServiceType] = nth.GetValueOrDefault(d.ServiceType) + 1);
-            var mock = new ServiceMock(name, d.ServiceType, Log);
+            var type = d.ServiceType;
+            var number = count[type] > 1 ? "#" + (nth[type] = nth.GetValueOrDefault(type) + 1) : "";
+            var mock = new ServiceMock(TypeNames.Of(type) + number, type, Log, closed);
             _registrations.Add(new(d, mock, null));
 
             if (d.ImplementationInstance is { } instance)
             {
                 // The container never disposes an instance it was given, so the
                 // forwarder is registered as an instance too.
-                _services[i] = new ServiceDescriptor(d.ServiceType, mock.CreateForwarder(d.ServiceType, () => instance));
-                _seen.Add(_services[i]);
+                wrapped.Add(new ServiceDescriptor(type, mock.CreateForwarder(type, () => instance)));
                 continue;
             }
 
             // The original moves to a private key. The container still creates it,
-            // injects it, scopes it and disposes it, exactly as before.
-            var key = new RealKey(name);
-            var type = d.ServiceType;
-            ServiceDescriptor real;
-            if (d.ImplementationFactory is { } factory)
-            {
-                real = ServiceDescriptor.DescribeKeyed(type, key, (sp, _) => factory(sp), d.Lifetime);
-                _services[i] = ServiceDescriptor.Describe(type, sp => mock.CreateForwarder(type, () => Real(sp, type, key)), d.Lifetime);
-            }
-            else if (type.IsGenericTypeDefinition)
-            {
-                real = ServiceDescriptor.DescribeKeyed(type, key, d.ImplementationType!, d.Lifetime);
-                _services[i] = ServiceDescriptor.Describe(type, OpenGenericForwarder.Build(type, d.ImplementationType!, mock, key), d.Lifetime);
-            }
-            else
-            {
-                real = ServiceDescriptor.DescribeKeyed(type, key, d.ImplementationType!, d.Lifetime);
-                _services[i] = ServiceDescriptor.Describe(type, sp => mock.CreateForwarder(type, () => Real(sp, type, key)), d.Lifetime);
-            }
-            _seen.Add(_services[i]);
-            _services.Insert(++i, real);
-            _seen.Add(real);
+            // injects it, scopes it and disposes it.
+            var key = new RealKey(mock.Name);
+            wrapped.Add(type.IsGenericTypeDefinition
+                ? ServiceDescriptor.Describe(type, OpenGenericForwarder.Build(type, d.ImplementationType!, mock, key), d.Lifetime)
+                : ServiceDescriptor.Describe(type, sp => mock.CreateForwarder(type, () => Real(sp, type, key)), d.Lifetime));
+            wrapped.Add(d.ImplementationFactory is { } factory
+                ? ServiceDescriptor.DescribeKeyed(type, key, (sp, _) => factory(sp), d.Lifetime)
+                : ServiceDescriptor.DescribeKeyed(type, key, d.ImplementationType!, d.Lifetime));
         }
+        _services.Clear();
+        foreach (var d in wrapped) { _services.Add(d); _seen.Add(d); }
     }
 
     internal static object Real(IServiceProvider sp, Type type, RealKey key) => sp.GetRequiredKeyedService(type, key);
@@ -124,16 +113,14 @@ internal sealed class ServiceMockSet : IDisposable
     /// <summary>The mock with this name, or an error that says why there is none.</summary>
     public ServiceMock Find(string service)
     {
-        foreach (var r in _registrations)
-        {
-            if (r.Mock is null) continue;
-            if (r.Mock.Name == service) return r.Mock;
-            if (r.Mock.ClosedNamed(service) is { } closed) return closed;
-        }
+        var mocks = _registrations.Where(r => r.Mock is not null).Select(r => r.Mock!).ToList();
+        if (mocks.Concat(mocks.SelectMany(m => m.Closed)).FirstOrDefault(m => m.Name == service) is { } found) return found;
         var row = List().FirstOrDefault(r => r.Service == service);
         if (row?.Reason is not null) throw new MockException($"{service} cannot be mocked: {row.Reason}");
         var several = _registrations.Where(r => r.Mock?.Name.StartsWith(service + "#", StringComparison.Ordinal) == true).Select(r => r.Mock!.Name).ToList();
         if (several.Count > 0) throw new MockException($"{service} is registered {several.Count} times; name one of {string.Join(", ", several)}");
+        if (mocks.FirstOrDefault(m => m.CouldClose(service)) is { } open)
+            throw new MockException($"the app has not used {service} yet, so its types are not known; open the window that uses it first. Used so far: {string.Join(", ", open.Closed.Select(c => c.Name).DefaultIfEmpty("none"))}");
         throw new MockException($"no service {service} is registered; list shows them");
     }
 

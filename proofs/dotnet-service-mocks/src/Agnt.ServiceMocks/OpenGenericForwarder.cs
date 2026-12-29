@@ -88,9 +88,9 @@ namespace Agnt.ServiceMocks
 
             var declaring = Substitute(m.DeclaringType!, map);
             var target = m;
-            if (m.DeclaringType!.IsGenericType)
+            if (declaring != m.DeclaringType) // an inherited interface may be closed already: IFeed<T> : IObservable<string>
             {
-                var open = m.DeclaringType.GetGenericTypeDefinition().GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance).Single(o => o.MetadataToken == m.MetadataToken);
+                var open = m.DeclaringType!.GetGenericTypeDefinition().GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance).Single(o => o.MetadataToken == m.MetadataToken);
                 target = TypeBuilder.GetMethod(declaring, open);
             }
             var il = mb.GetILGenerator();

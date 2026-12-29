@@ -30,6 +30,8 @@ internal sealed record FaultSpec(string Type, string? Exception = null, string? 
     // types in assemblies the app has already loaded; nothing is loaded for it.
     private static Func<Exception> Maker(string name, string message)
     {
+        // GetType would load an assembly named in a type argument: List`1[[X, Some.Assembly]].
+        if (name.AsSpan().ContainsAny("[],`")) throw new MockException($"{name}: give the plain full name of an exception type, such as System.TimeoutException");
         var type = AppDomain.CurrentDomain.GetAssemblies().Append(typeof(HttpRequestException).Assembly)
             .Select(a => a.GetType(name, throwOnError: false)).FirstOrDefault(t => t is not null)
             ?? throw new MockException($"no exception type {name} is loaded in the app");

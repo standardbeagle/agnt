@@ -16,7 +16,8 @@ internal static partial class PeerCheck
     /// <summary>A Unix domain socket never leaves the machine; this keeps the path to it from doing so.</summary>
     public static void Path(string path)
     {
-        if (!System.IO.Path.IsPathFullyQualified(path) || path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal))
+        // Windows takes either slash in either place for the start of a network path.
+        if (!System.IO.Path.IsPathFullyQualified(path) || (path.Length > 1 && (path[0] is '/' or '\\') && (path[1] is '/' or '\\')))
             throw new RefusedPeerException($"{AgntConnection.SocketVariable} must be a full path on this machine");
     }
 

@@ -49,6 +49,8 @@ public sealed class BoundaryTests : IDisposable
     [Theory]
     [InlineData(@"\\elsewhere\pipe\agnt")]
     [InlineData("//elsewhere/share/agnt.sock")]
+    [InlineData(@"\/elsewhere/share/agnt.sock")]
+    [InlineData(@"/\elsewhere\share\agnt.sock")]
     [InlineData("tcp://10.0.0.5:4000")]
     [InlineData("agnt.sock")]
     public void An_address_off_this_machine_is_refused(string address)
@@ -80,6 +82,16 @@ public sealed class BoundaryTests : IDisposable
     }
 
     [Fact]
+    public void An_error_of_agnts_own_never_stops_the_app()
+    {
+        Environment.SetEnvironmentVariable("AGNT_SERVICE_MOCKS", Path.Combine(Path.GetTempPath(), new string('x', 300))); // too long for a socket
+        var services = Shop();
+        services.UseAgntMocks();
+        Assert.Contains("service mocks are off", _said.ToString());
+        AssertUntouched(services);
+    }
+
+    [Fact]
     public void Without_agnt_a_debug_build_does_nothing()
     {
         var services = Shop();
@@ -103,6 +115,8 @@ public sealed class BoundaryTests : IDisposable
         var hungUp = Assert.ThrowsAnyAsync<IOException>(agnt.Read);
         try { await agnt.Send(new string('x', 3 << 20)); } catch (IOException) { /* it may hang up while we write */ }
         await hungUp;
+        using var app = services.BuildServiceProvider();
+        Assert.Equal(3, app.GetRequiredService<IOrderService>().Count());
     }
 #else
     [Fact]

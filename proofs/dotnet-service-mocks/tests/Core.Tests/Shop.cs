@@ -77,3 +77,34 @@ internal class Unreachable : IPayment
     public Unreachable() { Tries++; throw new InvalidOperationException("no database here"); }
     public string Pay() => "";
 }
+
+internal class OrderRepository : Repository<Order> { }
+
+internal interface IMapper<T> { T Read(int id); int Count(T item); }
+internal interface IStore : IMapper<Order>, IMapper<string> { }
+internal class Store : IStore
+{
+    Order IMapper<Order>.Read(int id) => new(id, "real");
+    string IMapper<string>.Read(int id) => "real";
+    int IMapper<Order>.Count(Order item) => 1;
+    int IMapper<string>.Count(string item) => 1;
+}
+
+internal interface IFeed<T> : IObservable<string> { T? Last(); }
+internal class Feed<T> : IFeed<T>
+{
+    public T? Last() => default;
+    public IDisposable Subscribe(IObserver<string> observer) { observer.OnNext("real"); return new MemoryStream(); }
+}
+
+internal interface IChicken { }
+internal interface IEgg { }
+internal class Chicken(IEgg egg) : IChicken { public IEgg Egg => egg; }
+internal class Egg(IChicken chicken) : IEgg { public IChicken Chicken => chicken; }
+
+internal class Flaky : IPayment
+{
+    public static bool Down;
+    public Flaky() { if (Down) throw new InvalidOperationException("down"); }
+    public string Pay() => "real";
+}

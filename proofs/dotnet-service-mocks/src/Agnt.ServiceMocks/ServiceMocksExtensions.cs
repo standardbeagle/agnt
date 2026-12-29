@@ -24,9 +24,10 @@ public static class ServiceMocksExtensions
         {
             ServiceMockSet.Install(services, socket);
         }
-        catch (Exception e) when (e is RefusedPeerException or IOException or System.Net.Sockets.SocketException or TimeoutException)
+        catch (Exception e)
         {
-            // The app must start without agnt, but never silently.
+            // Whatever went wrong here is agnt's, and the app must start all the same,
+            // but never silently.
             Console.Error.WriteLine($"agnt: service mocks are off, the real services answer: {e.Message}");
         }
     }

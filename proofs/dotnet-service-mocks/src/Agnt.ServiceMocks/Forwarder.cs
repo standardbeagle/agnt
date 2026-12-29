@@ -58,8 +58,9 @@ internal class Forwarder : DispatchProxy
         object? result;
         try { result = Forward(method, args); }
         catch (Exception e) { call.End(e); throw; }
-        if (result is Task task) task.ContinueWith(t => call.End(t.Exception?.InnerException), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-        else call.End(null); // for a ValueTask or a stream: when it was handed over, since it may be awaited only once
+        // task.Exception is left alone: reading it would count as the app having seen it.
+        if (result is Task task) task.ContinueWith(t => call.End(t.IsFaulted ? "failed" : t.IsCanceled ? "cancelled" : "ok"), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        else call.End(ReturnShape.Of(method).Kind is ReturnKind.Sync ? "ok" : "handed over"); // a ValueTask or stream may be awaited only once, by the app
         return result;
     }
 
@@ -111,22 +112,24 @@ internal class Forwarder : DispatchProxy
     private async IAsyncEnumerable<T> RunStream<T>(LoggedCall call, CallPlan plan, ReturnShape shape, MethodInfo method, object?[]? args, [EnumeratorCancellation] CancellationToken cancel)
     {
         using var both = CancellationTokenSource.CreateLinkedTokenSource(cancel, Token(args));
-        if (plan.LostResponse is null)
+        var outcome = "not read to the end";
+        try
+        {
+            if (plan.LostResponse is null) await End();
+            if (plan.Answer is { } a)
+                foreach (var item in (T[])shape.Read(a.Value, typeof(T[]))!) yield return item;
+            else
+                await foreach (var item in ((IAsyncEnumerable<T>)Forward(method, args)!).WithCancellation(cancel).ConfigureAwait(false)) yield return item;
+            if (plan.LostResponse is not null) await End(); // the items arrive and the end does not
+            outcome = "ok";
+        }
+        finally { call.End(outcome); }
+
+        async Task End()
         {
             try { await plan.Wait(both.Token).ConfigureAwait(false); Fail(plan); }
-            catch (Exception e) { call.End(e); throw; }
+            catch (Exception e) { outcome = TypeNames.Of(e.GetType()); throw; }
         }
-        if (plan.Answer is { } a)
-            foreach (var item in (T[])shape.Read(a.Value, typeof(T[]))!) yield return item;
-        else
-            await foreach (var item in ((IAsyncEnumerable<T>)Forward(method, args)!).WithCancellation(cancel).ConfigureAwait(false)) yield return item;
-        if (plan.LostResponse is not null)
-        {
-            // The items arrive and the end does not.
-            try { await plan.Wait(both.Token).ConfigureAwait(false); Fail(plan); }
-            catch (Exception e) { call.End(e); throw; }
-        }
-        call.End(null);
     }
 
     private static void Fail(CallPlan plan)

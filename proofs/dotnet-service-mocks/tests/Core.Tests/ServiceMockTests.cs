@@ -272,12 +272,19 @@ public sealed class ServiceMockTests : IDisposable
 
     [Theory]
     [InlineData("System.Diagnostics.Process", "is not an exception type")]
-    [InlineData("Some.Assembly.Type, Some.Assembly", "is loaded in the app")]
+    [InlineData("Nope.NopeException", "is loaded in the app")]
+    [InlineData("Some.Type, Some.Assembly", "plain full name")]
+    [InlineData("System.Collections.Generic.List`1[[X.Y, Some.Assembly]]", "plain full name")]
     public async Task A_fault_can_only_make_exceptions_the_app_has_loaded(string type, string says)
     {
         _services.AddSingleton<IOrderService, OrderService>();
         await Build();
-        Assert.Contains(says, (await Assert.ThrowsAsync<RefusedByApp>(() => Fault("Count", new { type = "exception", exception = type }))).Message);
+        var wanted = new List<string>();
+        ResolveEventHandler note = (_, e) => { wanted.Add(e.Name); return null; };
+        AppDomain.CurrentDomain.AssemblyResolve += note;
+        try { Assert.Contains(says, (await Assert.ThrowsAsync<RefusedByApp>(() => Fault("Count", new { type = "exception", exception = type }))).Message); }
+        finally { AppDomain.CurrentDomain.AssemblyResolve -= note; }
+        Assert.DoesNotContain(wanted, n => n.StartsWith("Some.Assembly"));
     }
 
     [Fact]
@@ -285,11 +292,92 @@ public sealed class ServiceMockTests : IDisposable
     {
         _services.AddSingleton<IOrderService, OrderService>();
         var s = (await Build()).GetRequiredService<IOrderService>();
-        s.Find("a-secret-name");
-        await Answer(Orders, "Count", 1);
-        s.Count();
+        s.Find("secret-argument");
+        await Answer(Orders, "Title", "secret-answer");
+        _ = s.Title;
+        await Fault("Count", new { type = "exception", exception = "System.TimeoutException", message = "secret-message" });
+        Assert.Throws<TimeoutException>(() => s.Count());
+        await foreach (var _ in s.StreamAsync()) break;
+        await Answer(Orders, "StreamAsync", (object)new[] { new { id = 1, customer = "a" }, new { id = 2, customer = "b" } });
+        await foreach (var _ in s.StreamAsync()) break;
         var calls = (await _agnt.Ask(new { op = "log" }))["calls"]!.AsArray();
-        Assert.Equal(["real", "mock"], calls.Select(c => c!["answered_by"]!.GetValue<string>()));
-        Assert.DoesNotContain("a-secret-name", calls.ToJsonString());
+        Assert.Equal(["real ok", "mock ok", "fault System.TimeoutException", "real handed over", "mock not read to the end"],
+            calls.Select(c => $"{c!["answered_by"]} {c["outcome"]}"));
+        Assert.DoesNotContain("secret", calls.ToJsonString());
+    }
+
+    [Fact]
+    public async Task Null_is_an_answer_and_a_missing_value_is_not()
+    {
+        _services.AddSingleton<IOrderService, OrderService>().AddSingleton<IRepository<Order>, Repository<Order>>();
+        var app = await Build();
+        await Answer("Shop.IRepository<Shop.Order>", "First", new { id = 1, customer = "x" });
+        Assert.NotNull(app.GetRequiredService<IRepository<Order>>().First());
+        await Answer("Shop.IRepository<Shop.Order>", "First", new object?[] { null });
+        Assert.Null(app.GetRequiredService<IRepository<Order>>().First());
+        foreach (var member in new[] { "Count", "ReadAsync" })
+            Assert.Contains("give a value", (await Assert.ThrowsAsync<RefusedByApp>(() => _agnt.Ask(new { op = "answer", service = Orders, member, responses = new[] { new { } } }))).Message);
+    }
+
+    [Fact]
+    public async Task A_closed_registration_beside_an_open_one_is_mocked_by_its_name()
+    {
+        _services.AddSingleton(typeof(IRepository<>), typeof(Repository<>)).AddSingleton<IRepository<Order>, OrderRepository>();
+        var app = await Build();
+        await Answer("Shop.IRepository<Shop.Order>", "First", new { id = 1, customer = "closed" });
+        Assert.Equal("closed", app.GetRequiredService<IRepository<Order>>().First()!.Customer);
+        var both = app.GetServices<IRepository<Order>>().ToList();
+        await Answer("Shop.IRepository<Shop.Order> (open)", "First", new { id = 1, customer = "open" });
+        Assert.Equal(["closed", "open"], both.Select(r => r.First()!.Customer).Order());
+        Assert.Contains("not used Shop.IRepository<Shop.Customer> yet", (await Assert.ThrowsAsync<RefusedByApp>(() => Answer("Shop.IRepository<Shop.Customer>", "First", 1))).Message);
+    }
+
+    [Fact]
+    public async Task Members_of_two_closings_of_one_interface_are_mocked_apart()
+    {
+        _services.AddSingleton<IStore, Store>();
+        var s = (await Build()).GetRequiredService<IStore>();
+        await Answer("Shop.IStore", "Shop.IMapper<System.String>.Read(System.Int32)", "mock");
+        Assert.Equal("mock", ((IMapper<string>)s).Read(1));
+        Assert.Equal("real", ((IMapper<Order>)s).Read(1).Customer);
+    }
+
+    [Fact]
+    public async Task An_open_generic_may_inherit_a_closed_one()
+    {
+        _services.AddSingleton(typeof(IFeed<>), typeof(Feed<>));
+        var feed = (await Build()).GetRequiredService<IFeed<Order>>();
+        var heard = new Listener();
+        feed.Subscribe(heard);
+        Assert.Equal("real", heard.Last);
+    }
+
+    private sealed class Listener : IObserver<string>
+    {
+        public string? Last;
+        public void OnNext(string value) => Last = value;
+        public void OnCompleted() { }
+        public void OnError(Exception error) { }
+    }
+
+    [Fact]
+    public async Task A_circular_dependency_is_still_an_error()
+    {
+        _services.AddTransient<IChicken, Chicken>().AddTransient<IEgg, Egg>();
+        var app = await Build();
+        Assert.Contains("circular dependency", Assert.Throws<InvalidOperationException>(() => app.GetRequiredService<IChicken>()).Message);
+    }
+
+    [Fact]
+    public async Task A_real_service_that_could_not_be_created_is_tried_again()
+    {
+        Flaky.Down = true;
+        _services.AddSingleton<IPayment, Flaky>();
+        var app = await Build(new { op = "answer", service = "Shop.IPayment", member = "Pay", responses = new[] { new { value = "mock" } } });
+        var held = app.GetRequiredService<IPayment>();
+        await Clear("Shop.IPayment");
+        Assert.Throws<InvalidOperationException>(() => held.Pay());
+        Flaky.Down = false;
+        Assert.Equal("real", held.Pay());
     }
 }
