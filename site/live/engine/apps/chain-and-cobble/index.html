@@ -26,6 +26,7 @@
   tr:last-child td { font-weight: 700; border-top: 2px solid var(--ink); }
   #done { margin: 20px 0 0; padding: 14px 18px; background: var(--sun); border-radius: 4px; font-weight: 600; }
   #done[hidden] { display: none; }
+  @media (max-width: 800px) { header, main { padding-inline: 28px; } main { grid-template-columns: minmax(0, 1fr); gap: 36px; padding-block: 32px; } }
 </style>
 </head>
 <body>
