@@ -169,8 +169,8 @@ Control sensitivity of change detection (default: 0.01 = 1%):
 
 ```javascript
 await mcp.callTool('snapshot', {
-  action: 'baseline',
-  name: 'strict-check',
+  action: 'compare',
+  baseline: 'before-header-refactor',
   pages: pages,
   diff_threshold: 0.001  // 0.1% - very strict
 });
