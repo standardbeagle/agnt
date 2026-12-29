@@ -28,10 +28,12 @@ import (
 	"github.com/standardbeagle/agnt/internal/debug"
 	"github.com/standardbeagle/agnt/internal/overlay"
 	"github.com/standardbeagle/agnt/internal/pathutil"
+	"github.com/standardbeagle/agnt/internal/project"
 	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/standardbeagle/agnt/internal/selflog"
 	"github.com/standardbeagle/agnt/internal/shims"
 	"github.com/standardbeagle/agnt/internal/tools"
+	"github.com/standardbeagle/agnt/internal/winapp"
 )
 
 // portConflictInfo describes a port conflict detected during autostart.
@@ -1539,6 +1541,11 @@ func buildAgntSystemPrompt(socketPath string) string {
 	basePrompt := agntConfig.BuildSystemPrompt()
 	if agntConfig.AI.CheatSheetEnabled() {
 		basePrompt = basePrompt + "\n" + agntprompt.BuildCheatSheet(tools.DevToolAPIFunctions)
+	}
+	if detected, err := project.Detect(cwd); err != nil {
+		debug.Warn("run", "project detection failed in buildAgntSystemPrompt: %v", err)
+	} else if desktop := winapp.GuidanceFor(context.Background(), detected); desktop != "" {
+		basePrompt += "\n" + desktop
 	}
 
 	// Try to connect to a running daemon to add runtime state.

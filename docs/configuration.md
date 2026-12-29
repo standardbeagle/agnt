@@ -1209,6 +1209,18 @@ mocks {
 `AGNT_MOCK_<NAME>_WEBHOOK_SECRET` for your own. A variable the script's `env`
 block or a stored secret sets is left alone and logged (`mocks_env_overridden`).
 
+**agnt in WSL, the script on Windows.** Under WSL agnt names the variables of
+the mocks and the outbox in `WSLENV`, so a Windows program the script starts
+gets them. Entries you have in `WSLENV` stay as they are. The script's own `env`
+and stored secrets do not cross by themselves; name them in the block:
+`env { WSLENV "API_KEY/w" }`.
+The mocks listen on `127.0.0.1` in WSL, which Windows reaches through WSL's
+forwarding of localhost, on by default. When a script names a Windows program
+(`.exe`, `.cmd`, `.bat`), agnt asks the mocks from Windows once. If they do not
+answer, the startup log has the warning `mocks_unreachable_from_windows`: the
+app's calls are not mocked. Check that `%UserProfile%\.wslconfig` does not set
+`localhostForwarding=false`, or run agnt on Windows. The outbox is not checked.
+
 **Lifetime.** State is in memory until a reset, an edit to the block, the end
 of the project's last session, or the deletion of the project directory (the
 mocks and the outbox stop and their ports close; the log says `mocks_stopped`).
@@ -1297,6 +1309,36 @@ for that message.
 recipients and subject match, ignoring subject words that contain a digit or an
 address. It is a guess from the outside: a subject that carries a name, or the
 same email to somebody else, is not matched.
+
+## WinForms and WPF apps (`internal/project/dotnet.go`, `internal/winapp/`)
+
+Project detection recognises a project file with `OutputType` `WinExe` and
+`UseWindowsForms` or `UseWPF`, at the root or inside a solution. Only the project
+file is read, not `Directory.Build.props`. There is no key for it: the app is a
+script like any other, and the generated `.agnt.kdl` for a root project holds
+
+```kdl
+scripts {
+    dev {
+        run "dotnet.exe run"
+        autostart true
+    }
+}
+```
+
+- It has no proxy, because the app has no address.
+- `dotnet.exe` is the Windows SDK, also from WSL, where `dotnet` is the Linux one
+  and cannot start the app.
+- Autostart is left off when a solution holds several desktop apps, and when agnt
+  runs on Linux or macOS, where none can start.
+
+In such a project the AI coding tool is told, in its system prompt and by
+`detect`, to use Microsoft's [`winapp`](https://github.com/microsoft/winappCli)
+to inspect, click, type and take screenshots. agnt looks for `winapp` on the
+`PATH` (`winapp.exe` from WSL), checks its version against 0.9.0, the one it was
+tested with, and says when it is missing or another version. agnt's own calls set
+`WINAPP_CLI_TELEMETRY_OPTOUT=1`. The AI coding tool's calls do not: set the
+variable yourself to turn `winapp`'s usage data off there too.
 
 ## Remaining `.agnt.kdl` keys
 
