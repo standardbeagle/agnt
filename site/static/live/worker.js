@@ -1,7 +1,7 @@
 // Runs the engine: agnt compiled to WebAssembly, off the page's thread.
 /* global importScripts, Go, DecompressionStream */
 'use strict';
-importScripts('memfs.js', 'wasm_exec.js', 'backends.js');
+importScripts(...['memfs.js', 'wasm_exec.js', 'backends.js'].map((f) => f + self.location.search));
 
 let engine;
 const started = new Promise((resolve, reject) => {

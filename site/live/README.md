@@ -72,9 +72,17 @@ recordings from a real app.
 site/live/build.sh
 cd site && npm ci
 node live/test/mocks.mjs                                        # this checkout
+BUILD=1 node live/test/mocks.mjs                                # site/build, after npm run build
 BASE=https://dev.standardbeagle.com node live/test/mocks.mjs    # the public site
 ```
 
 A walk exits with 1 when a check fails and leaves its pictures in `$OUT`
 (`out/` by default). The public site is deployed after a release, so it can lag
 behind this checkout.
+
+The public site's edge cache keeps a file for hours after a deploy. The build
+therefore adds `?v=<hash>` to the address of every script, style and engine file
+(`scripts/live-version.mjs`), so a page never runs with an earlier deploy's
+scripts. A file a script loads by address, not by `import`, needs the version
+added by hand, as `V` in `engine.js`. The walk with `BUILD=1` fails when one is
+missing. After a publish, walk the public site too.
