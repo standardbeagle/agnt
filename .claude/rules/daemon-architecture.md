@@ -154,7 +154,7 @@ Every gated MCP tool exposes `global *bool` (`json:"global,omitempty"`) — poin
 | `PROC LIST` / `PROXY LIST` | `proc list` / `proxy list` | per-item `ProjectPath` |
 | `TUNNEL LIST` | `tunnel list` | `tunnelm.ListByPath` |
 | `OUTBOX LIST` (`SHOW`/`CLEAR`: same gate, one project, `global:true` refused) | `outbox` | the project's outbox |
-| `DESIGNLIB *` (one project, `global:true` refused; `CRAWL` resolves `proxy_id` through `getSessionScoped`) | `design_library` | the project's design library |
+| `DESIGNLIB *` (one project, `global:true` refused; `CRAWL`, `RECHECK`, `RECORD` and `STOP` resolve `proxy_id` through `getSessionScoped`) | `design_library` | the project's design library |
 | `SESSION LIST` / `SESSION TASKS` | `session list` / `tasks` | `(path, global)` |
 | `INCIDENTS QUERY` | `get_incidents` | per-session inbox |
 | `PORTS QUERY` | overview ports panel | declared-port set; orphans uid-scoped |
@@ -163,7 +163,7 @@ Every gated MCP tool exposes `global *bool` (`json:"global,omitempty"`) — poin
 ### ID-scoped
 
 Take an id, not a filter; lookup goes through `getSessionScoped` so fuzzy matching stays inside the caller's project (exact ids always work). No `global`.
-`PROXY STATUS/STOP/RESTART/TOAST/FLOW-START/FLOW-STOP/FLOW-STATUS/INVENTORY-START/INVENTORY-STOP/INVENTORY-STATUS`, `PROXYLOG *`, `CURRENTPAGE *`, `TUNNEL STOP/STATUS`.
+`PROXY STATUS/STOP/RESTART/TOAST/FLOW-START/FLOW-STOP/FLOW-STATUS`, `PROXYLOG *`, `CURRENTPAGE *`, `TUNNEL STOP/STATUS`.
 
 `PROC STATUS/OUTPUT/STOP/RESTART/AUTORESTART/STDIN` use `resolveProc` (`hub_proc.go`). Every managed process — autostart, `PROC RUN`, and the top-level `RUN` verb, which is `PROC RUN`'s inline mode for an ad-hoc command — has a derived id, `makeProcessID(project, name)` (`myapp-1a2b3c4d:dev`). The argument may be that id or the short name (`dev`):
 
@@ -181,7 +181,7 @@ Browser-debug surfaces with an explicit `proxy_id` (`proxy exec`, `responsive_au
 
 ### Client-side project-scoped
 
-`detect`, `demo list/inspect`, `board list` (and the file read behind `board validate`), `flow list/report/compare` (`.agnt/flows`), and `inventory list/show/compare` (`.agnt/inventory`) read the resolved project tree directly (no hub verb). The other `board` actions are browser-debug exec with an explicit `proxy_id`. `demo record/assemble` run via `PROC RUN` with explicit `ProjectPath` (`AutoRestart:false`).
+`detect`, `demo list/inspect`, `board list` (and the file read behind `board validate`), and `flow list/report/compare` (`.agnt/flows`) read the resolved project tree directly (no hub verb). The other `board` actions are browser-debug exec with an explicit `proxy_id`. `demo record/assemble` run via `PROC RUN` with explicit `ProjectPath` (`AutoRestart:false`).
 
 ### Why STARTUP-LOG is prefix-matched
 
