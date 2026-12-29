@@ -18,6 +18,9 @@ func Mint(privKeyB32 string, p *Payload) (string, error) {
 	if err := p.checkGrace(); err != nil {
 		return "", err
 	}
+	if err := p.checkCI(); err != nil {
+		return "", err
+	}
 	priv, err := lk.PrivateKeyFromB32String(strings.TrimSpace(privKeyB32))
 	if err != nil {
 		return "", err

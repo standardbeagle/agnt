@@ -165,7 +165,8 @@ var licenseIssueCmd = &cobra.Command{
 
 This signs offline with the root key, for the cases the license service
 (agnt-license) does not cover. The signing private key must be kept secret
-and is never embedded in the client binary. Pass it in a file (--key-file)
+and is never embedded in the client binary. --caps ci_run makes a team CI
+key, for the AGNT_CI_LICENSE secret of a build job. Pass the signing key in a file (--key-file)
 or AGNT_LICENSE_SIGNING_KEY; --key puts it on the command line, where other
 users can see it in the process list and it lands in shell history.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
