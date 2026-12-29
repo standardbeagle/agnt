@@ -228,7 +228,7 @@ counterpart.
 | Responsive mode, `responsive_audit` | — Window sizes can be tried with `winapp`; no widths to sweep |
 | `get_incidents`, `error_queue`, `diagnose` | Errors of § 5 as incidents (task 3) |
 | `verify_change` | Rechecks findings of page audits, so — here. New errors after a change: `get_incidents` with `since` |
-| `snapshot` | `baseline` and `compare` take image files, so those of `winapp ui screenshot` should do. Not tried (task 6) |
+| `snapshot` | Works on the files of `winapp ui screenshot`, tried on both apps at 100% and 150% scaling (task 6, done): `docs/mcp-tools.md`, "snapshot Tool: Windows desktop apps" |
 | `replaytest` | § 6 (task 5) |
 | `automation` | `winapp ui` |
 | `mocks` | HTTP mocks reach a script agnt starts through its variables; from WSL they need task 1. Injected services: Mocks § 8 |
