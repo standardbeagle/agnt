@@ -26,6 +26,8 @@ type engine struct {
 	ps     *proxy.ProxyServer
 	client *http.Client
 	ai     ai
+	// replayPage answers for a page under the replay/ prefix.
+	replayPage func(path string) (any, error)
 }
 
 // call is a function the page can call by name.
@@ -37,6 +39,9 @@ type call func(args []js.Value) (any, error)
 var features = map[string]func(*engine) (map[string]call, error){
 	"chaos":   startChaos,
 	"library": startLibrary,
+	"mocks":   startMocks,
+	"outbox":  startOutbox,
+	"replay":  startReplays,
 }
 
 func main() {
@@ -77,7 +82,15 @@ func newEngine(base, sid, name string, uses []string) (*engine, map[string]call,
 	if err != nil {
 		return nil, nil, err
 	}
-	calls := map[string]call{"request": e.request, "files": e.files, "write": e.write, "fix": e.fix}
+	e.client = &http.Client{
+		Timeout: 2 * time.Minute,
+		// Without a DialContext the js transport is the browser's fetch, which
+		// cannot reach a listener inside this program.
+		Transport:     &http.Transport{DialContext: (&net.Dialer{}).DialContext, DisableCompression: true, MaxIdleConnsPerHost: 8},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	e.offerNetwork()
+	calls := map[string]call{"request": e.request, "files": e.files, "write": e.write, "edit": e.edit}
 	for _, u := range uses {
 		start := features[u]
 		if start == nil {
@@ -94,13 +107,6 @@ func newEngine(base, sid, name string, uses []string) (*engine, map[string]call,
 	}
 	if err := e.ps.Start(context.Background()); err != nil {
 		return nil, nil, err
-	}
-	e.client = &http.Client{
-		Timeout: 2 * time.Minute,
-		// Without a DialContext the js transport is the browser's fetch, which
-		// cannot reach a listener inside this program.
-		Transport:     &http.Transport{DialContext: (&net.Dialer{}).DialContext, DisableCompression: true, MaxIdleConnsPerHost: 8},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	return e, calls, nil
 }

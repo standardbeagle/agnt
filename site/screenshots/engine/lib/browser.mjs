@@ -777,7 +777,8 @@ export const setupLiveStack = async (demoDir, setup, env) => {
     await ping(env.AGNT_SOCKET).catch(() => {
       throw new Error('agnt daemon socket not reachable — start the daemon first (agnt daemon start)');
     });
-    const res = await proxyStart({id: setup.proxy.id, target: setup.proxy.target, port: setup.proxy.port}, env.AGNT_SOCKET);
+    const res = await proxyStart({id: setup.proxy.id, target: setup.proxy.target, port: setup.proxy.port,
+      path: setup.proxy.path && path.resolve(demoDir, setup.proxy.path)}, env.AGNT_SOCKET);
     console.log('  proxy:', res);
   }
   return {stop};

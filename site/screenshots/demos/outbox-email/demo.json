@@ -76,41 +76,44 @@
     "segments": [
       {
         "id": "n0",
-        "text": "This is a bike shop. The checkout works, and every order sends an email. When did you last read it?"
+        "text": "Here's an online bike shop where the checkout goes through fine, and every order fires off a confirmation email. When did you last <#0.2#> actually read yours?"
       },
       {
         "id": "n1",
         "beat": "order",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. It can catch your app's email too, so nobody receives a test."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. In development, it catches the email your app sends over SMTP too, so nobody accidentally receives a test email."
       },
       {
         "id": "n2",
         "beat": "open",
-        "text": "Place an order, and the confirmation lands in agnt's Outbox. Open it, and you see what your customer would see."
+        "text": "To see what a customer really gets, you place an order, open the Outbox tab in the panel, and click the email, drawn as a mail app would."
       },
       {
         "id": "n3",
         "beat": "marks",
-        "text": "Three things are wrong. The greeting shows a placeholder, not a name. Total is misspelled. And the button is pink, in a blue shop."
+        "text": "Three things are wrong here. You click the placeholder in the greeting and ask for the customer's first name. Then you click the misspelled word and type \"Total\". Since the shop's blue, you click that <#0.2#> pink button and ask for blue instead."
       },
       {
         "id": "n4",
         "beat": "send",
-        "text": "Send the notes. Claude gets one message: your words, the exact text, and where it sits in the template."
+        "text": "When you press \"Send to your AI\", Claude gets <#0.2#> one message with all three notes: your words, the exact text you clicked, and where each piece sits in the template."
       },
       {
         "id": "n5",
         "beat": "fix",
-        "text": "It fixes the template, has the shop send the email again, and reads the new one to check."
+        "text": "Claude fixes the three mistakes in the email template. Then, to check its own work, it has the shop send another confirmation and reads the new email itself."
       },
       {
         "id": "n6",
         "beat": "compare",
-        "text": "You check it too. Before, and after: her name, the total, a blue button."
+        "text": "In Compare, you can see both emails side by side. The greeting says \"Thanks, Rae!\" and \"Total\" is spelled correctly. The button's <#0.2#> finally blue.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n7a",
-        "text": "agnt. <#0.15#> Read your email before your customers"
+        "text": "agnt. <#0.15#> Read your email before your customers..."
       },
       {
         "id": "n7",

@@ -5,16 +5,18 @@ package main
 import (
 	"embed"
 	"fmt"
+	"io"
 	"io/fs"
 	"mime"
 	"net/http"
 	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall/js"
 )
 
-//go:embed apps fixes
+//go:embed apps edits
 var appFiles embed.FS
 
 // app is the sample project's dev server: its files, as the visitor has
@@ -23,10 +25,15 @@ type app struct {
 	name  string
 	mu    sync.RWMutex
 	files map[string]string
+	env   map[string]string // what agnt gives the app's server, as it gives a script
+	down  atomic.Bool       // the app's server is switched off
 }
 
+// private says whether a file belongs to the app's server and is not served.
+func private(name string) bool { return name == "server.js" || strings.HasPrefix(name, "emails/") }
+
 func newApp(name string) (*app, error) {
-	a := &app{name: name, files: map[string]string{}}
+	a := &app{name: name, files: map[string]string{}, env: map[string]string{}}
 	if err := a.load("apps"); err != nil {
 		return nil, fmt.Errorf("sample app %q: %w", name, err)
 	}
@@ -51,9 +58,13 @@ func (a *app) load(dir string) error {
 	})
 }
 
-// fix makes the edit an AI coding assistant would make from what agnt told it.
-func (e *engine) fix([]js.Value) (any, error) {
-	return nil, e.app.load("fixes")
+// edit makes the edit an AI coding assistant would make, or takes it back
+// when called with false.
+func (e *engine) edit(args []js.Value) (any, error) {
+	if len(args) > 0 && !args[0].Bool() {
+		return nil, e.app.load("apps")
+	}
+	return nil, e.app.load("edits")
 }
 
 func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -66,7 +77,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a.mu.RLock()
 	body, ok := a.files[name]
 	a.mu.RUnlock()
-	if !ok {
+	if !ok || private(name) {
 		a.backend(w, r)
 		return
 	}
@@ -77,10 +88,31 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // backend asks the app's back end, which is JavaScript beside this program.
 func (a *app) backend(w http.ResponseWriter, r *http.Request) {
+	if a.down.Load() {
+		http.Error(w, "the sample app's server is switched off", http.StatusBadGateway)
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
+		return
+	}
+	req := map[string]any{"method": r.Method, "url": r.URL.RequestURI(), "headers": headersOf(r.Header), "body": string(body)}
+	files, env := map[string]any{}, map[string]any{}
+	a.mu.RLock()
+	for n, f := range a.files {
+		if private(n) {
+			files[n] = f
+		}
+	}
+	a.mu.RUnlock()
+	for k, v := range a.env {
+		env[k] = v
+	}
 	answer := make(chan js.Value, 1)
 	done := js.FuncOf(func(_ js.Value, args []js.Value) any { answer <- args[0]; return nil })
 	defer done.Release()
-	js.Global().Call("agntLiveBackend", a.name, r.URL.RequestURI()).Call("then", done, done)
+	js.Global().Call("agntLiveBackend", a.name, req, files, env).Call("then", done, done)
 	v := <-answer
 	if v.Type() != js.TypeObject || v.Get("status").Type() != js.TypeNumber {
 		http.NotFound(w, r)
@@ -90,6 +122,15 @@ func (a *app) backend(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(v.Get("status").Int())
 	fmt.Fprint(w, v.Get("body").String())
+}
+
+// headersOf names headers in lower case, as Node does.
+func headersOf(h http.Header) map[string]any {
+	out := map[string]any{}
+	for k := range h {
+		out[strings.ToLower(k)] = h.Get(k)
+	}
+	return out
 }
 
 // contentType names the types itself: a browser has no mime table to read.

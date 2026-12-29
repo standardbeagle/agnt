@@ -642,7 +642,7 @@ For automated testing across many devices, combine agnt with [BrowserStack's MCP
 
 #### Setup Both MCP Servers
 
-```json title="claude_desktop_config.json"
+```json title=".mcp.json"
 {
   "mcpServers": {
     "agnt": {
@@ -651,7 +651,7 @@ For automated testing across many devices, combine agnt with [BrowserStack's MCP
     },
     "browserstack": {
       "command": "npx",
-      "args": ["@anthropic-ai/browserstack-mcp"],
+      "args": ["-y", "@browserstack/mcp-server@latest"],
       "env": {
         "BROWSERSTACK_USERNAME": "your_username",
         "BROWSERSTACK_ACCESS_KEY": "your_key",

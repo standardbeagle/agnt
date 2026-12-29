@@ -31,7 +31,7 @@ export default {
       text: ['The fix checks the response, retries a couple of times, and says so if it still can’t get through. We’ll apply it and have the server fail once more to see if it holds up.'],
       enter: (c) => c.hold('app'),
       actions: [
-        { label: 'Apply the fix and fail it again', async run(c, tell) { await c.call('fix'); await c.editor.load(); await c.fail(1); c.reload(); tell('The first request failed, the retry got through, and the $27,532 is back.'); } },
+        { label: 'Apply the fix and fail it again', async run(c, tell) { await c.call('edit'); await c.editor.load(); await c.fail(1); c.reload(); tell('The first request failed, the retry got through, and the $27,532 is back.'); } },
         { label: 'Show me the code first', plain: true, run: (c) => { c.show('files'); c.editor.find('app.js', '// TODO: handle this properly'); } },
       ],
     },

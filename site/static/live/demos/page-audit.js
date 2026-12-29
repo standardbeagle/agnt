@@ -1,4 +1,7 @@
 async function audit(ctx) {
+  // The page fills its banner a moment after it loads. An audit on the wrong
+  // side of that scores a different page.
+  for (let i = 0; i < 60 && !ctx.app().document.querySelector('#announce p'); i++) await new Promise((r) => setTimeout(r, 50));
   const r = await ctx.app().__devtool.audit.auditDesign();
   ctx.heard(JSON.stringify(r, null, 1));
   return r;
@@ -43,7 +46,7 @@ export default {
       actions: [{
         label: 'Apply the edits and score it again',
         async run(c, tell) {
-          await c.call('fix');
+          await c.call('edit');
           await c.editor.load();
           await c.reload();
           const now = (await audit(c)).score;

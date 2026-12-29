@@ -14,3 +14,6 @@ demos/component-states/src/
 
 # ui-inventory: working copy reset from app-src/ on every take
 demos/ui-inventory/app/
+
+# design-library: working copy of the live demo's sample site, reset on every take
+demos/design-library/app/

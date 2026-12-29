@@ -28,6 +28,8 @@
 //       "upstream": "../serve-live.mjs",        // spawned, waited on waitFor
 //       "waitFor": "http://127.0.0.1:8021/",
 //       "proxy": {"id": "demo", "target": "http://127.0.0.1:8021", "port": 18191}
+//                                              // + "path": the proxy's project, from the demo's folder
+//                                              //   (for what agnt keeps per project, as the design library)
 //     },
 //     "segments": [
 //       {"id": "card-intro", "type": "card", "dur": 4.5, "kicker": "...", "title": "...", "sub": "..."},

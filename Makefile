@@ -552,11 +552,8 @@ help:
 	@echo "  lint             - Run linter"
 	@echo "  deps             - Update dependencies"
 	@echo ""
-	@echo "MCP registration (claude_desktop_config.json):"
-	@echo '  "devtool": {'
-	@echo '    "command": "devtool-mcp",'
-	@echo '    "args": ["mcp"]'
-	@echo '  }'
+	@echo "MCP registration (Claude Code):"
+	@echo "  claude mcp add agnt -s user -- agnt mcp"
 	@echo ""
 	@echo "Agent usage:"
 	@echo "  agnt run claude --dangerously-skip-permissions"

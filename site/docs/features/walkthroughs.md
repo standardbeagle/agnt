@@ -4,11 +4,20 @@ title: Walkthroughs & Public Sharing
 description: Have your AI run a live guided demo of what it just built, then publish that walkthrough as an anonymous, token-gated public page.
 ---
 
+import LiveDemo from '@site/src/components/LiveDemo';
+
 # Walkthroughs & Public Sharing
 
 Two related features: **walkthrough mode**, where the AI demos what it just built
 directly on your running app, and **publishing**, which turns that same
 walkthrough into a token-gated public page you can send to someone else.
+
+<LiveDemo demo="walkthroughs" title="Follow one on a sample site">
+
+Let a walkthrough take you through a ferry booking, then change its script and
+run your own.
+
+</LiveDemo>
 
 ## Walkthrough mode
 

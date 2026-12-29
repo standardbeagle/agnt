@@ -39,7 +39,7 @@ export default {
       text: ['Your AI would find the empty catch block that swallowed the error in app.js, then check the status, retry more and more slowly, and say so on screen. Here’s that edit.'],
       enter: (c) => c.hold('app'),
       actions: [
-        { label: 'Apply the fix', async run(c) { await c.call('fix'); await c.editor.load(); c.reload(); c.next(); } },
+        { label: 'Apply the fix', async run(c) { await c.call('edit'); await c.editor.load(); c.reload(); c.next(); } },
         { label: 'Show me the code first', plain: true, run: (c) => { c.show('files'); c.editor.find('app.js', '// transient — the next poll will catch up'); } },
       ],
     },

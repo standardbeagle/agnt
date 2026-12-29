@@ -1,6 +1,6 @@
 ---
 title: Live demos
-description: Try agnt in your browser without installing it. Five sample apps with the real proxy, panel and checks running in your tab.
+description: Try agnt in your browser without installing it. Ten guided demos with the real proxy, panel and checks running in your tab.
 ---
 
 import LiveDemo from '@site/src/components/LiveDemo';
@@ -48,6 +48,42 @@ described to your AI.
 
 </LiveDemo>
 
+<LiveDemo demo="mocks" title="Take a payment, then send the webhook twice">
+
+Buy a box of bread with a test card in a shop that never calls Stripe. Then let
+agnt repeat a webhook, as Stripe sometimes does, and see how much bread the
+kitchen packs.
+
+</LiveDemo>
+
+<LiveDemo demo="email-catcher" title="Read the email before your customers do">
+
+Place an order and open the email it sent. Mark the mistakes right on the
+message, see what your AI gets, and compare the corrected one.
+
+</LiveDemo>
+
+<LiveDemo demo="replay-tests" title="Click through it once and you have a test">
+
+Book a ferry seat, switch the server off, and watch your booking play back. It
+also catches a rename that looked harmless.
+
+</LiveDemo>
+
+<LiveDemo demo="walkthroughs" title="Let your AI show you what it built">
+
+Follow a walkthrough that points at the running page and waits for you to try
+things. Then edit its script and run your own.
+
+</LiveDemo>
+
+<LiveDemo demo="sketch" title="Draw it where it should go">
+
+Draw three boxes on the page, see what your AI reads from them, and measure the
+finished build against your drawing.
+
+</LiveDemo>
+
 ## What's running
 
 It's the same code you install. We compiled agnt's proxy and its checks to run
@@ -60,6 +96,10 @@ There are a few differences from the installed version:
   word.
 - **The library reads pages in hidden frames** instead of a separate Chrome, so
   it leaves out the hover, focus and pressed pictures.
+- **A replay test runs in a frame**, with the recording answering inside the
+  page. The installed version drives a separate Chrome.
+- **Everything is switched on.** On your own project the design library,
+  playbooks and replay tests are part of agnt Pro.
 - **Some private windows can't run it**, because they switch off service
   workers.
 
