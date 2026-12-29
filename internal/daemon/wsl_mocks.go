@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/platform"
@@ -47,10 +48,18 @@ func (d *Daemon) checkMocksFromWindows(projectPath, processID, command string, a
 func (d *Daemon) reportMocksFromWindows(projectPath, processID string, m *projectMocks, reach func(ctx context.Context, origin string) error) {
 	ctx, cancel := context.WithTimeout(d.ctx, windowsReachWait)
 	defer cancel()
+	// All at once: one that does not answer must not use up the others' time.
+	origins := m.Origins()
+	errs := make([]error, len(origins))
+	var wg sync.WaitGroup
+	for i, origin := range origins {
+		wg.Go(func() { errs[i] = reach(ctx, origin) })
+	}
+	wg.Wait()
 	var failed []string
-	for _, origin := range m.Origins() {
-		if err := reach(ctx, origin); err != nil {
-			failed = append(failed, fmt.Sprintf("%s (%v)", origin, err))
+	for i, err := range errs {
+		if err != nil {
+			failed = append(failed, fmt.Sprintf("%s (%v)", origins[i], err))
 		}
 	}
 	// Mocks that were replaced or stopped meanwhile say nothing about the new ones.

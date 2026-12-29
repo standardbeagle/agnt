@@ -51,10 +51,13 @@ func TestReportMocksFromWindows(t *testing.T) {
 	assert.True(t, m.triedFromWindows.Load(), "asked once for these mocks")
 
 	stripe := m.Server("stripe").URL()
+	others := make(chan struct{}) // closed when another mock was asked
 	fail := func(_ context.Context, origin string) error {
-		if origin == stripe {
+		if origin == stripe { // the first; it must not hold up the others
+			<-others
 			return errors.New("connection refused")
 		}
+		close(others)
 		return nil
 	}
 	d.reportMocksFromWindows(dir, id, m, fail)
@@ -64,6 +67,7 @@ func TestReportMocksFromWindows(t *testing.T) {
 	assert.NotContains(t, got[0].Message, m.Server("resend").URL())
 	assert.False(t, m.triedFromWindows.Load(), "the next launch asks again")
 
+	others = make(chan struct{})
 	d.retireMocks(dir)
 	d.reportMocksFromWindows(dir, id, m, fail)
 	assert.Len(t, startupEvents(d, id, event), 1, "mocks that are gone are not reported")
