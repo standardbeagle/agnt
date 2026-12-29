@@ -30,8 +30,9 @@ Use add for one explicit error, or ingest to scan stdin and enqueue matching lin
 
 var ciCmd = &cobra.Command{
 	Use:   "ci",
-	Short: "Monitor CI/CD output and send failures to the error queue",
-	Long: `Monitor CI/CD output from GitHub or any command and send detected failures to the error queue.
+	Short: "Run playbooks and replays as a build check, or watch a CI/CD build",
+	Long: `Use run in a build job, to play the project's failure playbooks and replays.
+Use github or exec on your machine, to send the failures of a CI/CD build to the error queue.
 
 Autostart examples for .agnt.kdl:
   scripts {
