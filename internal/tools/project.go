@@ -1,11 +1,13 @@
 package tools
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
 
 	"github.com/standardbeagle/agnt/internal/project"
+	"github.com/standardbeagle/agnt/internal/winapp"
 
 	"github.com/standardbeagle/go-sdk/mcp"
 )
@@ -34,6 +36,7 @@ func detectAndFormat(path string, raw bool) (*mcp.CallToolResult, DetectOutput, 
 		ScriptNames:    scriptNames,
 		PackageManager: proj.PackageManager,
 		Metadata:       proj.Metadata,
+		Desktop:        winapp.GuidanceFor(context.Background(), proj),
 	}
 
 	if raw {
@@ -74,7 +77,9 @@ type DetectOutput struct {
 	ScriptNames    []string          `json:"script_names"`
 	PackageManager string            `json:"package_manager,omitempty"`
 	Metadata       map[string]string `json:"metadata,omitempty"`
-	Summary        string            `json:"summary,omitempty"`
+	// Desktop is how to start and drive the project's WinForms or WPF apps.
+	Desktop string `json:"desktop,omitempty"`
+	Summary string `json:"summary,omitempty"`
 }
 
 // buildDetectScripts converts project.CommandDef entries into DetectScript
@@ -157,6 +162,9 @@ func formatDetectCompact(out DetectOutput) string {
 			b.WriteString(t)
 			b.WriteString("\n")
 		}
+	}
+	if out.Desktop != "" {
+		b.WriteString("\n" + out.Desktop)
 	}
 
 	return b.String()

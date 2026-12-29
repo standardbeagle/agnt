@@ -14,15 +14,24 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
+	"github.com/standardbeagle/agnt/internal/platform"
 	"github.com/standardbeagle/agnt/internal/project"
 )
+
+// canRunDesktop reports whether a Windows desktop app can start from here.
+func canRunDesktop() bool { return runtime.GOOS == "windows" || platform.IsWSL() }
 
 // Generate builds `.agnt.kdl` text for p and reports whether it was confident
 // enough to do so. It returns ok=false for an unknown project type or one with
 // no useful commands — those fall back to the LLM setup flow.
 func Generate(p *project.Project) (string, bool) {
+	return generate(p, canRunDesktop())
+}
+
+func generate(p *project.Project, canRunDesktop bool) (string, bool) {
 	if p == nil {
 		return "", false
 	}
@@ -63,7 +72,14 @@ func Generate(p *project.Project) (string, bool) {
 
 	b.WriteString("scripts {\n")
 	manualNoted := false
+	desktopNote := desktopManualNote(p, canRunDesktop)
 	for _, s := range servers {
+		if s.Desktop != "" && desktopNote != "" {
+			b.WriteString(desktopNote)
+			s.Manual = true
+			writeServerScript(&b, s)
+			continue
+		}
 		if s.Manual && !manualNoted {
 			writeManualNote(&b, p)
 			manualNoted = true
@@ -135,6 +151,19 @@ func writeServerScript(b *strings.Builder, s project.Server) {
 		b.WriteString("        autostart true\n")
 	}
 	b.WriteString("    }\n")
+}
+
+// desktopManualNote is the comment on a desktop app that is written without
+// autostart, or "" when it can autostart. Several apps would open a window
+// each in every session, and nothing says which one the developer works on.
+func desktopManualNote(p *project.Project, canRun bool) string {
+	switch {
+	case !canRun:
+		return "    // A Windows desktop app: it starts only with agnt on Windows or in WSL,\n    // so it is not autostarted.\n"
+	case len(p.DesktopApps()) > 1:
+		return "    // One of several desktop apps, so it is not autostarted. Set autostart\n    // true on the one you work on.\n"
+	}
+	return ""
 }
 
 // writeManualNote explains, in the file itself, why the per-app servers that
