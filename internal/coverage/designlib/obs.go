@@ -8,6 +8,7 @@
 package designlib
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"sort"
@@ -193,6 +194,32 @@ func (o *PageObs) cleanSelector(s string) string {
 		o.Truncated = appendOnce(o.Truncated, "selectors")
 	}
 	return clean(s, MaxSelectorLen)
+}
+
+// DecodeObs decodes one page reading as design-lib.js wrote it. The caller
+// admits the observation (Admit) before storing it.
+func DecodeObs(raw []byte) (PageObs, error) {
+	var o PageObs
+	if len(raw) > MaxObsBytes {
+		return o, fmt.Errorf("page reading is %d bytes, over the %d cap", len(raw), MaxObsBytes)
+	}
+	if err := json.Unmarshal(raw, &o); err != nil {
+		return o, fmt.Errorf("page reading: %w", err)
+	}
+	return o, nil
+}
+
+// Admit validates an observation and refuses an error page, which is not part
+// of the design system: a themed 404 or a dev-server error overlay would add
+// its colours and components.
+func (o *PageObs) Admit() error {
+	if err := o.Validate(); err != nil {
+		return err
+	}
+	if o.Status >= 400 {
+		return fmt.Errorf("HTTP %d: not added to the library", o.Status)
+	}
+	return nil
 }
 
 // Validate checks an observation's shape and clamps it to the limits. It

@@ -849,21 +849,24 @@
       if (!openState) knownFPs[fp] = true;
     }
 
-    pd.walk(function(el) {
-      if (el === doc.documentElement || el.localName === 'head' || el.localName === 'script' || el.localName === 'style' || el.localName === 'noscript' || el.localName === 'template') {
-        return el.localName === 'html' ? undefined : undefined;
-      }
+    // visit reads one element. openState: a second pass, after menus were
+    // opened, that adds only what the first one did not see.
+    // It answers false once the page's element budget is spent.
+    function visit(el, openState) {
+      if (el === doc.documentElement || el.localName === 'head' || el.localName === 'script' || el.localName === 'style' || el.localName === 'noscript' || el.localName === 'template') return;
       if (styled >= maxNodes) { truncated.push('nodes'); return false; }
       var cs;
       try { cs = pd.computed(el); } catch (e) { return; }
       if (!visible(el, cs, opts)) return;
-      styled++;
-      if (seenEls) seenEls.add(el);
+      if (!openState || !seenEls || !seenEls.has(el)) {
+        styled++;
+        if (seenEls) seenEls.add(el);
+        recordTokens(el, cs);
+        recordBox(boxes, el, cs);
+      }
       var rect = opts.ignoreLayout ? { x: 0, y: 0, width: 0, height: 0 } : el.getBoundingClientRect();
-      recordTokens(el, cs);
-      recordBox(boxes, el, cs);
-      recordComponent(el, cs, rect, false);
-    });
+      recordComponent(el, cs, rect, openState);
+    }
 
     function finalize() {
       // Most-used variants first; a page keeps MAX_COMPONENTS.
@@ -1014,6 +1017,7 @@
       };
     }
 
+    pd.walk(function(el) { return visit(el, false); });
     if (opts.openMenus !== true) {
       return finalize();
     }
@@ -1093,24 +1097,7 @@
 
     return settle({ quietMs: 300, maxMs: 2000 }).then(function() {
       try {
-        pd.walk(function(el) {
-          if (el === doc.documentElement || el.localName === 'head' || el.localName === 'script' || el.localName === 'style' || el.localName === 'noscript' || el.localName === 'template') {
-            return el.localName === 'html' ? undefined : undefined;
-          }
-          if (styled >= maxNodes) { truncated.push('nodes'); return false; }
-          var cs;
-          try { cs = pd.computed(el); } catch (e) { return; }
-          if (!visible(el, cs, opts)) return;
-          var isNew = !seenEls || !seenEls.has(el);
-          if (isNew) {
-            styled++;
-            if (seenEls) seenEls.add(el);
-            recordTokens(el, cs);
-            recordBox(boxes, el, cs);
-          }
-          var rect = opts.ignoreLayout ? { x: 0, y: 0, width: 0, height: 0 } : el.getBoundingClientRect();
-          recordComponent(el, cs, rect, true);
-        });
+        pd.walk(function(el) { return visit(el, true); });
         return finalize();
       } finally {
         restoreOpened();
