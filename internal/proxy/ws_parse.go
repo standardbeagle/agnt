@@ -175,6 +175,7 @@ func parseInteractionEvent(data map[string]interface{}, id string, timestamp tim
 
 	// Parse value (for input events)
 	event.Value = cappedString(data, "value", maxEventTextBytes)
+	event.Password = getBoolField(data, "password") || strings.EqualFold(event.Target.Attributes["type"], "password")
 	event.Submitter = cappedString(data, "submitter", maxEventTextBytes)
 
 	// When the event happened, on the page's clock (see InteractionEvent).
