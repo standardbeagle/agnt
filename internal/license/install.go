@@ -188,9 +188,15 @@ func savedLicenses() ([]Saved, error) {
 // Deactivate removes the license in use, and the device record of its seat
 // unless another license of that seat stays saved. all removes everything that
 // was set aside too. What the machine knows of revoked keys (revocations.json)
-// stays.
+// stays, also what only the removed licenses said.
 func Deactivate(all bool) error {
-	return locked(func() error {
+	return locked(func() (err error) {
+		// A failure to remember is no reason to keep a license the user wants gone.
+		if unsaved := loadRevocations().save(); unsaved != nil {
+			defer func() {
+				err = errors.Join(err, fmt.Errorf("what this machine knows about withdrawn keys could not be saved: %w", unsaved))
+			}()
+		}
 		var seat string
 		if blob, err := Load(); err == nil {
 			if p, _, err := openLicense(blob); err == nil { // also when it is withdrawn
@@ -350,9 +356,11 @@ func install(blob string, mode installMode) (*Outcome, error) {
 		_, _, err := verify(curBlob, known)
 		errors.As(err, &withdrawn)
 	}
-	refreshed := mode == refreshSeat && cur != nil && cur.SeatID == next.SeatID
+	// Between a trial and a paid license of one seat keepInstalled decides.
+	refreshed := mode == refreshSeat && cur != nil && cur.SeatID == next.SeatID && cur.Trial() == next.Trial()
 	if refreshed && next.ServesUntil().Before(cur.ServesUntil()) {
-		return nil, endsSooner(next, cur)
+		// It may work only because the new license says so, and that one is not kept.
+		return nil, errors.Join(endsSooner(next, cur), known.save())
 	}
 	at := now()
 	out := &Outcome{Payload: next, Other: cur}
@@ -385,7 +393,7 @@ func install(blob string, mode installMode) (*Outcome, error) {
 		if cur == nil {
 			out.SavedID = "" // never offer a license that is refused
 		}
-		if withdrawn != nil && withdrawn.SeatID != next.SeatID {
+		if withdrawn != nil && (withdrawn.SeatID == "" || withdrawn.SeatID != next.SeatID) {
 			out.Withdrawn = withdrawn
 		}
 	}

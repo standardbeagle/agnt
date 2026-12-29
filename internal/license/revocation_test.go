@@ -482,3 +482,77 @@ func TestRefresh_TheAnswerWithdrawsTheSavedLicense(t *testing.T) {
 		t.Fatalf("%+v, %v", out, err)
 	}
 }
+
+// The server's answer ends sooner than the installed license, which works only
+// because the answer lists it. The answer is not kept, so what it says must be.
+func TestRevocation_ARefusedRefreshStillVouches(t *testing.T) {
+	f := newRevokeFixture(t)
+	old := f.mint(f.a, "seat_1", 300, "")
+	next := f.mint(f.b, "seat_1", 200, f.notice(1, f.a.serial), licenseHash(old))
+	srv, _ := (&installFixture{t: t, at: f.at}).serve(&next, "")
+	if err := SaveDevice(Device{Server: srv.URL, Token: "tok_1", SeatID: "seat_1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Save(old); err != nil {
+		t.Fatal(err)
+	}
+	f.release(f.notice(1, f.a.serial), "serial "+f.a.serial+" none\n")
+	f.refused(old, "premise: the release does not list it")
+	if _, err := Refresh(context.Background(), srv.Client(), ""); err == nil || !strings.Contains(err.Error(), "keeping the installed one") {
+		t.Fatalf("want the longer license kept, got %v", err)
+	}
+	if _, err := NewManager().Check(CapWholeSite); err != nil {
+		t.Fatalf("the license refresh kept does not work: %v", err)
+	}
+}
+
+// Deactivating the only license that brought a notice does not forget it.
+func TestRevocation_DeactivateRemembers(t *testing.T) {
+	f := newRevokeFixture(t)
+	mine, forged := f.mint(f.a, "seat_1", 100, ""), f.mint(f.a, "seat_9", 300, "")
+	if err := Save(f.mint(f.b, "seat_1", 200, f.notice(1, f.a.serial), licenseHash(mine))); err != nil {
+		t.Fatal(err)
+	}
+	f.refused(forged, "premise: the license in use brings the notice")
+	if err := Deactivate(false); err != nil {
+		t.Fatal(err)
+	}
+	f.refused(forged, "after deactivate")
+	f.works(mine, "after deactivate")
+}
+
+// Licenses without a seat are not the same license.
+func TestRevocation_TellsThatALicenseWithoutASeatWasWithdrawn(t *testing.T) {
+	f := newRevokeFixture(t)
+	if _, err := Activate(f.mint(f.a, "", 300, ""), false); err != nil {
+		t.Fatal(err)
+	}
+	out, err := Activate(f.mint(f.b, "", 30, f.notice(1, f.a.serial)), false)
+	if err != nil || out.Withdrawn == nil {
+		t.Fatalf("%+v, %v", out, err)
+	}
+}
+
+// Lists of a withdrawn key take no room from those that count.
+func TestRevocation_AWithdrawnListTakesNoRoom(t *testing.T) {
+	f := newRevokeFixture(t)
+	r := loadRevocations()
+	learn := func(blob string) {
+		t.Helper()
+		p, k, err := openLicense(blob)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.learn(blob, p, k)
+	}
+	learn(f.mint(f.b, "seat_1", 100, f.notice(1, f.a.serial), licenseHash("mine")))
+	for i := range maxVouchers {
+		learn(f.mint(f.a, "seat_1", 100, "", licenseHash(fmt.Sprint(i))))
+	}
+	if err := r.save(); err != nil {
+		t.Fatal(err)
+	}
+	if !loadRevocations().keeps(licenseHash("mine")) {
+		t.Fatal("lists of a withdrawn key pushed out the one that counts")
+	}
+}

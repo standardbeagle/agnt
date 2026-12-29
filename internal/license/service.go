@@ -490,8 +490,8 @@ func installRefreshed(blob string, p *Payload, ref string) (*Outcome, error) {
 		if fresh, k, err := openLicense(blob); err == nil {
 			known.learn(blob, fresh, k)
 		}
-		if have, _, err := verify(old, known); err == nil && have.SeatID == p.SeatID && p.ServesUntil().Before(have.ServesUntil()) {
-			return nil, endsSooner(p, have)
+		if have, _, err := verify(old, known); err == nil && have.SeatID == p.SeatID && have.Trial() == p.Trial() && p.ServesUntil().Before(have.ServesUntil()) {
+			return nil, errors.Join(endsSooner(p, have), known.save()) // as in install
 		}
 	}
 	out, err := install(blob, refreshSeat)
@@ -504,7 +504,7 @@ func installRefreshed(blob string, p *Payload, ref string) (*Outcome, error) {
 	}
 	for _, s := range older {
 		have := s.Status.Payload
-		if s.ID == shortHash(blob) || have.ServesUntil().After(p.ServesUntil()) || len(lacks(p, have)) > 0 {
+		if s.ID == shortHash(blob) || p.Trial() && !have.Trial() || have.ServesUntil().After(p.ServesUntil()) || len(lacks(p, have)) > 0 {
 			continue
 		}
 		if err := removeFile(savedPath(s.ID)); err != nil {
