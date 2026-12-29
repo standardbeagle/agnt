@@ -314,7 +314,7 @@ func TestRunLifecycleHook_RunsInScriptWorkingDir(t *testing.T) {
 	// Generous deadline for the same reason as TestRunLifecycleHook_SetsEnvVars:
 	// this asserts where the hook ran, not how fast.
 	dir := resolveWorkingDir(projectPath, scriptCfg.Cwd)
-	require.NoError(t, runLifecycleHookWithTimeout(30*time.Second, hookWriteMarkerCmd(), "svc", "start", scriptCfg, dir, 0))
+	require.NoError(t, runLifecycleHookWithTimeout(30*time.Second, time.Second, hookWriteMarkerCmd(), "svc", "start", scriptCfg, dir, 0))
 
 	_, err := os.Stat(filepath.Join(projectPath, "svc", "marker.txt"))
 	assert.NoError(t, err, "a relative hook command must resolve against the script's working directory")

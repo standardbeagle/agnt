@@ -19,7 +19,7 @@ export default async function run(d) {
   const pg = d.page;
   d.beat('login');
   const vo6 = d.say('n6', {wait: false});
-  await d.push(pg.locator('body'), {scale: 1.1, ms: 2800});
+  await d.push(pg.locator('body'), {scale: 1.1, ms: 5600});
   await vo6;
 
   // The allowed visitor: the service token on every request to the hostname.
@@ -31,11 +31,12 @@ export default async function run(d) {
   d.mark('nav');
   // d.goto waits for agnt's chrome and brings the stage zoom back.
   await d.goto(PUBLIC);
-  await app(d).getByText('Acme — staging build').waitFor({timeout: 30000});
+  await app(d).getByText('Mudlark staging build').waitFor({timeout: 30000});
   await d.sleep(600);
   d.mark('app');
   d.beat('allowed');
   const vo7 = d.say('n7', {wait: false});
+  await d.sleep(5200);
   await d.badge('Dana is in', `for this recording, service token "${STAND_IN}" stands in for her emailed sign-in code`, {mode: 'stamp', at: 'bottom', holdMs: 5200, sfx: false, tone: 'good'});
   await vo7;
 
@@ -46,12 +47,12 @@ export default async function run(d) {
   if (!/verified/.test(access)) throw new Error(`the app did not see an Access-verified request (${access})`);
   d.beat('https');
   const vo8 = d.say('n8', {wait: false});
-  await d.push(app(d).locator('.panel'), {scale: 1.35, ms: 2400});
-  await d.label(app(d).locator('tr', {hasText: 'Reached at'}).locator('td'), 'https, at the address you shared', {tone: 'good'});
+  await d.push(app(d).locator('.panel'), {scale: 1.35, ms: 1500, wait: true});
+  await d.label(app(d).locator('tr', {hasText: 'Reached at'}).locator('td'), 'https, at the address you shared', {tone: 'good', side: 'bottom'});
   await vo8;
 
   d.beat('guard');
-  await d.label(app(d).locator('tr', {hasText: 'Cloudflare Access'}).locator('td'), 'checked again by agnt', {tone: 'good'});
+  await d.label(app(d).locator('tr', {hasText: 'Cloudflare Access'}).locator('td'), 'checked again by agnt', {tone: 'good', only: true, side: 'bottom'});
   await d.say('n9');
 
   // Tagline, said over a slow pull back; the cut is the hesitation.

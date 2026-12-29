@@ -196,7 +196,10 @@ gets its own 120 seconds, followed by the mock reset. Only a successful
 close publishes staged captures. A changed receipt, live credential hit,
 guard stop, lost lease, missing provider call or failed reset stops the run
 and prevents further publication. Idle runs end after 600 seconds by default.
-Daemon shutdown also closes runs.
+Daemon shutdown also closes runs and refuses new ones. All resets then share
+30 seconds instead of 120 each. A reset hook that takes longer gets SIGTERM and
+the `graceful-timeout` to end. `run.json` then has a failed `reset` check that
+says it was cut off, and the app may not be reset. The mock reset still runs.
 
 ## Output and exit codes
 

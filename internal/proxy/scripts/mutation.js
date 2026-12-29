@@ -106,16 +106,6 @@
     var maxRateWindow = 1000; // Track max over 1s windows
     var rateCheckInterval = null;
 
-    // isPasswordInput reports whether el is an <input type="password">.
-    function isPasswordInput(el) {
-      try {
-        if (!el || !el.tagName || String(el.tagName).toLowerCase() !== 'input') return false;
-        return String(el.type || el.getAttribute('type') || '').toLowerCase() === 'password';
-      } catch (e) {
-        return true; // unknown: redact rather than risk recording the text
-      }
-    }
-
     // Safe element ignore check
     function shouldIgnore(node) {
       if (!node) return true;
@@ -355,7 +345,7 @@
                         selector: node.nodeType === 1 ? safeGenerateSelector(node) : null,
                         tag: node.nodeName ? node.nodeName.toLowerCase() : 'unknown',
                         id: node.id || undefined,
-                        html: node.outerHTML ? node.outerHTML.substring(0, 500) : undefined
+                        html: utils.passwordSafeOuterHTML(node).substring(0, 500) || undefined
                       }],
                       timestamp: now,
                       triggered_by: triggeredBy
@@ -392,7 +382,7 @@
                       removed: [{
                         tag: rnode.nodeName ? rnode.nodeName.toLowerCase() : 'unknown',
                         id: rnode.id || undefined,
-                        html: rnode.outerHTML ? rnode.outerHTML.substring(0, 200) : undefined
+                        html: utils.passwordSafeOuterHTML(rnode).substring(0, 200) || undefined
                       }],
                       timestamp: rNow,
                       triggered_by: rTriggeredBy
@@ -429,7 +419,7 @@
                 // inputs do). The change is still recorded, never its text —
                 // the same rule interaction.js applies to the input event.
                 var aOldValue = mutation.oldValue || null;
-                if (mutation.attributeName === 'value' && isPasswordInput(target)) {
+                if (mutation.attributeName === 'value' && utils.isPasswordInput(target)) {
                   aOldValue = aOldValue === null ? null : '[redacted]';
                   attrValue = attrValue === null ? null : '[redacted]';
                 }

@@ -1,77 +1,158 @@
 WEBVTT
 
-00:00:02.167 --> 00:00:04.440
-You just cloned a teammate's weather app.
+00:00:02.202 --> 00:00:04.087
+So you've just cloned a weather app,
 
-00:00:04.440 --> 00:00:07.157
-Its agnt config starts a dev server, runs a hook,
+00:00:04.087 --> 00:00:06.181
+from somebody on your team. And it comes
 
-00:00:07.157 --> 00:00:09.486
-and adds rules to your AI's safety checks.
+00:00:06.181 --> 00:00:07.751
+with a settings file for agnt.
 
-00:00:10.042 --> 00:00:11.867
+00:00:07.751 --> 00:00:09.531
+That file wants to start a server,
+
+00:00:09.531 --> 00:00:10.840
+run a command of its own,
+
+00:00:10.840 --> 00:00:12.934
+and add to the safety rules for your AI.
+
+00:00:13.274 --> 00:00:14.785
+That's quite a lot to ask,
+
+00:00:14.785 --> 00:00:16.761
+when you haven't even read it yet.
+
+00:00:17.322 --> 00:00:18.993
 agnt wraps your AI coding tools,
 
-00:00:11.867 --> 00:00:13.807
-and gives them a supercharged view
+00:00:18.993 --> 00:00:20.403
+and gives them an augmented
 
-00:00:13.807 --> 00:00:16.260
-of your live browser and your build output.
+00:00:20.403 --> 00:00:21.448
+view of the browser.
 
-00:00:16.260 --> 00:00:17.514
-Start it in this repo,
+00:00:21.994 --> 00:00:23.458
+So what happens if you start
 
-00:00:17.514 --> 00:00:19.625
-and agnt runs nothing from that file.
+00:00:23.458 --> 00:00:24.974
+Claude in there anyway? Well,
 
-00:00:21.685 --> 00:00:23.457
-Not the server, not the hook,
+00:00:24.974 --> 00:00:26.804
+agnt's never seen this file before,
 
-00:00:23.457 --> 00:00:25.596
-not the rules. Your AI is told why,
+00:00:26.804 --> 00:00:28.268
+so it doesn't run any of it.
 
-00:00:25.596 --> 00:00:28.040
-with the exact command that approves it.
+00:00:29.522 --> 00:00:31.662
+There's no server, there's no command,
 
-00:00:28.593 --> 00:00:29.904
-You read the file first.
+00:00:31.662 --> 00:00:33.351
+and the rules haven't changed.
 
-00:00:29.904 --> 00:00:32.417
-Then you approve it yourself, with agnt allow.
+00:00:33.351 --> 00:00:34.815
+And agnt tells Claude why,
 
-00:00:36.720 --> 00:00:40.333
-Now the dev server, its hook and the proxy start.
+00:00:34.815 --> 00:00:36.392
+along with the exact command
 
-00:00:40.333 --> 00:00:43.356
-The proxy listens on 127.0.0.1 only, like
+00:00:36.392 --> 00:00:38.025
+that you'd use to approve it.
 
-00:00:43.356 --> 00:00:46.895
-everything agnt opens, unless you open it wider.
+00:00:39.657 --> 00:00:41.039
+So you read the file first.
 
-00:00:47.443 --> 00:00:49.148
-Later, a pull changes the file.
+00:00:41.039 --> 00:00:42.678
+And if you're happy with it, you
 
-00:00:49.148 --> 00:00:51.348
-A new script would copy your environment
+00:00:42.678 --> 00:00:43.702
+approve it yourself,
 
-00:00:51.348 --> 00:00:53.547
-out of the repo, and the rules now point
+00:00:44.002 --> 00:00:45.121
+with agnt allow.
 
-00:00:53.547 --> 00:00:56.132
-the safety bypass at PATH, which is always set.
+00:00:45.660 --> 00:00:47.758
+Now the server's allowed to start,
 
-00:00:56.690 --> 00:00:59.163
-agnt sees the file changed since you approved
+00:00:47.758 --> 00:00:49.855
+and so's everything else in there.
 
-00:00:59.163 --> 00:01:01.745
-it, so nothing runs, until you review it again.
+00:00:49.855 --> 00:00:51.151
+And agnt's proxy only
 
-00:01:02.300 --> 00:01:03.013
+00:00:51.151 --> 00:00:52.940
+listens on this one computer.
+
+00:00:52.940 --> 00:00:55.285
+Nobody else can get to it, unless you,
+
+00:00:55.285 --> 00:00:57.321
+or Claude, open it up on purpose.
+
+00:00:57.863 --> 00:00:59.769
+Then a week later, you pull the latest
+
+00:00:59.769 --> 00:01:01.524
+changes, and that file's different.
+
+00:01:01.524 --> 00:01:02.627
+And it's pretty nasty.
+
+00:01:02.627 --> 00:01:04.432
+There's a new script that would copy
+
+00:01:04.432 --> 00:01:06.238
+your environment out of the project,
+
+00:01:06.238 --> 00:01:07.391
+and that's where people
+
+00:01:07.391 --> 00:01:08.444
+keep their passwords.
+
+00:01:08.591 --> 00:01:09.861
+And one little line would
+
+00:01:09.861 --> 00:01:11.486
+switch agnt's safety checks off.
+
+00:01:12.048 --> 00:01:13.990
+But it was the old file that you
+
+00:01:13.990 --> 00:01:15.931
+approved, and not this one. agnt
+
+00:01:15.931 --> 00:01:17.509
+can see that it's changed.
+
+00:01:17.509 --> 00:01:18.844
+So nothing in it runs,
+
+00:01:19.144 --> 00:01:20.079
+until you've read
+
+00:01:20.079 --> 00:01:21.343
+it, and said yes again.
+
+00:01:21.866 --> 00:01:22.992
+It's only keeping an eye
+
+00:01:22.992 --> 00:01:24.166
+on that one file, though.
+
+00:01:24.166 --> 00:01:25.667
+So do have a look at the scripts
+
+00:01:25.667 --> 00:01:26.700
+it points to, as well.
+
+00:01:27.272 --> 00:01:28.020
 agnt.
 
-00:01:03.263 --> 00:01:05.717
-Powerful by design. Safe by
+00:01:28.520 --> 00:01:29.453
+Safe by
 
-00:01:06.249 --> 00:01:06.997
+00:01:29.783 --> 00:01:30.531
 default.
 

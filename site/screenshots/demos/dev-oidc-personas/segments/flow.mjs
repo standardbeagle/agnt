@@ -21,6 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {proxylog, proxyPath} from './ai.mjs';
 import {seed} from '../seed.mjs';
+import {fitWords} from '../../../engine/lib/util.mjs';
 
 const ASK = "Add Morgan's approval and Sam's shipping as handoffs, so I can stay on Riley's page.";
 const NOTE = 'Please leave it at reception, desk 4B.';
@@ -97,11 +98,10 @@ export default async function run(d) {
   if (!fs.existsSync(dir)) throw new Error('no handoff directory in the proxy\'s project: ' + dir);
 
   // 1. Context, on motion: the flow and its three people.
-  // The cold open's line (n0) is still being said as this shot starts:
-  // drift first, then the rest of the context.
   await d.hideCursor();
-  const drift = d.push('#steps', {scale: 1.08, ms: 6000, pad: 60});
-  await d.sleep(1400);
+  const vo0 = sayOver(d, 'n0');
+  const drift = d.push('#steps', {scale: 1.08, ms: 20000, pad: 60});
+  await vo0;
   const vo0b = sayOver(d, 'n0b');
   await drift;
   await vo0b;
@@ -109,25 +109,29 @@ export default async function run(d) {
 
   // 2. agnt, named.
   const vo1 = sayOver(d, 'n1');
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'middle', holdMs: 3000, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'middle', holdMs: 3800, sfx: false});
   await vo1;
 
   // 3. agnt's dev sign-in: the persona chip in agnt's panel says Riley.
+  d.beat('signin');
   const vo2 = sayOver(d, 'n2');
+  await d.sleep(1600);
   await openPanel(d);
   const chip = d.page.locator('.__devtool-persona-button');
   await chip.first().waitFor({state: 'visible', timeout: 8000});
   const chipText = (await chip.first().textContent()).trim();
   if (chipText !== 'as: Riley') throw new Error('persona chip reads "' + chipText + '"');
   const cb = await chromeBox(chip);
-  await d.moveTo(cb.x + cb.width / 2, cb.y + cb.height / 2, {ms: 600});
-  await d.sleep(600);
+  await d.sleep(4300); // the pointer lands as the voice names Riley
+  await d.moveTo(cb.x + cb.width / 2, cb.y + cb.height / 2, {ms: 900});
   await vo2;
 
   // 4. The ask, in agnt's panel.
+  d.beat('ask');
   const vo3 = sayOver(d, 'n3');
+  await d.sleep(1300);
   await d.click(await chromeBox(d.page.locator('#__devtool-message')), {frame: 'chrome', ms: 360, sfx: false});
-  await d.page.keyboard.type(ASK, {delay: 16});
+  await d.page.keyboard.type(ASK, {delay: 34});
   await d.click(await chromeBox(d.page.locator('button.__devtool-send')), {frame: 'chrome', ms: 380, after: 350});
   d.sfx('whoosh');
   await vo3;
@@ -135,6 +139,7 @@ export default async function run(d) {
   await d.hideCursor();
 
   // 5. Claude's side: the message from the proxy log, then two handoff files.
+  d.beat('files');
   const vo4 = sayOver(d, 'n4');
   let pm = null;
   for (let i = 0; i < 40 && !pm; i++) {
@@ -145,12 +150,12 @@ export default async function run(d) {
   if (!pm) throw new Error('the panel message never reached the proxy log');
   const log = [];
   const show = async (...lines) => { log.push(...lines); await d.hud(log, {pos: 'lane', maxLines: 16, title: 'Claude · via agnt'}); };
-  await d.lane(720, {reflow: false});
-  await show({t: 'call', s: 'proxylog  panel_message'}, {t: 'user', s: pm.message.slice(0, 70)});
-  await d.sleep(500);
+  await d.lane(720, {ms: 500, fit: 'scale'});
+  await show({t: 'call', s: 'read your message'}, {t: 'user', s: fitWords(pm.message, 70)});
+  await d.sleep(1700);
   fs.writeFileSync(path.join(dir, 'approve.json'), JSON.stringify(APPROVE, null, 2) + '\n');
   await show({t: 'call', s: 'Write .agnt/handoffs/approve.json'}, {t: 'ok', s: '+ as morgan: POST /api/requests/{id}/approve'});
-  await d.sleep(500);
+  await d.sleep(2600);
   fs.writeFileSync(path.join(dir, 'ship.json'), JSON.stringify(SHIP, null, 2) + '\n');
   await show({t: 'call', s: 'Write .agnt/handoffs/ship.json'}, {t: 'ok', s: '+ as sam: POST /api/requests/{id}/ship'});
   await vo4;
@@ -159,11 +164,13 @@ export default async function run(d) {
 
   // 6. Meanwhile, Riley's note for IT: a draft that must survive.
   const vo5a = sayOver(d, 'n5a');
+  await d.sleep(300);
   await d.click('#note', {ms: 520, after: 200});
   await d.page.keyboard.type(NOTE, {delay: 30});
   await vo5a;
 
   // 7. The persona chip: Other people, ready for request 42.
+  d.beat('people');
   const vo5 = sayOver(d, 'n5');
   await openPanel(d);
   await d.click(await chromeBox(chip), {frame: 'chrome', ms: 460, after: 500});
@@ -178,7 +185,9 @@ export default async function run(d) {
   await vo5;
 
   // 8. Approve as Morgan.
+  d.beat('approve');
   const vo6 = sayOver(d, 'n6');
+  await d.sleep(500);
   await d.click(ab, {frame: 'chrome', ms: 300, after: 200});
   const st = row('approve').locator('.__devtool-handoff-status');
   for (let i = 0; i < 60; i++) {
@@ -192,29 +201,30 @@ export default async function run(d) {
   const after = await waitStatus(d, 'Approved · waiting for IT');
   if (after.who !== 'Riley' || after.note !== NOTE || after.path !== '/requests/42') throw new Error('the developer\'s page changed: ' + JSON.stringify(after));
   await vo6;
-  await d.sleep(700);
   await closePanel(d);
   await d.hideCursor();
   d.mark('approved');
   d.beat('approved');
   const vo6b = sayOver(d, 'n6b');
+  await d.sleep(1100);
   await d.label('#status', 'approved by Morgan, live', {tone: 'good', only: true});
+  await d.sleep(4600);
   await d.label('#note', 'your draft, untouched', {tone: 'good'});
-  await d.sleep(1600);
   await vo6b;
   await d.clearLabels();
 
   // 9. Claude runs Ship as Sam, the way its devauth tool does.
   const vo7 = sayOver(d, 'n7');
   log.length = 0;
-  await d.lane(720, {reflow: false});
+  await d.lane(720, {ms: 500, fit: 'scale'});
   await show({t: 'call', s: 'devauth  handoff ship  page /requests/42'});
+  await d.sleep(2600); // Shipped lands with the voice
   const origin = `http://127.0.0.1:${d.env.PROXY_PORT}`;
   const res = await fetch(origin + '/__agnt/oidc/handoff', {method: 'POST', headers: {Origin: origin, 'content-type': 'application/x-www-form-urlencoded'},
     body: new URLSearchParams({name: 'ship', page: '/requests/42'})});
   const out = await res.json().catch(() => ({}));
   if (!res.ok || !out.ok) throw new Error('ship handoff failed: ' + res.status + ' ' + JSON.stringify(out));
-  await show({t: 'ok', s: out.message.slice(0, 74)});
+  await show({t: 'ok', s: fitWords(out.message, 74)});
   const shipped = await waitStatus(d, 'Shipped');
   if (shipped.who !== 'Riley' || shipped.note !== NOTE) throw new Error('the developer\'s page changed: ' + JSON.stringify(shipped));
   await vo7;
@@ -226,8 +236,9 @@ export default async function run(d) {
   const diag = await proxylog(d.env, {types: ['diagnostic'], limit: 50});
   const runs = (diag.entries || []).map((e) => e.diagnostic).filter((g) => g && g.event === 'persona_handoff');
   if (runs.length < 2) throw new Error('expected two persona_handoff entries in the proxy log, got ' + runs.length);
-  await show({t: 'call', s: 'proxylog  diagnostic'});
-  for (const g of runs.slice(-2)) await show({t: 'out', s: g.message.slice(0, 74)});
+  await d.sleep(1200);
+  await show({t: 'call', s: 'read the page’s diagnostics'});
+  for (const g of runs.slice(-2)) await show({t: 'out', s: fitWords(g.message, 74)});
   await d.sleep(1200);
   await vo8;
 

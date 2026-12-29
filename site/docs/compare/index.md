@@ -149,6 +149,9 @@ Then read the comparison that matches your question:
 [email testing tools](/compare/email-testing) or
 [webhook tools](/compare/webhook-tools).
 
+Looking for how an AI coding assistant reaches the browser instead? See
+[agnt vs Playwright MCP, Chrome DevTools MCP and computer use](/compare/browser-access).
+
 ## Also out there
 
 Some AI skill registries publish instructions for writing payment tests, for

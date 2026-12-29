@@ -10,6 +10,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/standardbeagle/agnt/internal/proxy"
 	"github.com/standardbeagle/agnt/internal/replaytest"
+	"github.com/standardbeagle/agnt/internal/seams"
 	"github.com/standardbeagle/go-sdk/mcp"
 )
 
@@ -185,17 +186,66 @@ func captureLeftOnNote(err error, started time.Time) string {
 // kept as the previous version first, as edit does, so a stop that recorded
 // little, such as after a daemon restart, loses nothing.
 func saveKeepingPrevious(store *replaytest.Store, sc *replaytest.Scenario) error {
-	prev, err := store.LoadScenario(sc.Name)
-	switch {
-	case err == nil:
-		if err := store.SavePrevious(prev); err != nil {
-			return fmt.Errorf("keeping the recording it replaces, which was left as it is: %w", err)
-		}
-	case !errors.Is(err, os.ErrNotExist):
+	if _, err := store.LoadScenario(sc.Name); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("the recording it would replace cannot be read and was left as it is; move %s.json away: %w", sc.Name, err)
 	}
-	return store.SaveScenario(sc)
+	return store.SaveKeepingPrevious(sc)
 }
+
+// saveStopped saves a stopped recording, never between the reads and writes of
+// an edit or undo.
+func (h *replaytestHandler) saveStopped(store *replaytest.Store, sc *replaytest.Scenario) error {
+	if seams.Enabled {
+		seams.At("replaytest.stop.begin")
+	}
+	h.versions.Lock()
+	defer h.versions.Unlock()
+	if seams.Enabled {
+		seams.At("replaytest.stop.locked")
+	}
+	return h.saveRecording(store, sc)
+}
+
+// finishWorkedOn ends an action that loaded a scenario and worked on it for
+// seconds to minutes: replay, compare and refine. A stop, edit or undo of the
+// same name can finish in that time. Its version is the one to keep, and the
+// action's result is for a version that is gone, so that is an error and
+// nothing is saved. Otherwise, with save set, sc (a captured DOM baseline,
+// refined masks) replaces the file, checked and written under the lock those
+// actions take. When only the DOM baselines changed, as when two replays of a
+// new scenario run at once, the file's are kept and saved is false.
+//
+// The lock covers this process; another agnt MCP server on the same directory
+// can still save in the instant between the check and the write.
+func (h *replaytestHandler) finishWorkedOn(store *replaytest.Store, sc *replaytest.Scenario, loaded replaytest.Content, save bool) (saved bool, err error) {
+	if seams.Enabled {
+		seams.At("replaytest.save.begin")
+	}
+	h.versions.Lock()
+	defer h.versions.Unlock()
+	if seams.Enabled {
+		seams.At("replaytest.save.locked")
+	}
+	change, err := store.ChangeSince(sc.Name, loaded)
+	switch {
+	case err != nil:
+		return false, fmt.Errorf("%s cannot be read again, so nothing was saved over it: %w", sc.Name, err)
+	case change == replaytest.Replaced:
+		return false, fmt.Errorf("%s changed while this ran (recorded again, edited, refined, undone or removed). It worked on the earlier version, so nothing was saved over the new one; run it again", sc.Name)
+	case change == replaytest.BaselinesChanged || !save:
+		return false, nil
+	}
+	if seams.Enabled {
+		seams.At("replaytest.save.unchanged")
+	}
+	if err := store.SaveScenario(sc); err != nil {
+		return false, fmt.Errorf("failed to save %s: %w", sc.Name, err)
+	}
+	return true, nil
+}
+
+// otherBaselinesNote is for a run whose captured DOM baselines were not saved.
+const otherBaselinesNote = " — the scenario's DOM baselines changed while this ran (another replay saved its own, or an edit or undo changed them); those were kept, and this run was not compared against them"
 
 // handleStop closes the recording window: it pulls the full-fidelity proxy log
 // captured since record, assembles a scenario (interactions → steps, HTTP →
@@ -227,7 +277,7 @@ func (h *replaytestHandler) handleStop(in ReplaytestInput) (*mcp.CallToolResult,
 
 	store := replaytest.NewStore(sess.Directory)
 	if sess.pending != nil {
-		if err := h.saveRecording(store, sess.pending); err != nil {
+		if err := h.saveStopped(store, sess.pending); err != nil {
 			return fail[ReplaytestOutput]("failed to save scenario: " + err.Error())
 		}
 		sess.stopping = false
@@ -282,7 +332,7 @@ func (h *replaytestHandler) handleStop(in ReplaytestInput) (*mcp.CallToolResult,
 		msg += ". The recording it replaced is kept as " + in.Name + ".prev.json: `undo` restores it"
 	}
 	out := ReplaytestOutput{Message: msg, Success: true, Recorded: &st, Redacted: redacted}
-	if err := h.saveRecording(store, sc); err != nil {
+	if err := h.saveStopped(store, sc); err != nil {
 		sess.pending, sess.result = sc, out
 		return fail[ReplaytestOutput]("failed to save scenario; retry stop: " + err.Error())
 	}

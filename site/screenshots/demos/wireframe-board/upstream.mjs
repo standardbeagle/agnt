@@ -6,7 +6,7 @@ import path from 'node:path';
 import {seed, APP} from './seed.mjs';
 
 seed();
-const TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json'};
+const TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2'};
 http.createServer((req, res) => {
   const p = new URL(req.url, 'http://x').pathname;
   const name = p === '/' ? 'index.html' : p.startsWith('/api/') ? 'data/' + path.basename(p) + '.json' : path.basename(p);

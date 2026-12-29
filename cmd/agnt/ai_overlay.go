@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/standardbeagle/agnt/internal/agentmsg"
 	"github.com/standardbeagle/agnt/internal/debug"
 	"github.com/standardbeagle/agnt/internal/httpcaps"
 	"github.com/standardbeagle/agnt/internal/overlay"
@@ -169,7 +170,7 @@ func (a *AIOverlay) handleEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var event ProxyEvent
+	var event agentmsg.Event
 	if !decodeOverlayJSON(w, r, maxOverlayEventBody, &event) {
 		return
 	}
@@ -188,8 +189,8 @@ func (a *AIOverlay) handleEvent(w http.ResponseWriter, r *http.Request) {
 // design request) as protected. Browser and HTTP errors format to nothing: they
 // arrive as the daemon's incident digest through /inject, filtered by the
 // `alerts` block and held by a forwarding pause there.
-func (a *AIOverlay) processProxyEvent(event ProxyEvent) error {
-	parts, err := formatProxyEventParts(event, a.auditSummarizer)
+func (a *AIOverlay) processProxyEvent(event agentmsg.Event) error {
+	parts, err := agentmsg.FormatParts(event, a.auditSummarizer)
 	if err != nil {
 		return err
 	}

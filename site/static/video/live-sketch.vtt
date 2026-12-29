@@ -1,77 +1,164 @@
 WEBVTT
 
-00:00:00.002 --> 00:00:02.426
-Your AI coding assistant is building this finance
+00:00:00.001 --> 00:00:01.898
+Your AI coding assistant is building
 
-00:00:02.426 --> 00:00:04.405
-app, and the Goals panel is still empty.
+00:00:01.898 --> 00:00:03.374
+this finance app, for people
 
-00:00:04.405 --> 00:00:05.939
-So you draw what belongs there.
+00:00:03.374 --> 00:00:05.061
+who are saving up for something.
 
-00:00:06.472 --> 00:00:08.437
+00:00:05.061 --> 00:00:06.852
+But the Goals panel, which is kind
+
+00:00:06.852 --> 00:00:08.539
+of the best bit, is still empty.
+
+00:00:09.064 --> 00:00:11.239
+Now, you know what you want in there.
+
+00:00:11.239 --> 00:00:12.650
+You want a row of rings,
+
+00:00:12.650 --> 00:00:14.473
+that fill up as the money comes
+
+00:00:14.473 --> 00:00:16.648
+in. You could write all of that down,
+
+00:00:16.648 --> 00:00:18.647
+and explain exactly where they go.
+
+00:00:18.947 --> 00:00:20.553
+Or you could just draw them.
+
+00:00:21.079 --> 00:00:22.779
 agnt wraps your AI coding tools,
 
-00:00:08.437 --> 00:00:11.078
-and gives them a live view of your browser.
+00:00:22.779 --> 00:00:24.213
+and gives them an augmented
 
-00:00:11.078 --> 00:00:13.779
-Its sketch mode snaps each loop to a circle.
+00:00:24.213 --> 00:00:25.275
+view of the browser.
 
-00:00:13.779 --> 00:00:15.683
-Then a note, in your own words.
+00:00:25.822 --> 00:00:27.340
+Its sketch mode lets you draw
 
-00:00:18.003 --> 00:00:20.211
-Done drops the sketch into agnt's panel.
+00:00:27.340 --> 00:00:29.015
+right on top of the running app.
 
-00:00:20.211 --> 00:00:22.199
-Add one line, and send it to Claude.
+00:00:29.015 --> 00:00:30.638
+It's already turned your wobbly
 
-00:00:22.753 --> 00:00:24.969
-It arrives as elements, not pixels:
+00:00:30.638 --> 00:00:31.999
+loops into proper circles,
 
-00:00:24.969 --> 00:00:26.805
-a row of three equal circles,
+00:00:31.999 --> 00:00:33.256
+so nobody needs to know.
 
-00:00:26.805 --> 00:00:29.085
-your note, and what sits under them.
+00:00:33.256 --> 00:00:34.931
+And then you can scribble a note
 
-00:00:29.085 --> 00:00:30.478
-The empty Goals panel.
+00:00:34.931 --> 00:00:36.554
+beside them, in your own words.
 
-00:00:31.025 --> 00:00:33.066
-Claude reads the goals from the app's
+00:00:38.179 --> 00:00:39.131
+When you're done,
 
-00:00:33.066 --> 00:00:34.500
-own API, and writes a ring
+00:00:39.131 --> 00:00:41.034
+the sketch goes into agnt's panel.
 
-00:00:34.500 --> 00:00:36.486
-for each one, sized to your circles.
+00:00:41.034 --> 00:00:42.938
+You add one line, to say what it's
 
-00:00:38.264 --> 00:00:40.165
-On reload, agnt ghosts your sketch
+00:00:42.938 --> 00:00:44.673
+for, and you send it to Claude.
 
-00:00:40.165 --> 00:00:42.291
-over the page and checks every circle.
+00:00:45.235 --> 00:00:46.490
+And Claude doesn't have
 
-00:00:42.291 --> 00:00:44.248
-Each ring landed where you drew it.
+00:00:46.490 --> 00:00:47.745
+to squint at a picture.
 
-00:00:44.771 --> 00:00:46.713
-Seventy-seven, seventy-five,
+00:00:47.745 --> 00:00:49.601
+agnt tells it that there are three
 
-00:00:46.713 --> 00:00:48.101
-thirty-five percent.
+00:00:49.601 --> 00:00:51.565
+circles in a row, all the same size,
 
-00:00:48.101 --> 00:00:49.419
-From three circles.
+00:00:51.565 --> 00:00:53.039
+and it passes on your note.
 
-00:00:49.946 --> 00:00:50.624
+00:00:53.039 --> 00:00:55.112
+Then Claude looks up what's underneath
+
+00:00:55.112 --> 00:00:57.186
+them, and it's that empty Goals panel.
+
+00:00:57.717 --> 00:00:59.286
+So now it knows what to build,
+
+00:00:59.286 --> 00:01:01.170
+and where to put it. The app already
+
+00:01:01.170 --> 00:01:02.896
+keeps track of everybody's goals,
+
+00:01:02.896 --> 00:01:04.518
+so Claude gets the real numbers
+
+00:01:04.518 --> 00:01:06.349
+from there. Then it writes one ring
+
+00:01:06.349 --> 00:01:07.814
+for each goal, the same size
+
+00:01:07.814 --> 00:01:09.331
+as the circles that you drew.
+
+00:01:11.110 --> 00:01:12.426
+And when the page reloads,
+
+00:01:12.426 --> 00:01:14.451
+agnt lays your sketch back over the top,
+
+00:01:14.451 --> 00:01:16.172
+and measures it. All three of them
+
+00:01:16.172 --> 00:01:17.995
+were built here, it says, just a few
+
+00:01:17.995 --> 00:01:19.868
+pixels away from where you drew them.
+
+00:01:20.425 --> 00:01:21.533
+So there's a sea kayak,
+
+00:01:21.533 --> 00:01:23.218
+and it's seventy-seven percent paid
+
+00:01:23.218 --> 00:01:25.145
+for. There's some money for a rainy day.
+
+00:01:25.145 --> 00:01:26.541
+And there's a trip to Lisbon,
+
+00:01:26.541 --> 00:01:28.034
+which might have to wait a bit.
+
+00:01:28.334 --> 00:01:30.065
+And all you did was draw three
+
+00:01:30.065 --> 00:01:31.566
+circles, and write a note.
+
+00:01:32.115 --> 00:01:32.828
 agnt.
 
-00:00:50.874 --> 00:00:51.923
+00:01:33.328 --> 00:01:34.377
 Don't describe it.
 
-00:00:52.250 --> 00:00:53.114
+00:01:34.716 --> 00:01:35.580
 Draw it.
 

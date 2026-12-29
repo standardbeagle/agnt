@@ -2,8 +2,8 @@
 // when it changes, so an edit lands without a restart.
 const ORDERS = [
   {id: 1041, customer: 'Harbor Coffee', total: 412.5, status: 'packed'},
-  {id: 1042, customer: 'Northwind Labs', total: 1290, status: 'shipped'},
-  {id: 1043, customer: 'Juniper & Co', total: 88.2, status: 'new'},
+  {id: 1042, customer: 'Ferrystone Ltd', total: 1290, status: 'shipped'},
+  {id: 1043, customer: 'Halyard & Co', total: 88.2, status: 'new'},
   {id: 1044, customer: 'Atlas Freight', total: 2304.75, status: 'shipped'},
   {id: 1045, customer: 'Cobalt Studio', total: 640, status: 'packed'},
   {id: 1046, customer: 'Meridian Health', total: 1875.4, status: 'new'},
@@ -24,7 +24,10 @@ export function route(method, url) {
   if (method !== 'GET') return null;
   if (p === '/api/me') return [200, ME, 40];
   if (p === '/api/orders') {
-    return [200, {orders: ORDERS.map((o) => ({id: o.id, customer: o.customer, total: o.total}))}, 80];
+    const status = u.searchParams.get('status');
+    const counts = {new: 0, packed: 0, shipped: 0};
+    for (const o of ORDERS) counts[o.status]++;
+    return [200, {counts, orders: ORDERS.map((o) => ({id: o.id, customer: o.customer, total: o.total})).filter((o) => !status || ORDERS.find((x) => x.id === o.id).status === status)}, 80];
   }
   let m = p.match(/^\/api\/orders\/(\d+)\/status$/);
   if (m) {

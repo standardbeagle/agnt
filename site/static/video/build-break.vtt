@@ -1,77 +1,143 @@
 WEBVTT
 
-00:00:00.000 --> 00:00:01.842
+00:00:00.001 --> 00:00:01.905
 Your AI coding assistant is adding
 
-00:00:01.842 --> 00:00:04.010
+00:00:01.905 --> 00:00:04.145
 a member discount to this checkout page.
 
-00:00:04.564 --> 00:00:05.535
-It saves the edit.
+00:00:04.145 --> 00:00:05.321
+It's ten percent off,
 
-00:00:05.535 --> 00:00:07.692
-The page in your browser doesn't change.
+00:00:05.321 --> 00:00:07.169
+so it should be a nice, easy job.
 
-00:00:08.230 --> 00:00:09.584
-The new code never built.
+00:00:07.696 --> 00:00:08.935
+It writes the code,
 
-00:00:09.584 --> 00:00:11.263
-The page itself won't tell you,
+00:00:08.935 --> 00:00:10.369
+and it saves the file.
 
-00:00:11.263 --> 00:00:13.538
-and Claude never reads the build terminal.
+00:00:10.369 --> 00:00:12.194
+And the page in your browser
 
-00:00:13.538 --> 00:00:15.541
-You'd both keep testing a stale page.
+00:00:12.494 --> 00:00:13.682
+doesn't change at all.
 
-00:00:15.541 --> 00:00:16.733
-That red card is agnt.
+00:00:14.243 --> 00:00:15.573
+That's because you're still
 
-00:00:17.262 --> 00:00:18.994
+00:00:15.573 --> 00:00:16.804
+looking at the old build.
+
+00:00:16.804 --> 00:00:18.183
+The new code never compiled.
+
+00:00:18.734 --> 00:00:20.428
+There ought to be a discount,
+
+00:00:20.428 --> 00:00:21.772
+right here, of thirteen
+
+00:00:21.772 --> 00:00:23.232
+dollars and twenty cents.
+
+00:00:23.766 --> 00:00:25.251
+And nothing's going to tell
+
+00:00:25.251 --> 00:00:26.626
+you that. The page won't,
+
+00:00:26.626 --> 00:00:27.891
+and Claude doesn't read
+
+00:00:27.891 --> 00:00:29.761
+the terminal where the build runs.
+
+00:00:29.761 --> 00:00:31.081
+So you'd both sit there,
+
+00:00:31.081 --> 00:00:32.236
+testing a stale page.
+
+00:00:32.236 --> 00:00:34.161
+We've all lost an hour to that one.
+
+00:00:34.714 --> 00:00:35.875
+But see this card?
+
+00:00:35.875 --> 00:00:37.486
+It says the build failed,
+
+00:00:37.486 --> 00:00:38.969
+and it comes from agnt.
+
+00:00:38.969 --> 00:00:41.032
 agnt wraps your AI coding tools,
 
-00:00:18.994 --> 00:00:20.833
-and gives them a supercharged view
+00:00:41.032 --> 00:00:43.095
+and gives them an augmented view
 
-00:00:20.833 --> 00:00:23.160
-of your live browser and your build output.
+00:00:43.095 --> 00:00:45.481
+of the browser and your build output.
 
-00:00:23.160 --> 00:00:25.649
-It read Vite's output, and saw the build fail.
+00:00:46.009 --> 00:00:47.951
+This page is built by Vite, and agnt
 
-00:00:26.748 --> 00:00:28.050
-Nobody pastes a log.
+00:00:47.951 --> 00:00:49.785
+reads everything that Vite prints.
 
-00:00:28.050 --> 00:00:30.719
-agnt drops it in Claude's incident inbox:
+00:00:49.785 --> 00:00:51.133
+So it saw the build fail.
 
-00:00:30.719 --> 00:00:33.649
-a missing bracket in cart dot T S, line nine.
+00:00:52.260 --> 00:00:54.547
+And you don't have to paste a log.
 
-00:00:34.712 --> 00:00:35.831
-One character.
+00:00:54.547 --> 00:00:55.959
+agnt puts the failure
 
-00:00:37.855 --> 00:00:39.113
-Vite rebuilds cleanly,
+00:00:55.959 --> 00:00:57.775
+in Claude's incident inbox.
 
-00:00:39.113 --> 00:00:40.828
-and agnt retires the incident.
+00:00:57.775 --> 00:00:59.523
+There's a bracket missing,
 
-00:00:40.828 --> 00:00:42.486
-The same card turns verified,
+00:00:59.523 --> 00:01:01.541
+in cart dot T S, on line nine.
 
-00:00:42.486 --> 00:00:43.572
-by the clean build.
+00:01:02.597 --> 00:01:03.867
+So the whole fix is
 
-00:00:46.167 --> 00:00:48.470
-Reload, and the discount is live.
+00:01:04.117 --> 00:01:05.050
+one character.
 
-00:00:49.001 --> 00:00:49.679
+00:01:05.729 --> 00:01:06.940
+Vite builds it again,
+
+00:01:06.940 --> 00:01:08.842
+and this time it's clean. So agnt
+
+00:01:08.842 --> 00:01:11.090
+clears the problem from Claude's inbox,
+
+00:01:11.090 --> 00:01:13.166
+and the same card now says verified,
+
+00:01:13.166 --> 00:01:15.126
+because agnt saw that clean build.
+
+00:01:17.655 --> 00:01:18.493
+Reload the page,
+
+00:01:18.493 --> 00:01:19.854
+and there's your discount.
+
+00:01:20.384 --> 00:01:21.062
 agnt.
 
-00:00:49.929 --> 00:00:51.570
+00:01:21.312 --> 00:01:22.953
 Your AI sees when the build
 
-00:00:52.166 --> 00:00:52.948
+00:01:23.533 --> 00:01:24.315
 breaks.
 

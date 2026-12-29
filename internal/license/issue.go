@@ -15,6 +15,9 @@ import (
 // manual issuance (`agnt license issue`) and tests. The private key must NEVER
 // be embedded in or distributed with the client binary.
 func Mint(privKeyB32 string, p *Payload) (string, error) {
+	if err := p.checkGrace(); err != nil {
+		return "", err
+	}
 	priv, err := lk.PrivateKeyFromB32String(strings.TrimSpace(privKeyB32))
 	if err != nil {
 		return "", err

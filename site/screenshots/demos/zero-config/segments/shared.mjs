@@ -1,5 +1,5 @@
 // Reads the stage's /state and /dev-output for both takes.
-export const STAGE = 'http://127.0.0.1:8191';
+export const STAGE = 'http://127.0.0.1:18390';
 export const TTY = 'http://127.0.0.1:18391/';
 export const state = async () => (await fetch(`${STAGE}/state`, {cache: 'no-store'})).json();
 export const devOutput = async () => (await (await fetch(`${STAGE}/dev-output`, {cache: 'no-store'})).json()).text;

@@ -121,6 +121,9 @@ func Analyze(rec *proxy.FlowRecording, storms []RenderStorm) *Report {
 	if rec.CallsDropped > 0 {
 		r.Limits = append(r.Limits, fmt.Sprintf("%d call(s) not recorded: the recording reached its %d-call cap", rec.CallsDropped, proxy.FlowMaxCalls))
 	}
+	if rec.InFlight > 0 {
+		r.Limits = append(r.Limits, fmt.Sprintf("%d request(s) had not ended when the recording stopped and are not in it", rec.InFlight))
+	}
 	if rec.BodiesDropped > 0 {
 		r.Limits = append(r.Limits, fmt.Sprintf("%d response body(ies) not kept: the recording's %d MB body budget was spent", rec.BodiesDropped, proxy.FlowMaxTotalBody>>20))
 	}

@@ -136,6 +136,9 @@ func TestDesignLib_CrawlBuildsTheLibrary_RealChrome(t *testing.T) {
 	// One page per route: /products/1..3 are one route, the three blog posts
 	// three routes; ten routes in all, and the logout/delete links never.
 	assert.Zero(t, unsafeHits.Load(), "the crawl followed a logout or delete link")
+	require.NotEmpty(t, s.Fonts, "a crawl reads the fonts as drawn")
+	assert.Equal(t, "Inter", s.Fonts[0].Asked)
+	assert.Contains(t, []string{"measured", "generic"}, s.Fonts[0].How)
 	var routes []string
 	for _, ri := range s.Routes {
 		routes = append(routes, ri.Route)
@@ -388,8 +391,9 @@ func captureLibraryView(t *testing.T, view, out string) {
 	defer cancel2()
 	ctx, cancel3 := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel3()
-	require.NoError(t, cdp.Run(ctx, cdp.Navigate(view), cdp.Sleep(500*time.Millisecond)))
-	for _, sec := range []string{"overview", "colors", "type", "spacing", "components", "offsystem"} {
+	require.NoError(t, cdp.Run(ctx, cdp.Navigate(view),
+		cdp.Evaluate(`document.querySelectorAll("iframe").forEach(function(f){f.loading="eager"})`, nil), cdp.Sleep(1500*time.Millisecond)))
+	for _, sec := range []string{"overview", "differences", "colors", "type", "spacing", "components", "offsystem"} {
 		var buf []byte
 		require.NoError(t, cdp.Run(ctx,
 			cdp.Evaluate(fmt.Sprintf(`document.getElementById(%q).scrollIntoView()`, sec), nil),

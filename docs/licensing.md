@@ -38,7 +38,8 @@ Gated today:
 
 | Capability | Feature | Free part |
 |---|---|---|
-| `advanced_testing` | `replaytest`: record every API and third-party call, replay offline from an in-page web worker, `compare` live vs replay with a cloud-grid estimate (`docs/mcp-tools.md` § replaytest Tool) | `list`, `show` |
+| `advanced_testing` | `replaytest`: record every API and third-party call, replay offline from an in-page web worker, `compare` live vs replay with a cloud-grid estimate (`docs/mcp-tools.md` § replaytest Tool) | `stop`, `cancel`, `undo`, `list`, `show` |
+| `component_extract` and `whole_site` | `design_library`: `crawl` of the whole app and `record` of the pages a person walks (`docs/mcp-tools.md` § design_library Tool). Checked in the MCP tool and again in the daemon, which also serves the browser panel | crawling one component with its states and fonts; `stop`, `list`, `compare`; `summary` and `export` of a saved library. Without a license `status` says only that a recording runs, and on which proxy |
 
 A refused action returns the `GateError` text for the license state (below),
 says what stays free, and points at `agnt license status`. During grace the

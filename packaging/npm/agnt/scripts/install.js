@@ -1,5 +1,14 @@
 #!/usr/bin/env node
 
+const MIN_NODE_MAJOR = 18;
+const nodeMajor = parseInt(process.version.replace(/^v/, ''), 10);
+if (!(nodeMajor >= MIN_NODE_MAJOR)) {
+  console.error(
+    `@standardbeagle/agnt requires Node >=${MIN_NODE_MAJOR} (running ${process.version}).`
+  );
+  process.exit(1);
+}
+
 const https = require('https');
 const http = require('http');
 const fs = require('fs');

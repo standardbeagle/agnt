@@ -5,13 +5,24 @@ package client
 import (
 	"os/exec"
 	"syscall"
+
+	"golang.org/x/sys/windows"
 )
+
+// hubCreationFlags keeps a hub alive past the terminal that started it.
+//
+// CREATE_NO_WINDOW gives the hub a console of its own, with no window. A new
+// process group alone leaves it on the starter's console, and closing that
+// terminal sends every process on it CTRL_CLOSE_EVENT, which shut the hub and
+// everything it managed down. DETACHED_PROCESS would also leave the terminal,
+// but with no console at all: each console program the hub starts would open a
+// window, and CTRL_BREAK could no longer reach the hub's children.
+const hubCreationFlags = syscall.CREATE_NEW_PROCESS_GROUP | windows.CREATE_NO_WINDOW
 
 // setSysProcAttr sets Windows-specific process attributes for daemon mode.
 func setSysProcAttr(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{
-		// CREATE_NEW_PROCESS_GROUP - detach from parent console
-		CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP,
+		CreationFlags: hubCreationFlags,
 	}
 }
 

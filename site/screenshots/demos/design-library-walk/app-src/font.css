@@ -1,0 +1,3 @@
+/* The brand font. The demo maps it to Noto Sans, which the film's renderer needs anyway. */
+@font-face { font-family: 'Roomkey Sans'; src: local('Noto Sans Regular'), local('Noto Sans'), local('NotoSans-Regular'); font-weight: 400; }
+@font-face { font-family: 'Roomkey Sans'; src: local('Noto Sans Bold'), local('NotoSans-Bold'); font-weight: 600 700; }

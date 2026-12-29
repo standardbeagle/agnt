@@ -1,0 +1,67 @@
+name: Quick
+
+# What every push to a pull request runs, about 5 minutes: vet, the fast test packages, the tests of a slow package the
+# change touches, and the DOM tests. Everything else runs once, at the merge (merge.yml).
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quick-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  # The packages that take more than 8 seconds (December 2026: 827 of the suite's 868 seconds).
+  SLOW: internal/mocks internal/daemon internal/secaudit internal/seams/absence internal/sshclient internal/proxy cmd/agnt internal/overlay
+
+jobs:
+  fast:
+    name: go vet + the fast packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26'
+      - name: Vet
+        run: go vet ./...
+      - name: Vendor guard
+        run: make vendor-check
+      - name: Test (serial packages)
+        run: |
+          set -euo pipefail
+          module=$(go list -m)
+          go list ./... | grep -vxE "$module/(${SLOW// /|})" > "$RUNNER_TEMP/fast.txt"
+          xargs go test -p 1 -count=1 < "$RUNNER_TEMP/fast.txt"
+
+  touched:
+    name: The slow packages the change touches
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2 # the merge commit and its parents: the first one is main
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26'
+      - name: Test
+        run: |
+          set -euo pipefail
+          pkgs=()
+          for p in $SLOW; do
+            [ "$p" = internal/mocks ] && continue # over 6 minutes: at the merge
+            [ -z "$(git diff --no-renames --name-only HEAD^1 HEAD -- ":(glob)$p/*")" ] || pkgs+=("./$p")
+          done
+          echo "touched: ${pkgs[*]:-none}"
+          [ ${#pkgs[@]} = 0 ] || go test -p 1 -count=1 "${pkgs[@]}"
+
+  dom:
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/test-js.yml

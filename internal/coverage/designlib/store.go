@@ -112,6 +112,8 @@ type Crawl struct {
 	AssetLogCut          int          `json:"asset_log_cut,omitempty"`
 	AssetBytesDownloaded int64        `json:"asset_bytes_downloaded,omitempty"`
 	AssetBytes           int64        `json:"asset_bytes,omitempty"`
+	// Walk is set when a person walked the app and no crawl ran.
+	Walk *Walk `json:"walk,omitempty"`
 }
 
 type file struct {
@@ -128,6 +130,8 @@ type file struct {
 	// so their variant previews keep displaying at natural 1x size.
 	ShotSize map[string][2]int `json:"shot_size,omitempty"`
 	Crawl    *Crawl            `json:"crawl,omitempty"`
+	// Snapshots are the saved copies behind Differences, by fp.
+	Snapshots map[string]snapshotMeta `json:"snapshots,omitempty"`
 	// Evicted counts routes dropped to keep within MaxPages or
 	// MaxFileBytes; EvictedRoutes names the most recent (up to 20).
 	Evicted       int      `json:"evicted,omitempty"`
@@ -156,8 +160,11 @@ type Store struct {
 	pinned    map[string]int
 	// noShots: the running crawl keeps no screenshots.
 	noShots bool
+	pruned  []string // routes this crawl's walk found gone, see PruneGone
 	// kept is the graph of an earlier crawl that EndCrawl put back.
 	kept *StateGraph
+	// saved is the name of a saved library (OpenSaved).
+	saved string
 }
 
 // Open loads the project's library, or starts an empty one.
@@ -265,7 +272,7 @@ func (s *Store) BeginCrawl(start []string, noShots bool) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.data.Gen++
-	s.noShots = noShots
+	s.noShots, s.pruned = noShots, nil
 	s.previous = s.data.StateGraph
 	s.data.StateGraph = nil
 	s.gcShotsLocked()
@@ -279,6 +286,43 @@ func (s *Store) BeginCrawl(start []string, noShots bool) int {
 	}
 	s.rev++
 	return s.data.Gen
+}
+
+// PruneGone forgets the routes a finished walk of the whole app no longer
+// found, so what follows the walk does not go back to them. EndCrawl reports
+// them.
+func (s *Store) PruneGone(c Crawl) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pruned = s.pruneLocked(c)
+	s.rev++
+}
+
+// pruneLocked answers every route removed since the crawl began.
+func (s *Store) pruneLocked(c Crawl) []string {
+	gone := s.pruned
+	// Only a whole-app crawl (from "/") that finished can tell a route is
+	// gone; a route that failed this time keeps its last good reading.
+	whole := len(c.Start) == 1 && c.Start[0] == "/"
+	// A capped list cannot tell us which other routes were skipped.
+	if c.Stopped != "done" || !whole || c.UnvisitedCount > len(c.Unvisited) {
+		return gone
+	}
+	keep := map[string]bool{}
+	for _, r := range c.FailedRoutes {
+		keep[r] = true
+	}
+	for _, r := range c.Unvisited {
+		keep[r] = true
+	}
+	for r, p := range s.data.Pages {
+		if p.Gen < s.data.Gen && !keep[r] {
+			delete(s.data.Pages, r)
+			gone = append(gone, r)
+		}
+	}
+	sort.Strings(gone)
+	return gone
 }
 
 // EndCrawl records a crawl. A crawl that finished ("done") has read every
@@ -298,26 +342,8 @@ func (s *Store) EndCrawl(c Crawl) {
 	if c.Start == nil && s.data.Crawl != nil {
 		c.Start = s.data.Crawl.Start
 	}
-	// Only a whole-app crawl (from "/") that finished can tell a route is
-	// gone; a route that failed this time keeps its last good reading.
+	c.Pruned = s.pruneLocked(c)
 	whole := len(c.Start) == 1 && c.Start[0] == "/"
-	// A capped list cannot tell us which other routes were skipped.
-	if c.Stopped == "done" && whole && c.UnvisitedCount <= len(c.Unvisited) {
-		keep := map[string]bool{}
-		for _, r := range c.FailedRoutes {
-			keep[r] = true
-		}
-		for _, r := range c.Unvisited {
-			keep[r] = true
-		}
-		for r, p := range s.data.Pages {
-			if p.Gen < s.data.Gen && !keep[r] {
-				delete(s.data.Pages, r)
-				c.Pruned = append(c.Pruned, r)
-			}
-		}
-		sort.Strings(c.Pruned)
-	}
 	nothingLeft := c.Stopped == "done" && whole && c.Failed == 0 && c.UnvisitedCount == 0 && c.StatesSkipped == NoEligibleStates
 	if s.data.StateGraph == nil && s.published != nil && !nothingLeft {
 		s.previous = nil
@@ -417,6 +443,12 @@ var ErrShotBudget = errors.New("design library screenshot budget reached")
 
 // PutShot saves a variant's screenshot (PNG only) within the budgets.
 func (s *Store) PutShot(fp string, raw []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.putShotLocked(fp, raw)
+}
+
+func (s *Store) putShotLocked(fp string, raw []byte) error {
 	if !fpRe.MatchString(fp) && fp != StateShotKey(raw) {
 		return fmt.Errorf("bad fingerprint %q", fp)
 	}
@@ -426,8 +458,6 @@ func (s *Store) PutShot(fp string, raw []byte) error {
 	if len(raw) > MaxShotBytes {
 		return fmt.Errorf("%w: one shot is %d bytes, the cap is %d", ErrShotBudget, len(raw), MaxShotBytes)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	total := 0
 	for _, n := range s.data.Shots {
 		total += n
@@ -511,16 +541,35 @@ func (s *Store) ensureDirLocked() error {
 
 // Save writes library.json atomically. A library over MaxFileBytes drops its
 // state graph before dropping the oldest pages until it fits.
-func (s *Store) Save() error { return s.save(false) }
+func (s *Store) Save() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.saveLocked(saveShedding)
+}
 
 // Checkpoint saves partial crawl progress only when there is no published
 // graph to replace. The new graph isn't built until after the last visit.
-func (s *Store) Checkpoint() error { return s.save(true) }
-
-func (s *Store) save(checkpoint bool) (err error) {
+func (s *Store) Checkpoint() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if checkpoint && s.published != nil {
+	return s.saveLocked(saveCheckpoint)
+}
+
+// saveMode says what saveLocked does beyond writing the library.
+type saveMode int
+
+const (
+	// saveShedding drops the state graph, then the oldest pages, until the
+	// library fits MaxFileBytes.
+	saveShedding saveMode = iota
+	// saveCheckpoint is saveShedding, skipped while a published graph stands.
+	saveCheckpoint
+	// saveWhole drops nothing: a library that does not fit is an error.
+	saveWhole
+)
+
+func (s *Store) saveLocked(mode saveMode) (err error) {
+	if mode == saveCheckpoint && s.published != nil {
 		return nil
 	}
 	defer func() {
@@ -536,6 +585,7 @@ func (s *Store) save(checkpoint bool) (err error) {
 			if c := s.data.Crawl; c != nil {
 				c.StatesRendered = false
 				c.StatesSkipped = "state graph save failed"
+				c.StatesKept = s.data.StateGraph != nil
 			}
 			s.rev++
 		}
@@ -548,6 +598,9 @@ func (s *Store) save(checkpoint bool) (err error) {
 		raw, err := json.Marshal(s.data)
 		if err != nil {
 			return err
+		}
+		if len(raw) > MaxFileBytes && mode == saveWhole {
+			return fmt.Errorf("the design library would exceed its limit of %d MB", MaxFileBytes>>20)
 		}
 		// A recheck that does not fit is refused. An earlier crawl's graph that
 		// no longer fits beside the new pages must not fail their save.
@@ -674,8 +727,10 @@ func (s *Store) Clear() error {
 	s.previous = nil
 	s.data = file{Version: schemaVersion, Pages: map[string]*Page{}, Shots: map[string]int{}}
 	s.rev++
-	if err := os.RemoveAll(filepath.Join(s.dir, "shots")); err != nil {
-		return err
+	for _, d := range []string{"shots", "snapshots"} {
+		if err := os.RemoveAll(filepath.Join(s.dir, d)); err != nil {
+			return err
+		}
 	}
 	if err := os.Remove(filepath.Join(s.dir, "library.json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -722,11 +777,13 @@ func (s *Store) Summary() *Summary {
 		shotGen[fp] = g
 	}
 	shotSize := maps.Clone(s.data.ShotSize)
+	snapshots := maps.Clone(s.data.Snapshots)
 	graph := s.data.StateGraph
 	exclusive := s.data.Exclusive
 	s.mu.Unlock()
 	sum := Summarize(pages, shots)
 	sum.Graph = graph
+	sum.attachSnapshots(snapshots)
 	sum.Exclusive = exclusive
 	for ci := range sum.Components {
 		for vi := range sum.Components[ci].Variants {
@@ -741,7 +798,7 @@ func (s *Store) Summary() *Summary {
 			}
 		}
 	}
-	sum.Crawl = crawl
+	sum.Crawl, sum.Library = crawl, s.saved
 	sum.addLibraryGaps(crawl, evicted, evictedRoutes, stale)
 	if only > 0 {
 		sum.Gaps = append(sum.Gaps, fmt.Sprintf("%d %s read for one component only; a full crawl reads %s for the rest", only, plural(only, "page was", "pages were"), plural(only, "it", "them")))

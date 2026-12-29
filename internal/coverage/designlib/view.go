@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html/template"
 	"math"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -14,7 +15,8 @@ import (
 
 // The library page is served by the dev proxy at ViewPath to trusted
 // callers only. It runs no script: the CSP allows one nonce'd stylesheet and
-// same-origin images and form submissions (the comparison axes).
+// same-origin images, frames (the saved copies, each under SnapshotCSP) and
+// form submissions (the comparison axes).
 const (
 	ViewPath  = "/__agnt/design-library/"
 	ShotsPath = "/__agnt/design-library/shot/"
@@ -22,7 +24,7 @@ const (
 
 // ViewCSP is the page's Content-Security-Policy for a nonce.
 func ViewCSP(nonce string) string {
-	return "default-src 'none'; img-src 'self'; style-src 'nonce-" + nonce + "'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
+	return "default-src 'none'; img-src 'self'; frame-src 'self'; style-src 'nonce-" + nonce + "'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
 }
 
 // Page-authored values reach the stylesheet only through these checks: no
@@ -185,6 +187,14 @@ type viewData struct {
 	TopOutliers []viewOutlier
 	OffSystem   int
 	Repeated    int
+}
+
+// viewCopy is one card of the differences section.
+type viewCopy struct {
+	G            SpacingGroup
+	V            SpacingVersion
+	Usual, Merge bool
+	Src, Live    string
 }
 
 // NewNonce returns a fresh CSP nonce.
@@ -496,6 +506,27 @@ func renderLibrary(s *Summary, name, nonce string, matrix *matrixView) ([]byte, 
 			}
 		}
 	}
+	for _, g := range s.Differences {
+		// One group's frames share a scale, so its values compare by eye.
+		all := append([]SpacingVersion(nil), g.Versions...)
+		if g.Usual != nil {
+			all = append(all, *g.Usual)
+		}
+		scale, height := 4, 0
+		for _, v := range all {
+			if v.HasCopy {
+				scale = min(scale, v.scale)
+			}
+		}
+		for _, v := range all {
+			if v.HasCopy {
+				height = max(height, min(snapCropH, v.height*scale/v.scale))
+			}
+		}
+		if height > 0 {
+			fmt.Fprintf(&css.b, "#g-%s .frame{height:%dpx}#g-%s .frame iframe{transform:scale(%d)}", g.ID, height, g.ID, scale)
+		}
+	}
 	d.Highlights = topFindings(d.Highlights)
 	d.CSS = template.CSS(baseCSS + matrixCSS + css.b.String())
 	var b bytes.Buffer
@@ -524,10 +555,57 @@ var viewTmpl = template.Must(template.New("view").Funcs(template.FuncMap{
 	"plural": plural, "budget": func() int { return MaxFamilyEvidence }, "crawlBudget": func() int { return MaxEvidence },
 	"lower": strings.ToLower, "grouped": grouped, "axisGroups": axisGroups, "spaceExplanation": func() string { return SpaceExplanation },
 	"date": func(s *Summary) string { return s.GeneratedAt.Local().Format("2 Jan 2006 15:04") },
+	"live": liveURL, "openable": Openable,
+	"spacingWidth": func(s *Summary) int { return s.spacingWidth() },
+	"card": func(g SpacingGroup, v any, usual bool, s *Summary) viewCopy {
+		c := viewCopy{G: g, Usual: usual}
+		switch v := v.(type) {
+		case *SpacingVersion:
+			c.V = *v
+		case SpacingVersion:
+			c.V = v
+		}
+		c.Src = SnapPath + c.V.FP
+		if !s.onDisk && len(c.V.Examples) > 0 && Openable(c.V.Examples[0].Path) {
+			c.Live = liveURL(c.V.FP, s)
+		}
+		c.Merge = !usual && !g.Split && c.V.HasCopy
+		return c
+	},
 	"join": func(l []string) string { return strings.Join(l, ", ") },
-}).Parse(viewHTML + matrixHTML))
+	// pathParts lets a long path break after a slash instead of inside a name.
+	"pathParts": func(p string) []string { return strings.SplitAfter(p, "/") },
+}).Parse(viewHTML + copyHTML + fontsHTML + matrixHTML))
+
+// liveURL is the page that shows an element of the library on the running app.
+func liveURL(fp string, s *Summary) string {
+	if s.Library == "" {
+		return LivePath + fp
+	}
+	return LivePath + fp + "?library=" + url.QueryEscape(s.Library)
+}
+
+// OnDisk reports whether the page is a file, with no app behind its links.
+func (s *Summary) OnDisk() bool { return s.onDisk }
+
+// spacingWidth is the window width Differences was read at.
+func (s *Summary) spacingWidth() int {
+	if s.Crawl != nil && s.Crawl.Walk != nil && s.Crawl.Walk.SpacingWidth > 0 {
+		return s.Crawl.Walk.SpacingWidth
+	}
+	return 1280
+}
+
+// fontsHTML lists what was drawn for each family asked for. Every view shows
+// it, the one-component view too.
+const fontsHTML = `{{define "fonts"}}{{if .}}<h3>Fonts as drawn</h3>
+<p class="lede">The CSS names a list of families; this is the one the browser drew. A red row asks for a font the browser did not have.</p>
+<table class="fonts"><thead><tr><th>Asked for</th><th>Drawn</th><th>Used</th><th>Where</th></tr></thead><tbody>{{range .}}
+<tr{{if .Fallback}} class="fell"{{end}}><td class="mono">{{.Asked}}</td><td class="mono">{{.DrawnText}}{{if .Fallback}}<div class="flag">{{.Fallback}} is missing</div>{{end}}</td><td>{{.Uses}}× on {{.Pages}} {{plural .Pages "page" "pages"}}</td><td class="mono">{{range .Examples}}<div>{{.Path}} · {{short .Sel 70}}</div>{{end}}{{with .Fix}}<div class="fix">Fix: {{.}}</div>{{end}}</td></tr>{{end}}
+</tbody></table>{{end}}{{end}}`
 
 const baseCSS = `
+.fonts .fell td{background:var(--badbg)}.kinds{margin:0 0 14px;padding-left:18px}
 :root{--ink:#111827;--muted:#535968;--line:#e5e7eb;--soft:#f9fafb;--accent:#4f46e5;--bad:#b91c1c;--badbg:#fef2f2;--ok:#166534;--okbg:#f0fdf4}
 *{box-sizing:border-box}
 body{margin:0;font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:#fff}
@@ -545,6 +623,7 @@ a{color:var(--accent)}
 @supports not selector(:target-current){
 body:has(#overview:target) .side a[href="#overview"],
 body:has(#states:target) .side a[href="#states"],
+body:has(#differences:target) .side a[href="#differences"],body:has(#differences :target) .side a[href="#differences"],
 body:has(#colors:target) .side a[href="#colors"],
 body:has(#gradients:target) .side a[href="#gradients"],
 body:has(#type:target) .side a[href="#type"],
@@ -593,6 +672,24 @@ h2{font-size:20px;margin:0 0 4px}
 .shape{width:120px;text-align:center}
 .shape .box{height:72px;background:#eef2ff;border:1px solid #c7d2fe;margin-bottom:6px}
 .shape .shadow{height:72px;background:#fff;border-radius:8px;margin:8px 0 10px}
+.diff{border:1px solid var(--line);border-radius:12px;margin:0 0 20px;overflow:hidden}
+.diff header{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;padding:12px 16px;background:var(--soft);border-bottom:1px solid var(--line)}
+.diff h3{margin:0;font-size:16px}.diff h3 code{font:600 15px ui-monospace,SFMono-Regular,Menlo,monospace}.diff>p{margin:0;padding:0 16px 14px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr));gap:20px;padding:16px}
+.copy{min-width:0;scroll-margin-top:70px}.copy h4{margin:0;font-size:15px}.copy p{margin:2px 0 8px}
+.copy:target{outline:2px solid var(--accent);outline-offset:8px;border-radius:4px}
+.frame{position:relative;height:260px;max-width:400px;overflow:hidden;border:1px solid var(--line);border-radius:8px;background:#fff;color-scheme:light}
+.frame iframe{position:absolute;top:0;left:0;width:1280px;height:260px;border:0;pointer-events:none;transform-origin:0 0}
+.diff .frame.none{display:grid;place-items:center;color:#535968}
+.usual .frame{border-color:var(--ok)}
+.copy .mg{opacity:0}.copy:has(.m:checked) .mg{opacity:1}.copy:has(.m:checked) .as{opacity:0}
+.sw2{position:relative;display:flex;margin:8px 0}.sw2 input{position:absolute;opacity:0;pointer-events:none}
+.sw2 label{padding:4px 12px;border:1px solid var(--line);font-size:13px;font-weight:600;cursor:pointer}
+.sw2 label:first-of-type{border-radius:7px 0 0 7px}.sw2 label:last-of-type{border-radius:0 7px 7px 0;border-left:0}
+.sw2 input:checked+label{background:var(--accent);color:Canvas}.sw2 input:focus-visible+label{outline:2px solid var(--accent);outline-offset:2px}
+.copy pre{margin:8px 0;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:170px;overflow:auto}
+.copy .l{display:block;padding:1px 6px;color:var(--muted)}.copy .add{color:var(--bad);background:var(--badbg)}.copy .del{color:var(--ok);background:var(--okbg)}
+.go{font-weight:600;margin-right:8px}
 .comp{border:1px solid var(--line);border-radius:12px;margin-bottom:18px;overflow:hidden}
 .comp>p{margin:0;padding:10px 16px;border-bottom:1px solid var(--line)}
 .comp header{display:flex;flex-wrap:wrap;gap:12px;align-items:baseline;padding:12px 16px;background:var(--soft);border-bottom:1px solid var(--line)}
@@ -617,7 +714,7 @@ h2{font-size:20px;margin:0 0 4px}
 .scale{gap:4px 22px;color:var(--muted);font-size:13px;margin-top:14px}
 .aa,.pill,.flag{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .aa.review{color:#854410;background:#fff1d4}
-.kv summary{color:var(--accent);cursor:pointer}
+.kv summary{color:var(--accent);cursor:pointer}.kv .src{display:inline-block}
 .comp{scroll-margin-top:53px}
 .aa.ok{color:var(--ok);background:var(--okbg)}.aa.no{color:var(--bad);background:var(--badbg)}
 table{border-collapse:collapse;width:100%}
@@ -641,10 +738,10 @@ body,.top{background:#181a22}
 
 const viewHTML = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Design library · {{.Name}}</title>
+<title>Design library · {{.Name}}{{with .S.Library}} · {{.}}{{end}}</title>
 <style nonce="{{.Nonce}}">{{.CSS}}</style></head>
 <body>
-<div class="top"><div class="top-inner"><div class="brand"><b>agnt</b> design library</div><div class="meta">{{.Name}} · {{.S.Pages}} {{plural .S.Pages "page" "pages"}} · built {{date .S}}{{with .S.Crawl}}{{if ne .Stopped "done"}} · crawl {{.Stopped}} · {{.Visited}} visited{{end}}{{if .Failed}} · {{.Failed}} failed{{end}}{{end}}</div></div></div>
+<div class="top"><div class="top-inner"><div class="brand"><b>agnt</b> design library{{with .S.Library}} · {{.}}{{end}}</div><div class="meta">{{.Name}} · {{.S.Pages}} {{plural .S.Pages "page" "pages"}} · built {{date .S}}{{with .S.Crawl}}{{if .Walk}} · recorded by walking the app{{else if ne .Stopped "done"}} · crawl {{.Stopped}} · {{.Visited}} visited{{end}}{{if .Failed}} · {{.Failed}} failed{{end}}{{end}}</div></div></div>
 {{if and (not .Matrix) .S.Gaps (gt .S.Pages 0)}}<div class="partial">{{if not .S.Complete}}<b>Partial library.</b> Every count on this page is a count of what was read; it is not the whole app.{{end}}<ul>{{range .S.Gaps}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
 {{if not .Matrix}}{{with .S.Crawl.StateMessage}}<p class="lede">{{.}}</p>{{end}}{{end}}
 {{if .Matrix}}{{template "matrix" .Matrix}}{{else if eq .S.Pages 0}}<div class="wrap"><div></div><div class="empty"><h2>No pages yet</h2><p>Ask your AI assistant to run <span class="mono">design_library {action: "crawl"}</span>, or run it yourself, and this page fills in.</p></div></div>{{else}}
@@ -652,6 +749,7 @@ const viewHTML = `<!DOCTYPE html>
 <nav class="side">
 <a href="#overview">Overview</a>
 {{if .S.Graph}}<a href="#states">Findings <span class="n" title="Findings">{{.S.Graph.Total.Findings}}</span></a>{{end}}
+<a href="#differences">Differences <span class="{{if .S.Differences}}warn{{else}}n{{end}}">{{.S.DifferenceCount}}</span></a>
 <a href="#colors">Colors <span class="n">{{len .Colors}}</span></a>
 {{if .Gradients}}<a href="#gradients">Gradients <span class="n">{{len .Gradients}}</span></a>{{end}}
 <a href="#type">Typography <span class="n">{{len .Styles}}</span></a>
@@ -663,7 +761,7 @@ const viewHTML = `<!DOCTYPE html>
 </nav>
 <main>
 <section id="overview"><h2>Overview</h2>
-<p class="lede">What this app is built from, read from the rendered pages{{if .S.Crawl}} the crawl visited{{end}}. Values are what the browser computed; names come from the site's own CSS custom properties where one holds the value.</p>
+<p class="lede">What this app is built from, read from the rendered pages{{with .S.Crawl}}{{if .Walk}} that were opened{{else}} the crawl visited{{end}}{{end}}. Values are what the browser computed; names come from the site's own CSS custom properties where one holds the value.</p>
 {{template "highlights" .Highlights}}
 <div class="stats">
 <div class="stat"><div class="v">{{.S.Pages}}</div><div class="l">pages read · inventory{{if .S.Complete}}  <span class="complete">complete</span>{{else}} partial{{end}}</div></div>
@@ -671,6 +769,7 @@ const viewHTML = `<!DOCTYPE html>
 <div class="stat"><div class="v">{{len .Styles}}</div><div class="l">text styles</div></div>
 <div class="stat"><div class="v">{{len .Components}}</div><div class="l">components</div></div>
 <div class="stat"><div class="v">{{len .Spacing}}</div><div class="l">spacing values</div></div>
+<div class="stat{{if .S.Differences}} bad{{end}}"><div class="v">{{.S.DifferenceCount}}</div><div class="l"><a href="#differences">spacing differences</a></div></div>
 <div class="stat{{if .OffSystem}} bad{{end}}"><div class="v">{{.OffSystem}}</div><div class="l">off-system values</div></div>
 </div>
 
@@ -685,6 +784,17 @@ const viewHTML = `<!DOCTYPE html>
 <details class="mx-accounting"><summary>{{.Plan.Disclosure}}</summary>{{template "counts" .Plan}}</details>{{else}}{{$c.ReasonsText}}{{end}}</div></div>{{end}}
 <details><summary>How we counted</summary>{{with .Total}}<p>{{.Breakdown}}</p><p>{{.Records}}</p><p class="lede">{{.Gloss}}</p>{{end}}</details>
 </section>{{end}}
+<section id="differences"><h2>Spacing differences</h2>
+<p class="lede">The same kind of element, spaced differently in different places. Each one is drawn from a saved copy of its HTML and CSS: padding is tinted green, margin orange, the gap between children violet. Read in a window {{spacingWidth .S}}px wide.</p>
+{{range $g := .S.Differences}}<div class="diff" id="g-{{.ID}}"><header><h3><code>{{.Selector}}</code> {{.Prop}}</h3>
+<span class="dim">{{if .Split}}no usual value: {{len .Versions}} versions in use{{else}}usually <b>{{.UsualValue}}</b>{{with .UsualSides}} on {{.}}{{end}}, {{len .Versions}} {{plural (len .Versions) "difference" "differences"}}{{end}}</span></header>
+<div class="cards">{{with .Usual}}{{template "copy" (card $g . true $.S)}}{{end}}{{range .Versions}}{{template "copy" (card $g . false $.S)}}{{end}}</div>
+{{if .NamedVariants}}<p class="dim">{{.NamedVariants}} more {{plural .NamedVariants "has" "have"}} a size class of its own, so {{plural .NamedVariants "it is" "they are"}} not compared.</p>{{end}}</div>
+{{else}}{{if not .S.SpacingPages}}<p class="empty">Not compared yet. This library was read before agnt compared spacing: run the crawl again.</p>{{else if or .S.VariedKinds (lt .S.SpacingPages .S.Pages)}}<p class="empty">No differences among what was compared.</p>{{else}}<p class="empty">No differences: every kind of element that repeats has the same padding, margin and gap wherever it appears.</p>{{end}}{{end}}
+{{if and .S.SpacingPages (lt .S.SpacingPages .S.Pages)}}<p class="dim">Spacing was read on {{.S.SpacingPages}} of {{.S.Pages}} pages. Run the crawl again to compare the rest.</p>{{end}}
+{{if .S.VariedKinds}}<p class="dim">{{.S.VariedKinds}} {{plural .S.VariedKinds "kind" "kinds"}} of element had too many different spacings to have a usual one, so {{plural .S.VariedKinds "it is" "they are"}} not listed.</p>{{end}}
+</section>
+
 <details><summary>DESIGN.md export</summary><p>Colors · {{.S.ColorTokens}}</p><p>Spacing · {{len .Spacing}} observed values</p></details>
 <section id="colors"><h2>Colors</h2>
 <p class="lede">Every color the pages render, most used first, with where it is used. A red outline is a near-duplicate of a color the site uses far more.</p>
@@ -714,10 +824,11 @@ const viewHTML = `<!DOCTYPE html>
 <section id="type"><h2>Typography</h2>
 <p class="lede">Text styles (family, size, line height and weight used together), largest first.</p>
 <div class="type">{{range .Styles}}
-<div class="row"><div><b>{{.Name}}</b><div class="dim">{{.Uses}}× · {{.Pages}} {{plural .Pages "page" "pages"}}</div></div>
+<div class="row"><div><b>{{.Name}}</b>{{with .Headings}} <span class="pill">{{join .}}</span>{{end}}<div class="dim">{{.Uses}}× · {{.Pages}} {{plural .Pages "page" "pages"}}</div></div>
 <div class="spec {{.Class}}">The quick brown fox jumps over the lazy dog</div>
 <div class="mono dim">{{.Family}} · {{.Size}}/{{.LineHeight}} · {{.Weight}}</div></div>{{end}}
-</div></section>
+</div>
+{{template "fonts" .S.Fonts}}</section>
 
 <section id="spacing"><h2>Spacing</h2>
 <p class="lede">Padding, vertical margin and gap values in use, smallest first; bar length grows with the square root of the value.{{if .S.SpacingGrid.Base}} {{pct .S.SpacingGrid.OnGrid}} of uses sit on a {{.S.SpacingGrid.Base}}px grid; values off it are red.{{end}}</p>
@@ -732,7 +843,8 @@ const viewHTML = `<!DOCTYPE html>
 
 <section id="components"><h2>Components</h2>
 <p class="lede">Repeated pieces of UI, grouped by structure into families; each family's variants differ in style. Most-used first, with previews where available.</p>
-{{range .Components}}<div class="comp" id="component-{{.Family}}"><header><h3>{{.Name}}</h3><a href="?matrix={{.Family}}#matrix">Matrix</a>{{if ne .Name .Kind}}<span class="pill">{{.Kind}}</span>{{end}}<span class="dim">{{len .Variants}} {{plural (len .Variants) "variant" "variants"}} · {{.Uses}}× on {{.Pages}} {{plural .Pages "page" "pages"}}</span></header>
+{{with .S.KindStyles}}<ul class="kinds">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{range .Components}}<div class="comp" id="component-{{.Family}}"><header><h3>{{.Name}}</h3>{{if not $.S.Library}}<a href="?matrix={{.Family}}#matrix">Matrix</a>{{end}}{{if ne .Name .Kind}}<span class="pill">{{.Kind}}</span>{{end}}<span class="dim">{{len .Variants}} {{plural (len .Variants) "variant" "variants"}} · {{.Uses}}× on {{.Pages}} {{plural .Pages "page" "pages"}}</span></header>
 {{if $.S.Graph}}{{with $.S.Crawl.StateCoverage $.S.Graph .Family}}<p>{{if .Pure}}{{.Pure}} {{plural .Pure "state" "states"}} checked in isolation{{else}}{{.ReasonsText}}{{end}}{{if .Findings}} · <strong>{{.Findings}} {{plural .Findings "finding" "findings"}}</strong>{{end}}{{if .Impure}} · {{.Impure}} with interference{{end}}{{if .NotRendered}} · {{.NotRendered}} not rendered{{end}}</p>{{end}}{{end}}
 <div class="variants">{{range .Variants}}<div class="var" id="v-{{.FP}}">
 <div class="stage">{{if .ShotURL}}<img src="{{.ShotURL}}"{{if and .ShotWidth .ShotHeight}} width="{{.ShotWidth}}" height="{{.ShotHeight}}"{{end}} alt="{{.Name}} as rendered" loading="lazy">{{if .ShotStale}}<span class="recon">screenshot from an earlier crawl</span>{{end}}{{else}}<span class="fallback {{.Class}}">{{.Name}}</span><span class="recon">no screenshot: drawn from its styles</span>{{end}}</div>
@@ -750,6 +862,8 @@ const viewHTML = `<!DOCTYPE html>
 {{if .Style.Shadow}}<dt>shadow</dt><dd class="mono">{{short .Style.Shadow 60}}</dd>{{end}}
 {{range .ViewStates}}<dt>{{.Label}}</dt><dd class="mono">{{range $i, $it := .Items}}{{if $i}} · {{end}}{{if $it.SwatchClass}}<span class="dot {{$it.SwatchClass}}"></span>{{end}}{{$it.Label}} {{$it.Value}}{{end}}</dd>{{end}}
 <dt>example</dt><dd><details><summary>{{if .Label}}{{.Label}}{{else}}{{.Name}}{{end}}</summary><span class="mono">{{.Example.Path}} · {{.Example.Sel}}</span></details></dd>
+{{with .Owners}}<dt>drawn by</dt><dd class="mono">{{range $i, $o := .}}{{if $i}}, {{end}}{{$o.Name}}{{with $o.Source}} <span class="dim src">{{range pathParts .}}{{.}}<wbr>{{end}}</span>{{end}}{{end}}</dd>{{end}}
+{{if and (not $.S.OnDisk) (openable .Example.Path)}}<dt></dt><dd><a href="{{live .FP $.S}}">Show on the live page</a></dd>{{end}}
 </dl></div>{{end}}</div></div>{{end}}
 </section>
 
@@ -775,3 +889,15 @@ const viewHTML = `<!DOCTYPE html>
 </tbody></table></section>
 </main></div>{{end}}
 </body></html>`
+
+const copyHTML = `{{define "copy"}}<article class="copy{{if .Usual}} usual{{end}}" id="d-{{.V.FP}}">
+<h4>{{if .Usual}}Usual: {{end}}{{.V.Value}}{{if and .V.Instead (not .Usual)}} <span class="dim">instead of {{.V.Instead}}</span>{{end}}</h4>
+<p class="dim">{{with .V.Sides}}{{.}}, {{end}}{{.V.Uses}}× on {{.V.Pages}} {{plural .V.Pages "page" "pages"}}</p>
+{{if .V.HasCopy}}<div class="frame"><iframe class="as" src="{{.Src}}" loading="lazy" tabindex="-1" title="{{.G.Selector}} with {{.V.Value}} {{.G.Prop}}"></iframe>{{if .Merge}}<iframe class="mg" src="{{.Src}}?merged=1" loading="lazy" tabindex="-1" title="{{.G.Selector}} with {{.V.Instead}} {{.G.Prop}}"></iframe>{{end}}</div>
+{{else}}<div class="frame none">No saved copy</div>{{end}}
+{{if .Merge}}<div class="sw2"><input type="radio" name="s-{{.V.FP}}" id="a-{{.V.FP}}" checked><label for="a-{{.V.FP}}">As it is</label><input class="m" type="radio" name="s-{{.V.FP}}" id="m-{{.V.FP}}"><label for="m-{{.V.FP}}">Merged: {{.V.Instead}}</label></div>{{end}}
+{{with .V.Fix}}<p class="fix">{{.}}</p>{{end}}
+{{if or .V.CSS .V.Tag}}<pre>{{range .V.Tag}}<span class="l{{if eq .Op "-"}} del{{else if eq .Op "+"}} add{{end}}">{{.Op}} {{.Text}}</span>{{end}}{{range .V.CSS}}<span class="l{{if eq .Op "-"}} del{{else if eq .Op "+"}} add{{end}}">{{.Op}} {{.Text}}</span>{{end}}</pre>{{end}}
+{{with .V.Partial}}<p class="dim">Note: {{.}}.</p>{{end}}
+<p>{{if and .Live (not .Usual)}}<a class="go" href="{{.Live}}">Open on the live page</a> {{end}}<span class="mono dim">{{range $i, $r := .V.Routes}}{{if lt $i 6}}{{if $i}}, {{end}}{{$r}}{{end}}{{end}}{{if gt (len .V.Routes) 6}} and {{len (slice .V.Routes 6)}} more{{end}}</span></p>
+</article>{{end}}`

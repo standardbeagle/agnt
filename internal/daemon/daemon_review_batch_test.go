@@ -350,8 +350,7 @@ func TestApplyAlertsConfig_IsPerProject(t *testing.T) {
 // Each delivery built a fresh transport whose idle keep-alive connection was
 // never closed.
 func TestScheduler_OverlayClientDoesNotPoolConnections(t *testing.T) {
-	s := NewScheduler(DefaultSchedulerConfig(), nil, nil)
-	client := s.createOverlayClient(filepath.Join(t.TempDir(), "overlay.sock"))
+	client := overlayClientOn(nil)
 	tr, ok := client.Transport.(*http.Transport)
 	require.True(t, ok)
 	assert.True(t, tr.DisableKeepAlives)

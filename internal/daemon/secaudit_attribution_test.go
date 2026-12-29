@@ -174,7 +174,7 @@ func TestProbeCausedExit_IsEvidenceNotAnIncident(t *testing.T) {
 	// The exit is handled once its info is recorded; the incident would be
 	// published right after.
 	require.Eventually(t, func() bool {
-		_, ok := d.processExitInfo.Get("probe-exit")
+		_, ok := d.processExitInfo.Get("probe-exit", dir)
 		return ok
 	}, 5*time.Second, 10*time.Millisecond)
 	time.Sleep(200 * time.Millisecond)

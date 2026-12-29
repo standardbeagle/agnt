@@ -34,7 +34,7 @@
       "type": "coldopen",
       "from": "build",
       "at": "mark:built-0.3",
-      "dur": 2.4,
+      "dur": 4.8,
       "text": "Sketched on the app. Built.",
       "push": 1.06
     },
@@ -42,7 +42,8 @@
       "id": "build",
       "type": "browser",
       "script": "./segments/build.mjs",
-      "endAt": "mark:tagline+0.08"
+      "endAt": "mark:tagline+0.08",
+      "keep": [["start", "mark:c1-a"], ["mark:c1-b", "mark:room-a"], ["mark:room-b", "mark:c2-a"], ["mark:c2-b", "mark:c3-a"], ["mark:c3-b", "mark:c4-a"], ["mark:c4-b", "mark:menu-a"], ["mark:menu-b", "mark:c5-a"], ["mark:c5-b", "mark:c6-a"], ["mark:c6-b", "end"]]
     },
     {
       "id": "card-outro",
@@ -50,7 +51,6 @@
       "dur": 3,
       "kicker": "agnt · sketch",
       "title": "Sketch it on your app. Get it built.",
-      "footer": "New pages in your layout. Room made on the live page.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt"
@@ -70,77 +70,99 @@
     "segments": [
       {
         "id": "n1",
-        "at": "hook",
-        "text": "Your AI coding assistant built all of this from sketches drawn right on the running app."
+        "text": "These reviews are brand new. Your AI coding assistant built them, from a sketch that you drew right there on the page.",
+        "at": "hook"
+      },
+      {
+        "id": "n1b",
+        "text": "Here's the shop a little earlier. You can look at the lamps all you like, but there's no checkout behind that Pre-order button. There aren't any reviews. And the Shop menu could do with a button for comparing lamps."
       },
       {
         "id": "n2",
-        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n2b",
+        "text": "So let's start with the checkout. You open agnt's sketch mode, and you ask for a new page in this layout. And it keeps the shop's own header, and menu, and footer, and clears everything out of the middle."
       },
       {
         "id": "n3",
-        "text": "Pre-order has no checkout yet. In sketch mode, New page in this layout keeps the app's header, menu and footer, and empties the content area."
+        "text": "That's only a preview, so nothing's been deleted."
       },
       {
         "id": "n4",
-        "text": "Draw the checkout in it: payment on the left,"
+        "text": "Then you draw your checkout in there. The payment goes on the left, with the card number and so on."
       },
       {
         "id": "n4b",
-        "text": "then the order summary, and its button on the right."
+        "text": "And the order summary goes on the right. Say it's for a Fold Pro, at three eighty-nine, and there's a button at the bottom, to pay for it."
       },
       {
         "id": "n5",
-        "text": "On the launch page, reviews belong above the features. Make room drags the features panel down, and the live page opens real space."
+        "text": "So that's one down. The reviews ought to go on the launch page, right above the features, but there isn't any space there."
+      },
+      {
+        "id": "n5b",
+        "text": "So you pick Make room, and you drag the features down, and the page really does move out of the way."
       },
       {
         "id": "n6",
-        "text": "Draw what goes there: a heading, and three quote cards."
+        "text": "And now you've got a gap to draw in. It doesn't have to be neat, because it's only there to show what goes where. So there's a heading, and there are three cards, side by side."
       },
       {
         "id": "n6b",
-        "text": "Each card gets its label: a quote, and who said it. Then attach the sketch."
+        "text": "Each of those is for a quote, and you can write in who said it. So there's Desk and Light, there's Studio Notes, and there's Bench Weekly."
       },
       {
         "id": "n7",
-        "text": "Then open the shop menu."
+        "text": "And the last one's a button that you'd only see when the Shop menu's open. So first, you open the menu."
       },
       {
         "id": "n7b",
-        "text": "Sketch the button it's missing: Compare lamps."
+        "text": "And it stays open for you, the whole time that you're drawing. So the button goes down here, across from the note about free shipping, and you call it Compare lamps."
+      },
+      {
+        "id": "n7c",
+        "text": "So that's three sketches, and they can all go to Claude in one message."
       },
       {
         "id": "n8",
-        "text": "Send. Claude gets each sketch as a picture and a plain description: a new page in this layout, the section to move, and what fills the gap."
+        "text": "Claude gets a picture of each one, and agnt describes it, in plain words. So it knows that one of them's a whole new page. It knows that the features have to move down, to fit the reviews in. And it knows that the button belongs at the bottom of the menu."
       },
       {
         "id": "n9",
-        "text": "It builds the checkout in the app's own layout, adds the reviews above the features, and puts the new button in the menu."
+        "text": "Then it builds all three. The checkout gets its own page, with the header and footer that the shop already had. The reviews go in above the features, and the button goes in the menu. And Pre-order finally goes somewhere."
       },
       {
         "id": "n10",
         "beat": "built",
-        "text": "The reviews sit where you made room."
+        "minimax": {
+          "emotion": "happy"
+        },
+        "text": "So there are your reviews, right in the gap that you opened up for them. And luckily, they're all good ones."
       },
       {
         "id": "n10b",
-        "text": "Pre-order opens the checkout, in the app's own layout."
+        "minimax": {
+          "emotion": "happy"
+        },
+        "text": "When you press Pre-order, you get a proper checkout, with the payment on the left, and the order on the right. And it still looks like the same shop."
       },
       {
         "id": "n10c",
-        "text": "And the Shop menu has its new button, on every page."
+        "text": "And there's Compare lamps, in the Shop menu. It's on this new page as well, because it's the same menu."
       },
       {
         "id": "n11a",
-        "text": "agnt. <#0.15#> Sketch it on your app. Get it"
+        "text": "agnt. <#0.4#> Sketch it on your app. Get it"
       },
       {
         "id": "n11",
         "at": "card-outro+0.05",
-        "text": "built.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "built."
       }
     ]
   },

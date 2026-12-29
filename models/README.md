@@ -15,8 +15,8 @@ against the model after every step.
 | `tla/DaemonProtocol_*.cfg` | One TLC configuration per design choice, each naming the verdict it expects |
 | `tla/tlc.sh` | Runs TLC on every configuration in a container |
 | `races/*.kdl` | Race models: the daemon's concurrency protections, one atomic step per action (see "Race models") |
-| `races/unprotected/*.kdl` | Each race model with its protection removed; each must break |
-| `races/expect-violations.sh`, `races/drive.sh` | Check that the unprotected variants break; drive the race models through the real code |
+| `races/unprotected/*.kdl` | A race model with its protection removed, kept whole where a `variant` would be nearly as long |
+| `races/expect-violations.sh`, `races/drive.sh` | Check that every variant without its protection breaks; drive the race models through the real code |
 | `driver/` | The statewalk driver (Go): binds every model to agnt's public surface |
 | `run.sh` | The models tier: check, TLC, the TLA+ module, then the driver runs |
 | `../testwalk.kdl` | The same checks as testwalk tiers, beside the Go tests (`make models` uses it when testwalk is installed) |
@@ -173,16 +173,31 @@ project holds it as `agnt run` does. The invariant `a-mock-has-a-holder` states 
 The lifecycle models above see agnt from outside, one step at a time. A race model looks inside: its
 actors are goroutines and processes, and each action is one atomic step of the real code (a lock taken, a
 map load or store, a process spawned, a listener accepting). Each model states the protection that keeps
-an invariant, and `races/unprotected/` holds the same model without it, which must break. Each was written
-from a race found in a review of the daemon, and each protection was added with it.
+an invariant, and the same model without it must break: its `variant "unprotected"`, a set of edits at
+the end of the model's file (`autorestart-prune-race`'s is a whole model,
+`races/unprotected/autorestart-prune-race.kdl`). Other variants keep part of the protection. `statewalk
+check <model> --variant NAME` (and `tlc`, `gen`, `run`, `expand`) reads one as the model
+`<model>-NAME`; a command without `--variant` ignores them. Variants need statewalk 1.4.0 or later. Each
+model was written from a race found in a review of the daemon, and each protection was added with it.
 
 | model | actors | protection | invariant | the unprotected counterexample |
 |---|---|---|---|---|
 | `proc-restart-race` | two PROC RESTARTs of one id | the per-process gate (`Daemon.resourceOps`, `lockProc`): restart, stop and start of an id take it and look the id up again under it | one live process per id, and it is the registered one | both resolve `old`; r1 restarts it to `b`; r2 stops nothing, deletes `b`'s key, starts `c`: two run, `b` unreachable |
+| `autorestart-stop-race` | the auto-restart monitor relaunching a crashed process, a stop of it | the order of a stop: withdraw the auto-restart registration, take the per-process gate, then look the process up (`lockProcForStop`); the monitor holds the gate from its check of the registration to the end of the launch | once the stop has answered, nothing of the process runs | the stop finds the exited process and answers "already stopped", or finds nothing between the two lifetimes and answers "not found"; the monitor then starts it |
 | `proxy-restart-race` | two PROXY RESTARTs and a PROXY STOP of one proxy | the per-proxy gate, the same way | the incident owner and the persisted entry exist exactly when the registry holds a proxy | r2's Replace finds `old` stopped, retires r1's new owner and loses the swap: the proxy's incidents are dropped. Or a stop between r1's swap and its bookkeeping: a stopped proxy is persisted again |
+| `proxy-reap-race` | the reap of a restored proxy that no session claimed, a session of its project coming back | the project's gate, held by the reap from its look at the sessions to the end of the stop (`reapIfUnclaimed`) and by SESSION REGISTER | a session never registers while a proxy of its project is condemned | the session registers between the look and the stop, and loses the proxy it came back for |
 | `session-end-race` | two cleanups of a project's sessions, one SESSION REGISTER | the project gate (`Daemon.projectLifecycle`), held from the "last session?" scan to the session's removal, and taken by a registration | the project's work runs exactly when a session is registered; a joined session's work survives | each cleanup sees the other and neither retires the project; or the last one retires it under a session that just joined |
 | `idle-exit-race` | the idle watcher, a client | the command admission gate (`commandAdmission`): the decision is taken with no command in flight, and refuses every later one | work a client was told was started is never killed by an idle exit | decide, connect, RUN answered, shutdown kills it |
-| `daemon-replace-race` | `agnt daemon restart`, the old daemon, the new one | wait for the old daemon's process (`daemonclient.DaemonPID`, `ProcessAlive`), not its socket | the old daemon is never killed while it stops; its work is never orphaned | the socket closes, the new daemon starts and kills the old one mid-stop as a zombie |
+| `reload-proxy-race` | a config reload restarting a script, the proxy event loop with a URL event of the old process | the loop checks the process again once the proxy is linked and stops the proxy if it has ended (`createURLProxies`); and the event queue: the reload removes the script's proxies by an event behind the old process's, and waits for it, 5s at most (`dropStoppedScriptProxies`) | no proxy to the old process runs beside its replacement | the loop finds the old process registered; the reload stops it, removes the proxies and starts the replacement; the loop then creates a proxy to the old port |
+| `scenario-save-race` | a long replay, compare or refine with a result to save, a stop saving a new recording of the same name | the `versions` lock that every save of a scenario takes, and under it the check that the file still holds what was loaded (`finishWorkedOn`) | a recording that stop answered as saved stays the scenario | stop saves the new recording; the long action writes the version it had loaded over it. Without the lock (variant `check-only`) the stop comes between the check and the write; without the check (variant `lock-only`) the order is the same as with neither |
+| `daemon-replace-race` | `agnt daemon restart`, the old daemon, the new one, another client | the old daemon's process decides (`daemonclient.OldDaemonGone`), never its socket | the old daemon is never killed while it stops; its work is never orphaned; it is reported as still running only when it is | the socket closes, the new daemon starts and kills the old one mid-stop as a zombie. Or (variant `silent-socket`) another client's new daemon answers and the restart gives up on an old one that has stopped |
+| `upgrade-lock-race` | three clients upgrading one older daemon, one of them killed | a kernel file lock (`internal/filelock`) the others wait for; the version is read once it is held | one upgrade at a time; none is refused because another runs; no new daemon while the old one is seen stopping (the limits are in its header) | the lock file exists: the second client's connection fails. Or a killed upgrade leaves it, two clients judge it stale, and the second removes the first one's new lock |
+| `scheduled-message-race` | the daemon delivering a scheduled message, a kill of it, the next daemon | the state file says "delivering" before the message goes out, and a delivery without an answer ends as `unconfirmed` (`Scheduler.unconfirmed`) | the message is never typed twice | the daemon is killed after the overlay typed the message, and the next one finds it pending and sends it again. Or the answer is lost and the retry sends it again |
+| `proxy-config-race` | the proxy event loop creating a proxy, an edit and reload of the config | the loop reads the config again once the proxy is registered (`dropOutdatedProxy`) | after the reload the proxy runs with the config on disk | the loop reads the config; the reload lists the project's proxies and finds none; the loop then creates the proxy from the old config |
+| `flow-stop-race` | a proxied call that ends, a stop of the flow recording | a request is counted when it begins and once it is recorded; the stop waits a moment until none is open and counts the rest (`FlowRecorder.waitIdle`) | a returned recording holds the call or counts it in `in_flight` | the client gets its answer; the stop returns the recording; the proxy then records the call nowhere (check finds a shorter one: a stop while the call still runs) |
+| `autorestart-prune-race` | the auto-restart monitor relaunching a crashed process, autostart pruning scripts that are not in the config | the prune takes the per-process gate and looks the process up under it, and leaves the script alone when the gate is held (`pruneStaleScript`) | a running process has its script entry and is watched by auto-restart | the monitor removes the exited process; the prune finds none and removes entry and registration; the monitor starts the new process, which nothing watches |
+| `daemon-stop-race` | the hub handling a SHUTDOWN command, the daemon's own `Stop` that the command wakes | `Stop` waits for the process manager's one shutdown, whoever began it (`Daemon.awaitProcessesStopped`) | the daemon never exits while a managed process runs | the hub begins to stop the processes; `Stop` finds the hub already stopping and is answered at once; the daemon exits and a script runs on with nothing tracking it |
+| `design-walk-race` | a stop that saves a design library recording, a discard from the other surface (panel or agent) | the recording's phase, which only `designWalk.move` changes: a discard is refused while a stop saves | what was reported as discarded is not on disk | the stop writes the library; the discard ends the recording and says so; the library is then in its place |
 
 ### Pause points
 
@@ -214,27 +229,37 @@ point name and no symbol of the package. Nothing shipped sets the tag: `make bui
 The driver is `internal/daemon`'s test binary built with `-tags statewalk`
 (`statewalk_race_driver_test.go`, which skips unless `AGNT_RACE_DRIVER=1`). It speaks the statewalk
 driver protocol and runs every actor as a goroutine calling the daemon function the model names
-(`restartProcess`, `restartProxy`, `stopProxyResolved`, `doCleanupExact`, SESSION REGISTER over the
+(`restartProcess`, `monitorProcess`, `stopProcess`, `restartProxy`, `stopProxyResolved`, `doCleanupExact`, SESSION REGISTER over the
 daemon's socket, `watchIdle`) on a daemon from `NewForTest`, with real `sleep` processes and a real HTTP
 app behind the proxy. Every point is armed; a step releases one actor and lets it run to the point that
 ends the step (or its return). Only one actor runs at a time, so each arrival is that actor's.
+`scenario-save-race` has a driver of its own in `internal/tools`, whose actors are `replaytest` calls;
+it runs the protected model only, and its unprotected variants are for check and TLC.
 
 ```bash
 models/races/drive.sh                                   # every driven model, against this tree
-models/races/drive.sh unprotected/proc-restart-race     # an unprotected variant (against a build without its fix)
-models/races/expect-violations.sh                       # each unprotected variant breaks under check and TLC
-go test -tags statewalk -run '^TestRace' ./internal/daemon   # each race's interleaving as a plain test
+models/races/drive.sh proc-restart-race:unprotected     # an unprotected variant (against a build without its fix)
+models/races/expect-violations.sh                       # every variant breaks under check and TLC
+go test -tags statewalk -run '^TestRace' ./internal/daemon ./internal/tools   # each race's interleaving as a plain test
 ```
 
-`internal/daemon/race_seams_test.go` forces each race's counterexample interleaving as a test, using only
-points that existed before the fixes: each one failed before its fix. `daemon-replace-race` is checked and
+`internal/daemon/race_seams_test.go` forces each race's counterexample interleaving as a test. Each one
+failed before its fix; a point added with a fix marks a place the code before it had too. `daemon-replace-race` is checked and
 model-checked but not driven: its actors are three processes, and the step that breaks it (the new
 daemon's zombie kill) is in vendored go-cli-server, where no point can go; cmd/agnt's
-`TestDaemonRestart_WaitsForTheOldProcessNotJustItsSocket` drives the restart command's side through
-`daemonLifecycle`'s injected probes.
+`TestDaemonRestart_*` tests drive the restart command's side through `daemonLifecycle`'s injected probes,
+and internal/tools' `TestDaemonToolRestart_*` the MCP tool's. `upgrade-lock-race` is not driven either: its actors
+are processes and one is killed; internal/daemonclient's upgrade tests force its counterexamples. Nor is
+`scheduled-message-race`, whose kill is the operating system's; internal/daemon's `TestScheduler_Killed*` and
+`TestScheduler_LostAnswerIsNotRetried` do. Nor is `proxy-config-race`: its order is one pause, which two
+`TestRace*` tests force; nor `flow-stop-race`, whose one pause internal/proxy's `TestFlowStop_*` force with a
+held response writer; nor `autorestart-prune-race`, whose two orders `TestRaceAutostartPrune*` force;
+nor `daemon-stop-race`, whose order internal/daemon's `TestStop_WaitsForProcessesTheHubIsStopping` forces.
+Nor is `design-walk-race`: internal/proxy's `TestDesignWalkKeepsItsPlaceWhileSaving` holds the recording in that phase. The
+driver of the lifecycle models checks its result: a launched process that outlives `agnt daemon stop` is a fault (`world.close`).
 
 In `testwalk.kdl`: each race model's `check` and `tlc` are in the `models` tier, the unprotected variants in
-`models-races-unprotected`, and the driven runs in the named-only `models-races` tier.
+`models-races-unprotected` (`expect-violations.sh`), and the driven runs in the named-only `models-races` tier.
 
 ## The TLA+ module (`tla/`)
 

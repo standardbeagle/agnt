@@ -3,8 +3,8 @@ name: Windows Tests
 on:
   push:
     branches: [main, develop]
-  pull_request:
-    branches: [main]
+    paths-ignore: ["**/*.md", "docs/**", "site/**"]
+  workflow_call:
   workflow_dispatch:
 
 jobs:
@@ -235,6 +235,15 @@ jobs:
           Remove-Job $job -ErrorAction SilentlyContinue
 
           Write-Host "Version compatibility verified"
+
+      # Some failures here were processes Windows could not start (0xC0000142),
+      # with the cause unknown. This records whether desktop heap ran out.
+      - name: Record desktop heap after a failure
+        if: failure()
+        continue-on-error: true
+        timeout-minutes: 2
+        shell: pwsh
+        run: .\scripts\record-desktop-heap.ps1
 
       - name: Upload test artifacts
         if: always()

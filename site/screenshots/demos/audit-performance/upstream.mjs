@@ -1,4 +1,4 @@
-// Upstream for the audit-performance demo: "Kestrel Bikes", a synthetic shop
+// Upstream for the audit-performance demo: "Hollin Bikes", a synthetic shop
 // page. Loopback only; PORT comes from the engine.
 //
 // The page is served from a per-demo working copy (out/.work/app, gitignored)
@@ -39,8 +39,8 @@ export function resetWorkCopy() {
 // what the browser reports, not these numbers.
 function makeImages() {
   fs.mkdirSync(IMG, {recursive: true});
-  const ff = (src, out, vf, ...enc) => { if (!fs.existsSync(path.join(IMG, out))) execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', path.join(ART, src), '-vf', vf, ...enc, path.join(IMG, out)]); };
-  ff('hero.webp', 'hero.png', 'scale=3000:-2,noise=alls=2:allf=t', '-frames:v', '1');
+  const ff = (src, out, vf, ...enc) => { if (!(fs.statSync(path.join(IMG, out), {throwIfNoEntry: false})?.mtimeMs >= fs.statSync(path.join(ART, src)).mtimeMs)) execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', path.join(ART, src), '-vf', vf, ...enc, path.join(IMG, out)]); };
+  ff('hero.webp', 'hero.png', 'scale=2940:-2,noise=alls=2:allf=t', '-frames:v', '1');
   ff('hero.webp', 'hero-960.webp', 'scale=960:-2', '-frames:v', '1', '-quality', '82');
   for (const n of ['trail', 'city', 'cargo']) {
     ff(n + '.webp', n + '.png', 'scale=2000:-2,noise=alls=1:allf=t', '-frames:v', '1');
@@ -67,7 +67,7 @@ const send = (res, type, body, delay = LATENCY_MS) => setTimeout(() => {
   line.add(t);
 }, delay);
 
-const TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webp': 'image/webp'};
+const TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2'};
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   resetWorkCopy();

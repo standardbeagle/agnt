@@ -1,80 +1,179 @@
 WEBVTT
 
-00:00:02.170 --> 00:00:03.850
+00:00:02.214 --> 00:00:03.565
 Your AI coding assistant says
 
-00:00:03.850 --> 00:00:05.588
-this game lobby is responsive.
+00:00:03.565 --> 00:00:05.148
+that this game lobby's responsive.
 
-00:00:06.121 --> 00:00:07.953
+00:00:05.148 --> 00:00:06.638
+Which means that it ought to fit
+
+00:00:06.638 --> 00:00:08.082
+any screen that you open it on.
+
+00:00:08.382 --> 00:00:09.617
+Let's see about that.
+
+00:00:10.164 --> 00:00:11.788
 agnt wraps your AI coding tools,
 
-00:00:07.953 --> 00:00:10.415
-and gives them a live view of your browser.
+00:00:11.788 --> 00:00:13.159
+and gives them an augmented
 
-00:00:10.415 --> 00:00:11.904
-Its responsive mode checks
+00:00:13.159 --> 00:00:14.174
+view of the browser.
 
-00:00:11.904 --> 00:00:13.393
-every width, in one click.
+00:00:14.728 --> 00:00:16.197
+Now, you could sit there,
 
-00:00:13.939 --> 00:00:16.152
-Five of six widths scroll sideways.
+00:00:16.197 --> 00:00:18.546
+dragging your browser window in and out.
 
-00:00:16.152 --> 00:00:17.543
-Only the desktop fits.
+00:00:18.546 --> 00:00:20.250
+Or agnt's responsive mode can
 
-00:00:18.693 --> 00:00:19.846
-Open the phone width,
+00:00:20.250 --> 00:00:21.894
+do it for you, and check all
 
-00:00:19.846 --> 00:00:22.041
-and agnt names the components behind it.
+00:00:21.894 --> 00:00:24.009
+of the usual screen sizes in one go.
 
-00:00:22.584 --> 00:00:24.107
-The party rail sits beside
+00:00:24.564 --> 00:00:26.505
+So it's tried six widths, and five
 
-00:00:24.107 --> 00:00:25.630
-the lobby and never wraps.
+00:00:26.505 --> 00:00:28.332
+of them have to scroll sideways.
 
-00:00:26.184 --> 00:00:28.302
-The game grid keeps three fixed columns.
+00:00:28.332 --> 00:00:30.501
+The only one that fits is the desktop.
 
-00:00:29.445 --> 00:00:32.642
-The leaderboard won't shrink below 720 pixels.
+00:00:30.801 --> 00:00:32.768
+So that's not all that responsive, then.
 
-00:00:33.186 --> 00:00:34.686
-Previewing all three removes
+00:00:33.931 --> 00:00:35.646
+But at least you can find out why.
 
-00:00:34.686 --> 00:00:36.453
-most of the spill, not all of it.
+00:00:35.646 --> 00:00:37.059
+You open up the phone width,
 
-00:00:38.960 --> 00:00:41.749
-So send it. Claude gets each component,
+00:00:37.059 --> 00:00:38.572
+and agnt tells you which parts
 
-00:00:41.749 --> 00:00:43.608
-its selector, and the fix.
+00:00:38.572 --> 00:00:39.833
+of the page are to blame.
 
-00:00:44.134 --> 00:00:46.835
-It fixes each one, with breakpoints
+00:00:40.388 --> 00:00:41.964
+The first one's the party list,
 
-00:00:46.835 --> 00:00:47.993
-at 900 and 600.
+00:00:41.964 --> 00:00:43.439
+which sits next to the lobby.
 
-00:00:49.482 --> 00:00:51.024
-Check every width again.
+00:00:43.439 --> 00:00:45.270
+There's no room for that on a phone,
 
-00:00:51.024 --> 00:00:53.785
-Ten now: both sides of each new breakpoint,
+00:00:45.270 --> 00:00:46.287
+but nobody ever told
 
-00:00:53.785 --> 00:00:56.162
-where layouts quietly break. All fit.
+00:00:46.287 --> 00:00:47.660
+it that it could move down.
 
-00:00:56.708 --> 00:00:57.386
+00:00:49.682 --> 00:00:51.439
+Then there's the grid of games.
+
+00:00:51.439 --> 00:00:53.254
+That always wants three columns,
+
+00:00:53.254 --> 00:00:54.841
+however small the screen is.
+
+00:00:56.765 --> 00:00:58.311
+And then there's the leaderboard,
+
+00:00:58.311 --> 00:00:59.576
+which won't go any narrower
+
+00:00:59.576 --> 00:01:01.309
+than seven hundred and twenty pixels.
+
+00:01:01.309 --> 00:01:02.481
+And your phone's only got
+
+00:01:02.481 --> 00:01:03.933
+three hundred and seventy-five.
+
+00:01:04.479 --> 00:01:06.332
+Each time, you can switch on agnt's
+
+00:01:06.332 --> 00:01:08.292
+suggestion, just to see what it does.
+
+00:01:08.292 --> 00:01:09.668
+And with all three of them
+
+00:01:09.668 --> 00:01:11.310
+on, most of the problem's gone,
+
+00:01:11.560 --> 00:01:12.795
+but not all of it.
+
+00:01:13.327 --> 00:01:15.053
+So that's when you hand it over.
+
+00:01:15.053 --> 00:01:16.239
+Claude gets every part
+
+00:01:16.239 --> 00:01:17.479
+that's causing trouble,
+
+00:01:17.479 --> 00:01:19.421
+and exactly where it is in the page,
+
+00:01:19.421 --> 00:01:20.715
+and what agnt would try.
+
+00:01:22.067 --> 00:01:23.524
+And it fixes them properly.
+
+00:01:23.524 --> 00:01:24.548
+On a narrow screen,
+
+00:01:24.548 --> 00:01:26.221
+the party list goes underneath,
+
+00:01:26.221 --> 00:01:27.785
+the games wrap onto new rows,
+
+00:01:27.785 --> 00:01:29.943
+and the leaderboard's allowed to shrink.
+
+00:01:31.446 --> 00:01:32.980
+So let's check them all again.
+
+00:01:32.980 --> 00:01:34.514
+And this time it's ten widths.
+
+00:01:34.514 --> 00:01:36.303
+Claude's added two new breakpoints,
+
+00:01:36.303 --> 00:01:38.041
+where the layout changes, and agnt
+
+00:01:38.041 --> 00:01:39.984
+checks both sides of each one, because
+
+00:01:39.984 --> 00:01:41.876
+that's where things like to go wrong.
+
+00:01:42.176 --> 00:01:43.632
+And all ten of them fit.
+
+00:01:44.180 --> 00:01:44.858
 agnt.
 
-00:00:57.886 --> 00:00:59.307
+00:01:45.358 --> 00:01:46.779
 Every width, measured
 
-00:01:00.482 --> 00:01:01.160
+00:01:47.250 --> 00:01:47.928
 live.
 

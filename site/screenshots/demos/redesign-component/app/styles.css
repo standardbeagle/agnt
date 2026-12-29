@@ -1,0 +1,112 @@
+@font-face { font-family: "Passion One"; src: url(passion-one.woff2) format("woff2"); font-weight: 700; }
+@font-face { font-family: "Chivo"; src: url(chivo.woff2) format("woff2"); font-weight: 100 900; }
+
+:root {
+  --ink: #1d1f5a;
+  --wall: #e6eaee;
+  --font-poster: "Passion One", sans-serif;
+  --font-text: "Chivo", sans-serif;
+
+  /* The paper stocks our posters are printed on. */
+  --goldenrod: #f7c544;
+  --salmon: #ff9f8a;
+  --mint: #8edcb6;
+  --sky: #92cdf2;
+  --lilac: #cbb6f5;
+  --lime: #cbe066;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 208px 1fr;
+  background: var(--wall);
+  color: var(--ink);
+  font: 400 15px/1.4 var(--font-text);
+}
+
+a { color: inherit; text-decoration: none; }
+
+.venue {
+  display: flex;
+  flex-direction: column;
+  padding: 16px 4px 20px 24px;
+}
+
+.wordmark {
+  font: 700 54px/0.9 var(--font-poster);
+}
+
+.where { margin: 10px 0 24px; }
+
+nav { display: grid; gap: 8px; }
+nav a:hover, nav a[aria-current] { text-decoration: underline; text-underline-offset: 4px; }
+
+.basket { margin-top: 32px; }
+.basket h2 { margin: 0; font-size: 15px; }
+.basket p { margin: 4px 0 0; }
+
+main {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  align-content: start;
+  gap: 14px;
+  padding: 16px 24px 16px 16px;
+}
+
+.gig {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 20px;
+  background-color: white;
+  border-top: 3px solid var(--stock);
+  border-radius: 12px;
+}
+
+.gig-date { margin: 0; }
+
+.gig-band {
+  margin: 0;
+  font-family: var(--font-text);
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.1;
+}
+
+.gig-note { margin: 0; }
+
+.gig-art {
+  display: block;
+  width: 120px;
+  height: 42px;
+  object-fit: contain;
+}
+
+.gig-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: auto;
+}
+
+.gig-buy {
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--ink);
+  color: white;
+  font: inherit;
+  cursor: pointer;
+}
+
+.gig-buy:hover { background: #34378a; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+
+@media (max-width: 900px) {
+  body { grid-template-columns: 1fr; }
+  main { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+}

@@ -8,72 +8,50 @@
 </head>
 <body>
 <div class="shell">
-  <aside class="side">
-    <div class="brand"><span class="mark">R</span> Relay <b>Dispatch</b></div>
+  <header class="top">
+    <div class="brand"><svg viewBox="0 0 46 30" aria-hidden="true"><path d="M0 0h20l12 15-12 15H0l12-15z"/><path d="M24 0h8l14 15-14 15h-8l12-15z"/></svg>Relay Dispatch</div>
     <nav>
-      <a class="on" href="#">Board <i>14</i></a>
-      <a href="#">Drivers <i>23</i></a>
+      <a class="on" href="#">Board</a>
+      <a href="#">Drivers</a>
       <a href="#">Zones</a>
       <a href="#">Customers</a>
-      <a href="#">Reports</a>
-      <a href="#">Settings</a>
     </nav>
-    <div class="shift">
-      <small>Shift B</small>
-      <strong>14:00 – 22:00</strong>
-      <span>23 drivers on · 4 on break</span>
-    </div>
-  </aside>
-
-  <header class="top">
-    <input class="search" type="search" placeholder="Search orders, customers, drivers" aria-label="Search">
-    <button class="chip">Zone: All ▾</button>
-    <button class="chip on">Status: Open ▾</button>
-    <button class="chip">Priority ▾</button>
-    <span class="grow"></span>
-    <label class="auto"><input type="checkbox"> Auto-dispatch</label>
+    <input class="search" type="search" placeholder="Order, customer or driver" aria-label="Search">
     <span class="clock">15:24</span>
-    <span class="avatar" title="Dana Mercer">DM</span>
   </header>
 
   <main class="main">
     <section class="kpis">
-      <div><small>Unassigned</small><strong id="k-open">0</strong></div>
-      <div><small>En route</small><strong>32</strong></div>
-      <div class="warn"><small>Late</small><strong>3</strong></div>
-      <div><small>Avg ETA</small><strong>18 min</strong></div>
+      <div><strong id="k-open">0</strong><small>waiting for<br>a driver</small></div>
+      <div><strong>32</strong><small>on the<br>road</small></div>
+      <div class="warn"><strong>3</strong><small>running<br>late</small></div>
+      <div><strong>18</strong><small>minutes to<br>a door</small></div>
     </section>
-    <div class="tabs"><b>Queue</b><span>En route</span><span>Done today</span><span class="grow"></span><span class="sync">Synced 15:24:08</span></div>
     <table class="orders">
-      <thead><tr><th>Order</th><th>Customer</th><th>Pickup → Drop-off</th><th>Zone</th><th>Window</th><th>Status</th><th>Driver</th></tr></thead>
+      <thead><tr><th>Order</th><th>Customer</th><th>Deliver to</th><th>Zone</th><th>Window</th><th>Status</th><th>Driver</th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
   </main>
 
   <aside class="drawer" id="drawer">
-    <div class="d-head">
-      <div><small id="d-id">ORD-0000</small><h2 id="d-customer">—</h2></div>
-      <span class="badge" id="d-priority">Std</span>
-    </div>
-    <dl class="d-meta">
-      <dt>Pickup</dt><dd id="d-from">—</dd>
-      <dt>Drop-off</dt><dd id="d-to">—</dd>
-      <dt>Window</dt><dd id="d-window">—</dd>
-      <dt>Load</dt><dd id="d-items">—</dd>
-      <dt>Zone</dt><dd id="d-zone">—</dd>
-      <dt>Status</dt><dd id="d-status">—</dd>
-    </dl>
+    <section class="ship">
+      <div class="d-head">
+        <span class="zone" id="d-mark" aria-hidden="true">N</span>
+        <div><span id="d-zone">—</span><strong id="d-window">—</strong><em id="d-items">—</em></div>
+        <span class="badge" id="d-priority">Std</span>
+      </div>
+      <dl class="d-meta">
+        <div><dt>From</dt><dd><b id="d-customer">—</b><span id="d-from">—</span></dd></div>
+        <div class="to"><dt>To</dt><dd id="d-to">—</dd></div>
+      </dl>
+      <div class="d-code"><svg viewBox="0 0 300 40" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0h2v40h-2zM8 0h6v40h-6zM20 0h2v40h-2zM24 0h4v40h-4zM30 0h2v40h-2zM38 0h6v40h-6zM46 0h2v40h-2zM50 0h6v40h-6zM58 0h4v40h-4zM64 0h2v40h-2zM68 0h2v40h-2zM74 0h2v40h-2zM78 0h4v40h-4zM88 0h6v40h-6zM98 0h2v40h-2zM104 0h6v40h-6zM112 0h4v40h-4zM120 0h2v40h-2zM124 0h4v40h-4zM132 0h6v40h-6zM142 0h2v40h-2zM146 0h4v40h-4zM156 0h2v40h-2zM160 0h2v40h-2zM164 0h2v40h-2zM172 0h2v40h-2zM176 0h4v40h-4zM184 0h6v40h-6zM194 0h4v40h-4zM202 0h2v40h-2zM206 0h4v40h-4zM214 0h4v40h-4zM222 0h6v40h-6zM230 0h2v40h-2zM236 0h2v40h-2zM240 0h2v40h-2zM244 0h2v40h-2zM252 0h4v40h-4zM260 0h2v40h-2zM264 0h2v40h-2zM268 0h6v40h-6zM276 0h2v40h-2zM284 0h2v40h-2zM292 0h6v40h-6z"/></svg><span id="d-id">ORD-0000</span><span id="d-status">—</span></div>
+    </section>
     <label class="field">Driver
       <select id="driver-select" name="driver"></select>
     </label>
     <label class="field">Note for driver
-      <textarea id="d-note" rows="2">Ring at the side door. Trays stay flat.</textarea>
+      <textarea id="d-note" rows="1">Side door. Trays stay flat.</textarea>
     </label>
-    <ol class="d-log">
-      <li><b>15:02</b> Order placed by Harbor Bakery</li>
-      <li><b>15:03</b> Paid · card ending 4417</li>
-      <li><b>15:20</b> Marked rush by Dana M.</li>
-    </ol>
     <footer class="d-foot">
       <button class="ghost" id="cancel-order">Cancel order</button>
       <button class="primary" id="assign-driver">Assign driver</button>
