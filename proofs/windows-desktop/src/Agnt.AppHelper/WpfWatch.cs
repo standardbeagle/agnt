@@ -31,7 +31,8 @@ internal static class WpfWatch
         On<ButtonBase>(ButtonBase.ClickEvent, new RoutedEventHandler((s, _) =>
         {
             Finish(link);
-            if (s is ToggleButton { IsChecked: var was }) Step(link, was == true ? "toggle-off" : "toggle-on", (UIElement)s);
+            // WPF has already changed the box when it says that it was clicked.
+            if (s is ToggleButton { IsChecked: var now }) Step(link, now == true ? "toggle-on" : "toggle-off", (UIElement)s);
             else Step(link, "invoke", (UIElement)s);
         }));
         On<TextBox>(UIElement.GotKeyboardFocusEvent, new System.Windows.Input.KeyboardFocusChangedEventHandler((s, _) =>

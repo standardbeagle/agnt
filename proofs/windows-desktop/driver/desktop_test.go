@@ -384,6 +384,9 @@ func TestWhoMayDriveTheHelper(t *testing.T) {
 	refused := func(t *testing.T, says string, options ...string) {
 		a := start(t, "WpfEntry", append(options, helper(t))...)
 		m := a.nextAny()
+		if m["op"] == "helper-gone" { // the closed connection may be noticed before the words are read
+			m = a.nextAny()
+		}
 		if m["op"] == "hello" {
 			t.Fatal("not refused: the app says hello")
 		}
