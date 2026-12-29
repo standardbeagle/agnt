@@ -1,0 +1,53 @@
+{
+  "name": "screen-three",
+  "viewport": {"width": 1920, "height": 1080},
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "env": {"PROXY_ID": "demo-screen-three", "PROXY_PORT": 18931, "UPSTREAM_PORT": 18930},
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:18930/",
+    "proxy": {"id": "demo-screen-three", "target": "http://127.0.0.1:18930", "port": 18931, "path": "./out/.work/project"}
+  },
+  "brand": {"image": "../../assets/sb-logo-light.png", "position": "band", "width": 150, "opacity": 0.6},
+  "segments": [
+    {"id": "hand", "type": "browser", "raw": true, "url": "http://127.0.0.1:18930/desk", "contentFrame": "bench-0", "script": "./segments/hand.mjs"},
+    {"id": "agnt", "type": "browser", "script": "./segments/agnt.mjs", "endAt": "mark:tagline+0.08"},
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt",
+      "title": "Straight to screen three.",
+      "chip": "Clicks to get back · 8 → 0",
+      "sub": "Walk to the broken screen once. Your AI goes back on its own, after every fix, and checks every control when it gets there.",
+      "cta": {"cmd": "npx @standardbeagle/agnt", "url": "github.com/standardbeagle/agnt"}
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {"model": "speech-2.8-hd", "speed": 1.15, "pitch": -1, "timbre": -10},
+    "segments": [
+      {"id": "h1", "text": "This is how you book a ferry crossing, and it's six screens long. This morning a bug report came in <#0.2#> about screen three."},
+      {"id": "h2", "beat": "walk", "text": "There's no link to screen three. You only get there by filling in the first two. So you pick a day, and a sailing, then you add the family, and the car, and the number plate."},
+      {"id": "h3", "beat": "dead", "text": "And here it is, the busiest screen in the whole booking. And yes, <#0.2#> the promo code box is dead."},
+      {"id": "h4", "beat": "again", "text": "So you try a fix, the page reloads, and you're back on screen one. You click all the way through again, and it's still dead. So you try another fix, and click through again. And maybe it's the car? So you try it on foot, and again, and again, and again..."},
+      {"id": "a1", "beat": "stop", "text": "Okay, stop. <#0.3#> Let's do that with agnt. It wraps your AI coding tools, and gives them an augmented view of the browser."},
+      {"id": "a2", "beat": "lastwalk", "text": "You walk to screen three one last time. agnt remembers what you clicked, so Claude can just read the way there."},
+      {"id": "a3", "beat": "jump", "text": "Then the page reloads, <#0.2#> and Claude plays those clicks back. That's screen three, in less than a second."},
+      {"id": "a4", "beat": "cause", "text": "Now, why is that box dead? agnt looks at what's really under the pointer, and it isn't the box. It's the help chat. It's closed, so you can't see it, <#0.15#> but it's still lying on top."},
+      {"id": "a5", "beat": "fix", "text": "Claude hides the closed chat properly, goes straight back to screen three, and now the code goes in. That's fifteen percent off."},
+      {"id": "a6", "beat": "list", "text": "And while we're here, why stop at one box? There are twenty-five controls on this screen, and Claude tries every single one: the cabins, the meals, the switches, even Back and Next."},
+      {"id": "a7", "beat": "found", "text": "Twenty-three of them work. <#0.2#> But you can order minus one breakfasts. And if you leave the dog at home after all, <#0.15#> you still pay for the dog."},
+      {"id": "a8", "beat": "audit", "text": "agnt's accessibility audit finds two more things. The wake-up slider has no name, so a screen reader can't say what it's for, and the small print is too pale to read."},
+      {"id": "a9", "beat": "fixes", "text": "Each of those could've been its own bug report, with its own round of clicking. Instead, Claude fixes the breakfasts, jumps back, and checks. Then it fixes the dog, jumps back, and checks."},
+      {"id": "a10", "beat": "clean", "text": "Then the slider and the small print, and one last trip to go through the whole list again. All twenty-five controls work, and the audit comes back clean.", "minimax": {"emotion": "happy"}},
+      {"id": "a11", "text": "agnt. <#0.15#> Your AI goes straight to the..."},
+      {"id": "a12", "at": "card-outro+0.05", "text": "bug.", "minimax": {"vol": 1.4}}
+    ]
+  },
+  "lint": {"strict": true}
+}

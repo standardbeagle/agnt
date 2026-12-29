@@ -1,0 +1,215 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:02.167
+This is how you book a ferry crossing,
+
+00:00:02.167 --> 00:00:03.649
+and it's six screens long.
+
+00:00:03.649 --> 00:00:05.531
+This morning a bug report came in
+
+00:00:05.831 --> 00:00:06.985
+about screen three.
+
+00:00:08.624 --> 00:00:10.498
+There's no link to screen three.
+
+00:00:10.498 --> 00:00:12.196
+You only get there by filling
+
+00:00:12.196 --> 00:00:14.304
+in the first two. So you pick a day,
+
+00:00:14.304 --> 00:00:16.587
+and a sailing, then you add the family,
+
+00:00:16.587 --> 00:00:18.578
+and the car, and the number plate.
+
+00:00:19.132 --> 00:00:21.380
+And here it is, the busiest screen
+
+00:00:21.380 --> 00:00:23.363
+in the whole booking. And yes,
+
+00:00:23.663 --> 00:00:25.525
+the promo code box is dead.
+
+00:00:26.077 --> 00:00:28.040
+So you try a fix, the page reloads,
+
+00:00:28.040 --> 00:00:29.946
+and you're back on screen one. You
+
+00:00:29.946 --> 00:00:31.741
+click all the way through again,
+
+00:00:31.741 --> 00:00:33.479
+and it's still dead. So you try
+
+00:00:33.479 --> 00:00:35.554
+another fix, and click through again.
+
+00:00:35.554 --> 00:00:36.844
+And maybe it's the car?
+
+00:00:36.985 --> 00:00:39.088
+So you try it on foot, and again,
+
+00:00:39.088 --> 00:00:40.554
+and again, and again...
+
+00:00:42.467 --> 00:00:43.551
+Okay, stop.
+
+00:00:43.951 --> 00:00:45.217
+Let's do that with agnt.
+
+00:00:45.217 --> 00:00:47.327
+It wraps your AI coding tools, and gives
+
+00:00:47.327 --> 00:00:49.331
+them an augmented view of the browser.
+
+00:00:49.874 --> 00:00:51.920
+You walk to screen three one last time.
+
+00:00:51.920 --> 00:00:53.598
+agnt remembers what you clicked,
+
+00:00:53.598 --> 00:00:55.591
+so Claude can just read the way there.
+
+00:00:56.130 --> 00:00:57.504
+Then the page reloads,
+
+00:00:57.804 --> 00:00:59.849
+and Claude plays those clicks back.
+
+00:00:59.849 --> 00:01:01.017
+That's screen three,
+
+00:01:01.017 --> 00:01:02.302
+in less than a second.
+
+00:01:02.853 --> 00:01:04.438
+Now, why is that box dead?
+
+00:01:04.438 --> 00:01:06.450
+agnt looks at what's really under
+
+00:01:06.450 --> 00:01:08.523
+the pointer, and it isn't the box.
+
+00:01:08.523 --> 00:01:09.681
+It's the help chat.
+
+00:01:09.681 --> 00:01:11.693
+It's closed, so you can't see it,
+
+00:01:11.943 --> 00:01:13.549
+but it's still lying on top.
+
+00:01:14.089 --> 00:01:16.212
+Claude hides the closed chat properly,
+
+00:01:16.212 --> 00:01:18.166
+goes straight back to screen three,
+
+00:01:18.166 --> 00:01:19.339
+and now the code goes
+
+00:01:19.339 --> 00:01:21.071
+in. That's fifteen percent off.
+
+00:01:21.611 --> 00:01:22.771
+And while we're here,
+
+00:01:22.771 --> 00:01:23.876
+why stop at one box?
+
+00:01:23.876 --> 00:01:25.533
+There are twenty-five controls
+
+00:01:25.533 --> 00:01:27.301
+on this screen, and Claude tries
+
+00:01:27.301 --> 00:01:29.510
+every single one: the cabins, the meals,
+
+00:01:29.510 --> 00:01:31.333
+the switches, even Back and Next.
+
+00:01:31.863 --> 00:01:33.470
+Twenty-three of them work.
+
+00:01:33.770 --> 00:01:35.561
+But you can order minus one breakfasts.
+
+00:01:35.561 --> 00:01:36.663
+And if you leave the dog
+
+00:01:36.663 --> 00:01:37.489
+at home after all,
+
+00:01:37.739 --> 00:01:39.230
+you still pay for the dog.
+
+00:01:39.784 --> 00:01:41.253
+agnt's accessibility audit
+
+00:01:41.253 --> 00:01:42.496
+finds two more things.
+
+00:01:42.496 --> 00:01:44.247
+The wake-up slider has no name,
+
+00:01:44.247 --> 00:01:45.829
+so a screen reader can't say
+
+00:01:45.829 --> 00:01:47.410
+what it's for, and the small
+
+00:01:47.410 --> 00:01:48.879
+print is too pale to read.
+
+00:01:49.424 --> 00:01:51.674
+Each of those could've been its own bug
+
+00:01:51.674 --> 00:01:53.924
+report, with its own round of clicking.
+
+00:01:53.924 --> 00:01:56.059
+Instead, Claude fixes the breakfasts,
+
+00:01:56.059 --> 00:01:58.194
+jumps back, and checks. Then it fixes
+
+00:01:58.194 --> 00:02:00.040
+the dog, jumps back, and checks.
+
+00:02:00.576 --> 00:02:02.594
+Then the slider and the small print,
+
+00:02:02.594 --> 00:02:03.883
+and one last trip to go
+
+00:02:03.883 --> 00:02:05.509
+through the whole list again.
+
+00:02:05.509 --> 00:02:07.190
+All twenty-five controls work,
+
+00:02:07.190 --> 00:02:08.928
+and the audit comes back clean.
+
+00:02:09.460 --> 00:02:10.173
+agnt.
+
+00:02:10.423 --> 00:02:12.029
+Your AI goes straight to the...
+
+00:02:12.382 --> 00:02:12.979
+bug.
+

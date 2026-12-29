@@ -39,6 +39,24 @@ test('every effect renders short, stereo and quiet (felt more than heard)', () =
   }
 });
 
+test('scratch: a record dragged back and forth, silent where the hand turns it', () => {
+  const [L, R] = SFX.scratch(SR);
+  const rms = (from, to) => {
+    let sum = 0;
+    const a = Math.round(from * SR), b = Math.round(to * SR);
+    for (let i = a; i < b; i++) sum += L[i] * L[i];
+    return Math.sqrt(sum / (b - a));
+  };
+  assert.ok(L.length / SR <= 0.8, 'over before the next line starts');
+  // Each stroke is heard; the record stands still at both turns and at the end.
+  const strokes = [rms(0.04, 0.10), rms(0.20, 0.32), rms(0.44, 0.54)];
+  const turns = [rms(0.138, 0.142), rms(0.378, 0.382), rms(0.69, 0.70)];
+  for (const t of turns) assert.ok(t < Math.min(...strokes) / 4, `turn ${t} against strokes ${strokes}`);
+  // It interrupts, so it is the one effect as loud as they get.
+  assert.ok(Math.abs(peakOf([L, R]) - 0.3) < 1e-6);
+  assert.deepEqual([...SFX.scratch(SR)[0]], [...L], 'deterministic');
+});
+
 test('encodeWav writes a valid 16-bit PCM header', () => {
   const buf = encodeWav([new Float32Array([0, 1, -1]), new Float32Array([0, 0.5, -0.5])], SR);
   assert.equal(buf.toString('ascii', 0, 4), 'RIFF');

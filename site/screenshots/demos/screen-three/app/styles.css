@@ -1,0 +1,106 @@
+@font-face { font-family: "Big Shoulders"; src: url(big-shoulders.woff2) format("woff2"); font-weight: 100 900; font-display: block; }
+@font-face { font-family: "Overpass"; src: url(overpass.woff2) format("woff2"); font-weight: 100 900; font-display: block; }
+:root { --hull: #17235c; --deep: #0e1742; --funnel: #ffcb1f; --sky: #e4ebfa; --line: #b9c5e2; --ink: #111a3f; --hint: #a3adc6; }
+* { margin: 0; box-sizing: border-box; }
+html, body { height: 100%; }
+body { display: grid; grid-template-rows: auto 1fr; font: 500 15px/1.3 Overpass, sans-serif; color: var(--ink); background: #fff; }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--funnel); outline-offset: 2px; box-shadow: 0 0 0 2px var(--deep); }
+
+header { display: flex; align-items: center; gap: 44px; height: 64px; padding: 0 32px; background: var(--hull); color: #fff; }
+.brand { font: 800 30px/1 "Big Shoulders", sans-serif; color: #fff; text-decoration: none; }
+/* The booking as a line of harbours: the current one flies the funnel colour. */
+#route { display: flex; flex: 1; list-style: none; padding: 0; }
+#route li { position: relative; flex: 1; display: flex; align-items: center; gap: 9px; white-space: nowrap; color: #c3cdef; font-size: 14px; }
+#route li:last-child { flex: none; }
+#route li:not(:last-child)::after { content: ""; flex: 1; height: 2px; margin-right: 9px; background: #4d5b9c; }
+#route i { display: grid; place-items: center; width: 26px; height: 26px; border: 2px solid #6b79b8; border-radius: 50%; font: 700 14px/1 Overpass, sans-serif; padding-top: 2px; }
+#route .done i { background: #6b79b8; color: #fff; }
+#route [aria-current] { color: #fff; font-weight: 700; }
+#route [aria-current] i { background: var(--funnel); border-color: var(--funnel); color: var(--deep); }
+
+.booking { display: grid; grid-template-columns: 1fr 312px; min-height: 0; }
+main { display: flex; flex-direction: column; padding: 20px 32px 18px; min-height: 0; }
+h1 { font: 800 36px/1.05 "Big Shoulders", sans-serif; }
+h2, legend { font: 700 16px/1.2 Overpass, sans-serif; margin: 14px 0 7px; padding: 0; }
+.lead { font-size: 17px; margin-top: 5px; }
+body:not([data-step="3"]) main h2 { font-size: 19px; margin: 24px 0 10px; }
+.hint { display: block; font-size: 13px; font-weight: 500; color: var(--hint); }
+
+.picks { display: flex; gap: 12px; }
+.picks button { flex: 1; display: flex; flex-direction: column; gap: 3px; min-height: 64px; justify-content: center; padding: 10px 18px; text-align: left; background: #fff; border: 2px solid var(--line); border-radius: 6px; cursor: pointer; }
+.picks b { font-size: 19px; } .picks span { font-size: 14px; }
+.picks button:hover { border-color: var(--hull); }
+.picks [aria-pressed="true"] { background: var(--sky); border-color: var(--hull); box-shadow: inset 6px 0 0 var(--hull); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.field { display: grid; grid-template-columns: 130px 1fr; align-items: center; gap: 10px; margin-top: 16px; }
+.field[hidden] { display: none; }
+.field input:not([type="range"]), select, .promo input { height: 38px; padding: 2px 11px 0; border: 2px solid var(--line); border-radius: 6px; background: #fff; min-width: 0; width: 100%; }
+
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+[data-step="3"] .cols > div > :first-child { margin-top: 10px; }
+.cabins { border: 0; padding: 0; min-width: 0; }
+.cabins label { display: flex; align-items: center; gap: 11px; height: 50px; padding: 0 14px; border: 2px solid var(--line); cursor: pointer; }
+.cabins label + label { border-top: 0; }
+.cabins label:first-of-type { border-radius: 6px 6px 0 0; } .cabins label:last-of-type { border-radius: 0 0 6px 6px; }
+.cabins label:has(:checked) { background: var(--sky); box-shadow: inset 6px 0 0 var(--hull); }
+.what { flex: 1; font-weight: 600; line-height: 1.2; }
+input[type="radio"], input[type="range"] { accent-color: var(--hull); }
+input[type="radio"] { width: 18px; height: 18px; flex: none; }
+.cols .pair { margin-top: 12px; align-items: center; }
+.cols .field { margin-top: 0; grid-template-columns: auto 1fr; }
+.cols .wake { margin: 11px 0 9px; grid-template-columns: auto 1fr 44px; font-weight: 600; }
+.stepper { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 7px 0 14px; border: 2px solid var(--line); border-radius: 6px; }
+.cols .stepper { height: 42px; border-radius: 0; } .cols .stepper + .stepper { border-top: 0; }
+.cols h2 + .stepper { border-radius: 6px 6px 0 0; } .cols .stepper:has(+ h2) { border-radius: 0 0 6px 6px; }
+.stepper .hint { display: inline; margin-left: 8px; }
+.stepper button { width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: var(--sky); font: 700 19px/1 Overpass, sans-serif; cursor: pointer; }
+.stepper button:hover { background: var(--line); }
+.stepper output { min-width: 22px; text-align: center; font-weight: 700; }
+.extras { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.toggle { display: flex; align-items: center; gap: 11px; min-height: 40px; font-weight: 600; cursor: pointer; }
+.extras .toggle { min-height: 50px; padding: 0 10px; border: 2px solid var(--line); border-radius: 6px; }
+.extras .toggle:has(:checked) { background: var(--sky); border-color: var(--hull); }
+[role="switch"] { appearance: none; flex: none; position: relative; width: 38px; height: 22px; border-radius: 11px; background: #6f7ba4; cursor: pointer; transition: background .12s; }
+[role="switch"]::after { content: ""; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: translate .12s; }
+[role="switch"]:checked { background: var(--hull); } [role="switch"]:checked::after { translate: 16px 0; }
+
+.move { display: flex; gap: 12px; margin-top: auto; padding-top: 14px; }
+.move button { height: 44px; padding: 3px 26px 0; border: 2px solid var(--hull); border-radius: 6px; background: #fff; font-size: 17px; font-weight: 700; cursor: pointer; }
+#next { background: var(--hull); color: #fff; min-width: 150px; }
+#next:disabled { background: #dfe4f0; border-color: #dfe4f0; color: #5c678c; }
+
+/* The booking, on the ferry's side: total and promo code at the foot. */
+aside { display: flex; flex-direction: column; padding: 20px 24px 78px; background: var(--sky); }
+aside h2 { margin: 0 0 8px; font: 800 24px/1.1 "Big Shoulders", sans-serif; }
+#fare { list-style: none; padding: 0; }
+#fare li { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.total { display: flex; justify-content: space-between; align-items: baseline; margin-top: auto; font-weight: 700; }
+.total output { font: 800 42px/1 "Big Shoulders", sans-serif; }
+.promo { margin-top: 10px; } .promo label { font-weight: 600; }
+.promo-row { display: flex; gap: 8px; margin-top: 5px; }
+.promo button { height: 38px; padding: 2px 16px 0; border: 0; border-radius: 6px; background: var(--hull); color: #fff; font-weight: 700; cursor: pointer; }
+.note { min-height: 20px; margin-top: 5px; font-weight: 600; }
+
+/* The help chat opens above its button. */
+#help { position: fixed; right: 24px; bottom: 18px; height: 42px; padding: 3px 22px 0; border: 0; border-radius: 21px; background: var(--funnel); color: var(--deep); font-weight: 700; cursor: pointer; }
+#help-chat { position: fixed; right: 24px; bottom: 68px; width: 264px; height: 190px; padding: 18px; border-radius: 10px; background: #fff; box-shadow: 0 8px 28px #0e174255; opacity: 0; transition: opacity .15s; }
+#help-chat.open { opacity: 1; }
+#help-chat strong { font-size: 18px; } #help-chat p { margin-top: 6px; }
+
+/* A tall window has room: larger controls, spread over the height. */
+@media (min-height: 850px) {
+  body { font-size: 19px; }
+  .booking { grid-template-columns: 1fr 330px; }
+  h1 { font-size: 46px; } h2, legend { font-size: 21px; margin: 22px 0 10px; } aside h2 { font-size: 32px; }
+  body:not([data-step="3"]) main h2 { font-size: 24px; margin-top: 34px; }
+  .lead { font-size: 21px; } .hint { font-size: 16px; } .picks span { font-size: 18px; } .picks b { font-size: 24px; } .picks button { min-height: 92px; }
+  .cabins label { height: 78px; }
+  .cols .stepper, .stepper { height: 62px; } .stepper button { width: 40px; height: 40px; font-size: 24px; }
+  .extras .toggle { min-height: 84px; } .extras { gap: 12px; }
+  .cols .pair { margin-top: 24px; } .cols .wake { margin: 24px 0 18px; grid-template-columns: auto 1fr 56px; }
+  .field input:not([type="range"]), select, .promo input, .promo button { height: 48px; }
+  .move button { height: 56px; font-size: 21px; min-width: 120px; }
+  .total output { font-size: 56px; } .note { min-height: 25px; } aside { padding-bottom: 92px; }
+  #help { height: 54px; border-radius: 27px; } #help-chat { bottom: 82px; height: 236px; width: 288px; }
+}
