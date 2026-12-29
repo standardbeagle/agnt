@@ -31,6 +31,10 @@
   Not on Windows. See `docs/beagleterm.md`.
 
 ### Fixed
+- **A held port is no longer taken for a free one on a busy machine.** When
+  agnt could not name the program on a port, it tried a connection for 100 ms
+  and took a timeout for a free port. A free port refuses at once, so a timeout
+  now counts as held, and agnt says `port_cleanup_failed`.
 - **A lost answer is in the mock's log before the app can retry.** The mock
   closed the connection first and logged the call after, so a fast retry could be
   logged ahead of the call it repeated, and the `charge-timeout-retry` playbook
