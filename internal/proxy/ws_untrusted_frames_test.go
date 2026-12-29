@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/standardbeagle/agnt/internal/coverage/designlib"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -86,6 +87,25 @@ func TestUntrustedControlFrames_Refused(t *testing.T) {
 					time.Sleep(10 * time.Millisecond)
 				}
 			},
+		},
+		{
+			name: "design_walk_reading",
+			send: func(c *wsConnState) {
+				c.ps.SetDesignLibrary(&DesignLibraryHooks{Open: func() (*designlib.Store, error) { return designlib.Open(c.ps.Path) }, Project: c.ps.Path})
+				_ = c.ps.StartDesignWalk("gate")
+				dispatch(c, readingFrame("gate", "/", ""))
+			},
+			effect: func(_ *testing.T, ps *ProxyServer) bool { return ps.DesignWalkStatus().Readings > 0 },
+		},
+		{
+			name: "design_library_request record",
+			send: func(c *wsConnState) {
+				c.ps.SetDesignLibrary(&DesignLibraryHooks{Open: func() (*designlib.Store, error) { return designlib.Open(c.ps.Path) }, Project: c.ps.Path, MayRecord: func() error { return nil }})
+				dispatch(c, &wsMessage{Type: "design_library_request", Data: map[string]interface{}{
+					"request_id": "d1", "action": "record", "params": map[string]interface{}{"name": "gate"},
+				}})
+			},
+			effect: func(_ *testing.T, ps *ProxyServer) bool { return ps.DesignWalkStatus().Recording },
 		},
 		{
 			name:   "binary screenshot frame",

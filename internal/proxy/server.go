@@ -201,6 +201,10 @@ type ProxyServer struct {
 	inventoryBackend atomic.Pointer[InventoryBackend]
 	inventoryReveal  atomic.Pointer[inventoryReveal]
 
+	// designWalk is the running recording of a design library (design_walk.go),
+	// nil when none.
+	designWalk atomic.Pointer[designWalk]
+
 	// replay is the running replaytest recording (replay_recorder.go), nil
 	// when off.
 	replay atomic.Pointer[ReplayRecorder]

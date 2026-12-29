@@ -302,6 +302,12 @@ var (
 	//go:embed design-lib.js
 	designLibJS string
 
+	//go:embed design-lib-walk.js
+	designLibWalkJS string
+
+	//go:embed design-lib-panel.js
+	designLibPanelJS string
+
 	//go:embed responsive.js
 	responsiveJS string
 
@@ -624,7 +630,11 @@ var moduleOrder = []moduleEntry{
 	// design-lib reads a page for the design library (P1.4). Shared role: the
 	// crawl evaluates it in the chrome shell, where page-dom resolves the
 	// content frame, and a content frame can run it on itself.
-	{"design-lib", []string{"utils", "page-dom"}},
+	{"design-lib", []string{"utils", "page-dom", "react-component"}},
+	// design-lib-walk reads the pages a person opens while a library is being
+	// recorded; idle otherwise. design-lib-panel is the library's card in the shell.
+	{"design-lib-walk", []string{"core", "frames", "page-dom", "design-lib"}},
+	{"design-lib-panel", []string{"core", "ui-tokens", "shadow-root", "ui-kit", "indicator"}},
 	{"responsive", []string{"utils", "page-dom"}},
 	// responsive-mode augments the window.__devtool_responsive object created by
 	// responsive.js with the interactive panel API, so it must load after it.
@@ -683,6 +693,7 @@ var moduleRole = map[string]Role{
 	"outbox":              RoleChrome,
 	"mocks":               RoleChrome,
 	"inventory-panel":     RoleChrome,
+	"design-lib-panel":    RoleChrome,
 
 	// Content-only: page-operating/telemetry modules the shell never
 	// eval-requires.
@@ -704,6 +715,7 @@ var moduleRole = map[string]Role{
 	"wireframe":        RoleContent,
 	"react-renders":    RoleContent,
 	"inventory":        RoleContent,
+	"design-lib-walk":  RoleContent,
 }
 
 // rolePublicModules is the EXPLICIT ALLOWLIST for the public bundle (P4). Unlike
@@ -824,6 +836,8 @@ var moduleScript = map[string]string{
 	"responsive-risk":       responsiveRiskJS,
 	"wireframe":             wireframeJS,
 	"design-lib":            designLibJS,
+	"design-lib-walk":       designLibWalkJS,
+	"design-lib-panel":      designLibPanelJS,
 	"responsive":            responsiveJS,
 	"responsive-mode":       responsiveModeJS,
 	"api":                   apiJS,
