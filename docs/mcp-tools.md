@@ -42,7 +42,7 @@ for an explicit audit request, not routine debugging.
 | `api_audit` | API efficiency audit (waterfall, N+1, duplicate, chatty-load) over the fetch/XHR buffer |
 | `loading_audit` | Loading-UX audit (spinner cascade + concurrent fragmentation) over the spinner timeline |
 | `security_audit` | Security baseline: a page audit and an API probe (`page`, `recommend`, `api`, `validate`, `tests`, `run-test`, `regress`). The API probe is a separate `active:true` opt-in; state-changing/DELETE requests need their own opt-ins; the target is always the proxy's own loopback/private upstream. A baseline, never a proof of security — see [security_audit](#security_audit-tool) |
-| `snapshot` | Visual regression testing (baseline, compare, list, delete, get, screenshot) |
+| `snapshot` | Visual regression testing (baseline, compare, list, delete, get, screenshot), also of a [desktop window](#snapshot-tool-windows-desktop-apps) |
 | `daemon` | Daemon management (status, info, start, stop, restart, stop_all, restart_all, startup_log, doctor) |
 | `session` | Agent sessions: list, send a message to one, schedule a delayed message, tasks, cancel, get |
 | `store` | Scoped key/value store (get, set, delete, list, clear, get_all) |
@@ -762,6 +762,54 @@ Finding ids are stable (`finding.StableID("click", selector, cause)`) so
 identical evidence reproduces the same id.
 
 **Key Files**: `internal/tools/diagnose.go`, `internal/tools/diagnose_test.go`, `internal/proxy/scripts/diagnostics.js`
+
+## snapshot Tool: Windows desktop apps
+
+`baseline` and `compare` take any PNG file, so a **snapshot** of a WinForms or
+WPF window works like one of a page. The screenshot comes from Microsoft's
+`winapp` (tried with 0.9.0, which is a preview), not from agnt.
+
+```bash
+winapp ui focus save -a Orders                              # a button: no blinking caret
+winapp ui screenshot -a Orders -o 'C:\shots\before.png'
+```
+
+```
+snapshot {action: "baseline", name: "orders", pages: [{url: "Orders/main window", screenshot_path: "C:\\shots\\before.png"}]}
+```
+
+Change the code, start the app again, take `after.png` in the same way, then:
+
+```
+snapshot {action: "compare", baseline: "orders", diff_threshold: 0.00001, pages: [{url: "Orders/main window", screenshot_path: "C:\\shots\\after.png"}]}
+```
+
+`url` is any name; use the same one in both calls. An agnt in WSL needs the path
+as WSL sees it (`/mnt/c/shots/before.png`).
+
+**Set `diff_threshold`.** The default, 0.01, lets 1% of the pixels differ, and
+one changed label or a moved button is 0.02% to 0.4% of a small window. Such a
+comparison passes, with a message that some pixels differ. An unchanged window
+came out pixel for pixel the same at every start with the window in front, so a
+threshold near zero gives no false reports as long as the points below are kept
+the same. When `winapp ui focus` exits with an error, the window did not come to
+the front: do not use that screenshot.
+For one small control, take `winapp ui screenshot <control> -a Orders`: the
+change is then a larger share of the picture.
+
+What else changes the picture (measured on `windows-latest`, one app of each
+kind, window of about 400 by 320 pixels, at 100% and 150% scaling):
+
+| Cause | Effect | What to do |
+|---|---|---|
+| Starting the app again, moving the window | None | |
+| Blinking caret | About 0.01% | `winapp ui focus` a button before the screenshot |
+| Focus on another control | Up to 0.9% | Give the focus to the same control each time |
+| Tab key pressed | 0.07% to 0.7%: focus rectangles appear, and stay when the focus goes back | Start the app again |
+| Another window in front | 0.2% to 0.7%: the title bar loses its color | `winapp ui focus -a Orders` first |
+| Mouse over a button | 1.7% to 1.9% | `winapp ui hover --at 2,2 -a Orders` moves it away |
+| Another window size, by one pixel or more | Always reported as changed, `image dimensions differ`, with no diff image | Keep the size |
+| Another display scaling | The same | One baseline for each scaling |
 
 ## outbox Tool
 

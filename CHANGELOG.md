@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Added
+- **Snapshots of Windows desktop apps, described.** `snapshot` compares
+  screenshots of WinForms and WPF windows taken with Microsoft's
+  `winapp ui screenshot`; `docs/mcp-tools.md` says how, and what changes such a
+  picture.
+
+### Fixed
+- **`snapshot` no longer says "No visual changes detected" of a page that
+  changed a little.** A difference below `diff_threshold` still passes, and is now
+  named with its size and its diff image.
+- **`snapshot` takes pages without a `viewport`**, as its own example shows them.
+
 ## [0.20.0] - 2026-12-29
 
 ### Added
