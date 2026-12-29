@@ -318,7 +318,8 @@ func install(blob string, mode installMode) (*Outcome, error) {
 	if curBlob == blob {
 		return &Outcome{Payload: next, InUse: true}, nil
 	}
-	refreshed := mode == refreshSeat && cur != nil && cur.SeatID == next.SeatID
+	// Between a trial and a paid license of one seat keepInstalled decides.
+	refreshed := mode == refreshSeat && cur != nil && cur.SeatID == next.SeatID && cur.Trial() == next.Trial()
 	if refreshed && next.ServesUntil().Before(cur.ServesUntil()) {
 		return nil, endsSooner(next, cur)
 	}
