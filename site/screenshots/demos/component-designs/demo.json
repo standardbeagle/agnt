@@ -1,0 +1,150 @@
+{
+  "name": "component-designs",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
+  },
+  "env": {
+    "PROXY_ID": "demo-component-designs",
+    "PROXY_PORT": 18317,
+    "UPSTREAM_PORT": 8317
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8317/",
+    "proxy": {
+      "id": "demo-component-designs",
+      "target": "http://127.0.0.1:8317",
+      "port": 18317
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "hook",
+      "type": "coldopen",
+      "from": "designs",
+      "at": "mark:beat:restyles",
+      "dur": 2.6,
+      "text": "One click. Four designs.",
+      "textAt": "bottom",
+      "push": 1.06
+    },
+    {
+      "id": "designs",
+      "type": "browser",
+      "script": "./segments/designs.mjs",
+      "endAt": "mark:tagline+0.08",
+      "agentSession": true
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · design mode",
+      "title": "Click anything. Pick a favorite.",
+      "chip": "Saturday’s bake · matches preview",
+      "sub": "Several designs for any component, right on your live page.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n0",
+        "text": "This is Rookery Bread, a little bread club that bakes on Saturdays. Your AI coding assistant built the page, and honestly, <#0.2#> it's fine. It's just that every part of it is the first version anybody thought of."
+      },
+      {
+        "id": "n1",
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n1a",
+        "text": "And it has a design mode, for when you know something could look better, but you couldn't say how. You don't have to describe it. You just click on it."
+      },
+      {
+        "id": "n2",
+        "text": "So let's start small, with the number of loaves they've baked. One click, <#0.2#> and there's already a new design in its place. agnt makes these itself, from the page's own colors and spacing, so you don't wait."
+      },
+      {
+        "id": "n3",
+        "beat": "stat-steps",
+        "text": "This one puts the number first. This one starts with the change since last week. And this one fits the lot in a neat little row."
+      },
+      {
+        "id": "n4",
+        "text": "Now try a price. It's a different sort of thing, so you get a different set of designs."
+      },
+      {
+        "id": "n4a",
+        "text": "There's a tighter one, a roomier one, <#0.15#> one in the page's own yellow, and one that's lifted right off the page."
+      },
+      {
+        "id": "n5",
+        "text": "And then there's this Saturday's bread, which is the whole reason you'd visit. You click it, and you get those same four quick ones to flick through."
+      },
+      {
+        "id": "n6",
+        "text": "But they're only a start, because every click goes to Claude as well. And it takes along the page's colors and fonts, so whatever comes back still belongs here."
+      },
+      {
+        "id": "n7",
+        "minimax": {
+          "emotion": "happy"
+        },
+        "text": "And here are Claude's own two ideas, added to the very same list. <#0.2#> This one's a menu board, that you could read from across the shop. And this one gives every loaf its own spot."
+      },
+      {
+        "id": "n8",
+        "text": "I like the menu board. So you press Ship this, and Claude takes exactly what you're looking at, and writes it into the source file."
+      },
+      {
+        "id": "n8a",
+        "text": "Then agnt reloads the page, and checks what's been built against the one you picked. <#0.3#> And it matches."
+      },
+      {
+        "id": "n9",
+        "beat": "wipe",
+        "minimax": {
+          "emotion": "happy"
+        },
+        "text": "So that's three clicks, and thirteen designs to choose from. And Saturday's bread finally looks like something you'd set an alarm for."
+      },
+      {
+        "id": "n10a",
+        "text": "agnt. <#0.4#> Click anything."
+      },
+      {
+        "id": "n10",
+        "at": "card-outro+0.05",
+        "minimax": {
+          "vol": 1.4
+        },
+        "text": "Pick a favorite."
+      }
+    ]
+  }
+}
