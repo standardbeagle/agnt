@@ -121,7 +121,7 @@ make demo NAME=vhs-spiral DEMOFLAGS=--inspect      # contact sheets for picking 
 
   | Key | Waits for | Default |
   |---|---|---|
-  | `upstreamReadyMs` | `setup.waitFor` to answer after the upstream starts (a cold `dotnet build` first needs minutes) | 20000 |
+  | `upstreamReadyMs` | `setup.waitFor` to answer after the upstream starts; a 503 means not yet (a cold `dotnet build` first needs minutes) | 20000 |
   | `reconcileMs` | agnt to apply the demo's `.agnt.kdl` (`setup.agntConfig`) | 30000 |
   | `browserLaunchMs` | Chromium to start (for the takes and for rendering cards) | 30000 |
   | `pageLoadMs` | the page to load through the proxy (also `d.goto`) | 30000 |
