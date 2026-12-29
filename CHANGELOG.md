@@ -22,6 +22,9 @@
 - **A crawl no longer crashes the daemon when Chrome stops.** If Chrome stopped
   between two steps of a crawl, the daemon panicked. The crawl now ends with an
   error.
+- **The "AI is inspecting" marker no longer stays on the page.** When your AI
+  looked at several elements in quick succession, one marker could be left
+  behind until the page was reloaded.
 
 ## [0.20.0] - 2026-12-29
 

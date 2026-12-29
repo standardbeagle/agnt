@@ -117,7 +117,7 @@ export class BrowserDriver {
 
   // --- marks: sound, beats, holds -------------------------------------------
   // A sound effect at this moment of the take ('click'|'whoosh'|'chime'|'thud'|
-  // 'pop'|'tick'), placed on the final timeline at assembly. offsetMs places
+  // 'pop'|'tick'|'scratch'), placed on the final timeline at assembly. offsetMs places
   // it later than now (e.g. when a counter lands).
   sfx(name, {offsetMs = 0} = {}) { this.mark('sfx:' + name, offsetMs); }
   // A picture beat a narration line can wait for: `"beat": "<name>"` on the
