@@ -215,7 +215,7 @@ describe('what a walk reads', () => {
     root.innerHTML = '<button>In</button>';
     env.start();
     const b = kinds((await readings(env))[0], 'button')[0];
-    expect(b.sel).toBe('#card >>> button');
+    expect(b.sel).toBe('html > body > shop-card >>> button');
     expect(b.owners[0].name).toBe('shop-card');
     expect(env.win.__devtool_designlib.resolve(b.sel)).toBe(root.querySelector('button'));
     expect(env.win.__devtool_designlib.resolve('#card >>> a')).toBe(null);
