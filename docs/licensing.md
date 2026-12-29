@@ -17,7 +17,7 @@ agnt license deactivate [--all]  # remove the license in use; --all removes the 
 
 **One license is in use, and none is lost.** A better license stays in use when another one is activated or redeemed. Better means that it still works, and works longer or includes something the new one does not. A paid license that still works always wins over a trial. The license not in use is saved, and the command says how to switch. `agnt activate --replace` uses the new one whatever is installed.
 
-**A refresh follows the team's plan.** When the new license of a seat includes less, agnt uses it, says what is missing, and keeps the old one. It never installs one that ends sooner.
+**A refresh follows the team's plan.** When the new license of a seat includes less, agnt uses it, says what is missing, and keeps the old one. It never installs one that ends sooner, except a paid license in place of a trial.
 
 **`redeem` works once per code.** agnt checks that it can save before it sends the code, and saves the seat before it installs the license. If anything goes wrong after that, `agnt license refresh <seat>` finishes the job without a new code.
 
