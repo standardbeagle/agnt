@@ -1,0 +1,116 @@
+name: Proof of agnt ci run
+
+# agnt ci run in a real build job: five playbooks and one replay against
+# testdata/webapps/ci-proof, ten times, each on a runner of its own. A false
+# failure in any of them is a defect of the runner. A mistake planted in the app
+# must fail the build, or the ten passes prove nothing.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/proof-ci-runner.yml
+      - cmd/agnt/ci.go
+      - internal/cirun/**
+      - internal/config/ci.go
+      - internal/license/**
+      - internal/mocks/**
+      - internal/replaytest/**
+      - testdata/webapps/ci-proof/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proof-ci-runner-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26'
+      # A development build trusts the committed development key, which signs the
+      # team CI key of this job. A released agnt refuses that key.
+      - run: go build -tags agntdev -o out/agnt ./cmd/agnt
+      - run: go build -o out/ci-proof ./testdata/webapps/ci-proof
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binaries
+          path: out/
+          retention-days: 1
+
+  run:
+    name: ${{ matrix.defect && format('planted defect {0}', matrix.defect) || format('run {0} of 10', matrix.n) }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        include:
+          - { n: 11, defect: ships-twice, caught: playbook }
+          - { n: 12, defect: dead-button, caught: replay }
+    defaults:
+      run:
+        working-directory: testdata/webapps/ci-proof
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: binaries
+          path: out
+      - name: Install agnt and the app
+        run: |
+          chmod +x "$GITHUB_WORKSPACE"/out/*
+          mv "$GITHUB_WORKSPACE/out/ci-proof" .
+          echo "$GITHUB_WORKSPACE/out" >> "$GITHUB_PATH"
+      - name: Allow Chrome's sandbox (unprivileged user namespaces)
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - name: Approve the project's .agnt.kdl
+        run: agnt allow .
+      - name: agnt ci run
+        env:
+          CI_PROOF_DEFECT: ${{ matrix.defect }}
+          CAUGHT_BY: ${{ matrix.caught }}
+        run: |
+          # A customer's job has this in a CI secret.
+          AGNT_CI_LICENSE=$(agnt license issue --key-file "$GITHUB_WORKSPACE/scripts/dev-license/dev-signing-key.b32" \
+            --email ci-proof@example.com --caps ci_run --days 1)
+          echo "::add-mask::$AGNT_CI_LICENSE"
+          export AGNT_CI_LICENSE
+          set -o pipefail
+          code=0
+          agnt ci run | tee "$RUNNER_TEMP/out.txt" || code=${PIPESTATUS[0]}
+          report=$(echo .agnt/ci/runs/*/report.json)
+          jq -e --arg defect "$CI_PROOF_DEFECT" --arg by "$CAUGHT_BY" --argjson code "$code" '
+            .exit_code == $code and (.items | length) == 6 and
+            if $defect == "" then $code == 0 and all(.items[]; .result == "passed")
+            else $code == 1 and any(.items[]; .kind == $by and .result == "failed") and all(.items[]; .result == "failed" or .result == "passed") end
+          ' "$report"
+          if grep -rqF -e "$AGNT_CI_LICENSE" -e ci-proof@example.com .agnt/ci "$RUNNER_TEMP/out.txt"; then
+            echo "::error::the report shows the key or the email"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-${{ matrix.n }}
+          path: testdata/webapps/ci-proof/.agnt/ci/runs
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+
+  proof:
+    if: always()
+    needs: run
+    runs-on: ubuntu-latest
+    steps:
+      - run: '[ "${{ needs.run.result }}" = success ]'
