@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-29
+
 ### Added
 - **`record-passwords`, for development flows with test accounts.** Set
   `record-passwords true` on a proxy in `.agnt.kdl` and the values typed into
@@ -22,18 +24,19 @@
   one with your last crawl, to see which styles went and which findings are
   fixed. Nothing is read until you start it, and typed text never is. Only
   starting needs a license: stopping, reading and comparing always work.
-- **The design library shows the fonts the browser really drew.** A font your CSS
-  asks for and the browser replaced is named with the pages that show it, also in
-  the free crawl of one component. Libraries saved by earlier versions still open;
-  crawl again to add their fonts.
-- **The design library shows elements of one kind that are not spaced alike.**
-  The new Differences section compares the padding, margin and gap of every
-  kind of element across the site, so a card with 20px where the others have
-  24px is found even though both are common values. Each difference is drawn
-  from a saved copy of its HTML and CSS, as it is and merged, next to the usual
-  one and the CSS rule that sets it. **Open on the live page** previews the
-  merge on the running app and says when your own CSS has been merged. Also
-  `design_library {action: "summary", section: "differences"}`.
+- **The design library shows the fonts the browser really drew.** A web font
+  your CSS asks for and the browser replaced is named with the pages that show
+  it, also in the free crawl of one component. Libraries saved by earlier
+  versions still open; crawl again to add their fonts.
+- **The design library shows elements of one kind that are not spaced alike
+  (Pro).** The new Differences section compares the padding, margin and gap of
+  every kind of element across the site, so a card with 20px where the others
+  have 24px is found even though both are common values. After a crawl, each
+  difference is drawn from a saved copy of its HTML and CSS where one could be
+  made, as it is and merged, next to the usual one and the CSS rule that sets
+  it. A recorded library lists the values only. **Open on the live page**
+  previews the merge on the running app and says when your own CSS has been
+  merged. Also `design_library {action: "summary", section: "differences"}`.
 - **An agent started with `agnt run` can be resumed after its terminal
   restarts, and comes back inside agnt.** In a terminal that supports resume
   messages (OSC 7577), such as BeagleTerm, agnt reports `agnt run ...` with the
@@ -44,7 +47,9 @@
 - **The file of a React component is shown on React 19, and it is the right
   file.** The design library's "drawn by" and Inspect read a field React 19
   removed, so the file was missing. On earlier versions it named the file that
-  uses the component; it now names the file the component is written in.
+  uses the component; it now names the file the component is
+  written in. The development server has to serve your source files. Bundled
+  code, and `.js` files served by Vite, still show no file.
 - **A held port is no longer taken for a free one on a busy machine.** When
   agnt could not name the program on a port, it tried a connection for 100 ms
   and took a timeout for a free port. A free port refuses at once, so a timeout
@@ -62,10 +67,11 @@
   for autostart also ends the children of the program that held it. Ctrl+C in
   `agnt ai` has the same check on every system.
 - **A component crawl that cannot be saved changes nothing.** The library kept
-  showing the unsaved pages until the daemon restarted, and the free library lost
-  the component it had shown. A crawl that would take the library over its 16 MB
-  limit is refused; it used to drop every component's states. A route whose CSS could not be read again no longer
-  keeps the component's old states, nor counts as checked.
+  showing the unsaved pages until the daemon restarted, and the free library
+  lost the component it had shown. A crawl that would take the library over its
+  16 MB limit is refused; it used to drop every component's states. A route
+  whose CSS could not be read again no longer keeps the component's old states,
+  nor counts as checked.
 - **`agnt --socket PATH run claude` works.** `--socket` was started as the
   command. It now picks the daemon for the agent and everything it starts.
 - `agnt init --no-autostart` starts Claude Code, as `agnt init` does, instead of
@@ -88,7 +94,8 @@
 - When autostart prunes a removed script, it also drops the exited process.
   This prevents restarting it without a script entry. Its old output is no
   longer available through `PROC`.
-- A config reload could leave a proxy running after the script that printed its URL had stopped.
+- A config reload could leave a proxy running after the script that printed its
+  URL had stopped.
 - **`go install github.com/standardbeagle/agnt/cmd/agnt` works again.** It
   stopped with "downloaded zip file too large": the docs site's videos had taken
   the repository over Go's 500 MB limit. They are now on a branch of their own.
@@ -98,19 +105,22 @@
   their own of 5 to 20 seconds and killed a program that needed longer, however
   high the setting. A lifecycle hook that ran out of time, a command of an ACP
   agent, the ACP agent itself, a tunnel and a browser agnt started were killed
-  at once; they now get SIGTERM and time to finish first. A process agnt stops
-  by its number gets one SIGTERM, not two.
+  at once; on Linux and macOS they now get SIGTERM and time to finish first. A
+  process agnt stops by its number gets one SIGTERM, not two.
 - **Programs agnt starts no longer inherit the terminal's `OSC7577_TOKEN`**, the
-  secret with which a program tells its terminal how to bring it back.
+  secret with which a program tells its terminal how to bring it back. The agent
+  under `agnt run` gets one of its own, and a command run through a shim keeps
+  what it would have without agnt.
 - **agnt says "Verified" only when every problem count is zero.** One count
   reaching zero was enough while another stayed above it. The result now says
   what got better and names what is left to fix. A count that is missing from the
   second answer, or too small to show, no longer passes for zero.
-- **A failed action now says `success: false`.** The `daemon`, `automation` and
-  `session` tools left `success` out of the result when it was false, so a
-  `stop_all` that could not stop every process said nothing about success. This
-  replaces the 0.19.0 note that `stop_all` omits the field. Actions that only
-  read, such as `status` and `list`, still have no `success`.
+- **An action that ran and failed now says `success: false`.** The `daemon`,
+  `automation` and `session` tools left `success` out of the result when it was
+  false, so a `stop_all` that could not stop every process said nothing about
+  success. This replaces the 0.19.0 note that `stop_all` omits the field.
+  `status` and `list` still have no `success`, and neither has a call that was
+  refused with a tool error.
 - **`proc` and `proxy` say `success: false` too.** A script that failed in
   `proxy exec`, or a `navigate` or `resize` the page refused, came back with no
   `success` at all. `proc run`, `proc run_group` and `proxy start` never had the
@@ -131,8 +141,8 @@
 - **A misspelt screenshot viewport is refused.** `automation {action:
   "screenshot"}` guessed at a name it did not know: `p` gave the mobile size and
   `not-a-tablet` the tablet size. It now takes a preset, an alias such as
-  `phone`, or the start of exactly one preset name, and otherwise lists the
-  valid names.
+  `phone`, or the start (3 letters or more) of exactly one preset name, and
+  otherwise lists the valid names.
 - **A Chrome that crashes is reported.** A browser started with the `browser` or
   `automation` tool that ended on its own used to vanish, and `status` answered
   "not found". The agent session that started it now gets an incident
@@ -140,6 +150,18 @@
   entry. For 15 minutes `status` and `list` show it as `crashed`, or `exited`
   for exit code 0, with the exit status and the end of its output. `stop`
   dismisses that record.
+- **The Windows install script works again.** `install.ps1` stopped with "no
+  checksum" for every release that has a `SHA256SUMS` file, because it could not
+  read the file as text.
+- **A script whose port could not be checked no longer starts without a word.**
+  A port scan that failed counted as a free port. agnt now scans again, and
+  records `port_cleanup_failed` with the reason if it never finds the holder.
+- **On Windows, a command keeps its exit code when its session ends.** A shim
+  removed while its command still ran lost it.
+- **On Windows, the daemon no longer leaves its startup lock file behind.** A
+  client that starts during the daemon's own start now waits for it.
+- **agnt's panel is drawn when your app is opened inside another page's frame.**
+  Nothing was drawn there before.
 
 ## [0.19.0] - 2026-12-25
 

@@ -12,8 +12,8 @@ import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 An app built one page at a time can look consistent and still draw the same
 button seven ways. No page shows it, because no page holds all seven. agnt's
 design library (Pro) can record the pages you open, group the styles it finds,
-and link each one to the component and file that draw it. Recording a walk is
-newer than agnt 0.19.0, so it needs a later release.
+and link each one to the component and file that draw it. Recording a walk
+needs agnt 0.20.0 or later.
 
 <DemoVideo
   src="/video/design-library-walk.webm"
