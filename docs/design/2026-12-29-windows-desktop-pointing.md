@@ -1,7 +1,7 @@
 # Pointing at a control of a desktop app
 
 Status: design and a small working proof, 2026-12-29. Nothing here ships yet.
-The build tasks in § 10 need your approval.
+The build tasks in § 10 are approved.
 
 This is task 8 of [WinForms and WPF apps](2026-12-29-windows-desktop-apps.md)
 ("Desktop §" below). On a web page, a person clicks a thing or draws on it and
@@ -267,8 +267,9 @@ What it does not show:
 
 ## 10. Build tasks
 
-For your approval. In order; each can be built and tested by itself. All need
-Desktop task 1, which starts the app and finds `winapp`.
+All four are approved (29 December 2026). In order; each can be built and tested
+by itself. They come after Desktop task 3, and need Desktop task 1, which starts
+the app and finds `winapp`.
 
 1. **The window's page.** A proxy of its own that cannot be exposed; picture and
    marks for trusted callers; the border rule; refresh; front window; the tools
@@ -287,7 +288,8 @@ New glossary entry, with task 1: **Window page**, "the page on which agnt shows 
 desktop app's window as a picture with its controls marked, so that the tools of
 the panel work on it".
 
-## 11. For you to decide
+## 11. Decided by the user, 29 December 2026
 
-1. Are the four tasks approved?
-2. Free or Pro: left open, as in Desktop § 9.
+All four tasks of § 10 are approved, to be built after the errors (Desktop task 3).
+
+Free or Pro is left open, as in Desktop § 9.
