@@ -217,7 +217,17 @@ func TestErrors(t *testing.T) {
 					t.Fatalf("the binding error: %v", m)
 				}
 			}
-			a.winapp("ui", "invoke", "fail", "-a", a.pid) // its answer is in the transcript
+			// Its answer is in the transcript. In a WinForms app the exception goes
+			// back to winapp and no further; in a WPF app winapp hears nothing.
+			out, err := a.winapp("ui", "invoke", "fail", "-a", a.pid)
+			if name == "WinFormsEntry" {
+				if err == nil || !strings.Contains(out+err.Error(), "0x80131509") {
+					t.Fatalf("winapp said nothing of the exception: %v\n%s", err, out)
+				}
+				a.must("ui", "click", "fail") // as a person would: now the app shows its error dialog
+			} else if err != nil {
+				t.Fatalf("winapp noticed after all: %v", err)
+			}
 			m := a.next("error")
 			if m["type"] != "System.InvalidOperationException" || m["message"] != "the price list is missing" || !strings.Contains(m["stack"].(string), "Entry") {
 				t.Fatalf("the exception: %v", m)
@@ -373,7 +383,11 @@ func TestTheAppsHoldNothingOfAgnts(t *testing.T) {
 func TestWhoMayDriveTheHelper(t *testing.T) {
 	refused := func(t *testing.T, says string, options ...string) {
 		a := start(t, "WpfEntry", append(options, helper(t))...)
-		if m := a.next("stderr"); !strings.Contains(m["text"].(string), says) {
+		m := a.nextAny()
+		if m["op"] == "hello" {
+			t.Fatal("not refused: the app says hello")
+		}
+		if m["op"] != "stderr" || !strings.Contains(m["text"].(string), says) {
 			t.Fatalf("refused for another reason: %v", m)
 		}
 		a.must("ui", "invoke", "save")
@@ -382,7 +396,9 @@ func TestWhoMayDriveTheHelper(t *testing.T) {
 			t.Fatal("the app talked before it refused")
 		}
 	}
-	t.Run("another machine", func(t *testing.T) { refused(t, "must be a full path on this machine", `-dial=\\server\share\s.sock`) })
+	t.Run("another machine", func(t *testing.T) {
+		refused(t, "must be a full path on this machine", `-dial=\\localhost\no-such-share\s.sock`)
+	})
 	t.Run("somebody who did not start the app", func(t *testing.T) { refused(t, "did not know the token", "-bad-token") })
 	t.Run("another user", func(t *testing.T) {
 		other := os.Getenv("AGNT_PROOF_OTHER_USER_SOCKET")

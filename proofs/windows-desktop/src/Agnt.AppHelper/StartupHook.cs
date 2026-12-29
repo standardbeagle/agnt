@@ -1,3 +1,4 @@
+using System.Reflection;
 using Agnt.AppHelper;
 
 /// <summary>
@@ -8,21 +9,29 @@ using Agnt.AppHelper;
 /// </summary>
 internal static class StartupHook
 {
+    private static int _wpf, _winForms;
+
     public static void Initialize()
     {
         try
         {
             if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable(AgntLink.SocketVariable))) return;
-            AppDomain.CurrentDomain.AssemblyLoad += (_, e) =>
-            {
-                try
-                {
-                    // Each in a method of its own: the types load only when it is called.
-                    if (e.LoadedAssembly.GetName().Name == "PresentationFramework") StartWpf();
-                    if (e.LoadedAssembly.GetName().Name == "System.Windows.Forms") StartWinForms();
-                }
-                catch (Exception x) { Console.Error.WriteLine("agnt: the app helper is off: " + x.Message); }
-            };
+            AppDomain.CurrentDomain.AssemblyLoad += (_, e) => Look(e.LoadedAssembly);
+            // A WPF app's Main is in its Application class, so finding Main has
+            // loaded WPF before this hook runs.
+            foreach (var loaded in AppDomain.CurrentDomain.GetAssemblies()) Look(loaded);
+        }
+        catch (Exception x) { Console.Error.WriteLine("agnt: the app helper is off: " + x.Message); }
+    }
+
+    private static void Look(Assembly loaded)
+    {
+        try
+        {
+            // Each in a method of its own: the types load only when it is called.
+            var name = loaded.GetName().Name;
+            if (name == "PresentationFramework" && Interlocked.Exchange(ref _wpf, 1) == 0) StartWpf();
+            if (name == "System.Windows.Forms" && Interlocked.Exchange(ref _winForms, 1) == 0) StartWinForms();
         }
         catch (Exception x) { Console.Error.WriteLine("agnt: the app helper is off: " + x.Message); }
     }

@@ -130,8 +130,8 @@ jobs:
       matrix:
         include:
           - { without: address, test: TestWhoMayDriveTheHelper/another_machine, says: refused for another reason }
-          - { without: peer, test: TestWhoMayDriveTheHelper/another_user, says: "refused for another reason", other-user: true }
-          - { without: token, test: TestWhoMayDriveTheHelper/somebody, says: 'no "stderr"' }
+          - { without: peer, test: TestWhoMayDriveTheHelper/another_user, says: "operation was canceled", other-user: true }
+          - { without: token, test: TestWhoMayDriveTheHelper/somebody, says: "not refused: the app says hello" }
           - { without: password, test: TestRecordAndReplay/WinFormsEntry, says: 'hunter2' }
           - { without: asked, test: TestRecordAndReplay, says: a step was sent before a recording was asked for }
     runs-on: windows-latest
@@ -170,7 +170,7 @@ jobs:
       - name: Test from Linux
         shell: pwsh
         run: |
-          wsl.exe -d proof -- env "PROOF_WINAPP=$env:PROOF_WINAPP" "PROOF_ARTIFACTS=$env:PROOF_ARTIFACTS" "$env:PROOF_ARTIFACTS/desktop.test" -test.v -test.run 'TestWinappDrivesTheApp|TestErrors|TestRecordAndReplay'
+          wsl.exe -d proof --exec env "PROOF_WINAPP=$env:PROOF_WINAPP" "PROOF_ARTIFACTS=$env:PROOF_ARTIFACTS" "$env:PROOF_ARTIFACTS/desktop.test" -test.v -test.run 'TestWinappDrivesTheApp|TestErrors|TestRecordAndReplay'
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v7
         if: always()

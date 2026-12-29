@@ -39,7 +39,7 @@ internal static class WinFormsWatch
             foreach (Form form in Application.OpenForms)
                 if (form is ThreadExceptionDialog && _reported.Add(form) && _last is { } error) link.Error("winforms", error, handled: null);
 
-            if (!link.Recording || m.Msg is not (WM_LBUTTONDOWN or WM_LBUTTONUP or WM_KEYDOWN)) return;
+            if (m.Msg is not (WM_LBUTTONDOWN or WM_LBUTTONUP or WM_KEYDOWN)) return;
             var on = Control.FromChildHandle(m.HWnd);
             Edit(on as TextBoxBase);
             if (m.Msg == WM_LBUTTONDOWN) _pressed = on;

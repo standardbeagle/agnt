@@ -25,12 +25,9 @@ namespace Agnt.AppHelper
         private static readonly Lazy<AgntLink> One = new(() => new AgntLink());
         private readonly Channel<object> _queue = Channel.CreateBounded<object>(1000);
         private int _dropped;
-        private volatile bool _recording;
+        private volatile bool _recording; // the steps a person takes; off until agnt asks
 
         public static AgntLink Get() => One.Value;
-
-        /// <summary>agnt has asked for the steps the person takes. Off until it does.</summary>
-        public bool Recording => _recording;
 
         private AgntLink() => _ = Task.Run(Run);
 

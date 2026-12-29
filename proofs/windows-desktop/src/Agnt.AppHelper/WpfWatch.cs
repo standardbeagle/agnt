@@ -55,7 +55,7 @@ internal static class WpfWatch
     /// <summary>Named as UI Automation names it, so that a program outside finds the same control.</summary>
     private static void Step(AgntLink link, string action, UIElement on, string? value = null, bool secret = false)
     {
-        if (!link.Recording || UIElementAutomationPeer.CreatePeerForElement(on) is not { } peer) return;
+        if (UIElementAutomationPeer.CreatePeerForElement(on) is not { } peer) return;
         link.Step(action, peer.GetAutomationId(), peer.GetName(), peer.GetAutomationControlType().ToString(), value, secret);
     }
 
