@@ -707,6 +707,9 @@ func (c *wsConnState) handleInteractions(msg *wsMessage) {
 		if em, ok := eventData.(map[string]interface{}); ok {
 			interaction := parseInteractionEvent(em, c.id, c.timestamp, msg.URL)
 			interaction.Untrusted = !c.trusted
+			if !c.keepPasswordValues() {
+				interaction.redactPasswordValues()
+			}
 			c.record(LogEntry{Type: LogTypeInteraction, FrameID: msg.FrameID, Interaction: &interaction})
 			c.ps.pageTracker.TrackInteraction(interaction, msg.SessionID, msg.FrameID)
 		}

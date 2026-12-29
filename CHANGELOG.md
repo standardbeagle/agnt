@@ -3,6 +3,12 @@
 ## [Unreleased]
 
 ### Added
+- **`record-passwords`, for development flows with test accounts.** Set
+  `record-passwords true` on a proxy in `.agnt.kdl` and the values typed into
+  its pages' password fields appear in recorded interactions, where your AI can
+  read them. It is off by default, only you can turn it on, and every start of
+  that proxy says so in the startup log. Only trusted callers are recorded, and
+  nothing is while a public URL is bound.
 - **Live demos on the docs site.** Ten guided demos run agnt itself, built for
   the browser, in the visitor's own tab: the design library beside the site it
   was read from, chaos testing, error alerts, the design audit, pointing at an
@@ -106,6 +112,10 @@
   `value` attribute. The mutation log, DOM captures and snapshots, element info,
   accessibility and DOM audits, and the context sent from Design and Inspect
   passed that attribute on. They now show `[redacted]` in its place.
+- **A password field stays one when a "show password" button shows its text.**
+  Its value is withheld from recorded interactions and page markup like before
+  the switch, and so is that of a password field inside a web component. The
+  React props Inspect sends with "Edit via AI" redact passwords too.
 - **A misspelt screenshot viewport is refused.** `automation {action:
   "screenshot"}` guessed at a name it did not know: `p` gave the mobile size and
   `not-a-tablet` the tablet size. It now takes a preset, an alias such as

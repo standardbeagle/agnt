@@ -415,6 +415,7 @@ func (d *Daemon) wireProxyLogger(server *proxy.ProxyServer) {
 	d.wireSecretSink(server)
 	d.wireSessionClient(server)
 	d.wireInventory(server)
+	d.announceRecordPasswords(server)
 	if d.eventHub == nil {
 		return
 	}
@@ -552,6 +553,18 @@ func (d *Daemon) applyAuthBreakout(server *proxy.ProxyServer, cfg *config.AgntCo
 		Patterns: ab.GetPatterns(),
 	})
 	debug.Log("daemon", "auth breakout enabled for proxy %s (mode=%s, %d patterns)", server.ID, ab.GetMode(), len(ab.GetPatterns()))
+}
+
+// announceRecordPasswords records, once per proxy start, that the proxy's
+// record-passwords opt-in is on, so recording passwords is never silently
+// enabled. It goes to the project's startup log, where config warnings go.
+func (d *Daemon) announceRecordPasswords(server *proxy.ProxyServer) {
+	if !server.RecordPasswords() {
+		return
+	}
+	d.startupLog(server.Path).Warn("", "record_passwords_on", fmt.Sprintf(
+		"proxy %s: record-passwords is on: what is typed into password fields of its pages is recorded in interactions "+
+			"(from trusted connections only, and not while a public URL is bound). Meant for test accounts.", server.ID))
 }
 
 // feedTransportSignals inspects the entry for transport-error or

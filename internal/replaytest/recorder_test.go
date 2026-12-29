@@ -248,3 +248,17 @@ func TestRecorderCheckboxTickIsOneStep(t *testing.T) {
 	assert.Equal(t, StepInput, sc.Steps[2].Kind)
 	assert.Equal(t, "Hello", sc.Steps[2].Value)
 }
+
+// A password recorded with record-passwords never reaches the scenario file,
+// whatever the field's selector looks like; an ordinary value does.
+func TestRecorderLeavesPasswordsOut(t *testing.T) {
+	first, last, user := ia("input", "#f1", 100, 1), ia("input", "#f1", 200, 2), ia("input", "#f0", 50, 0)
+	first.Interaction.Value, first.Interaction.Password = "hunt", true
+	last.Interaction.Value, last.Interaction.Password = "hunter2", true
+	user.Interaction.Value = "alice"
+	sc := AssembleScenario("login", "http://h", []proxy.LogEntry{user, first, last})
+	require.Len(t, sc.Steps, 3)
+	assert.Equal(t, "alice", sc.Steps[1].Value)
+	assert.Equal(t, StepInput, sc.Steps[2].Kind)
+	assert.Empty(t, sc.Steps[2].Value)
+}

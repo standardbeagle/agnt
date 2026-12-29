@@ -207,7 +207,7 @@ window.__devtool_style_editor_part('react-props', [
     var parent = element.parentElement;
     if (!parent) return kit.getUtils().passwordSafeOuterHTML(element).substring(0, 2000);
     var clone = parent.cloneNode(true);
-    kit.getUtils().redactPasswordValueAttrs(clone);
+    kit.getUtils().redactPasswordValueAttrs(clone, parent);
     // Strip script/style content and deeply nested children to keep context compact
     var scripts = clone.querySelectorAll('script, style');
     for (var i = 0; i < scripts.length; i++) scripts[i].remove();
@@ -216,8 +216,9 @@ window.__devtool_style_editor_part('react-props', [
     return html;
   }
 
-  // Build a serializable props snapshot, converting non-JSON-safe values to descriptors.
-  function serializeProps(props) {
+  // Build a serializable props snapshot of element's component, converting
+  // non-JSON-safe values to descriptors. Passwords are redacted.
+  function serializeProps(props, element) {
     var result = {};
     var keys = Object.keys(props);
     for (var i = 0; i < keys.length; i++) {
@@ -233,7 +234,7 @@ window.__devtool_style_editor_part('react-props', [
         catch (e) { result[key] = String(val); }
       }
     }
-    return result;
+    return kit.getUtils().passwordSafeValue(result, element);
   }
 
   // Send React component data to the AI agent via the indicator compose tab.
@@ -241,7 +242,7 @@ window.__devtool_style_editor_part('react-props', [
     var indicator = window.__devtool_indicator;
     if (!indicator || !indicator.addAttachment) return;
 
-    var propsSnapshot = serializeProps(info.props);
+    var propsSnapshot = serializeProps(info.props, element);
     var contextHTML = captureContextHTML(element);
 
     var reactProps = {

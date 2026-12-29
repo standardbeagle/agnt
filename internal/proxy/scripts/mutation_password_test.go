@@ -37,7 +37,7 @@ func TestMutationRedactsPasswordValueAttribute(t *testing.T) {
 // jstest/password-markup.test.js (make test-js).
 func TestMarkupSnapshotsRedactPasswordValues(t *testing.T) {
 	for module, wants := range map[string][]string{
-		"utils":         {"function isPasswordInput(el) {", "function passwordSafeOuterHTML(el) {", "function passwordSafeInnerHTML(el) {", "function redactPasswordValueAttrs(root) {", "function exportAttrValue(el, attr) {"},
+		"utils":         {"function isPasswordInput(el) {", "function passwordSafeOuterHTML(el) {", "function passwordSafeInnerHTML(el) {", "function redactPasswordValueAttrs(clone, original) {", "function exportAttrValue(el, attr) {"},
 		"mutation":      {"utils.passwordSafeOuterHTML(node).substring(0, 500)", "utils.passwordSafeOuterHTML(rnode).substring(0, 200)"},
 		"accessibility": {"var html = utils.passwordSafeOuterHTML(el);", "utils.passwordSafeOuterHTML(node.element)", "elementRef: true"},
 		"audit-dom":     {"var html = utils.passwordSafeOuterHTML(el);"},
@@ -45,14 +45,14 @@ func TestMarkupSnapshotsRedactPasswordValues(t *testing.T) {
 		"design": {
 			"state.originalHTML = getUtils().passwordSafeInnerHTML(element);",
 			"state.alternatives = [state.originalHTML];",
-			"getUtils().redactPasswordValueAttrs(marked);",
+			"getUtils().redactPasswordValueAttrs(marked, element);",
 			"var html = getUtils().passwordSafeOuterHTML(el);",
 			"escAttr(getUtils().exportAttrValue(el, a))",
-			"getUtils().redactPasswordValueAttrs(c);",
+			"getUtils().redactPasswordValueAttrs(c, el);",
 			"var inner = getUtils().passwordSafeInnerHTML(element);",
 			"html = getUtils().passwordSafeOuterHTML(el).slice(0, 4000);",
 		},
-		"style-editor": {"kit.getUtils().redactPasswordValueAttrs(clone);", "kit.getUtils().passwordSafeOuterHTML(element)", "var excerpt = kit.getUtils().passwordSafeOuterHTML(el)"},
+		"style-editor": {"kit.getUtils().redactPasswordValueAttrs(clone, parent);", "kit.getUtils().passwordSafeOuterHTML(element)", "var excerpt = kit.getUtils().passwordSafeOuterHTML(el)"},
 		"diagnostics":  {"obj.attrs[attr.name] = utils.exportAttrValue(el, attr);"},
 		"inspection":   {"attrs[attr.name] = utils.exportAttrValue(el, attr);"},
 		"transform":    {"getUtils().exportAttrValue(element, list[i]);"},

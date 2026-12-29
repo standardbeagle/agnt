@@ -71,6 +71,33 @@ describe('helpers', () => {
     expect([...preview.querySelectorAll('input')].map((i) => i.getAttribute('value'))).toEqual(['new', 'hunter2']);
   });
 
+  it('a field shown as text stays redacted, and gets its value back in a preview', async () => {
+    const win = await page(FORM, []);
+    const u = win.__devtool_utils;
+    const live = win.document.getElementById('login');
+    const pw = win.document.getElementById('pw');
+    pw.type = 'text';
+    expectRedacted(win, u.passwordSafeOuterHTML(live));
+    expect(u.exportAttrValue(pw, pw.getAttributeNode('value'))).toBe('[redacted]');
+    const clone = live.cloneNode(true);
+    u.redactPasswordValueAttrs(clone, live);
+    expectRedacted(win, clone.outerHTML);
+    expect(clone.outerHTML).toContain('value="alice"');
+    const preview = live.cloneNode(false);
+    preview.innerHTML = u.passwordSafeInnerHTML(live);
+    u.restorePasswordValues(preview, live);
+    expect(preview.innerHTML).toBe(live.innerHTML);
+    // The preview goes into the page, where captures and the mutation log see it.
+    expectRedacted(win, u.passwordSafeOuterHTML(preview));
+  });
+
+  it('a password inside noscript is redacted, and does not shift the others', async () => {
+    const win = await page(`<div id="w"><noscript><input type="password" value="hunter2"></noscript>${FORM}</div>`, []);
+    const html = win.__devtool_utils.passwordSafeOuterHTML(win.document.getElementById('w'));
+    expectRedacted(win, html);
+    expect(html).toContain('value="alice"');
+  });
+
   it('the copy runs no custom element constructor in the page', async () => {
     const win = await page('', []);
     let built = 0;
@@ -194,6 +221,30 @@ describe('Design and Inspect context', () => {
     const edits = sent('design_edit');
     expect(edits).toHaveLength(1);
     expect(edits[0].metadata.attributes.value).toBe('[redacted]');
+  });
+
+  it.each(['password', 'text'])('the React props of a password field (type now: %s)', async (type) => {
+    const win = await page('<div id="wrap"><input id="pw" type="password" value="hunter2"></div><input id="user" value="alice">',
+      ['ui-tokens', 'shadow-root', 'ui-kit', 'page-dom', 'toast', 'palette', 'react-component',
+        'style-editor-loader', 'style-editor', 'override-store']);
+    const editor = await win.__devtool_style_editor.ensure();
+    const doc = win.document;
+    const pw = doc.getElementById('pw');
+    pw.type = type;
+    const props = { value: 'hunt', defaultValue: '', label: 'Password', onChange() {}, form: { user: 'alice', secret: ['hunter2'] },
+      input: { type: 'password', value: 'hunte' } };
+    const sent = editor.serializeProps(props, pw);
+    // value: what the component held a moment ago; secret: what is typed now.
+    expect(sent).toEqual({ value: '[redacted]', defaultValue: '', label: 'Password', onChange: '[Function]',
+      form: { user: 'alice', secret: ['[redacted]'] }, input: { type: 'password', value: '[redacted]' } });
+    expect(props.value).toBe('hunt');
+    // Named like one, though no field on the page holds it any more; and inside
+    // a longer text.
+    expect(editor.serializeProps({ values: { password: 'old', confirmPassword: 'old', showPassword: true }, url: '/x?p=hunter2' }, doc.body))
+      .toEqual({ values: { password: '[redacted]', confirmPassword: '[redacted]', showPassword: true }, url: '/x?p=[redacted]' });
+    // A form component around it, and an ordinary field.
+    expect(editor.serializeProps({ initial: 'hunter2', value: 'x' }, doc.getElementById('wrap'))).toEqual({ initial: '[redacted]', value: 'x' });
+    expect(editor.serializeProps({ value: 'alice', n: 3 }, doc.getElementById('user'))).toEqual({ value: 'alice', n: 3 });
   });
 
   it('the Inspect component context and removal excerpt', async () => {

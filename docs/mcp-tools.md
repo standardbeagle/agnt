@@ -2118,13 +2118,22 @@ Returns shell command string for streaming daemon events via `agnt monitor` CLI.
 
 **Core**:
 - `log(message, level, data)` (returns `{sent: boolean}`), `screenshot(name)`, `isConnected()`
-- `interactions.getHistory/getLastClick/getLastClickContext()`. Keystroke
-  privacy: a `keydown` on a password field records `key: ''`, `code: ''`,
-  `masked: true` and no modifiers; a printable character typed into any other
-  editable target (text inputs, textarea, select, contenteditable) is masked
-  the same way. Modifier combos (Ctrl/Alt/Meta) and non-printing keys (Enter,
-  Escape, Tab, arrows) keep `key`/`code`, as do keys pressed outside an
-  editable target.
+- `interactions.getHistory/getLastClick/getLastClickContext()`. **Field
+  contents are recorded**: an `input` event carries the field's value (first
+  100 characters) for every field except a password field, and
+  `mutations` records old and new `value` attributes. A password field, also
+  one switched to visible text, has an empty `input` value. Only the operator
+  can change that, with `record-passwords` on the proxy in `.agnt.kdl`, for
+  test accounts: the typed value then goes to `proxylog` and `currentpage`,
+  never to this in-page history. Every event on a password field carries
+  `password: true` (`docs/configuration.md`, *Recording Password Fields*).
+  Keystroke privacy: a `keydown` on a password field records `key: ''`,
+  `code: ''`, `masked: true` and no modifiers (with `record-passwords` it is
+  treated like any other editable field); a printable character typed into
+  any other editable target (text inputs, textarea, select, contenteditable)
+  is masked the same way. Modifier combos (Ctrl/Alt/Meta) and non-printing
+  keys (Enter, Escape, Tab, arrows) keep `key`/`code`, as do keys pressed
+  outside an editable target.
 - `mutations.getHistory/highlightRecent()`
 - The `value` attribute of a password field is `[redacted]` in all page markup
   and attribute maps these functions return and in what Design and Inspect send
@@ -2734,6 +2743,10 @@ agent as the page's or the developer's word:
   untrusted errors in its error summaries (counted separately from trusted
   ones), and counts untrusted interactions and mutations under their own
   by-type keys (`"click (untrusted)"`).
+
+- **Password values are dropped.** An interaction marked `password: true` from
+  an untrusted connection is stored with its value `[redacted]` and its key
+  masked, even when the proxy has `record-passwords` on.
 
 Entries the proxy writes itself (HTTP traffic, proxy diagnostics, process
 output) and everything from a trusted connection are never marked.

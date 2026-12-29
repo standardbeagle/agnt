@@ -251,6 +251,7 @@ proxies {
 | `cloudflare-tunnel` | block | — | Named Cloudflare tunnel at a hostname you own, behind Cloudflare Access. See [Dev Sign-in & Protected Sharing](./features/dev-auth.md#named-cloudflare-tunnel-with-access) |
 | `websocket` | bool | `false` | Enable WebSocket proxying |
 | `max-log-size` | int | `1000` | Maximum traffic log entries to keep |
+| `record-passwords` | bool | `false` | Record what is typed into password fields of this proxy's pages. For test accounts only: the agent can read it. Only trusted callers are recorded, and nothing is while a public URL is bound |
 
 ### Script-linked proxies
 
