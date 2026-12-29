@@ -1,9 +1,9 @@
 # Mock a .NET app's injected services while it runs
 
-Status: proposed, 2026-12-29. Nothing here ships. A working proof is on the
+Status: design accepted, not scheduled, 2026-12-29. Nothing here ships. A working proof is on the
 branch `proof/dotnet-service-mocks` (`proofs/dotnet-service-mocks`), which is
-not to be merged. § 11 says what it showed and what it did not. The build tasks
-in § 12 wait for the user's approval.
+not to be merged. § 11 says what it showed and what it did not. Build tasks 1
+to 4 in § 12 are approved, but start only when the user says so.
 
 ## 1. What it is for
 
@@ -284,7 +284,7 @@ The boundary: who can make a running app answer something else, throw, or wait.
 | Secrets reach the AI through the log | The log holds no arguments, no values and no exception messages, only names, times and exception types | test `The_log_says_who_answered_and_holds_no_values` |
 | Text from the app steers the AI | Service names and refusal messages come from the app's assemblies. The tool labels them as data from the app, as it does request bodies | build task 4 |
 | A flood | One connection, lines of 2 MB at most, 20 faults a service, the last 200 calls | the line limit is tested |
-| A mocked app is taken for the real one | The app says on stderr when mocks are off or agnt is gone. `mocks status` says which members answer from a mock. **The window itself does not show it**; whether it should is a question for the user (§ 13) | |
+| A mocked app is taken for the real one | The app says on stderr when mocks are off or agnt is gone. `mocks status` says which members answer from a mock. **The window itself does not show it**, by the user's decision (§ 13) | |
 
 `AGENTS.md` needs no new row in its table of listeners. The row "Daemon control
 socket" gains a sentence: apps with the package connect to it.
@@ -333,7 +333,10 @@ What it does not show:
   measured it. It matters only in debug runs under agnt.
 - A real app. Both samples are small and were written for this.
 
-## 12. Build tasks, for approval
+## 12. Build tasks
+
+Tasks 1 to 4 are approved, but not to be started yet: for now the work stops at
+the proof. Tasks 5 to 9 are not approved.
 
 In order. Each can be built and tested by itself; 1 to 4 make the first usable
 version.
@@ -364,13 +367,14 @@ version.
 8. **.NET Framework 4.8.** Find out what works, before promising anything.
 9. **User guide** in `site/docs/features/`, with a WinForms and a WPF example.
 
-Free or **Pro** is open: the pricing task proposes it. Nothing above depends on
-it, since the check sits in the daemon, where `mocks fault` has its own today.
+Free and **Pro** (decided 29 December 2026): listing an app's services and
+swapping one for fixed answers is free. Delays, failures and changing answers
+are Pro. The check sits in the daemon, where `mocks fault` has its own today, so
+tasks 1 and 4 carry it and the package knows nothing of it.
 
-## 13. Questions for the user
+## 13. Decided by the user, 29 December 2026
 
-1. Should a window show that some of its services are mocked, for example in its
-   title? It prevents confusion, and it changes the very window being looked at.
-   Proposed: no; say it in the terminal and in `mocks status`.
-2. Is the package name `Agnt.ServiceMocks` right? It is hard to change once
-   published.
+1. A window does not show that some of its services are mocked: a mark would
+   change the very window being looked at. The terminal and `mocks status` say it.
+2. The package is named `Agnt.ServiceMocks`.
+3. Tasks 1 to 4 of § 12 are approved, but not now.
