@@ -3,9 +3,9 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
-	"strings"
 
 	"github.com/standardbeagle/agnt/internal/replaytest"
 	"github.com/standardbeagle/go-sdk/mcp"
@@ -55,117 +55,44 @@ func chromeNoSandbox(in ReplaytestInput) bool {
 }
 
 // handleReplay runs the baseline (and an optional preset) seed lane against a
-// stored scenario, aggregates the seed results into one report, persists it, and
-// returns the report JSON. The Driver mocks the network in-page, so no daemon or
-// live dev server is required — but it does drive a real headless browser.
+// stored scenario (replaytest.Store.Replay) and returns the saved report's
+// JSON. The Driver mocks the network in-page, so no daemon or live dev server
+// is required — but it does drive a real headless browser.
 func (h *replaytestHandler) handleReplay(ctx context.Context, in ReplaytestInput) (*mcp.CallToolResult, ReplaytestOutput, error) {
 	if in.Name == "" {
 		return fail[ReplaytestOutput]("provide a scenario name to replay")
 	}
 	store := replaytest.NewStore(in.Directory)
-	sc, loaded, err := store.LoadScenarioContent(in.Name)
-	if err != nil {
-		// No run happened: an older report must not read as this one's.
-		msg := "failed to load scenario: " + err.Error()
-		if cerr := store.ClearReport(in.Name); cerr != nil {
-			msg += "; the previous report could not be removed: " + cerr.Error()
-		}
-		return fail[ReplaytestOutput](msg)
-	}
-	agg := replaytest.NewReport(sc.Name)
-	// failRun ends a replay that could not run to the end. It still writes
-	// the report (with what ran and the error), so <name>.report.json is
-	// always this run's.
-	failRun := func(msg string) (*mcp.CallToolResult, ReplaytestOutput, error) {
-		agg.Error = msg
-		if data, jerr := agg.JSON(); jerr == nil {
-			if serr := store.SaveReport(sc.Name, data); serr != nil {
-				msg += "; the report could not be saved: " + serr.Error()
-			}
-		}
-		return fail[ReplaytestOutput](msg)
-	}
-
-	// Always run the baseline; add the requested preset when set. Running all
-	// presets on every call is heavy, so it is opt-in via in.Preset.
-	presets := []string{""}
-	if in.Preset != "" {
-		if _, ok := replaytest.Preset(in.Preset); !ok {
-			return failRun(fmt.Sprintf("unknown preset %q; available: %s", in.Preset, strings.Join(replaytest.PresetNames(), ", ")))
-		}
-		presets = append(presets, in.Preset)
-	}
-
-	// proxy_id is a daemon proxy id; Chrome needs the address it listens on.
-	proxyURL := ""
-	if in.ProxyID != "" {
-		if h.clientFn == nil {
-			return failRun("replay with proxy_id requires daemon mode — no daemon client is available to resolve proxy " + in.ProxyID)
-		}
-		client, err := h.clientFn()
-		if err != nil {
-			return failRun("failed to reach daemon: " + err.Error())
-		}
-		status, err := client.ProxyStatus(in.ProxyID)
-		if err != nil {
-			return failRun("failed to inspect proxy " + in.ProxyID + ": " + err.Error())
-		}
-		if proxyURL, _ = status["url"].(string); proxyURL == "" {
-			return failRun("proxy " + in.ProxyID + " has no listen url")
-		}
-	}
-
-	auth, err := replayAuth(in, sc)
-	if err != nil {
-		return failRun(err.Error())
-	}
-	driver := replaytest.NewDriver(proxyURL)
 	noSandbox := chromeNoSandbox(in)
-	driver.NoSandbox = noSandbox
-	driver.StaticBaseURL = in.BaseURL
-	driver.Auth = auth
-	driver.ChromePath = in.ChromePath
-	driver.FailOnUnused = in.FailOnUnused
-	runner := h.replayRunner(driver)
-	for _, p := range presets {
-		rep, err := runner.RunSeed(ctx, sc, p)
-		if err != nil {
-			return failRun("replay failed: " + auth.Redact(err.Error()))
-		}
-		agg.Seeds = append(agg.Seeds, rep.Seeds...)
-		agg.Crashes = append(agg.Crashes, rep.Crashes...)
-		agg.BaselineCaptured += rep.BaselineCaptured
-		agg.BaselineWithheld += rep.BaselineWithheld
-		if rep.StaticAssets != nil {
-			if agg.StaticAssets == nil {
-				agg.StaticAssets = &replaytest.StaticAssetOutcome{}
+	res, err := store.Replay(ctx, in.Name, replaytest.ReplayOptions{
+		Preset: in.Preset,
+		Runner: func(sc *replaytest.Scenario) (replaytest.SeedRunner, *replaytest.Auth, error) {
+			proxyURL, err := h.replayProxyURL(in.ProxyID)
+			if err != nil {
+				return nil, nil, err
 			}
-			agg.StaticAssets.Add(*rep.StaticAssets)
-		}
-		if p == "" {
-			agg.UnusedRecordings = rep.UnusedRecordings
-		}
-	}
-	// The baseline run filled in DOM skeletons the scenario did not have yet;
-	// persist them so later replays compare against this run.
-	saved, err := h.finishWorkedOn(store, sc, loaded, agg.BaselineCaptured > 0)
-	otherBaselines := agg.BaselineCaptured > 0 && !saved
-	if !saved {
-		agg.BaselineCaptured = 0
-	}
+			auth, err := replayAuth(in, sc)
+			if err != nil {
+				return nil, nil, err
+			}
+			driver := replaytest.NewDriver(proxyURL)
+			driver.NoSandbox = noSandbox
+			driver.StaticBaseURL = in.BaseURL
+			driver.Auth = auth
+			driver.ChromePath = in.ChromePath
+			driver.FailOnUnused = in.FailOnUnused
+			return h.replayRunner(driver), auth, nil
+		},
+		Finish: func(sc *replaytest.Scenario, loaded replaytest.Content, save bool) (bool, error) {
+			return h.finishWorkedOn(store, sc, loaded, save)
+		},
+	})
 	if err != nil {
-		return failRun(err.Error())
+		return fail[ReplaytestOutput](err.Error())
 	}
+	sc, agg := res.Scenario, res.Report
 
-	data, err := agg.JSON()
-	if err != nil {
-		return fail[ReplaytestOutput]("failed to encode report: " + err.Error())
-	}
-	if err := store.SaveReport(sc.Name, data); err != nil {
-		return fail[ReplaytestOutput]("failed to save report: " + err.Error())
-	}
-
-	out := ReplaytestOutput{Report: string(data), Success: agg.Passed()}
+	out := ReplaytestOutput{Report: string(res.ReportJSON), Success: agg.Passed()}
 	// The text says pass or fail: a reader of the text alone must not take a
 	// failed replay for a pass.
 	msg := "replay of scenario " + sc.Name + ": PASSED"
@@ -180,7 +107,7 @@ func (h *replaytestHandler) handleReplay(ctx context.Context, in ReplaytestInput
 	if agg.BaselineCaptured > 0 {
 		msg += fmt.Sprintf(" — captured the DOM baseline for %d step(s); later replays compare against it", agg.BaselineCaptured)
 	}
-	if otherBaselines {
+	if res.OtherBaselines {
 		msg += otherBaselinesNote
 	}
 	if n := len(agg.UnusedRecordings); n > 0 && agg.Passed() {
@@ -197,6 +124,30 @@ func (h *replaytestHandler) handleReplay(ctx context.Context, in ReplaytestInput
 	}
 	out.Message = msg
 	return replaytestOK(msg), out, nil
+}
+
+// replayProxyURL is the address the proxy with this daemon id listens on, which
+// Chrome needs; "" when no proxy was named.
+func (h *replaytestHandler) replayProxyURL(proxyID string) (string, error) {
+	if proxyID == "" {
+		return "", nil
+	}
+	if h.clientFn == nil {
+		return "", errors.New("replay with proxy_id requires daemon mode — no daemon client is available to resolve proxy " + proxyID)
+	}
+	client, err := h.clientFn()
+	if err != nil {
+		return "", errors.New("failed to reach daemon: " + err.Error())
+	}
+	status, err := client.ProxyStatus(proxyID)
+	if err != nil {
+		return "", errors.New("failed to inspect proxy " + proxyID + ": " + err.Error())
+	}
+	url, _ := status["url"].(string)
+	if url == "" {
+		return "", errors.New("proxy " + proxyID + " has no listen url")
+	}
+	return url, nil
 }
 
 // handleCompare measures the scenario against the live backend and from the
