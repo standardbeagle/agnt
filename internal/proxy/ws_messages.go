@@ -266,10 +266,6 @@ var wsMessageHandlers = map[string]func(c *wsConnState, msg *wsMessage){
 	"design_walk_reading":     (*wsConnState).handleDesignWalkReading,
 	"design_walk_skipped":     (*wsConnState).handleDesignWalkSkipped,
 	"design_library_request":  (*wsConnState).handleDesignLibraryRequestMsg,
-	"inventory_capture":       (*wsConnState).handleInventoryCapture,
-	"inventory_skipped":       (*wsConnState).handleInventorySkipped,
-	"inventory_revealed":      (*wsConnState).handleInventoryRevealed,
-	"inventory_request":       (*wsConnState).handleInventoryRequestMsg,
 }
 
 // pngSignature is the 8-byte magic every PNG file starts with.

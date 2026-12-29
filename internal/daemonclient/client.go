@@ -20,7 +20,6 @@ import (
 	"github.com/standardbeagle/agnt/internal/proxy"
 	"github.com/standardbeagle/agnt/internal/secaudit"
 	"github.com/standardbeagle/agnt/internal/sessionhost"
-	"github.com/standardbeagle/agnt/internal/uiinventory"
 	"github.com/standardbeagle/go-cli-server/client"
 	"github.com/standardbeagle/go-cli-server/socket"
 )
@@ -534,8 +533,8 @@ func (c *Client) Mocks(verb string, dirFilter protocol.DirectoryFilter, params m
 	return c.conn.Request(protocol.VerbMocks, verb).WithJSON(payload).JSON()
 }
 
-// DesignLibrary sends one DESIGNLIB verb (STATUS, CRAWL, STOP, SUMMARY,
-// EXPORT, CLEAR) for the project dirFilter names.
+// DesignLibrary sends one DESIGNLIB verb (STATUS, CRAWL, RECHECK,
+// RECORD, STOP, SUMMARY, STATES, LIST, COMPARE, EXPORT, CLEAR) for the project dirFilter names.
 func (c *Client) DesignLibrary(verb string, dirFilter protocol.DirectoryFilter, params map[string]interface{}) (map[string]interface{}, error) {
 	payload := outboxScope(dirFilter)
 	for k, v := range params {
@@ -1523,39 +1522,6 @@ func (c *Client) ProxyFlowStop(id string) (*proxy.FlowRecording, error) {
 		return nil, err
 	}
 	return &rec, nil
-}
-
-// ProxyInventoryStart starts a UI inventory named name on a proxy.
-func (c *Client) ProxyInventoryStart(id, name string) error {
-	_, err := c.conn.Request(protocol.VerbProxy, protocol.SubVerbInventoryStart, id).WithJSON(map[string]string{"name": name}).JSON()
-	return err
-}
-
-// ProxyInventoryStop ends a proxy's UI inventory. The daemon analyses and
-// saves it; the reply names where.
-func (c *Client) ProxyInventoryStop(id string, discard bool) (*uiinventory.Summary, error) {
-	raw, err := c.conn.Request(protocol.VerbProxy, protocol.SubVerbInventoryStop, id).WithJSON(map[string]bool{"discard": discard}).Bytes()
-	if err != nil {
-		return nil, err
-	}
-	var s uiinventory.Summary
-	if err := json.Unmarshal(raw, &s); err != nil {
-		return nil, err
-	}
-	return &s, nil
-}
-
-// ProxyInventoryStatus reports a proxy's running UI inventory.
-func (c *Client) ProxyInventoryStatus(id string) (*proxy.InventoryStatusInfo, error) {
-	raw, err := c.conn.Request(protocol.VerbProxy, protocol.SubVerbInventoryState, id).Bytes()
-	if err != nil {
-		return nil, err
-	}
-	var s proxy.InventoryStatusInfo
-	if err := json.Unmarshal(raw, &s); err != nil {
-		return nil, err
-	}
-	return &s, nil
 }
 
 // ProxyReplayStart starts a replaytest recording named name on a proxy: from

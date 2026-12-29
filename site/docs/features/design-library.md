@@ -1,7 +1,7 @@
 ---
 sidebar_position: 5
 title: Design library
-description: Inspect colors, typography, spacing and component states in your running app. Review likely drift and export reusable guidance to DESIGN.md.
+description: See the fonts, colors, spacing and components your running app really draws, on every page and behind a sign-in. Find drift, compare before and after, export DESIGN.md.
 ---
 
 import LiveDemo from '@site/src/components/LiveDemo';
@@ -28,7 +28,7 @@ extraction and whole-site crawling.
 Use a development app with disposable data. Chrome starts signed out in a
 fresh profile. The crawler skips links that look state-changing and guards
 page loads. Same-origin GET handlers and WebSockets can still change server
-data. For login-only screens, use a local fixture with the relevant UI.
+data. For screens behind a login, [record a walk](#record-the-pages-you-walk).
 
 Ask your assistant to build the design library, or use these calls.
 
@@ -43,7 +43,40 @@ The default limit is 40 pages and the maximum is 200. Open the URL in
 `view` on a trusted browser, usually
 `http://localhost:<proxy port>/__agnt/design-library/`.
 
-## Read the inventory
+## Record the pages you walk
+
+A crawl is signed out and follows links. To include your account pages, a
+checkout or a phone-width layout, walk the app yourself:
+
+1. Open the agnt panel and choose **Tools → Design library**.
+2. Name the recording, such as `before-cleanup`, and start it.
+3. Open the pages you want, in your own browser and signed in as usual.
+4. Stop. The library opens under that name.
+
+Or ask your assistant to do it with `design_library {action: "record", name: "before-cleanup"}`.
+
+agnt reads nothing until you start, and never reads page text or what you type.
+Addresses with an id in them are kept as `/orders/:id`.
+A recorded library has no screenshots and no state checks. Starting one is part
+of Pro. Stopping, reading and comparing always work.
+
+## Compare before and after
+
+A recorded library never changes, so it is a fixed point to measure against.
+After a clean-up, record the same pages again:
+
+```text
+design_library {action: "compare", before: "before-cleanup", after: "after-cleanup"}
+```
+
+You see which styles went, which are new, and which findings are fixed. Use
+`current` for the library your last crawl made. If the two cover different pages
+or window widths, the comparison says so.
+
+## Read the library
+
+- **Fonts as drawn** name the font the browser really used. When your CSS asks
+  for one that did not load, you see what replaced it and on which pages.
 
 - **Observed values** include colors by role, text styles, spacing, radii
   and shadows. Where possible the library uses your CSS variable names.
@@ -115,7 +148,7 @@ browser with no network access.
 | Time | One to three seconds a check, plus page loads. A 3-page sample app with 125 checks took 2 min 34 s on a lightly loaded 32-core machine and almost 6 minutes on a busy 12-core one. |
 | Budget | 64 checks a component and 600 a crawl. Every variant's core states run first. |
 | Previews | `no_shots: true` saves no new previews, and a crawl also deletes the stored ones. |
-| Login | Pages load signed out. Add a development-only route with fake data for screens behind a login. |
+| Login | State checks load pages signed out. Add a development-only route with fake data for screens behind a login. |
 
 See [budgets, timeouts and `no_shots`](https://github.com/standardbeagle/agnt/blob/main/docs/mcp-tools.md#budgets-timeouts-and-no_shots)
 for the details.
@@ -205,9 +238,10 @@ agnt protects a hand-written `DESIGN.md` unless you pass `overwrite: true`.
 
 ## Limits and retention
 
-- The viewport is 1280×800. Query strings are dropped. Screens that need
+- A crawl's viewport is 1280×800. Query strings are dropped. Screens that need
   sign-in, a query parameter or an in-app action may be absent.
 - After five seconds a changing page is read and marked as still changing.
+  A recording holds up to 500 readings and 8 MB.
   Each page is limited to 15,000 elements, 80 component variants and
   1,000 links. A reading over 512 KB is refused.
 - Check the partial-library banner and `gaps`. Failed and unvisited routes
@@ -216,3 +250,4 @@ agnt protects a hand-written `DESIGN.md` unless you pass `overwrite: true`.
 - The git-ignored `.agnt/design-library/` directory can contain page titles,
   paths, selectors, labels, declarations and screenshots. A crawl
   with `no_shots: true` removes stored screenshots and saves no new ones.
+  Recorded libraries, in `saved/`, hold no titles, page text or screenshots.

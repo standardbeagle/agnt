@@ -430,7 +430,7 @@ func TestPortForwardManager_EndToEnd(t *testing.T) {
 		_, err = httpReader.Read(make([]byte, 2048))
 		require.Error(t, err, "open HTTP relay must be closed before forward removal completes")
 		require.NoError(t, ws.SetReadDeadline(time.Now().Add(time.Second)))
-		// The proxy greets a new connection (its inventory state), so read past
+		// The proxy greets a new connection (the design library recording's state), so read past
 		// what arrived before the closure this subtest is about.
 		for err = nil; err == nil; {
 			_, _, err = ws.ReadMessage()

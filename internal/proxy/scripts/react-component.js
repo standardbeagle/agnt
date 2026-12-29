@@ -1,6 +1,6 @@
 // react-component.js: the React component that drew an element, from the fiber
 // React keeps on it. In every bundle, so that whoever names components (the
-// style editor, which loads on demand, and the UI inventory) asks one place.
+// style editor, which loads on demand, and the design library) asks one place.
 (function() {
   'use strict';
 

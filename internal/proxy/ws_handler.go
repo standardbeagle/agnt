@@ -520,7 +520,6 @@ func (ps *ProxyServer) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 			debug.Log("proxy", "failed to send mocks state to browser: %v", werr)
 		}
 	}
-	ps.greetInventory(asyncConn, trusted)
 	// A page that missed the stop must hear that nothing records.
 	if trusted {
 		ps.sendDesignWalk(asyncConn)
