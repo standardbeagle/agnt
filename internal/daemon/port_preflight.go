@@ -210,7 +210,7 @@ var errPortHolderUnknown = errors.New("could not find which process holds the po
 
 // findPortListeners returns the port's listeners. One scan can fail or miss a
 // live listener, and an empty answer lets a launch go ahead over the holder, so
-// it scans again while the scan fails or the port still answers. If that finds
+// it scans again while the scan fails or the port is still held. If that finds
 // nobody it returns errPortHolderUnknown, never an empty result.
 func findPortListeners(ctx context.Context, port int) (linuxPIDs, windowsPIDs []int, err error) {
 	var scanErr error
@@ -221,7 +221,8 @@ func findPortListeners(ctx context.Context, port int) (linuxPIDs, windowsPIDs []
 			return linux, windows
 		},
 		func(port int) bool {
-			answers = portAnswers(port)
+			// A busy machine can take longer to answer than portAnswers waits.
+			answers = portAnswers(port) || portInUse(port)
 			return answers || scanErr != nil
 		},
 		sleepWithContext)

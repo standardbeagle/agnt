@@ -174,6 +174,22 @@ func TestLaunchPortScanMiss(t *testing.T) {
 	}
 }
 
+// A port that is held but does not answer in time is not a free port.
+func TestFindPortListenersHeldPortThatDoesNotAnswer(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer ln.Close()
+	// The near end of a connection holds its port and refuses callers.
+	conn, err := net.Dial("tcp", ln.Addr().String())
+	require.NoError(t, err)
+	defer conn.Close()
+	port := conn.LocalAddr().(*net.TCPAddr).Port
+	require.False(t, portAnswers(port))
+	injectPortScan(t, port, -1, nil)
+	_, _, err = findPortListeners(t.Context(), port)
+	require.ErrorIs(t, err, errPortHolderUnknown)
+}
+
 // With no holder to kill, bind recovery waits for the port and tries again.
 func TestLaunchPortScanMissRecovery(t *testing.T) {
 	d := newReviewBatchDaemon(t)

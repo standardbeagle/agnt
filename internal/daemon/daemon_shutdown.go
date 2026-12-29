@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"os"
 	"strings"
@@ -301,10 +302,12 @@ func findPortHoldersWithRetryUsing(
 	return linuxPIDs, windowsPIDs
 }
 
+// portInUse reports whether a program would fail to listen on port. A low port
+// this user may not open says nothing about who holds it, so it is not in use.
 func portInUse(port int) bool {
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 	if err != nil {
-		return true
+		return !errors.Is(err, fs.ErrPermission)
 	}
 	_ = ln.Close()
 	return false
