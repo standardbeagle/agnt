@@ -1,6 +1,5 @@
 ---
 id: outbox-email
-draft: true # until the video is rendered and published
 title: "Read your app's email"
 description: An order confirmation email has three mistakes. agnt catches it in development, you mark the mistakes in the Outbox, and your AI fixes the template and checks the next email.
 ---

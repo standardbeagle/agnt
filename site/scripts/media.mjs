@@ -88,10 +88,6 @@ async function writeBlob(site, blob, dest) {
   }
 }
 
-// Pages whose film is not rendered yet. Remove an entry when its film is
-// published; do not add one to get past the check.
-const NOT_RENDERED = new Set(['video/outbox-email.webm']);
-
 // Videos the docs and components show that are not in static/. The site builds
 // without them and shows a dead player.
 export function missingVideos(site) {
@@ -102,7 +98,7 @@ export function missingVideos(site) {
       if (e.isDirectory()) { walk(p); continue; }
       if (!/\.(mdx?|[jt]sx?)$/.test(e.name)) continue;
       for (const [, video] of readFileSync(p, 'utf8').matchAll(/["'`(]\/((?:video|img)\/[\w.-]+\.webm)\b/g)) {
-        if (!NOT_RENDERED.has(video) && !existsSync(path.join(site, 'static', video))) missing.push(`${path.relative(site, p)}: /${video}`);
+        if (!existsSync(path.join(site, 'static', video))) missing.push(`${path.relative(site, p)}: /${video}`);
       }
     }
   };
