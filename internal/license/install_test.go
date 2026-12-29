@@ -176,13 +176,14 @@ func TestActivate_KeepsALicenseThisVersionCannotVerify(t *testing.T) {
 	}
 	next := f.mint("team", "", 30)
 	out, err := Activate(next, false)
-	if err != nil || !out.InUse || out.SavedID == "" {
-		t.Fatalf("%+v, %v", out, err)
+	if err != nil || !out.InUse || out.SavedID != "" {
+		t.Fatalf("a license that is refused is offered: %+v, %v", out, err)
 	}
-	if got, err := readSaved(out.SavedID); err != nil || got != "NOTALICENSE" {
+	id := shortHash("NOTALICENSE")
+	if got, err := readSaved(id); err != nil || got != "NOTALICENSE" {
 		t.Fatalf("saved %q, %v", got, err)
 	}
-	if _, err := Use(out.SavedID); !errors.Is(err, ErrInvalidLicense) {
+	if _, err := Use(id); !errors.Is(err, ErrInvalidLicense) {
 		t.Fatalf("using it: %v", err)
 	}
 	f.inUse(next, "after a refused use")
@@ -281,7 +282,7 @@ func TestActivate_ASeatStaysRefreshable(t *testing.T) {
 	refreshes("with the seat's newer file")
 }
 
-// Versions up to 0.18 kept one device record beside whatever license was
+// Older versions kept one device record beside whatever license was
 // installed. It still refreshes its seat, and no command overwrites it.
 func TestRefresh_ReadsTheOlderDeviceRecord(t *testing.T) {
 	f := newInstallFixture(t)
@@ -611,6 +612,11 @@ func TestRedeem_DoesNotSpendTheCodeWhenItCannotSave(t *testing.T) {
 	}{
 		{"the installed license cannot be read", func(t *testing.T) {
 			if err := os.MkdirAll(statePath(), 0o700); err != nil { // a directory in its place
+				t.Fatal(err)
+			}
+		}},
+		{"the lock cannot be taken", func(t *testing.T) {
+			if err := os.MkdirAll(filepath.Join(filepath.Dir(statePath()), "license.lock"), 0o700); err != nil {
 				t.Fatal(err)
 			}
 		}},

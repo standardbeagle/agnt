@@ -10,6 +10,11 @@
   program a script starts now gets the addresses of the mocks and the outbox. If
   Windows cannot reach the mocks, the startup log says so.
 
+### Fixed
+- **A crawl no longer crashes the daemon when Chrome stops.** If Chrome stopped
+  between two steps of a crawl, the daemon panicked. The crawl now ends with an
+  error.
+
 ## [0.20.0] - 2026-12-29
 
 ### Added

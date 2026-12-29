@@ -87,6 +87,9 @@ var licenseUseCmd = &cobra.Command{
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		out, err := license.Use(args[0])
+		if errors.Is(err, license.ErrInvalidLicense) {
+			return cannotUse(err)
+		}
 		if err != nil {
 			return err
 		}
@@ -263,7 +266,7 @@ func activationKey(arg string, stdin io.Reader) (string, error) {
 func runActivate(key string, replace bool) error {
 	out, err := license.Activate(key, replace)
 	if errors.Is(err, license.ErrInvalidLicense) {
-		return fmt.Errorf("invalid license key: %w", err)
+		return cannotUse(err)
 	}
 	if err != nil {
 		return err
@@ -271,9 +274,22 @@ func runActivate(key string, replace bool) error {
 	return printOutcome(out, fmt.Sprintf("License activated for %s (%s).", out.Email, out.Plan))
 }
 
+// cannotUse is the error of a command given a license that does not verify.
+func cannotUse(err error) error {
+	return errors.New("this license cannot be used: " + license.Explain(err))
+}
+
 // printOutcome says which license is in use after an install, and how to
 // choose the other one. done is the sentence for the plain case.
 func printOutcome(out *license.Outcome, done string) error {
+	defer func() {
+		if out.Withdrawn != nil {
+			fmt.Printf("The license that was in use no longer works: %s.\n", out.Withdrawn)
+		}
+		if out.Warning != "" {
+			fmt.Printf("Warning: %s\n", out.Warning)
+		}
+	}()
 	if out.InUse {
 		fmt.Println(done)
 		printStatus(license.Evaluate(out.Payload, time.Now()))
@@ -310,10 +326,12 @@ func printSaved() error {
 	}
 	fmt.Println("Saved on this machine, not in use (`agnt license use <id>` switches):")
 	for _, s := range saved {
-		what := "does not verify on this version of agnt"
+		what := ""
 		switch p := s.Status.Payload; {
 		case s.Err != nil:
 			what = "cannot be read: " + s.Err.Error()
+		case s.Status.Problem != nil:
+			what = "cannot be used: " + license.Explain(s.Status.Problem)
 		case p != nil:
 			what = fmt.Sprintf("%s, %s, works until %s, %s", p.Email, p.Plan, p.ServesUntil().UTC().Format(time.DateOnly), s.Status.State)
 		case s.Status.State == license.StateMissing:
@@ -337,15 +355,21 @@ func printInstalled() error {
 	}
 	blob, err := license.Load()
 	if err == license.ErrNoLicense {
-		fmt.Println("No license installed. Run `agnt activate <key>` to enable Pro features.")
+		fmt.Println("No license installed. " + license.GetLicense())
 		return nil
 	}
 	if err != nil {
 		return err
 	}
 	payload, key, err := license.ValidateKey(blob)
+	var clock *license.ClockError
+	if errors.As(err, &clock) || errors.Is(err, license.ErrFormerRoot) { // nothing is wrong with the license
+		fmt.Printf("Installed license cannot be used now: %s.\n", license.Explain(err))
+		return nil
+	}
 	if err != nil {
-		fmt.Println("Installed license is INVALID — re-run `agnt activate <key>` with a valid key.")
+		// scripts/dev-license.sh looks for INVALID.
+		fmt.Printf("Installed license is INVALID: %s.\n", license.Explain(err))
 		return nil
 	}
 	printStatus(license.Evaluate(payload, time.Now()))
@@ -370,18 +394,12 @@ func printStatus(st license.Status) {
 	case license.StateValid:
 		fmt.Printf("  Days left:    %d\n", st.DaysLeft)
 	case license.StateGrace:
-		fmt.Printf("  GRACE:        expired; Pro works for %d more day(s). Renew soon.\n", st.DaysLeft)
+		fmt.Printf("  GRACE:        expired; Pro works for %d more day(s). %s\n", st.DaysLeft, license.Renew(st.Payload))
 	case license.StateExpired:
-		if st.Payload != nil && st.Payload.Trial() {
-			fmt.Println("  EXPIRED:      the free trial has ended; Pro features are blocked.")
-		} else {
-			fmt.Println("  EXPIRED:      Pro features are blocked. Renew and re-activate.")
-		}
+		fmt.Printf("  EXPIRED:      Pro features are blocked. %s\n", license.Renew(st.Payload))
 	}
-	// A seat license ends at the team's paid-through date; after a renewal the
-	// next one is one command away (Pro never fetches it by itself).
-	if st.Payload != nil && st.Payload.SeatID != "" && !st.Payload.Trial() && (st.State == license.StateGrace || st.State == license.StateExpired || st.DaysLeft <= 10) {
-		fmt.Println("  Renewed?      Run `agnt license refresh` to fetch your seat's next license.")
+	if soon := license.EndsSoon(st); soon != "" {
+		fmt.Printf("  Ends soon:    %s\n", soon)
 	}
 }
 

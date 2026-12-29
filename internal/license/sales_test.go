@@ -4,10 +4,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"os"
 	"testing"
 )
 
-// oldRootSHA256 is the hash of the root public key every release up to 0.18.0
+// oldRootSHA256 is the hash of the root public key every release before the new root
 // trusts (its base32 text). Licenses are sold under a new root only.
 const oldRootSHA256 = "befb97e6ec8a58eab90c62c8745490be4ac18d3a7e38ccbd7ebb68e80113f8e3"
 
@@ -32,6 +33,24 @@ func TestASellingReleaseDoesNotTrustTheOldRoot(t *testing.T) {
 	}
 	if err := sellingRootProblem(SalesOpen, roots); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Messages of a selling release must name somebody who can help.
+func TestASellingReleaseHasASupportAddress(t *testing.T) {
+	if SalesOpen && SupportAddress == "" {
+		t.Fatal("SalesOpen is on, and SupportAddress is empty")
+	}
+}
+
+// A selling release needs the tools that go with these messages: without them
+// the flow tool sends every customer to "agnt activate".
+func TestASellingReleaseHasTheToolsForIt(t *testing.T) {
+	if !SalesOpen {
+		return
+	}
+	if _, err := os.Stat("../tools/pro_gate.go"); err != nil {
+		t.Fatal("SalesOpen is on, and the tools do not use the license's messages (internal/tools/pro_gate.go)")
 	}
 }
 

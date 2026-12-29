@@ -42,6 +42,7 @@ func resultText(res *mcp.CallToolResult) string {
 }
 
 func TestReplaytestGate(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir()) // not the license of the machine it runs on
 	gated := []string{"record", "refine", "replay", "explore", "compare", "edit"}
 	free := []string{"list", "show"}
 
