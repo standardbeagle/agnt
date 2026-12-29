@@ -143,7 +143,7 @@
     }
     state.element = element;
     state.selector = safeSelector(element);
-    state.xpath = generateXPath(element);
+    state.xpath = getUtils().generateXPath(element);
     ensureContainer();
     showHandles();
     scheduleReposition();
@@ -1048,7 +1048,7 @@
     var sent = core.send('design_edit', {
       client_id: clientId,
       selector: sel,
-      xpath: generateXPath(element),
+      xpath: getUtils().generateXPath(element),
       oid: oid,
       deltas: deltas,
       computedBefore: { width: cs.width, height: cs.height },
@@ -1208,30 +1208,9 @@
     var attrs = {};
     var list = element.attributes;
     for (var i = 0; i < list.length; i++) {
-      attrs[list[i].name] = list[i].value;
+      attrs[list[i].name] = getUtils().exportAttrValue(element, list[i]);
     }
     return attrs;
-  }
-
-  // generateXPath mirrors design.js so payloads from either path are
-  // interchangeable for the agent.
-  function generateXPath(element) {
-    if (element.id) return '//*[@id="' + element.id + '"]';
-    var path = '';
-    var node = element;
-    while (node && node.nodeType === 1) {
-      var index = 0;
-      var sibling = node.previousSibling;
-      while (sibling) {
-        if (sibling.nodeType === 1 && sibling.nodeName === node.nodeName) index++;
-        sibling = sibling.previousSibling;
-      }
-      var tag = node.nodeName.toLowerCase();
-      var idx = index > 0 ? '[' + (index + 1) + ']' : '';
-      path = '/' + tag + idx + path;
-      node = node.parentNode;
-    }
-    return path;
   }
 
   // ── Global listeners + API ──────────────────────────────────────────────────

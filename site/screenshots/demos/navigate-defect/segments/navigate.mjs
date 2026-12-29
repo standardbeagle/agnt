@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {proxylog, execJSON, reload} from './agent.mjs';
+import {hideButton} from '../../hero-pulse-ops/segments/agnt.mjs';
 
 const demoDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const SRC = path.join(demoDir, 'app', 'billing.mjs');
@@ -100,16 +101,19 @@ async function take(d) {
   const out = (s) => ({t: 'out', s});
 
   // --- the report, from the page -----------------------------------------------
-  // Context first (this video is often seen alone), on a slow drift.
+  // Context first (this video is often seen alone), on a slow drift. The page is
+  // full, so agnt's round button would sit on the invoice; the panel is the subject.
+  const showButton = await hideButton(d);
   const vo1 = d.say('n1', {wait: false});
-  await d.push('.kpis', {scale: 1.15, ms: 2600, wait: true});
+  await d.push('.kpis', {scale: 1.05, ms: 6000, wait: true});
   await vo1;
   // Name the product on screen as the voice does, for viewers with no context.
   const vo1a = d.say('n1a', {wait: false});
   await d.unfocus({ms: 900, wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · live browser + build output', {mode: 'stamp', at: 'bottom', holdMs: 3800, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3800, sfx: false});
   await vo1a;
   const vo1b = d.say('n1b', {wait: false});
+  await showButton(); // the panel is hidden with it
   await d.page.evaluate(() => window.__devtool.indicator.togglePanel(true));
   await d.sleep(450);
   await panelZoom(d, 1.6);
@@ -128,6 +132,7 @@ async function take(d) {
   await panelZoom(d, 1, 300);
   await d.sleep(300);
   await d.page.evaluate(() => window.__devtool.indicator.togglePanel(false));
+  await hideButton(d);
   await d.hideCursor();
   await d.lane(LANE, {ms: 700});
   await clearIndicator(d, LANE);
@@ -171,17 +176,22 @@ async function take(d) {
   await show(call('measure line items vs total'));
   const m0 = await execJSON(d, MEASURE);
   if (!(m0.diff > 0)) throw new Error('narration says the total is wrong; diff ' + JSON.stringify(m0));
-  await show(out(`line items  ${usd(m0.sum)}`), {t: 'err', s: `total due   ${usd(m0.total)}  +${usd(m0.diff)}`});
-  await d.label('#totalbar', `says ${usd(m0.total)} · should be ${usd(m0.sum)}`, {tone: 'bad'});
+  await d.sleep(2000);
+  await show(out(`line items  ${usd(m0.sum)}`));
+  await d.sleep(2600); // the voice gets to the total
+  await show({t: 'err', s: `total due   ${usd(m0.total)}  +${usd(m0.diff)}`});
+  await d.label('#totalbar', `says ${usd(m0.total)} · should be ${usd(m0.sum)}`, {tone: 'bad', side: 'bottom'});
   const over = await d.cf().evaluate((diff) => {
     const tds = [...document.querySelectorAll('#items td.li')];
     const i = tds.findIndex((td) => Math.round(parseFloat(td.textContent.replace(/[$,]/g, ''))) === diff);
     return i;
   }, m0.diff);
-  await d.sleep(800);
-  if (over >= 0) await d.label(`#li-${over}`, `the same ${usd(m0.diff)}, again?`, {tone: 'warn'});
-  d.sfx('thud');
   await vo5;
+  const vo5b = d.say('n5b', {wait: false});
+  await d.sleep(3000);
+  if (over >= 0) await d.label(`#li-${over}`, `the same ${usd(m0.diff)}, again?`, {tone: 'warn', side: 'top'});
+  d.sfx('thud');
+  await vo5b;
 
   // --- the API already sent it → the source ------------------------------------
   const vo6 = d.say('n6', {wait: false});
@@ -192,6 +202,7 @@ async function take(d) {
   if (!h) throw new Error('API call never reached the proxy log');
   const body = JSON.parse(h.response_body || '{}');
   if (body.total !== m0.total) throw new Error(`narration says the API sent the page's total; API ${body.total}, page ${m0.total}`);
+  await d.sleep(4500); // the voice asks first, then the log answers
   await show({t: 'warn', s: `"subtotal": ${body.subtotal}, "total": ${body.total}`}, out('the server sent it: not the page'));
   await vo6;
 
@@ -199,7 +210,9 @@ async function take(d) {
   const lines = fs.readFileSync(WORK, 'utf8').split('\n');
   const ln = lines.findIndex((l) => /const total =/.test(l));
   if (!/overage/.test(lines[ln] || '')) throw new Error('billing.mjs lost the overage line');
-  await show(call('search billing.mjs for total'), {t: 'err', s: `billing.mjs:${ln + 1}`}, {t: 'err', s: '  total = subtotal + overage'},
+  await show(call('search billing.mjs for total'));
+  await d.sleep(2200);
+  await show({t: 'err', s: `billing.mjs:${ln + 1}`}, {t: 'err', s: '  total = subtotal + overage'},
     out('overage is already a line item'));
   await vo7;
 
@@ -211,7 +224,7 @@ async function take(d) {
   fs.writeFileSync(WORK, lines.join('\n'));
   await show({t: 'note', s: ''}, call('edit billing.mjs'), {t: 'err', s: '- total = subtotal + overage'}, {t: 'ok', s: '+ total = subtotal'});
   if (before === lines[ln - 1]) throw new Error('edit: no change');
-  await d.sleep(700);
+  await d.sleep(1500);
   await show(call('reload, measure again'));
   await d.focus('#line-items', {pad: 24, ms: 600, wait: false});
   await reload(d);
@@ -239,6 +252,7 @@ async function take(d) {
   // The tagline's first words land on the last shot; the cut to the card is
   // the pause before "hurts."
   const vo10 = d.say('n10a', {wait: false, breathMs: 0});
-  await d.focus('tr[data-id="INV-1042"]', {pad: 24, scale: 1.5, ms: 2400});
+  await d.label('tr[data-id="INV-1042"] .num', `now ${row1}`, {tone: 'good', side: 'top'});
   await vo10;
+  await d.sleep(600); // footage past the line, so the cut is the pause
 }

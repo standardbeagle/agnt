@@ -15,6 +15,7 @@ import (
 	"time"
 
 	cdp "github.com/chromedp/chromedp"
+	"github.com/standardbeagle/agnt/internal/testutil/chromecheck"
 	"github.com/stretchr/testify/require"
 )
 
@@ -123,8 +124,9 @@ func setupBrowserOnce(tb testing.TB, startURL string) (*SessionManager, *Automat
 	manager := NewSessionManager()
 	id := "shared-screenshot-variants"
 	config := SessionConfig{
-		ID:  id,
-		URL: startURL,
+		NoSandbox: chromecheck.NoSandbox(),
+		ID:        id,
+		URL:       startURL,
 		// Path is the project root every capture writes its PNGs under. Left
 		// empty these tests inherited the process cwd and dumped screenshots
 		// into the source tree; a temp dir keeps the repo clean and the

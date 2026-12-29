@@ -23,7 +23,7 @@ function App() {
   return (
     <div className="shell">
       <nav className="side">
-        <strong>Tern Cycles</strong>
+        <strong><img src="/tern.svg" alt="" width="640" height="420" />Tern Cycles</strong>
         {pages.map((p) => <a key={p.path} href={p.path} className={p === current ? 'on' : ''} onClick={(e) => go(e, p.path)}>{p.name}</a>)}
       </nav>
       <div className="body">

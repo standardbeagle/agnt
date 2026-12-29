@@ -171,3 +171,29 @@ func registerSession(t *testing.T, d *Daemon, code, projectPath string) {
 		LastSeen:    time.Now(),
 	}))
 }
+
+// attachProjectSession registers and attaches a session for projectDir so the
+// connection is session-scoped. OVERLAY ACTIVITY / OUTPUT-PREVIEW with no
+// explicit proxy IDs scope to the connection's session project; without an
+// attached session they fail loud (never fan out across every project), so
+// these end-to-end tests must establish one and create their proxies under the
+// same project path.
+func attachProjectSession(t *testing.T, c *daemonclient.Client, projectDir string) {
+	t.Helper()
+	if _, err := c.SessionRegister("sess-"+sanitizeSessionCode(projectDir), projectDir, projectDir, "test-cmd", nil); err != nil {
+		t.Fatalf("SessionRegister failed: %v", err)
+	}
+	if _, err := c.SessionAttach(projectDir); err != nil {
+		t.Fatalf("SessionAttach failed: %v", err)
+	}
+}
+
+func sanitizeSessionCode(dir string) string {
+	out := make([]rune, 0, len(dir))
+	for _, r := range dir {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			out = append(out, r)
+		}
+	}
+	return string(out)
+}

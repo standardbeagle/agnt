@@ -49,7 +49,7 @@ export default async function run(d) {
   await d.label('.menu', 'the share link · a snapshot of the page', {tone: 'good'});
   await waitStep(d, 2);
   await d.clearLabels();
-  await d.sleep(500);
+  await d.sleep(2400);
   await d.click('.add-flat');
   await waitStep(d, 3);
   await vo8;
@@ -71,13 +71,13 @@ export default async function run(d) {
   await d.lane(LANE, {ms: 600});
   d.beat('feedback');
   const vo9 = d.say('n9', {wait: false});
-  await d.hud([
-    {t: 'call', s: 'publish feedback · "Order ahead"'},
-    {t: 'out', s: `${fb.total} row · step "${row.stepId}"`},
-    {t: 'ok', s: `"${row.message}"`},
-    {t: 'note', s: ''},
-    {t: 'note', s: 'A saved usual order. On it.'},
-  ], {title: 'Claude · via agnt', pos: 'lane', maxLines: 12});
+  const log = [];
+  const show = async (...lines) => { log.push(...lines); await d.hud(log, {title: 'Claude · via agnt', pos: 'lane', maxLines: 12}); };
+  await show({t: 'call', s: 'publish feedback · "Order ahead"'}, {t: 'ok', s: `"${row.message}"`});
+  await d.sleep(2200);
+  await show({t: 'out', s: `${fb.total} row · step "${row.stepId}"`});
+  await d.sleep(4200);
+  await show({t: 'note', s: ''}, {t: 'note', s: 'A saved usual order. On it.'});
   await vo9;
 
   // Tagline as the lane closes (no camera move: a transform on the page

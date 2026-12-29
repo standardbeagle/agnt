@@ -31,7 +31,7 @@ for an explicit audit request, not routine debugging.
 | `tunnel` | Tunnel management (cloudflare/ngrok/tailscale): start, stop, status, list |
 | `mocks` | Stand-ins for Stripe, PayPal, email and SMS services, their log and coverage, and failure playbooks and faults (`run` and `fault` are Pro) — see [mocks](#mocks-tool) |
 | `crawl` | [Check crawl safety](#crawl-tool) for free or verify mock wiring with GET canaries (Pro `whole_site`) |
-| `design_library` | The app's design library: crawl it through the proxy in headless Chrome, read its colors, text styles, spacing, radii, shadows and component families with screenshots, find off-system values, export `DESIGN.md` (one component and its states are free; the full library needs Pro `component_extract` and whole-site crawls need `whole_site`) — see [design_library](#design_library-tool) |
+| `design_library` | The app's design library: read the fonts as drawn, colors, text styles, spacing, radii, shadows and component families the app really renders, by crawling it in headless Chrome or by recording the pages a person walks. Find off-system values, compare two libraries, export `DESIGN.md` (one component and its states are free; the full library needs Pro `component_extract`, and a crawl or a recording needs `whole_site` too; stop, list, compare and saved libraries are free) — see [design_library](#design_library-tool) |
 | `outbox` | Email and notifications the project's app sent, caught by agnt (list, show, check, clear) — see [outbox](#outbox-tool) |
 | `currentpage` | Inner/content-page inspection: framework triage (default) + layout diagnostics + list/get/summary/clear; responses identify `execution_context` and `frame_id` |
 | `get_incidents` | The error/incident surface — cursor-based, priority-ordered, with remediation hints and retention actions |
@@ -47,12 +47,12 @@ for an explicit audit request, not routine debugging.
 | `session` | Agent sessions: list, send a message to one, schedule a delayed message, tasks, cancel, get |
 | `store` | Scoped key/value store (get, set, delete, list, clear, get_all) |
 | `browser` | Launch and manage a real browser against a URL or proxy (start, stop, status, list) |
-| `automation` | Headless chromedp sessions (start, stop, status, list, screenshot, navigate, evaluate) |
+| `automation` | Headless chromedp sessions (start, stop, status, list, screenshot, navigate, evaluate). A session or `browser` whose Chrome ended on its own stays on `status` and `list` for 15 minutes with its exit status and the end of its output |
 | `error_queue` | Queue an external failure (CI, deploy, hosted service) — it appears in `get_incidents` with source `external` for every session on that project, and in `proc snapshot` |
 | `walkthrough` | Live in-browser walkthrough step list (load, start, stop, next, prev, play, pause, status, list) |
 | `devauth` | Dev OIDC personas (personas, as, token, handoffs, handoff) — see [devauth](#devauth-dev-oidc-personas) |
-| `replaytest` | Record browser sessions, replay them over CDP and compare live and replay runs (Pro: `advanced_testing`): record, stop, cancel, edit, undo, refine, replay, compare, explore; list and show are free — see [replaytest](#replaytest-tool) |
-| `flow` | Multi-page flow recording and API-waste report (Pro: `whole_site`): start and status; stop, list, report and compare are free — see [flow](#flow-tool) |
+| `replaytest` | Record browser sessions, replay them over CDP and compare live and replay runs (Pro: `advanced_testing`): record, edit, refine, replay, compare, explore; stop, cancel, undo, list and show are free — see [replaytest](#replaytest-tool) |
+| `flow` | Multi-page flow recording and API-waste report (Pro: `whole_site`): start, status; stop, report, compare and list are free — see [flow](#flow-tool) |
 | `watch` | Get monitor command for streaming events (errors, interactions, process, all) |
 | `channel_reply` | Send messages to developer's browser overlay (channel mode beta; registered only when channel mode and its reply tool are enabled) |
 | `board` | Wireframe and hi-fi design boards in `.agnt/designs` (list, templates, create, validate, export, open). Used only when the user asks for a board or sends one |
@@ -79,7 +79,7 @@ Cursor-based pull from the always-active incident inbox. This is the authoritati
 | `severity` | string[] | all | Filter: `critical`, `error`, `warning`, `info` |
 | `since` | string | beginning | Cursor from a prior pull (RFC3339) or duration like `5m` |
 | `fingerprints` | string[] | — | Retrieve specific incident fingerprints |
-| `sources` | string[] | all | Filter by source: `browser_js`, `browser_js_untrusted`, `http_5xx`, `http_5xx_untrusted`, `http_4xx`, `transport_err`, `proxy_diag`, `process_alert`, `process_output`, `process_crash`, `build_fail`, `chaos_swallowed_error`, `chaos_reported_error`, `external`. `chaos_reported_error` (severity info) is an app error that came within 2s of a chaos-injected failure on the same proxy: the page reporting the injected failure, not a new defect. The `_untrusted` sources are reports from a connection the proxy does not trust and are not matched by their trusted counterparts. `process_output` is a declared source that no monitor emits yet. A response on agnt's own routes (`/__agnt/*`, `/__devtool*`) is never an `http_*` incident or overlay-forwarded error; it stays in the traffic log. The persona chip asks `/__agnt/oidc/state` only when a dev-oidc issuer is mounted |
+| `sources` | string[] | all | Filter by source: `browser_js`, `browser_js_untrusted`, `http_5xx`, `http_5xx_untrusted`, `http_4xx`, `transport_err`, `proxy_diag`, `process_alert`, `process_output`, `process_crash`, `browser_crash`, `automation_crash`, `build_fail`, `chaos_swallowed_error`, `chaos_reported_error`, `external`. `chaos_reported_error` (severity info) is an app error that came within 2s of a chaos-injected failure on the same proxy: the page reporting the injected failure, not a new defect. The `_untrusted` sources are reports from a connection the proxy does not trust and are not matched by their trusted counterparts. `process_output` is a declared source that no monitor emits yet. A response on agnt's own routes (`/__agnt/*`, `/__devtool*`) is never an `http_*` incident or overlay-forwarded error; it stays in the traffic log. The persona chip asks `/__agnt/oidc/state` only when a dev-oidc issuer is mounted |
 | `proxy_id` / `process_id` | string | — | Filter to a specific proxy/process |
 | `detail` | string | `summary` | `full` hydrates from the caller session's bounded blob store; evicted payloads fall back to summary |
 | `mark_read` | bool | false | Advance cursor and mark returned incidents read. With an active `profile`, the daemon projects the page first, so exactly the rendered rows are marked read and dropped rows raise `truncated` instead of being swept past the cursor |
@@ -106,7 +106,9 @@ incidents. A pull that carries `since`, and any pull with `profile:"full"`, is
 successive `since=<replay_cursor>` pulls sweep the inbox with no gaps.
 
 **Severity.** `critical` is a managed process crashing (`process_crash` with
-reason `crash`); its ping bypasses rate limiting and coalescing. Every other
+reason `crash`) or a Chrome agnt started crashing (`browser_crash` for the
+`browser` tool, `automation_crash` for `automation`; one that quits with exit
+code 0 without being asked is an `error`); its ping bypasses rate limiting and coalescing. Every other
 source lands in `error`, `warning` or `info`. Build-lifecycle progress lines
 (`build succeeded`, `rebuilding`, `page reload`) are not incidents.
 
@@ -183,7 +185,7 @@ replay_cursor: 2026-07-06T01:20:00Z
 
 ## replaytest Tool
 
-Records a run through the proxy. A Go replay server answers requests in headless Chrome through the Chrome DevTools Protocol (CDP `Fetch.fulfillRequest`). Static assets and, for scenarios without documents, pages still load live. Pro (`advanced_testing`) except `list` and `show`. Code: `internal/tools/replaytest_tool.go`, `internal/replaytest/`.
+Records a run through the proxy. A Go replay server answers requests in headless Chrome through the Chrome DevTools Protocol (CDP `Fetch.fulfillRequest`). Static assets and, for scenarios without documents, pages still load live. Pro (`advanced_testing`) except `stop`, `cancel`, `undo`, `list` and `show`. Code: `internal/tools/replaytest_tool.go`, `internal/replaytest/`.
 
 | Action | Does |
 |---|---|
@@ -478,7 +480,8 @@ Actions:
   captions, `static/img/<name>-poster.webp` and `static/img/<name>-demo.webp`.
   Needs ffmpeg and a prior `record`/`assemble`; when either is missing the
   process exits non-zero having written nothing. The process output ends with
-  the ready-to-paste `<ModeVideo/>` snippet.
+  the command that puts the video on the `site-media` branch (videos are not
+  committed on `main`) and the ready-to-paste `<ModeVideo/>` snippet.
 
 Every action except `list` returns before the engine finishes — read the result
 from the managed process. It is addressed by a stable id: `demo-<name>` for
@@ -872,7 +875,7 @@ agnt cannot verify
 Read the styles and components your app actually renders, check how they change
 during interaction, and export the results to `DESIGN.md`.
 
-[Quickstart](#quickstart) · [Crawl one component](#crawl-one-component) · [State glossary](#state-glossary) · [Findings catalogue](#findings-catalogue) · [Reference](#reference)
+[Quickstart](#quickstart) · [Crawl one component](#crawl-one-component) · [Record a walk](#record-the-pages-a-person-walks) · [State glossary](#state-glossary) · [Findings catalogue](#findings-catalogue) · [Reference](#reference)
 
 | In the library | In a `design_library` response |
 |---|---|
@@ -895,8 +898,8 @@ design_library {action: "states", detail: "fix"}
 
 | Preflight | What to expect |
 |---|---|
-| Chrome and license | Needs Chrome or Chromium on the daemon host. agnt looks for an installed browser, then on the `PATH`, then for Playwright's (`npx playwright install chromium`). Crawling one component and its states from one page is free. The full library needs Pro `component_extract`, and whole-site crawls need `whole_site` (`agnt license status`). |
-| Signed-out page loads | Pages load signed out at 1280×800 with query strings dropped; use a disposable local app because [page loads](#crawl-safety-limits-and-retention) can change server state. For a screen behind a login or an in-app action, add a development-only route that shows it with fake data, then crawl `start: ["/dev/checkout"], max_pages: 1`. |
+| Chrome and license | Needs Chrome or Chromium on the daemon host. agnt looks for an installed browser, then on the `PATH`, then for Playwright's (`npx playwright install chromium`). Crawling one component and its states from one page is free. The full library needs Pro `component_extract`, and whole-site crawls need `whole_site` (`agnt license status`). A saved library stays readable without a license, and `stop` always works. |
+| Signed-out page loads | Pages load signed out at 1280×800 with query strings dropped; use a disposable local app because [page loads](#crawl-safety-limits-and-retention) can change server state. For a screen behind a login or an in-app action, [record a walk](#record-the-pages-a-person-walks), or add a development-only route that shows it with fake data and crawl `start: ["/dev/checkout"], max_pages: 1`. |
 | Sealed state checks | State checks run in disposable browser copies with network access refused. |
 | Fixed budgets | A full crawl: 128 checks per component family and 600 per crawl. A crawl of one component: no per-component limit, only the room the library has left under its 600 (not configurable). See [Budgets, timeouts and `no_shots`](#budgets-timeouts-and-no_shots). |
 | Wait vs crawl timeout | `wait_seconds` defaults to 300 s (max 600 s; `0` returns immediately); `timeout_seconds` defaults to 900 s with states, 300 s otherwise (max 1800 s). If your MCP client gives up on a tool call sooner, pass `wait_seconds: 0` and poll `status`. |
@@ -957,10 +960,66 @@ page is free and keeps one component at a time in `.agnt/component-states/`,
 replacing the previous component on each crawl. agnt Pro (`component_extract`
 for the library and `whole_site` for app-wide crawls) keeps every component
 in `.agnt/design-library/`, merges single-component crawls without touching
-other components, and unlocks `summary`, `export` and whole-site crawls.
+other components, and unlocks whole-site crawls. `summary` and `export` read
+a library that a license made, also after the license ends; without one they
+need Pro.
 
 **Times.** On Kiln, a full crawl with states took about 39 seconds and crawling
 `button` alone about 24 seconds. See [Kiln timing and coverage](#kiln-timing-and-coverage).
+
+### Record the pages a person walks
+
+A crawl reaches what links lead to, signed out. For pages behind a sign-in, an
+in-app action or a certain window width, record a walk: the developer opens the
+pages in their own browser, and agnt reads each one as it is.
+
+```text
+design_library {action: "record", name: "before-cleanup"}
+design_library {action: "status"}                  # pages read so far
+design_library {action: "stop"}
+design_library {action: "compare", before: "before-cleanup", after: "after-cleanup"}
+```
+
+Or use the panel: Tools, **Design library**. Record only when the developer asks
+for it. Recording needs Pro `component_extract` and `whole_site`, as a full crawl
+does. `stop`, `list`, `compare` and everything read from a saved library are free.
+
+**What is read.** Each page opened through the proxy is read once it has settled,
+and again when its content, route or width changes. It is the reading a crawl
+makes, without its screenshots, state checks and copies of HTML. Reading changes
+nothing in the page and presses nothing.
+
+**What is never read.** Page text, titles and field values. URLs lose their query,
+and an address with an id in it is kept as its route (`/orders/:id`), so the
+library has no link to that page. Selectors use an `id` only when the page's own
+CSS names it, and never a test id. A readable word in an address, such as
+`/customers/jane-doe`, cannot be told from a page name and is kept.
+Nothing enters the traffic log, and nothing goes to the AI until the developer
+sends it or the AI calls the tool.
+
+**What is saved.** `stop` merges the readings into one page per route and saves
+them under `.agnt/design-library/saved/<name>/`, all or nothing. A value read
+several times on one page counts as often as the reading that shows it most. A
+saved library never changes: when the name was taken since the start, `-2` is
+added. If saving fails the recording is kept, so `stop` can be tried again;
+`stop` with `discard: true` ends it unsaved. `index.html` in that folder opens
+without agnt.
+
+**What it cannot see.** Pages and widths nobody opened, cross-origin frames,
+closed shadow roots and canvas drawings. Spacing is compared at one window width,
+the one most readings were made at.
+
+**Bounds.** 500 readings and 8 MB in all, 512 KB a reading, 10 readings a page
+view. What does not fit is counted and listed in `gaps`. One recording runs per
+proxy. Stopping or restarting the proxy discards it, and the proxy log says so.
+
+### Compare two libraries
+
+`compare` takes two names from `list`. `current` is the library a crawl keeps.
+The answer has the counts of both, the styles only one of them has, and each
+finding as fixed, changed, unchanged, new or not checked. Libraries of different
+pages or window widths are compared with a warning, because fewer styles from
+fewer pages is not a clean-up.
 
 ### Reading your first result
 
@@ -1131,6 +1190,15 @@ separately from single-use and drift exclusions. The States section leads
 with per-family coverage. The appendix holds evidence IDs and role mappings.
 Use the graph ID and crawl timestamp to match the export to a result.
 
+#### Fonts as drawn
+
+The computed `font-family` says what the CSS asks for. agnt measures which font
+of that list the browser drew. A family that was asked for and not drawn is a
+fallback, and `summary` with section `typography` names it with the pages that
+show it. A system font missing from a "use the system's own font" list is not one.
+The measurement uses Latin text, so a fallback for other scripts is not seen, and
+what cannot be measured is `unknown`. A crawl of one component shows its fonts too.
+
 #### Off-system values
 
 A near-duplicate usually needs a reference used by at least three elements
@@ -1158,12 +1226,15 @@ Check the outlier’s `confidence`, selectors and suggested `fix`.
 |---|---|---|
 | `crawl` | `states`, `start`, `max_pages`, `max_depth`, `family`, `selector`, `plan` and the options below | Whole app: crawl status and, on completion, the overview. With `family` or `selector`: plan counts when `plan: true`, otherwise `states` for that family plus `component_crawl`. |
 | `recheck` | Either `finding` or `family`, plus the shared options below | Pass a family, finding ID or list of IDs to repeat affected checks and baselines. See [Verification](#verification). |
+| `record` | `name`, `proxy_id` | Starts reading the pages the developer opens. See [Record the pages a person walks](#record-the-pages-a-person-walks). |
 | `status` | | Progress (`crawl`), last outcome, library counts, `refreshed`, skipped links, `view` URLs, and `holds` (`"one component"` without Pro). |
-| `summary` | `section`, `name`, `limit`, `offset` | Inventory and paging fields. |
+| `summary` | `section`, `name`, `library`, `limit`, `offset` | Inventory and paging fields. |
 | `states` | `family` (component name or fingerprint), `finding`, `evidence_ids`, `status`, `kind`, `severity`, `detail` (`compact`, `fix` or `full`), `offset`, `limit` | Coverage and findings. A family, finding ID, evidence IDs or render status selects evidence in compact and full detail. See the [field reference](#state-field-reference). |
-| `export` | `path` (default `DESIGN.md`), `name`, `overwrite` | Writes [DESIGN.md](https://github.com/google-labs-code/design.md) with YAML tokens, component references, usage guidance and findings. The path must be a project-local Markdown file ending in `.md`. Replacing a file agnt didn’t write requires `overwrite`. |
-| `stop` | | Stops a crawl or recheck. The last published graph survives an interrupted recheck. |
-| `clear` | | Forgets the library and its screenshots. |
+| `list` | | Saved libraries, newest first. |
+| `compare` | `before`, `after` | What changed between two libraries. See [Compare two libraries](#compare-two-libraries). |
+| `export` | `path` (default `DESIGN.md`), `name`, `library`, `overwrite` | Writes [DESIGN.md](https://github.com/google-labs-code/design.md) with YAML tokens, component references, usage guidance and findings. The path must be a project-local Markdown file ending in `.md`. Replacing a file agnt didn’t write requires `overwrite`. |
+| `stop` | `proxy_id`, `discard` | Ends a recording and saves it, or stops a crawl or recheck. The last published graph survives an interrupted recheck. |
+| `clear` | | Forgets the crawled library and its screenshots. Saved libraries stay. |
 
 #### Crawl and recheck options
 
@@ -1212,9 +1283,11 @@ All crawl and state-render limits, timeouts and screenshot semantics live here:
 
 #### Sections and pagination
 
-Use `section` to select `overview` (default), `colors`, `typography`,
-`spacing`, `shapes`, `components`, `outliers`, `pages` or `all`. For
-`components`, `name` accepts a family or variant name or fingerprint.
+Use `section` to select `overview` (default), `findings` (as text, worst first), `colors`, `typography`,
+`spacing`, `shapes`, `components`, `differences`, `outliers`, `pages` or `all`. For
+`components`, `name` accepts a family or variant name or fingerprint, or the
+framework component that draws it. For `pages`, `name` is a route. `library`
+reads a saved library instead of the one a crawl keeps.
 
 The default page size is 12 for compact states with an explicit `family` and 40 otherwise.
 The maximum is 500.
@@ -1229,6 +1302,43 @@ stylesheet and same-origin images. Choose Columns and Rows, then submit
 the same-origin GET form with **Compare**. The controls work without scripts.
 Use Tab to move between them, Enter to follow links and **Skip to evidence**
 to bypass the grid.
+
+#### Spacing differences
+
+`section: "differences"` (and **Differences** on the library page) compares
+the padding, margin and gap of each kind of element with the same kind
+everywhere else. A kind is a class, a `data-component` value, a set of utility
+classes without the spacing ones, or a tag inside a class (`.event h2`).
+
+- A value is `usual` when at least 3 elements and 60% of the kind have it. Every
+  other value is a version with its uses, routes and example selectors.
+- `split: true` means no value is the usual one: 4 or more elements, 2 to 4
+  values. A kind with more values is counted in `varied_kinds`, not listed.
+- `spacing_pages` is how many pages were compared. It is 0 for a library crawled
+  before agnt compared spacing: crawl again.
+- Not compared: elements with a size class of their own (`btn--large`,
+  `btn-sm`; counted in `named_variants`), auto and percentage margins, spacing
+  that grows with the font size, and widths other than the crawl's 1280px.
+- Each page keeps its 200 most used combinations; a page with more is named in
+  `gaps`.
+
+After the page walk the crawl goes back to the pages that show a difference and
+saves a copy of each element: its HTML and the CSS rules that style it, without
+scripts, handlers, frames or field values. Attributes such as `data-*` are left
+out unless a CSS rule selects by them. Text and image addresses on the page are
+kept, so a copy can show what the crawl's session could see. From these
+come `tag` and `css` (`+` is only on this element, `-` only on the usual one)
+and `fix`. `fix` names a rule to remove only when that one rule is the cause, its
+selector is a single class, and on the pages crawled that class is on no other
+kind of element; otherwise it gives the value to set. The page draws each copy as
+it is and merged. A copy is served as its own document that can run no script. At most 160 copies, 384 KiB each and 24 MiB in
+all, are kept in `snapshots/`. Copying takes at most half the time the crawl has
+left. Each crawl replaces the set; a copy it could not take again stays, with
+`copy_note` saying it is from an earlier crawl. `no_shots` removes them all.
+
+**Open on the live page** (`/__agnt/design-library/live/<fp>`) shows the running
+app, 1280px wide, with the elements outlined and previews the merge on them. It reads the
+app's own CSS twice a second and says so once your code has been merged.
 
 <a id="findings-catalog"></a>
 
@@ -1391,7 +1501,8 @@ still write on the server.
 #### Storage and privacy
 
 `.agnt/design-library/library.json` keeps the latest reading of up to 200
-routes within 16 MB. Without Pro `component_extract`, one-component crawls
+routes within 16 MB. `saved/<name>/` beside it holds each recorded library.
+Without Pro `component_extract`, one-component crawls
 use a separate `.agnt/component-states/` store that holds one component at a
 time. Each directory uses mode 0700 and has its own `.gitignore`; the JSON
 file uses mode 0600. Preview caps and `no_shots` behavior are listed in
@@ -1505,7 +1616,7 @@ Pro (`whole_site`). Records a whole multi-page flow through the proxy and report
   - 3000 calls;
   - 512 KB per body;
   - 8 MB of bodies in all.
-- **Lifetime.** One recording per proxy. A proxy restart discards it, and `stop` says so.
+- **Lifetime.** One recording per proxy. A proxy restart discards it, and `stop` says so. A recording `stop` could not save is kept until the agnt session ends; the next `stop` saves it.
 
 **Findings.** Each finding has evidence, the avoidable calls, ms and bytes, and a fix:
 
@@ -1521,10 +1632,10 @@ Pro (`whole_site`). Records a whole multi-page flow through the proxy and report
 | Action | Parameters | Licence |
 |---|---|---|
 | `start` | `proxy_id`, `name` | Pro |
-| `stop` | `proxy_id` — analyses, saves `.agnt/flows/<name>.json`, returns the report | Pro |
+| `stop` | `proxy_id` — analyses, saves `.agnt/flows/<name>.json`, returns the report. A recording of the same name is kept as `<name>.prev` | Free |
 | `status` | `proxy_id` | Pro |
-| `report` | `name` — re-analyses a saved recording | Pro |
-| `compare` | `before`, `after` — per-finding `fixed` / `reduced` / `unchanged` / `worse` / `new`, plus calls, bytes and request time | Pro |
+| `report` | `name` — re-analyses a saved recording | Free |
+| `compare` | `before`, `after` — per-finding `fixed` / `reduced` / `unchanged` / `worse` / `new`, plus calls, bytes and request time | Free |
 | `list` | — | Free |
 
 All actions take an optional `directory` (default: the session project) and `raw` (full JSON).
@@ -2027,14 +2138,25 @@ Returns shell command string for streaming daemon events via `agnt monitor` CLI.
 
 **Core**:
 - `log(message, level, data)` (returns `{sent: boolean}`), `screenshot(name)`, `isConnected()`
-- `interactions.getHistory/getLastClick/getLastClickContext()`. Keystroke
-  privacy: a `keydown` on a password field records `key: ''`, `code: ''`,
-  `masked: true` and no modifiers; a printable character typed into any other
-  editable target (text inputs, textarea, select, contenteditable) is masked
-  the same way. Modifier combos (Ctrl/Alt/Meta) and non-printing keys (Enter,
-  Escape, Tab, arrows) keep `key`/`code`, as do keys pressed outside an
-  editable target.
+- `interactions.getHistory/getLastClick/getLastClickContext()`. **Field
+  contents are recorded**: an `input` event carries the field's value (first
+  100 characters) for every field except a password field, and
+  `mutations` records old and new `value` attributes. A password field, also
+  one switched to visible text, has an empty `input` value. Only the operator
+  can change that, with `record-passwords` on the proxy in `.agnt.kdl`, for
+  test accounts: the typed value then goes to `proxylog` and `currentpage`,
+  never to this in-page history. Every event on a password field carries
+  `password: true` (`docs/configuration.md`, *Recording Password Fields*).
+  Keystroke privacy: a `keydown` on a password field records `key: ''`,
+  `code: ''`, `masked: true` and no modifiers (with `record-passwords` it is
+  treated like any other editable field); a printable character typed into
+  any other editable target (text inputs, textarea, select, contenteditable)
+  is masked the same way. Modifier combos (Ctrl/Alt/Meta) and non-printing
+  keys (Enter, Escape, Tab, arrows) keep `key`/`code`, as do keys pressed
+  outside an editable target.
 - `mutations.getHistory/highlightRecent()`
+- The `value` attribute of a password field is `[redacted]` in all page markup
+  and attribute maps these functions return and in what Design and Inspect send
 - `transport` (= `window.__devtool_transport_diag`) — control-WebSocket
   diagnostics: `getHistory()`, `getRecent(n=20)`, `getByCategory(cat)`,
   `subscribe(cb)` (returns an unsubscribe function), `getStats()`, `clear()`,
@@ -2083,6 +2205,8 @@ WebSocket, rejected with the server's reason on refusal, or after 10s):
 - `session.list()`, `session.get(code)`, `session.send(code, message)`,
   `session.schedule(code, duration, message)` (`duration` is a Go duration such
   as `"5m"` or `"1h30m"`), `session.tasks()`, `session.cancel(taskId)`.
+  A task with status `unconfirmed` was cut off during its delivery: it may have
+  arrived, and is not sent again by itself. `cancel` removes it.
 - `store.get/set/delete/list/getAll/clear(…, {scope, scopeKey})` plus the
   `store.global`, `store.folder` and `store.page` namespaces, which fill in
   `scope` and a URL-derived `scopeKey`.
@@ -2639,6 +2763,10 @@ agent as the page's or the developer's word:
   untrusted errors in its error summaries (counted separately from trusted
   ones), and counts untrusted interactions and mutations under their own
   by-type keys (`"click (untrusted)"`).
+
+- **Password values are dropped.** An interaction marked `password: true` from
+  an untrusted connection is stored with its value `[redacted]` and its key
+  masked, even when the proxy has `record-passwords` on.
 
 Entries the proxy writes itself (HTTP traffic, proxy diagnostics, process
 output) and everything from a trusted connection are never marked.

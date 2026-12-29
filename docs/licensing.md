@@ -42,7 +42,7 @@ A refusal names the cause and the next step. The sentences are in `internal/lice
 | the clock is more than a day behind the license's issue date | set the clock; nothing is wrong with the license |
 | signed in a way this version does not know | upgrade agnt |
 | the signing key was withdrawn | `agnt license refresh <seat>`, or a new file from the team's admin |
-| made for agnt up to 0.18.0, on a release with the new root key | get a new license; nothing was deleted |
+| made for a release that had the old root key, on one with a new root key | get a new license; nothing was deleted |
 | damaged text | copy it again in one piece |
 | the file cannot be read | make it readable |
 
@@ -53,8 +53,8 @@ The clock of the machine is trusted. Turning it back makes an ended license work
 | Capability | Pro | Always free |
 |---|---|---|
 | `advanced_testing` | `replaytest` record, replay, compare, refine, explore, edit; `mocks` run and fault; the Pro mock services | `replaytest` list, show, stop, cancel, undo; the other `mocks` actions; the basic Stripe, email and SMS mocks; your own mocks |
-| `whole_site` | `flow` start and status; `crawl` verify; a crawl of a whole site | `flow` stop, list, report, compare; `crawl` check |
-| `component_extract` | the design library | one component and its states; summary and export of a library already crawled |
+| `whole_site` | `flow` start and status; `crawl` verify; `design_library` crawl of a whole site and record of the pages a person walks (both need `component_extract` too) | `flow` stop, list, report, compare; `crawl` check |
+| `component_extract` | the design library | one component with its states and fonts; stop, list and compare; summary and export of a saved library. Without a license `status` says only that a recording runs, and on which proxy |
 | `analysis_report` | nothing asks for it yet | |
 
 Ending a recording or a crawl never needs a license, and what a license made stays readable after it ends. Nothing on disk is deleted because a license ended.
@@ -85,7 +85,7 @@ Files, under `$XDG_STATE_HOME/agnt` (default `~/.local/state/agnt`), readable on
 | `license.lk` | the license in use |
 | `licenses/<id>.lk` | saved licenses |
 | `licenses/seat-<hash>.json` | the token that refreshes a redeemed seat |
-| `license.device` | the same from versions up to 0.18.0; read, never written |
+| `license.device` | the same from older versions, which kept one record; read, never written |
 | `revocations.json` | what this machine knows of withdrawn keys; `deactivate` leaves it |
 | `license.lock` | held while a command changes the files above |
 

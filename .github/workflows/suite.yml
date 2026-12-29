@@ -1,0 +1,23 @@
+name: Suite
+
+# Every long job, once: for the commit that is merged (merge.yml) and for the commit that is released (release.yml).
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    uses: ./.github/workflows/test-linux.yml
+  dom:
+    uses: ./.github/workflows/test-js.yml
+  windows:
+    uses: ./.github/workflows/test-windows.yml
+  macos:
+    uses: ./.github/workflows/test-macos.yml
+  models:
+    uses: ./.github/workflows/models.yml
+  ssh-reconnect:
+    uses: ./.github/workflows/ssh-reconnect.yml

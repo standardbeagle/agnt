@@ -6,7 +6,7 @@
 | **Author** | agnt |
 | **Created** | 2026-06-20 |
 | **Reviewers** | — |
-| **Related** | `internal/proxy/scripts/design.js`, `cmd/agnt/overlay_format.go`, `internal/proxy/logger.go` |
+| **Related** | `internal/proxy/scripts/design.js`, `internal/agentmsg/format.go`, `internal/proxy/logger.go` |
 
 > **Note:** This is the *engineering design doc* for the Design-mode feature. It
 > is distinct from **DESIGN.md** — a reserved, per-project file in the
@@ -35,7 +35,7 @@ floating **indicator** with action buttons. One of those buttons is **Design**.
 3. **Proxy** — `ws_handler.go:542` parses the message
    (`ws_parse.go:381 parseDesignState`), logs it (`logger.go LogDesignState`,
    type `DesignState`), and notifies the overlay socket (`overlay.go`).
-4. **Daemon → Agent** — `overlay_format.go:368 formatDesignStateText` renders a
+4. **Daemon → Agent** — `internal/agentmsg/format.go:368 formatDesignStateText` renders a
    human-readable prompt injected into the agent's stdin/MCP channel. The prompt
    instructs the agent to act as a UX designer and produce **3–5 alternatives**,
    each pushed back via
@@ -101,7 +101,7 @@ Select element
 design.js extracts DesignScheme (palette, type, spacing, component CSS)
       │  design_state { ...existing..., scheme }
       ▼
-overlay_format.go renders a prompt that tells the agent to:
+internal/agentmsg/format.go renders a prompt that tells the agent to:
       │
       ├─►  dispatch 1 FAST-DRAFT subagent (cheap/low-effort)
       │        → addAlternative(html, {label:'draft'})   ◄── appears first
@@ -155,7 +155,7 @@ type DesignScheme struct {
 `DesignState` and `DesignRequest` gain `Scheme *DesignScheme json:"scheme,omitempty"`.
 `ws_parse.go` parses it (nil-safe — old clients omit it).
 
-### 6.3 Prompt rewrite (`cmd/agnt/overlay_format.go`)
+### 6.3 Prompt rewrite (`internal/agentmsg/format.go`)
 
 `formatDesignStateText` is rewritten to:
 
@@ -250,7 +250,7 @@ gets its own at its root.
 
 ## 8. Testing
 
-- **Go** — extend `overlay_format_test.go`: scheme block renders; fast-draft +
+- **Go** — extend `internal/agentmsg/format_test.go`: scheme block renders; fast-draft +
   concurrent-variation instructions present; nil-scheme falls back to legacy
   prompt. `ws_parse` round-trips `DesignScheme`; nil-safe on absent field.
 - **JS** — `extractScheme` returns bounded, well-formed tokens; `addAlternative`
@@ -327,7 +327,7 @@ could use colours the page never uses.
   clashes and a hint so the agent can resend, and the user sees a toast.
 
 Tests: `internal/proxy/scripts/jstest/design.test.js` (fails against the
-previous `design.js`), `cmd/agnt/overlay_format_test.go`.
+previous `design.js`), `internal/agentmsg/format_test.go`.
 
 Not measured: time from click to first swap in a real browser. The work is
 `extractScheme` (about 500 `getComputedStyle` reads) plus one clone, so it is

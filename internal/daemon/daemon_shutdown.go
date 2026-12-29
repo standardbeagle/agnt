@@ -16,7 +16,6 @@ import (
 	"github.com/standardbeagle/agnt/internal/overlay"
 	"github.com/standardbeagle/agnt/internal/platform"
 	"github.com/standardbeagle/agnt/internal/proxy"
-	"github.com/standardbeagle/go-cli-server/process"
 	"github.com/standardbeagle/go-cli-server/script"
 )
 
@@ -391,7 +390,11 @@ func (d *Daemon) Stop(ctx context.Context) error {
 
 	// Stop Hub (handles listener, clients, connections, and ProcessManager)
 	d.daemonStartupLog("info", "hub_stopping", "stopping daemon hub")
-	if err := d.hub.Stop(ctx); err != nil {
+	// Not on ctx: a crawl's reset above may have used it up, and the process
+	// manager kills at once when little of its time is left.
+	hubCtx, cancelHub := d.stopContext(ctx)
+	defer cancelHub()
+	if err := d.hub.Stop(hubCtx); err != nil {
 		debug.Log("daemon", "error stopping hub: %v", err)
 		d.daemonStartupLog("warning", "hub_stop_failed", fmt.Sprintf("error stopping hub: %v", err))
 	} else {
@@ -400,6 +403,12 @@ func (d *Daemon) Stop(ctx context.Context) error {
 
 	// Shutdown agnt-specific managers
 	var errs []error
+
+	if err := d.awaitProcessesStopped(hubCtx); err != nil {
+		debug.Error("daemon", "managed processes still stopping: %v", err)
+		d.daemonStartupLog("warning", "processes_stop_timeout", fmt.Sprintf("managed processes still stopping: %v", err))
+		errs = append(errs, fmt.Errorf("process manager: %w", err))
+	}
 
 	// Stop scheduler
 	d.scheduler.Stop(ctx)
@@ -547,6 +556,26 @@ func (d *Daemon) Stop(ctx context.Context) error {
 	return nil
 }
 
+// awaitProcessesStopped returns once the process manager has stopped every
+// managed process, whoever began that, or with ctx's error.
+//
+// On a SHUTDOWN command two callers stop the hub: the hub itself, and Stop,
+// which the command's callback wakes. The second hub.Stop returns at once while
+// the first is still stopping processes. When that was Stop's, the daemon
+// exited there and left its processes running with nothing tracking them
+// (models/races/daemon-stop-race.kdl). ProcessManager.Shutdown runs once, and a
+// second caller waits for that one run.
+func (d *Daemon) awaitProcessesStopped(ctx context.Context) error {
+	stopped := make(chan error, 1)
+	go func() { stopped <- d.hub.ProcessManager().Shutdown(ctx) }()
+	select {
+	case err := <-stopped:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func (d *Daemon) Wait() {
 	<-d.ctx.Done()
 	d.wg.Wait()
@@ -556,17 +585,24 @@ func (d *Daemon) Wait() {
 // SHUTDOWN command.  The host process typically uses this to cancel its own
 // signal context so it exits cleanly instead of lingering (important on
 // Windows where Unix signals are not delivered).
+//
+// The hub takes the process manager down as soon as the callback returns, not
+// waiting for Stop. So crawl runs, whose reset needs it, end before fn runs.
 func (d *Daemon) SetOnShutdown(fn func()) {
-	d.hub.SetOnShutdown(fn)
+	d.hub.SetOnShutdown(func() {
+		d.endCrawlRuns()
+		fn()
+	})
 }
 
 func (d *Daemon) StopAllResources(ctx context.Context) {
-	// Use a reasonable timeout for cleanup
-	cleanupCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-
 	// Nothing may start a process back up behind the stop.
-	d.quiesceLaunchers(d.hub.ProcessManager().List(), "")
+	quiesceCtx, cancelQuiesce := d.stopContext(ctx)
+	defer cancelQuiesce()
+	d.quiesceLaunchers(quiesceCtx, "")
+	// From here, so that the wait above costs the programs none of their grace.
+	cleanupCtx, cancel := d.stopContext(ctx)
+	defer cancel()
 	defer d.markStoppedScripts(d.scriptRegistry.ListAll())
 
 	var wg sync.WaitGroup
@@ -639,7 +675,7 @@ func (d *Daemon) StopAllResources(ctx context.Context) {
 				return true
 			}
 			proc, getErr := d.hub.ProcessManager().Get(id)
-			if getErr != nil || !proc.IsRunning() {
+			if getErr != nil || proc.IsDone() {
 				d.retireIncidentProcessOwner(id)
 			}
 			return true
@@ -655,24 +691,22 @@ func (d *Daemon) StopAllResources(ctx context.Context) {
 }
 
 // quiesceLaunchers removes everything that would start a process again after a
-// stop-all: the auto-restart registration of each process about to be stopped,
-// and every launch still waiting on depends_on. Without it the auto-restart
-// monitor sees the stop as an exit and relaunches the process a couple of
-// seconds after STOP-ALL reported it stopped, and a gated PROC RUN launches
-// when its dependency's readiness signal arrives.
+// stop-all: every auto-restart registration, and every launch still waiting on
+// depends_on. Without it the auto-restart monitor sees the stop as an exit and
+// relaunches the process a couple of seconds after STOP-ALL reported it
+// stopped, and a gated PROC RUN launches when its dependency's readiness
+// signal arrives.
 //
-// pendingProject selects the pending launches to cancel: a normalized project
-// path, or "" for every project.
-func (d *Daemon) quiesceLaunchers(procs []*process.ManagedProcess, pendingProject string) {
+// projectPath selects what to cancel: a normalized project path, or "" for
+// every project.
+func (d *Daemon) quiesceLaunchers(ctx context.Context, projectPath string) {
 	if d.autoRestarter != nil {
-		for _, p := range procs {
-			d.autoRestarter.Unregister(p.ID)
-		}
+		d.cancelAutoRestarts(ctx, d.autoRestarter.RegisteredIDs(projectPath))
 	}
 	if d.pendingProcs == nil {
 		return
 	}
-	for _, pending := range d.pendingProcs.ListByProject(pendingProject) {
+	for _, pending := range d.pendingProcs.ListByProject(projectPath) {
 		if d.pendingProcs.Cancel(pending.ProcessID) && d.readySignaler != nil {
 			d.readySignaler.SignalFailed(pending.ProcessID, errors.New("not started: launch cancelled by STOP-ALL"))
 		}
@@ -687,8 +721,8 @@ func (d *Daemon) quiesceLaunchers(procs []*process.ManagedProcess, pendingProjec
 func (d *Daemon) markStoppedScripts(entries []*script.Entry) {
 	pm := d.hub.ProcessManager()
 	for _, entry := range entries {
-		if proc, err := pm.GetByPath(entry.ProcessID, entry.ProjectPath); err == nil && proc.IsRunning() {
-			continue
+		if proc, err := pm.GetByPath(entry.ProcessID, entry.ProjectPath); err == nil && !proc.IsDone() {
+			continue // still running: its stop failed
 		}
 		state := entry.State()
 		if state == script.StateRunning || state == script.StateStarting || state == script.StateRestarting {
@@ -725,12 +759,14 @@ func (d *Daemon) stopProjectAutomationSessions(ctx context.Context, projectPath 
 // Per-proxy overlay bindings are released when their own proxy is stopped; the
 // other projects' proxies keep theirs.
 func (d *Daemon) StopProjectResources(ctx context.Context, projectPath string) {
-	cleanupCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-
 	// Nothing may start a process back up behind the stop. Pending launches
 	// are keyed by the normalized path PROC RUN used.
-	d.quiesceLaunchers(procsForProject(d.hub.ProcessManager().List(), projectPath), normalizePath(projectPath))
+	quiesceCtx, cancelQuiesce := d.stopContext(ctx)
+	defer cancelQuiesce()
+	d.quiesceLaunchers(quiesceCtx, normalizePath(projectPath))
+	// From here, so that the wait above costs the programs none of their grace.
+	cleanupCtx, cancel := d.stopContext(ctx)
+	defer cancel()
 	defer d.markStoppedScripts(d.scriptRegistry.List(projectPath))
 
 	var wg sync.WaitGroup

@@ -1,77 +1,134 @@
 WEBVTT
 
-00:00:02.167 --> 00:00:03.832
-Your coding assistant just shipped
+00:00:02.200 --> 00:00:04.118
+Your AI coding assistant's just added
 
-00:00:03.832 --> 00:00:05.694
-a team filter for these release notes.
+00:00:04.118 --> 00:00:05.778
+a filter to these release notes,
 
-00:00:05.694 --> 00:00:07.408
-Now the feature needs a demo video.
+00:00:05.778 --> 00:00:07.385
+so you can see what each team's
 
-00:00:07.955 --> 00:00:09.982
-agnt gives your AI a live browser,
+00:00:07.385 --> 00:00:08.992
+been up to. And now, somebody's
 
-00:00:09.982 --> 00:00:11.592
-and a scripted demo engine.
+00:00:08.992 --> 00:00:10.807
+got to make a video to show it off.
 
-00:00:11.592 --> 00:00:12.963
-Claude writes the spec:
+00:00:11.107 --> 00:00:13.155
+Good news, it doesn't have to be you.
 
-00:00:12.963 --> 00:00:15.348
-a browser segment that drives this page,
+00:00:13.712 --> 00:00:15.350
+agnt wraps your AI coding tools,
 
-00:00:15.348 --> 00:00:17.793
-three narrated lines, and a closing card.
+00:00:15.350 --> 00:00:16.733
+and gives them an augmented
 
-00:00:18.355 --> 00:00:21.000
-agnt's demo engine records it through a real
+00:00:16.733 --> 00:00:17.757
+view of the browser.
 
-00:00:21.000 --> 00:00:23.886
-proxy, in a real browser, and voices every line.
+00:00:18.313 --> 00:00:19.670
+And there's a demo engine
 
-00:00:25.035 --> 00:00:27.577
-Strict mode runs a pacing lint before anything
+00:00:19.670 --> 00:00:21.298
+in agnt's open source project.
 
-00:00:27.577 --> 00:00:29.731
-ships. The closing card holds too long,
+00:00:21.298 --> 00:00:22.492
+It's actually the same
 
-00:00:29.731 --> 00:00:32.273
-with dead air at the end, so the render stops.
+00:00:22.492 --> 00:00:23.795
+one that made this film.
 
-00:00:32.805 --> 00:00:34.995
-Claude shortens the card, and reassembles
+00:00:23.795 --> 00:00:25.260
+So Claude writes it a plan.
 
-00:00:34.995 --> 00:00:37.186
-from the same takes and the cached voice.
+00:00:25.405 --> 00:00:26.858
+There's the part where it tries
 
-00:00:38.329 --> 00:00:40.005
-This time, the lint is clean.
+00:00:26.858 --> 00:00:28.218
+out the page, there are three
 
-00:00:42.371 --> 00:00:43.586
-The finished video:
+00:00:28.218 --> 00:00:29.484
+lines for the voice to say,
 
-00:00:43.586 --> 00:00:45.056
-narrated and captioned,
+00:00:29.484 --> 00:00:30.750
+and there's a closing card.
 
-00:00:45.056 --> 00:00:46.718
-from a spec your AI wrote.
+00:00:31.300 --> 00:00:33.331
+Then the engine opens a real browser,
 
-00:00:47.257 --> 00:00:49.568
-Each caption is anchored to a mark in the take,
+00:00:33.331 --> 00:00:34.868
+does everything in the plan,
 
-00:00:49.568 --> 00:00:51.141
-so on a slower machine the voice
+00:00:34.868 --> 00:00:35.912
+and records it all.
 
-00:00:51.141 --> 00:00:52.567
-still moves with the picture.
+00:00:35.912 --> 00:00:37.284
+It even does the talking.
 
-00:00:53.118 --> 00:00:53.715
+00:00:38.414 --> 00:00:39.990
+But before you get a video,
+
+00:00:39.990 --> 00:00:42.151
+it checks the pacing. And it's picky.
+
+00:00:42.151 --> 00:00:44.077
+This closing card just sits there
+
+00:00:44.077 --> 00:00:45.946
+for too long, with nobody saying
+
+00:00:45.946 --> 00:00:47.697
+anything. So the engine stops,
+
+00:00:47.697 --> 00:00:49.332
+and it won't make the video.
+
+00:00:49.894 --> 00:00:51.846
+So Claude makes the card a bit shorter.
+
+00:00:51.846 --> 00:00:53.298
+And it doesn't have to record
+
+00:00:53.298 --> 00:00:54.349
+it all again, because
+
+00:00:54.349 --> 00:00:56.051
+the engine's still got the footage
+
+00:00:56.051 --> 00:00:57.503
+and the voice from last time.
+
+00:00:58.667 --> 00:01:00.274
+And this time, it's happy.
+
+00:01:02.717 --> 00:01:03.896
+So there's your video.
+
+00:01:03.896 --> 00:01:05.827
+It's got a voice, it's got captions,
+
+00:01:05.827 --> 00:01:07.435
+and all you had to do was ask.
+
+00:01:07.964 --> 00:01:09.469
+And the voice is tied to what's
+
+00:01:09.469 --> 00:01:10.537
+happening on the page,
+
+00:01:10.537 --> 00:01:11.800
+so even on a slow machine,
+
+00:01:11.800 --> 00:01:12.868
+they'll still line up.
+
+00:01:13.393 --> 00:01:14.024
 agnt.
 
-00:00:53.965 --> 00:00:54.968
-Give your AI
+00:01:14.524 --> 00:01:16.387
+Your AI writes the
 
-00:00:55.549 --> 00:00:56.180
-eyes.
+00:01:16.716 --> 00:01:17.313
+demo.
 

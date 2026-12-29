@@ -2,71 +2,107 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Acme CRM — Onboarding</title>
+<title>Whitsun Linen Hire: new customer</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  :root { --bg:#f6f3ee; --panel:#fffdf9; --line:#e4ddd2; --txt:#1d1b18; --mut:#6f675c; --acc:#2f5bd3; --ok:#177245; --bad:#b42318; }
+  @font-face { font-family:'Familjen Grotesk'; src:url('/fonts/familjen-grotesk.woff2') format('woff2'); font-weight:400 700; font-display:block; }
+  :root { --blue:#1d4ec2; --deep:#12337f; --sheet:#ffffff; --rinse:#e6edfb; --ink:#101f45; --mut:#4c5a80; --gold:#f7b51d; --red:#c8202f; --ok:#0f6b42; --bad:#a81526; }
   * { box-sizing:border-box; }
-  body { margin:0; font:15px/1.5 -apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--txt); }
-  header { display:flex; align-items:center; gap:14px; padding:14px 28px; border-bottom:1px solid var(--line); background:var(--panel); }
-  .brand { font-weight:750; font-size:17px; letter-spacing:-.01em; } .brand span { color:var(--acc); }
-  .crumb { color:var(--mut); font-size:14px; }
-  main { padding:24px 28px; display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:22px; align-items:start; max-width:1080px; }
-  @media (max-width: 720px) { main { grid-template-columns:1fr; } }
-  h1 { margin:0 0 2px; font-size:22px; letter-spacing:-.01em; } .sub { color:var(--mut); margin:0 0 16px; font-size:14px; }
-  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:20px 22px; box-shadow:0 1px 2px rgba(60,40,10,.05); }
-  form { display:grid; grid-template-columns:1fr 1fr; gap:14px 16px; }
-  label { display:block; font-size:13px; color:var(--mut); margin-bottom:5px; font-weight:600; }
-  label i { font-style:normal; font-weight:400; color:#9a9084; }
-  input, select { width:100%; padding:9px 11px; background:#fff; border:1px solid #d8d0c3; border-radius:8px; color:var(--txt); font-size:14px; font-family:inherit; }
+  body { margin:0; min-height:100vh; font:16px/1.45 'Familjen Grotesk',sans-serif; background:var(--blue); color:var(--ink); }
+  header { display:flex; align-items:center; gap:12px; padding:18px 40px 16px; color:#fff; }
+  .brand { display:flex; align-items:center; gap:12px; font-weight:700; font-size:25px; letter-spacing:-.025em; }
+  .brand svg { width:34px; height:34px; display:block; }
+  .crumb { margin-left:auto; color:#dbe6ff; font-size:15px; }
+  main { padding:6px 40px 40px; display:grid; grid-template-columns:minmax(0,1.28fr) minmax(290px,1fr); gap:44px; align-items:start; max-width:1240px; }
+  @media (max-width: 960px) { main { padding:6px 24px 32px; gap:24px; grid-template-columns:minmax(0,1.45fr) minmax(270px,1fr); } header { padding-inline:24px; } }
+  @media (max-width: 680px) { main { grid-template-columns:1fr; } }
+
+  /* The docket: a glass cloth's hem runs along its top edge. */
+  .docket { background:var(--sheet); border-radius:3px; overflow:hidden; box-shadow:0 18px 0 -8px var(--deep); }
+  .hem { height:30px; background:
+      repeating-linear-gradient(90deg, rgba(200,32,47,.88) 0 3px, transparent 3px 9px, rgba(200,32,47,.88) 9px 12px, transparent 12px 42px),
+      linear-gradient(transparent 8px, rgba(200,32,47,.88) 8px 11px, transparent 11px 17px, rgba(200,32,47,.88) 17px 20px, transparent 20px), #fff; }
+  .inner { padding:18px 30px 24px; }
+  h1 { margin:0; font-size:38px; line-height:1.05; font-weight:700; letter-spacing:-.04em; }
+  .sub { color:var(--mut); margin:4px 0 16px; font-size:16px; }
+  form { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr); gap:13px 18px; }
+  label { display:block; font-size:15px; margin-bottom:4px; font-weight:600; }
+  label i { font-style:normal; font-weight:400; color:var(--mut); }
+  input, select { width:100%; height:44px; padding:0 12px; background:var(--rinse); border:0; border-bottom:2px solid var(--ink); border-radius:3px 3px 0 0; color:var(--ink); font:500 17px 'Familjen Grotesk',sans-serif; }
+  select { appearance:none; background:var(--rinse) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%23101f45' stroke-width='2'%3E%3Cpath d='m1 1 5 5 5-5'/%3E%3C/svg%3E") no-repeat right 12px center / 12px; }
+  input::placeholder { color:#5a688c; }
+  :focus-visible { outline:3px solid var(--gold); outline-offset:2px; }
   .full { grid-column:1/3; }
   .actions { grid-column:1/3; display:flex; gap:10px; align-items:center; }
-  .draft { margin-left:auto; color:#9a9084; font-size:12.5px; }
-  button.primary { background:var(--acc); color:#fff; border:0; padding:10px 18px; border-radius:8px; font-weight:650; font-size:14px; cursor:pointer; }
-  button.ghost { background:transparent; color:var(--mut); border:1px solid #d8d0c3; padding:10px 18px; border-radius:8px; font-size:14px; }
-  #banner { grid-column:1/3; padding:10px 14px; border-radius:8px; font-size:14px; font-weight:600; border:1px dashed var(--line); color:#b3aa9d; }
-  #banner:empty::before { content:'\00a0'; }
-  #banner.err { background:#fdecea; border:1px solid #f4b4ad; color:var(--bad); }
-  #banner.ok { background:#e8f5ee; border:1px solid #a6d8bb; color:var(--ok); }
-  aside h2 { margin:4px 0 10px; font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--mut); }
+  .draft { margin-left:auto; color:var(--mut); font-size:15px; }
+  button { font:700 17px 'Familjen Grotesk',sans-serif; height:46px; padding:0 22px; border-radius:3px; cursor:pointer; white-space:nowrap; }
+  button.primary { background:var(--gold); color:var(--ink); border:0; }
+  button.primary:hover { background:#ffc53f; } button.primary:active { background:#e6a40d; }
+  button.ghost { background:none; color:var(--ink); border:0; padding-inline:12px; font-weight:600; }
+  button.ghost:hover { text-decoration:underline; text-underline-offset:4px; }
+  #banner { grid-column:1/3; min-height:42px; padding:9px 14px; border-radius:3px; font-size:16px; font-weight:600; }
+  #banner.err { background:#fde4e4; color:var(--bad); }
+  #banner.ok { background:#d8f3e2; color:var(--ok); }
+
+  /* The queue is the linen shelf: one folded stack per customer, newest on top. */
+  aside { color:#fff; padding-top:4px; }
+  aside h2 { margin:0; font-size:26px; line-height:1.1; letter-spacing:-.03em; }
+  aside p { margin:4px 0 20px; color:#dbe6ff; font-size:16px; }
   ul { list-style:none; margin:0; padding:0; }
-  li { display:flex; justify-content:space-between; align-items:baseline; padding:10px 0; border-bottom:1px solid var(--line); font-size:14px; }
-  li:last-child { border-bottom:0; }
-  li b { font-weight:650; } li span { color:var(--mut); font-variant-numeric:tabular-nums; font-size:13px; }
-  li.new { animation:in .5s ease-out; } li.new b::after { content:'new'; margin-left:8px; font-size:11px; font-weight:700; color:var(--ok); background:#e8f5ee; padding:1px 6px; border-radius:99px; }
-  @keyframes in { from { opacity:0; transform:translateY(-6px); background:#e8f5ee; } to { opacity:1; transform:none; } }
+  li { --band:var(--blue); position:relative; isolation:isolate; height:86px; margin-bottom:3px; display:flex; align-items:center; padding-left:34px; color:var(--ink); }
+  /* Two folds, open edge to the right, the hire stripe woven across both. */
+  li::before, li::after { content:''; position:absolute; z-index:-1; left:0; right:0; height:42.5px; border-radius:22px 4px 4px 22px;
+    background:
+      linear-gradient(rgba(255,255,255,.25), transparent 30%, transparent 55%, rgba(16,31,69,.24)),
+      linear-gradient(90deg, transparent calc(100% - 82px), var(--band) 0 calc(100% - 60px), transparent 0 calc(100% - 53px), var(--band) 0 calc(100% - 48px), transparent 0 calc(100% - 41px), var(--band) 0 calc(100% - 19px), transparent 0), #fff; }
+  li::before { top:0; right:5px; } li::after { bottom:0; }
+  li:nth-last-child(1) { --band:#16715f; width:100%; }
+  li:nth-last-child(2) { --band:#c8202f; width:96%; }
+  li:nth-last-child(3) { --band:#1d4ec2; width:98.5%; }
+  li b { font-size:18px; font-weight:700; line-height:1.1; letter-spacing:-.015em; background:#fff; padding:8px 0 8px 13px; border:2px solid var(--ink); border-right:0; white-space:nowrap; border-radius:2px 0 0 2px; }
+  li span { font-size:16px; line-height:1.24; background:#fff; padding:8px 13px 8px 10px; border:2px solid var(--ink); border-left:0; color:var(--mut); font-variant-numeric:tabular-nums; border-radius:0 2px 2px 0; }
+  li.new { --band:#d18f00; width:97.5%; animation:drop .55s cubic-bezier(.3,1.35,.5,1); }
+  li.new b, li.new span { background:var(--gold); color:var(--ink); }
+  @keyframes drop { from { opacity:0; transform:translateY(-46px); } to { opacity:1; transform:none; } }
+  @media (prefers-reduced-motion:reduce) { li.new { animation:none; } }
+  .shelf { height:14px; background:var(--gold); border-radius:2px; margin-inline:-14px; box-shadow:0 7px 0 var(--deep); }
+  @media (max-width: 960px) { .inner { padding:16px 20px 20px; } h1 { font-size:33px; } li { padding-left:22px; height:76px; } li::before, li::after { height:37.5px; } li b { font-size:16px; } li span { font-size:15px; line-height:1.18; } button { padding-inline:16px; } .shelf { margin-inline:-8px; } }
 </style>
 </head>
 <body>
-<header><div class="brand">Acme<span>CRM</span></div><div class="crumb">/ Onboarding</div></header>
+<header><div class="brand"><svg viewBox="0 0 34 34" aria-hidden="true"><path d="M3 9.500C3 6 6 4 9 4h22v11H9C6 15 3 13 3 9.500Z" fill="#fff"/><path d="M3 24.500C3 21 6 19 9 19h22v11H9c-3 0-6-2-6-5.500Z" fill="#f7b51d"/><path d="M23 4v11M26.500 4v11" stroke="#c8202f" stroke-width="1.800"/><path d="M23 19v11M26.500 19v11" stroke="#1d4ec2" stroke-width="1.800"/></svg>Whitsun Linen Hire</div><div class="crumb">Dockside laundry, bay 2</div></header>
 <main>
-  <section>
+  <section class="docket">
+    <div class="hem"></div>
+    <div class="inner">
     <h1>New customer</h1>
-    <p class="sub">Add an account to the onboarding queue.</p>
-    <div class="card">
+    <p class="sub">Clean sheets and towels, from the first collection.</p>
       <form id="customer-form" onsubmit="return false">
-        <div><label>Company name</label><input id="f-company" value=""></div>
-        <div><label>Plan</label><select id="f-plan"><option>Starter</option><option selected>Pro</option><option>Enterprise</option></select></div>
-        <div><label>Contact email</label><input id="f-email" value="ops@northwind.io"></div>
-        <div><label>Seats</label><input id="f-seats" value="12"></div>
-        <div class="full"><label>Website <i>(optional)</i></label><input id="f-website" placeholder="https://"></div>
+        <div><label for="f-company">Company name</label><input id="f-company" value=""></div>
+        <div><label for="f-plan">Collections</label><select id="f-plan"><option>Weekly</option><option selected>Twice a week</option><option>Every day</option></select></div>
+        <div><label for="f-email">Contact email</label><input id="f-email" value="rooms@marlowehouse.co"></div>
+        <div><label for="f-seats">Beds</label><input id="f-seats" value="12"></div>
+        <div class="full"><label for="f-website">Website <i>(optional)</i></label><input id="f-website" placeholder="https://"></div>
         <div id="banner"></div>
         <div class="actions"><button class="primary" type="button" id="f-submit">Create customer</button><button class="ghost" type="button">Cancel</button><span class="draft" id="draft"></span></div>
       </form>
     </div>
   </section>
-  <aside class="card" id="recent-card">
+  <aside id="recent-card">
     <h2>Onboarding queue</h2>
+    <p>First bundles, out on Thursday’s van</p>
     <ul id="recent">
-      <li><b>Fabrikam</b><span>#1041</span></li>
-      <li><b>Contoso Ltd</b><span>#1040</span></li>
-      <li><b>Tailspin Toys</b><span>#1039</span></li>
+      <li><b>Pilot’s Rest Inn</b><span>#1041</span></li>
+      <li><b>Osteria Nove</b><span>#1040</span></li>
+      <li><b>Bellweather Spa</b><span>#1039</span></li>
     </ul>
+    <div class="shelf"></div>
   </aside>
 </main>
 <script>
   // Drafts survive a reload, like most CRMs.
   const FIELDS = ['f-company', 'f-plan', 'f-email', 'f-seats', 'f-website'];
-  const KEY = 'acme-draft';
+  const KEY = 'whitsun-draft';
   try {
     const d = JSON.parse(sessionStorage.getItem(KEY) || 'null');
     if (d) { FIELDS.forEach((id) => { if (d[id] !== undefined) document.getElementById(id).value = d[id]; }); document.getElementById('draft').textContent = 'Draft restored'; }

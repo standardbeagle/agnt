@@ -133,3 +133,32 @@ machine "Join" {
 
 invariant "work-has-a-session" "count(Cleanup, Kept, Last, Retired) == 0 => (count(Work, Running) > 0 => count(Session, Registered) > 0)"
 invariant "joined-work-survives" "count(Cleanup, Kept, Last, Retired) == 0 => (jc is Working => cw is Running)"
+
+variant "unprotected" expect="joined-work-survives work-has-a-session" description="each cleanup holds only its own session's lifecycle gate, and SESSION REGISTER only the new session's, so nothing orders the \"is this the last session?\" scan against another end or join of the project" {
+    remove "Gate"
+    remove "Cleanup.Locked"
+    remove "Cleanup.lock"
+    remove "Cleanup.seesAnother" "move" from="Locked"
+    add "Cleanup.seesAnother" {
+        move from="Pending" to="Kept"
+    }
+    remove "Cleanup.seesNone" "move" from="Locked"
+    add "Cleanup.seesNone" {
+        move from="Pending" to="Last"
+    }
+    change "Cleanup.unregisterA" {
+        description "UnregisterExact"
+    }
+    remove "Cleanup.unregisterA" "effect" instance="gate" from="Held"
+    remove "Cleanup.unregisterB" "effect" instance="gate" from="Held"
+    remove "Join.Locked"
+    remove "Join.lock"
+    change "Join.register" {
+        description "adds c to the registry"
+    }
+    remove "Join.register" "move" from="Locked"
+    remove "Join.register" "effect" instance="gate" from="Held"
+    add "Join.register" {
+        move from="Asked" to="Joined"
+    }
+}

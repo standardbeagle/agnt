@@ -26,9 +26,28 @@ Pro: `component_extract` for the library, `whole_site` for its crawl.
 | Crawl | `internal/coverage/crawl` | A breadth-first route walker behind a `Visitor` interface. Phase 2's crawl drives the same walker with its own visitor; there is no second crawler |
 | Page reading | `internal/proxy/scripts/design-lib.js` | `__devtool_designlib.extract()`: one rendered page's tokens, components (structure and style fingerprints), links and custom properties, read through `__devtool_page`, so agnt's UI is never part of it. Shared role: the crawl evaluates it in the chrome shell, where page-dom resolves the content frame |
 | Library | `internal/coverage/designlib` | Validation of a page reading (untrusted input), the store, the summary (tokens, families and variants, off-system values, names, spacing grid, contrast), `DESIGN.md` export, the library page |
-| Daemon | `internal/daemon/designlib.go`, `designlib_component.go`, `designlib_parallel.go` | Per-project library store (`.agnt/design-library/`) and free one-component store (`.agnt/component-states/`); the `DESIGNLIB` verb (`STATUS`, `CRAWL` — whole app or one component with `family`/`selector`/`plan`, `RECHECK`, `STOP`, `SUMMARY`, `STATES`, `EXPORT`, `CLEAR`); concurrent headless-Chrome rendering; mounts the library and crawl pages on each project proxy |
+| Daemon | `internal/daemon/designlib.go`, `designlib_component.go`, `designlib_parallel.go` | Per-project library store (`.agnt/design-library/`) and free one-component store (`.agnt/component-states/`); the `DESIGNLIB` verb (`STATUS`, `CRAWL` — whole app or one component with `family`/`selector`/`plan`, `RECHECK`, `STOP`, `SUMMARY`, `STATES`, `RECORD`, `LIST`, `COMPARE`, `EXPORT`, `CLEAR`); concurrent headless-Chrome rendering; mounts the library and crawl pages on each project proxy |
 | Proxy | `internal/proxy/design_library.go` | `/__agnt/design-library/` (library overview, `?matrix=<family>` map, `?crawl=<family>` crawl page), `POST /__agnt/design-library/crawl` (same-origin `plan`/`start`/`stop`), and `/__agnt/design-library/shot/<fp>.png` |
-| MCP | `internal/tools/design_library_tool.go` | `design_library` (`crawl` — whole app or one component with `family`/`selector` and optional `plan`, `recheck`, `status`, `summary`, `states`, `export`, `stop`, `clear`) |
+| MCP | `internal/tools/design_library_tool.go` | `design_library` (`crawl` — whole app or one component with `family`/`selector` and optional `plan`, `recheck`, `status`, `summary`, `states`, `record`, `list`, `compare`, `export`, `stop`, `clear`) |
+
+## Two ways to read, one library (2026-12-28)
+
+A separate "UI inventory" recorded the pages a person walks. It measured the same
+things with its own reader, store, findings, catalogue, tool and panel card. It
+was never released, and it is now part of the design library:
+
+| Part | Kept | Why |
+|---|---|---|
+| Page reading, components, variants | `design-lib.js` | Structure fingerprints, tokens, custom properties and limits, with real-Chrome tests |
+| Fonts as drawn | Ported from the inventory | The library knew only what the CSS asked for |
+| Near-duplicates | The library's off-system checks | Role, use counts and declared properties protect against false findings |
+| Store, page, export | The library's | Released, so saved data must stay readable |
+| Recording a walk | Ported (`design_walk.go`, `design-lib-walk.js`) | Reaches pages behind a sign-in |
+| Comparison | Ported (`compare.go`), over two libraries | The library had none |
+
+A recording holds opaque readings in memory under counted budgets. `stop`
+validates and merges them and renames one finished folder into `saved/`. The race
+model is `models/races/design-walk-race.kdl`.
 
 ## Page reading
 

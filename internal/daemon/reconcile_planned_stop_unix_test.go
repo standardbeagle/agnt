@@ -29,7 +29,7 @@ func TestReconcileStopIsNotReportedAsACrash(t *testing.T) {
 	require.NoError(t, d.StartScriptExplicit(t.Context(), "svc", &config.ScriptConfig{Run: "sleep 60"}, dir, nil))
 	require.NoError(t, d.stopReconcileScript(t.Context(), "svc", dir, false))
 	require.Eventually(t, func() bool {
-		info, ok := d.processExitInfo.Get(id)
+		info, ok := d.processExitInfo.Get(id, dir)
 		return ok && info.Reason == "stopped" && info.ExitCode != 0
 	}, 10*time.Second, 10*time.Millisecond, "the killed process must be recorded as stopped")
 

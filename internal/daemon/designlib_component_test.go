@@ -143,7 +143,12 @@ func TestComponentCrawl_LicenceMatrix(t *testing.T) {
 	one := map[string]any{"selector": ".btn", "start": []string{"/"}}
 	const started = "no proxy is running" // past every gate
 
-	for _, action := range []string{"SUMMARY", "EXPORT", "CLEAR", "CRAWL"} {
+	// The library was made with a licence: it stays readable without one.
+	for _, action := range []string{"SUMMARY", "EXPORT"} {
+		_, err := call(action, nil)
+		require.NoError(t, err, action)
+	}
+	for _, action := range []string{"CLEAR", "CRAWL"} {
 		_, err := call(action, nil)
 		require.ErrorContains(t, err, "component_extract", action)
 		require.ErrorContains(t, err, "One component and its states are free", action)
@@ -185,12 +190,13 @@ func TestComponentCrawl_LicenceMatrix(t *testing.T) {
 func TestComponentCrawl_StatusHidesTheOtherStore(t *testing.T) {
 	s := &designCrawlState{running: true, startedAt: time.Now(), kind: "app", family: btnFamily, name: "button", current: "/secret"}
 	require.Equal(t, map[string]any{"running": true, "visited": 0, "failed": 0, "shots": 0}, s.snapshotFor(true))
-	require.Nil(t, s.view(true))
+	require.Equal(t, &designlib.CrawlProgress{Running: true, Phase: "running"}, s.view(true), "nothing of what it reads")
 	s.countStates(3, 64)
 	s.setPhase("rendering states")
 	own := s.snapshotFor(false)
 	require.Equal(t, []any{3, 64, "rendering states", "button"}, []any{own["states_done"], own["states_planned"], own["phase"], own["name"]})
 	s.end("", map[string]any{"states": 64})
+	require.Nil(t, s.view(true), "a finished run on the other store is not shown")
 	require.Equal(t, map[string]any{"states": 64}, s.snapshot()["result"])
 	require.True(t, s.view(false).Succeeded())
 }

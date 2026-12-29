@@ -96,13 +96,13 @@ func startPlantedHolesApp(t *testing.T) *ProxyServer {
 
 	ps, err := NewProxyServer(ProxyConfig{ID: "sec-shell-holes", TargetURL: backend.URL, ListenPort: 0, MaxLogSize: 1000})
 	require.NoError(t, err)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	t.Cleanup(cancel)
-	require.NoError(t, ps.Start(ctx))
+	// Start's context is the proxy's lifetime: with a deadline here, a slow
+	// Chrome start left every later request canceled (499).
+	require.NoError(t, ps.Start(context.Background()))
 	t.Cleanup(func() { ps.Stop(context.Background()) })
 	select {
 	case <-ps.Ready():
-	case <-ctx.Done():
+	case <-time.After(10 * time.Second):
 		t.Fatal("proxy not ready")
 	}
 	return ps

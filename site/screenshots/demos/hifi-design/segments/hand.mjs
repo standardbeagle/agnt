@@ -94,7 +94,7 @@ export const attach = async (d) => {
 };
 export const typeMessage = async (d, text) => {
   await d.click(await chromeBox(d.page.locator('#__devtool-message')), {frame: 'chrome', ms: 300, sfx: false});
-  await d.page.keyboard.type(text, {delay: 26});
+  await d.page.keyboard.type(text, {delay: 20});
   await d.sleep(200);
 };
 export const send = async (d) => {
@@ -164,9 +164,10 @@ export const boardToast = (d, re) => d.waitFor((s) => {
 }, re.source, {timeout: 20000});
 // Put text into an editor field the way a person does: click, select all, type, Enter.
 export const fill = async (d, loc, text) => {
-  await bclick(d, loc, {after: 80, sfx: false});
+  await bclick(d, loc, {after: 80});
   await d.page.keyboard.press('Control+A');
   await d.page.keyboard.type(text, {delay: 24});
   await d.page.keyboard.press('Enter');
+  d.sfx('tick');
   await d.sleep(160);
 };

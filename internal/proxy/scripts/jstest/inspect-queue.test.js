@@ -561,7 +561,7 @@ it('keeps the spec invariant sweep coverage table in sync', () => {
   expect(doc.split('## 0.')[0]).toContain('Built through §' + sections.at(-1)[1]);
   const contract = doc.split('## 1.')[0];
   for (const fixture of ['combined-scope']) {
-    const path = new URL('../../../../cmd/agnt/testdata/style-edit/' + fixture + '.json', import.meta.url);
+    const path = new URL('../../../../internal/agentmsg/testdata/style-edit/' + fixture + '.json', import.meta.url);
     const change = JSON.parse(readFileSync(path, 'utf8')).changes[0];
     const part = change.kind ? contract.split('**Ordered requests.**')[1].split('**`state.ruleEdits`')[0] : contract.split('### Invariants')[0];
     for (const key of ['kind', 'preview', 'scope']) {

@@ -5,9 +5,27 @@ description: Install agnt, run it in your project, open your app through the pro
 
 # Getting Started
 
-agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output. This guide gets you from install to your first check on a live page.
+agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. This guide gets you from install to your first check on a live page.
 
-## The fastest path
+import {PastePrompt, InstallPrompt, RunPrompt} from '@site/src/components/AskYourAI';
+
+## 1. Ask the AI you already have open
+
+Paste this into your AI coding tool, in the project you're working on:
+
+<PastePrompt />
+
+It follows [review.md](https://github.com/standardbeagle/agnt/blob/main/review.md), which tells it to read your code and change nothing. If you like the answer, have it set agnt up from [install.md](https://github.com/standardbeagle/agnt/blob/main/install.md):
+
+<InstallPrompt />
+
+## 2. Or ask from a terminal
+
+The same question as one command, in your project directory:
+
+<RunPrompt />
+
+## 3. Start it yourself
 
 In your project directory:
 
@@ -96,7 +114,7 @@ claude mcp add agnt -s user -- agnt mcp
 
 ### Manual Configuration
 
-Add agnt to your Claude Code configuration (`claude_desktop_config.json`):
+To share the setup with your team, put it in a `.mcp.json` at the root of the project instead. Claude Code asks you to approve it the first time:
 
 ```json
 {

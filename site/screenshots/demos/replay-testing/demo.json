@@ -55,7 +55,7 @@
           "end"
         ]
       ],
-      "endAt": "mark:tagline+0.3"
+      "endAt": "mark:tagline+0.08"
     },
     {
       "id": "card-outro",
@@ -63,7 +63,7 @@
       "dur": 3,
       "kicker": "agnt · Pro: replay testing",
       "title": "Record once. Replay offline.",
-      "chip": "backend: off",
+      "chip": "Replayed with · backend off",
       "sub": "One real run, replayed in headless Chrome with every page and API call answered from the recording.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
@@ -83,74 +83,92 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your AI coding assistant built checkout for this plant shop. Every order waits on the shop's own API, and on a shipping-rates service."
+        "text": "Your AI coding assistant built the checkout for this plant shop. And every time somebody orders, the page has to wait for the shop's own server, and then for another company's shipping rates."
+      },
+      {
+        "id": "n0b",
+        "text": "So whenever you test it, your test has to sit and wait for them too. And if either one's having a bad day, <#0.1#> your test fails, even though your code's fine."
       },
       {
         "id": "n1",
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n1b",
         "beat": "record",
-        "text": "agnt wraps your AI coding tools, and gives them your live browser. Its replay testing, a Pro feature, records one real run through agnt's proxy."
+        "text": "One of its Pro features is replay testing. You do the thing once, for real, and agnt records everything that the servers said."
       },
       {
         "id": "n2",
         "beat": "walk",
-        "text": "Pick Express. Place the order."
+        "text": "So let's buy some plants. You pick express shipping, <#0.6#> and you place the order."
       },
       {
         "id": "n3",
         "beat": "saved",
-        "text": "Stop saves the run as a file you can review: both pages, every API answer, and the rates service's reply."
+        "text": "And all of that gets saved as a file in your project. It's got both of the pages, every answer from the shop's server, and the shipping rates."
       },
       {
         "id": "n4",
         "beat": "compare",
-        "text": "Compare runs the flow three times live, and three times from the recording."
+        "text": "So is it any quicker? To find out, Claude runs the test three times against the real servers, and three times from the recording."
       },
       {
         "id": "n4b",
         "beat": "faster",
-        "text": "Replay finishes sooner, because nothing waits on a server."
+        "text": "And yes, the replay's a lot quicker, because it isn't waiting around for anybody."
       },
       {
         "id": "n5",
         "beat": "down",
-        "text": "Now stop the backend and the rates service. The live page can't even load the cart."
+        "text": "Now let's be mean, and switch off both of those servers. <#0.3#> And the real page is stuck. It can't even show you what's in your cart."
+      },
+      {
+        "id": "n5b",
+        "text": "So what do you think happens to the test?"
       },
       {
         "id": "n6",
         "beat": "replay",
-        "text": "The replay still passes. agnt answers every page and API call from the recording, in headless Chrome, so a slow or broken backend can't fail the test."
+        "minimax": {
+          "emotion": "happy"
+        },
+        "text": "It still passes. Every page and every answer is coming out of that recording, so it doesn't matter that those two servers aren't there."
       },
       {
         "id": "n7",
         "beat": "regress",
-        "text": "Claude refactors the shipping code, and replays before it ships."
+        "text": "But a test that always passes isn't much use. So let's break something. Claude tidies up the shipping code, gets the name of one field wrong, <#0.1#> and then runs the replay."
       },
       {
         "id": "n7b",
         "beat": "failed",
-        "text": "Picking Express now throws an error, and the replay fails on it, with no backend running."
+        "text": "And it fails, as it should. When you pick express shipping, the page throws an error. So you've caught a real bug, and those servers are still switched off."
       },
       {
         "id": "n8",
         "beat": "fixed",
-        "text": "Claude fixes the field it misread, and replays again."
+        "text": "Then Claude puts the right field back, and runs it again."
       },
       {
         "id": "n8b",
         "beat": "passed",
-        "text": "It passes."
+        "minimax": {
+          "emotion": "happy"
+        },
+        "text": "And it passes."
       },
       {
         "id": "n9a",
-        "text": "agnt. <#0.15#> Record once. Test without the"
+        "text": "agnt. <#0.4#> Record once. Replay"
       },
       {
         "id": "n9",
         "at": "card-outro+0.05",
-        "text": "backend.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "offline."
       }
     ]
   },

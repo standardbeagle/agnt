@@ -20,14 +20,14 @@ make test-pkg PKG=./internal/incident RUN=TestBus   # focused, serial; PKG/RUN b
 make bench PKG=./internal/incident BENCH=Bus_EndToEnd COUNT=5   # -run '^$', -benchmem; no ordinary tests
 make test-isolated    # procisolation tests inside a PID namespace (Linux)
 make test-ssh         # SSH harness + containerized sshd smoke (loud skip without Docker/Podman)
-make test-chrome-e2e  # real-Chrome tests — unloaded machine only, never alongside other runs
+make test-chrome-e2e  # real-Chrome tests — unloaded machine only; on CI: gh workflow run test-chrome-e2e.yml --ref <branch>
 make test-js          # vitest + jsdom tier for injected scripts (loud skip without npm); JSFILTER=name narrows, npm ci runs only when the lockfile changed
 make cross-compile-check   # windows/amd64 + darwin/arm64 build (no make: `tman cross-compile-check`)
 ```
 
 - Tests await events. Go tests use `internal/testutil/wait`, and page tests use `wait(ms)` from `jstest/load-bundle.js` (which skips the page clock) and `socket.frame(name)`. Use a new `time.Sleep` in a test only for a commented negative check.
-- **Full-suite gate is `go test -p 1 ./...`** (serial packages). Parallel `./...` fails on cross-package port contention, not product bugs. CI runs it with `go vet ./...` and `make vendor-check` on every push and pull request (`.github/workflows/test-linux.yml`).
-- There is no pre-commit hook. While working, run focused tests as needed (`make test-pkg`, on a fleet runner via `fleet-run` for anything heavy); CI runs on every push.
+- **Full-suite gate is `go test -p 1 ./...`** (serial packages). Parallel `./...` fails on cross-package port contention, not product bugs. A push to a pull request runs `quick.yml`. The label `merge-ready` runs the full suite once (`merge.yml`); merge only with a green `merge-gate`.
+- There is no pre-commit hook. While working, run focused tests as needed (`make test-pkg`, on a fleet runner via `fleet-run` for anything heavy).
 - **Batch the gate before a deploy.** Do not re-gate per commit or after every rebase. Before any deploy (a fleet install, `make install-local` to shared machines, a release), run one batched gate on a runner over everything since the last deploy: `go test -race -p 1 -timeout 30m ./...` (`internal/mocks` alone takes ~10 minutes under `-race`, past Go's 10-minute default), `go vet ./...`, `make vendor-check`, `make cross-compile-check`, plus `make test-js` and `make test-chrome-e2e` (unloaded runner) when browser code changed. Deploy only from a green batch.
 - Tests that start real OS processes must not use `t.Parallel()`.
 - Daemon tests use `NewForTest`, never `Start()`.
@@ -76,14 +76,28 @@ Operator-granted exception (2026-10-22): the `proxy` tool (`start` with `bind_ad
 
 Grades: `tunnel cloudflare`/`ngrok` are public and unauthenticated; a `cloudflare-tunnel` block is public behind Cloudflare Access; `tunnel tailscale` and `bind "tailscale"` are tailnet-private. A non-loopback, non-tailnet `bind` requires `allow-external`; the tailnet exemption is checked on the resolved address (`platform.IsTailnetAddress`), never the token.
 
-Reaching a listener is not the same as driving the agent. The dev proxy's control WebSocket classifies each connection once, at upgrade (`controlCallerTrusted`, `internal/proxy/ws_handler.go`): agent-input, secret, session/store, voice, outbox and mocks frames are accepted only from a Cloudflare Access-verified caller, an identified tailnet peer, or the local browser (loopback peer, loopback `Host` and `Origin` on the proxy's port, no reverse-proxy headers). An unauthenticated tunnel visitor is refused them. The local-browser rule is applied only while no public URL is bound to the proxy, or the bound one was set by a tunnel agnt itself started of a kind captured live (a Cloudflare quick tunnel, `tailscale serve`, or ngrok on its own domains), or is the proxy's own named tunnel; the tunnel's kind decides, never the URL's hostname. With ngrok on a custom domain, or a `public-url` bound any other way, the local browser is refused too.
+Reaching a listener is not the same as driving the agent. The dev proxy's control WebSocket classifies each connection once, at upgrade (`controlCallerTrusted`, `internal/proxy/ws_handler.go`): agent-input, secret, session/store, voice, outbox, mocks and design library frames are accepted only from a Cloudflare Access-verified caller, an identified tailnet peer, or the local browser (loopback peer, loopback `Host` and `Origin` on the proxy's port, no reverse-proxy headers). An unauthenticated tunnel visitor is refused them. The local-browser rule is applied only while no public URL is bound to the proxy, or the bound one was set by a tunnel agnt itself started of a kind captured live (a Cloudflare quick tunnel, `tailscale serve`, or ngrok on its own domains), or is the proxy's own named tunnel; the tunnel's kind decides, never the URL's hostname. With ngrok on a custom domain, or a `public-url` bound any other way, the local browser is refused too.
 
 Page telemetry from an untrusted connection is recorded marked `untrusted` (`proxy.LogEntry.Untrusted`): it is never pushed over the channel, an untrusted browser error is a separately fingerprinted `browser_js_untrusted` incident whose text is labelled, an error response to an untrusted HTTP caller (`httpCallerTrusted`) is no incident for a 4xx and a labelled `http_5xx_untrusted` warning for a 5xx, and `proxy exec` is sent to and answered by trusted connections only. Residual: on pull surfaces the marker is a label, not a barrier — an agent that reads `proxylog` or `currentpage` on a publicly tunnelled proxy is reading visitor-authored text.
 
 The first three listeners are hardened to public standard in every posture: read-header and idle timeouts, `MaxHeaderBytes`, a concurrent-connection cap, and a request-rate cap. The two publish listeners also bound the whole request read and response write. The dev proxy streams, so it has no whole-request deadline; instead a captured request body gets a 30s read deadline and a streamed one a 30s idle deadline per read (`request_body_idle.go`). Its residual: a client that stops reading a streamed response holds that connection until it disconnects. Unbounded is a defect. Every share route is rate-capped. Known residuals: upstream fetches are not cached (the outbound bounds are a per-origin rate cap and a plane-wide concurrency ceiling), and per-client limits are keyed on the socket peer except behind a tunnel `agnt publish serve --tunnel` started itself (client address from the tunnel's forwarding header; captured live for Cloudflare, tailscale and ngrok), so behind an operator's own reverse proxy, and on the daemon's `AGNT_PUBLIC_ADDR` listener, every viewer shares that hop's address.
 
+## Project profile (operator decision, 2026-12-27)
+
+How much each quality matters here: baseline, product (the project has its own standard for it) or centred (agnt is judged on it). Build to the level; raising or lowering one is the operator's decision.
+
+| Quality | Level | Standard |
+|---|---|---|
+| Security | security: centred | "Exposure posture" above; `docs/design/2026-07-13-public-walkthrough-publish-security.md`; the `security-boundary-review` skill for any boundary change |
+| Design | design: product | not written yet; the shared tokens and parts are `ui-tokens.js` and `ui-kit.js` in `internal/proxy/scripts/` |
+| Accessibility | accessibility: product | not written yet |
+| Performance | performance: product | hook latency in `docs/hook-dispatcher.md`, agent cost in `docs/agent-efficiency-benchmark.md`; the rest not written yet |
+| Testing | testing: product | `.claude/rules/testing-tiers.md`, `.claude/rules/testing-conventions.md` |
+| Operations | baseline | "No silent failures" above |
+
 ## Conventions
 
+- One word per concept, from `docs/glossary.md`, in screens, tool texts, docs and new names. A new concept gets its entry in the same change; renaming existing code is a change of its own.
 - KDL for app config (`.agnt.kdl`); JSON for content data, API contracts, and LLM-facing formats.
 - MCP tool errors are `CallToolResult{IsError: true}`, never Go errors.
 - `github.com/standardbeagle/go-sdk` is a fork of the MCP go-sdk adding `ServerSession.Notify`; used without a `replace` so `go install` works. Swap back when upstream PR #898 merges.
@@ -100,5 +114,6 @@ The first three listeners are hardened to public standard in every posture: read
 | Hooks, channel mode | `docs/hook-dispatcher.md`, `docs/hook-rules.md`, `docs/channel-mode.md` |
 | Public walkthroughs | `docs/public-walkthroughs.md` |
 | Flake registry | `docs/testing-flake-registry.md` |
+| Glossary | `docs/glossary.md` |
 | Doc index | `docs/README.md` |
 | Codebase map | `search` skill |

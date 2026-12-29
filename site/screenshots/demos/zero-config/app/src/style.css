@@ -1,16 +1,32 @@
-:root { font-family: system-ui, 'Segoe UI', Roboto, sans-serif; color: #1d2a24; background: #f3f5f1; }
+@font-face { font-family: 'Bricolage Grotesque'; src: url('/fonts/bricolage-grotesque.woff2') format('woff2'); font-weight: 200 800; font-stretch: 75% 100%; font-display: block; }
+:root { --ink: #2f0f5f; --violet: #5a20b5; --pink: #f0287a; --sky: #b4e7f8; font: 500 17px/1.3 'Bricolage Grotesque', sans-serif; color: var(--ink); background: var(--sky); }
 * { box-sizing: border-box; margin: 0; }
-header { padding: 16px 28px; background: #1f4d3a; color: #fff; font-weight: 700; font-size: 20px; }
-main { max-width: 560px; margin: 24px auto; padding: 24px; background: #fff; border: 1px solid #dfe5dc; border-radius: 12px; }
-h1 { font-size: 24px; margin-bottom: 8px; }
+body { position: relative; min-height: 100vh; overflow-x: hidden;
+  background: radial-gradient(120% 90px at 30% 100%, var(--violet) 99%, transparent) no-repeat bottom / 100% 90px; }
+.kite { position: absolute; top: 12px; left: 412px; width: 302px; height: 580px; overflow: visible; }
+.kite .line { fill: none; stroke: var(--ink); stroke-width: 2; }
+.kite .spar { fill: none; stroke: var(--ink); stroke-width: 3; }
+.kite .tail { fill: none; stroke: var(--ink); stroke-width: 3; }
+header { position: relative; padding: 18px 32px 0; font-weight: 800; font-size: 25px; font-stretch: 82%; letter-spacing: -0.02em; }
+main { position: relative; width: 380px; margin: 14px 0 0 32px; }
+h1 { font-size: 50px; line-height: 1; font-weight: 800; font-stretch: 78%; letter-spacing: -0.035em; margin-bottom: 6px; }
 ul { list-style: none; padding: 0; }
-li { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid #e8ece5; }
-li span { display: block; color: #a9b3ab; font-size: 14px; }
-li em { font-style: normal; font-weight: 600; }
-.coupon { display: flex; gap: 8px; margin: 16px 0; }
-.coupon input { flex: 1; padding: 10px; border: 1px solid #c9d2c8; border-radius: 8px; font-size: 16px; }
-button { padding: 11px 18px; border: 0; border-radius: 8px; background: #1f4d3a; color: #fff; font-size: 16px; font-weight: 600; cursor: pointer; }
-.sum { display: flex; justify-content: space-between; font-size: 20px; font-weight: 700; margin-bottom: 16px; }
-#place { width: 100%; }
-#status { min-height: 22px; margin-top: 12px; text-align: center; font-weight: 600; }
-#status.bad { color: #b3261e; } #status.ok { color: #1f6b45; }
+li { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 7px 0 8px; border-bottom: 2px solid var(--ink); }
+li b { font-size: 19px; font-weight: 700; }
+li span { display: block; font-size: 16px; line-height: 1.25; }
+li em { font-style: normal; font-weight: 700; font-size: 19px; font-variant-numeric: tabular-nums; }
+.coupon { display: flex; margin: 14px 0 12px; }
+.coupon input { flex: 1; min-width: 0; height: 46px; padding: 0 14px; border: 2px solid var(--ink); border-right: 0; border-radius: 4px 0 0 4px; background: #fff; color: var(--ink); font: inherit; }
+.coupon input::placeholder { color: #6a5490; }
+button { height: 46px; padding: 0 20px; border: 2px solid var(--ink); border-radius: 4px; background: var(--ink); color: #fff; font: 700 18px 'Bricolage Grotesque', sans-serif; cursor: pointer; }
+button:hover { background: var(--violet); }
+.coupon button { border-radius: 0 4px 4px 0; }
+:focus-visible { outline: 3px solid var(--pink); outline-offset: 2px; }
+.sum { display: flex; justify-content: space-between; align-items: baseline; font-size: 21px; font-weight: 700; margin-bottom: 10px; }
+#total { font-size: 40px; line-height: 1; font-weight: 800; font-stretch: 80%; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+#place { width: 100%; height: 54px; background: #d3125f; border-color: #d3125f; font-size: 20px; }
+#place:hover { background: #b30c4e; }
+#place:disabled { background: none; border-color: var(--ink); color: var(--ink); cursor: default; }
+#status { width: fit-content; min-height: 32px; margin-top: 10px; font-weight: 700; }
+#status.bad, #status.ok { padding: 5px 12px; border-radius: 4px; background: #fff; }
+#status.bad { color: #b3061f; } #status.ok { color: #0b6238; }

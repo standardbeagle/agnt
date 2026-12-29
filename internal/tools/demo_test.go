@@ -212,7 +212,8 @@ func TestDemoHandler_InspectAndPublishReachTheEngine(t *testing.T) {
 
 		_, stopOut, stopErr := procH(context.Background(), &mcp.CallToolRequest{}, ProcInput{Action: "stop", ProcessID: out.ProcessID})
 		require.NoError(t, stopErr)
-		assert.True(t, stopOut.Success)
+		require.NotNil(t, stopOut.Success)
+		assert.True(t, *stopOut.Success)
 	}
 }
 
@@ -290,7 +291,8 @@ func TestDemoHandler_RecordManagedProcess(t *testing.T) {
 		ProcessID: out.ProcessID,
 	})
 	require.NoError(t, stopErr)
-	assert.True(t, stopOut.Success, "proc stop should succeed for the managed recording")
+	require.NotNil(t, stopOut.Success)
+	assert.True(t, *stopOut.Success, "proc stop should succeed for the managed recording")
 }
 
 // TestListDemos_NameIsTheDirectoryName: `name` in the listing is what every

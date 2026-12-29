@@ -4,15 +4,17 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/standardbeagle/agnt/internal/agentmsg"
 )
 
-func proxyEvent(t *testing.T, typ string, data any) ProxyEvent {
+func proxyEvent(t *testing.T, typ string, data any) agentmsg.Event {
 	t.Helper()
 	raw, err := json.Marshal(data)
 	if err != nil {
 		t.Fatalf("marshal event data: %v", err)
 	}
-	return ProxyEvent{Type: typ, ProxyID: "dev", Data: raw}
+	return agentmsg.Event{Type: typ, ProxyID: "dev", Data: raw}
 }
 
 // newTestAIOverlay builds an AIOverlay with no listener: processProxyEvent and

@@ -44,15 +44,19 @@ func (h *replaytestHandler) refineWith(ctx context.Context, in ReplaytestInput, 
 	}
 
 	store := replaytest.NewStore(in.Directory)
-	sc, err := store.LoadScenario(in.Name)
+	sc, loaded, err := store.LoadScenarioContent(in.Name)
 	if err != nil {
 		return fail[ReplaytestOutput]("failed to load scenario: " + err.Error())
 	}
 	if err := replaytest.Refine(ctx, sc, refiner); err != nil {
 		return fail[ReplaytestOutput]("refine failed: " + err.Error())
 	}
-	if err := store.SaveScenario(sc); err != nil {
-		return fail[ReplaytestOutput]("failed to save refined scenario: " + err.Error())
+	saved, err := h.finishWorkedOn(store, sc, loaded, true)
+	if err != nil {
+		return fail[ReplaytestOutput](err.Error())
+	}
+	if !saved {
+		return fail[ReplaytestOutput]("the DOM baselines of " + sc.Name + " changed while refine ran (a replay saved its own, or an edit or undo changed them), so the refined version was not saved over them; run refine again")
 	}
 	data, err := sc.MarshalJSON()
 	if err != nil {
@@ -155,6 +159,8 @@ func (h *replaytestHandler) handleEdit(in ReplaytestInput) (*mcp.CallToolResult,
 		}
 		target = in.Variant
 	}
+	h.versions.Lock()
+	defer h.versions.Unlock()
 	store := replaytest.NewStore(in.Directory)
 	sc, err := store.LoadScenario(in.Name)
 	if err != nil {
@@ -170,14 +176,10 @@ func (h *replaytestHandler) handleEdit(in ReplaytestInput) (*mcp.CallToolResult,
 	if err := replaytest.ValidateScenario(edited); err != nil {
 		return fail[ReplaytestOutput]("edit refused, nothing was written: " + err.Error())
 	}
-	if prev, err := store.LoadScenario(target); err == nil {
-		if err := store.SavePrevious(prev); err != nil {
-			return fail[ReplaytestOutput]("failed to keep the previous version, nothing was written: " + err.Error())
-		}
-	} else if !os.IsNotExist(err) {
+	if _, err := store.LoadScenario(target); err != nil && !os.IsNotExist(err) {
 		return fail[ReplaytestOutput]("failed to read the previous version, nothing was written: " + err.Error())
 	}
-	if err := store.SaveScenario(edited); err != nil {
+	if err := store.SaveKeepingPrevious(edited); err != nil {
 		return fail[ReplaytestOutput]("failed to save the edited scenario: " + err.Error())
 	}
 	msg := "edited " + in.Name
@@ -199,12 +201,14 @@ func (h *replaytestHandler) handleEdit(in ReplaytestInput) (*mcp.CallToolResult,
 	return replaytestOK(msg), out, nil
 }
 
-// handleUndo swaps a scenario with the version its last edit replaced, so a
+// handleUndo swaps a scenario with the version its last edit or stop replaced, so a
 // second undo redoes the edit.
 func (h *replaytestHandler) handleUndo(in ReplaytestInput) (*mcp.CallToolResult, ReplaytestOutput, error) {
 	if in.Name == "" {
 		return fail[ReplaytestOutput]("provide the scenario name to undo")
 	}
+	h.versions.Lock()
+	defer h.versions.Unlock()
 	store := replaytest.NewStore(in.Directory)
 	prev, err := store.LoadPrevious(in.Name)
 	if err != nil {
@@ -214,7 +218,7 @@ func (h *replaytestHandler) handleUndo(in ReplaytestInput) (*mcp.CallToolResult,
 	if err != nil {
 		return fail[ReplaytestOutput]("failed to load scenario: " + err.Error())
 	}
-	if err := store.SaveScenario(prev); err != nil {
+	if err := h.restoreVersion(store, prev); err != nil {
 		return fail[ReplaytestOutput]("failed to restore the previous version: " + err.Error())
 	}
 	if err := store.SavePrevious(cur); err != nil {
@@ -223,6 +227,6 @@ func (h *replaytestHandler) handleUndo(in ReplaytestInput) (*mcp.CallToolResult,
 		}
 		return fail[ReplaytestOutput]("undo rolled back: " + err.Error())
 	}
-	msg := "restored the previous version of " + in.Name + "; undo again to go back to the edited one"
+	msg := "restored the previous version of " + in.Name + "; undo again to go back"
 	return replaytestOK(msg), ReplaytestOutput{Message: msg, Success: true}, nil
 }

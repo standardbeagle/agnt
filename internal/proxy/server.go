@@ -194,6 +194,13 @@ type ProxyServer struct {
 	// flow is the running flow recording (flow_recorder.go), nil when off.
 	flow atomic.Pointer[FlowRecorder]
 
+	// designWalk is the running recording of a design library (design_walk.go),
+	// nil when none.
+	designWalk atomic.Pointer[designWalk]
+	// designWalkSend orders the states sent to pages: each is read and queued
+	// under it, so a page never ends on an older one.
+	designWalkSend sync.Mutex
+
 	// replay is the running replaytest recording (replay_recorder.go), nil
 	// when off.
 	replay atomic.Pointer[ReplayRecorder]
@@ -245,6 +252,9 @@ type ProxyServer struct {
 	// designLib is the project's design library page (design_library.go),
 	// mounted by the daemon. nil: not mounted.
 	designLib atomic.Pointer[DesignLibraryHooks]
+
+	// recordPasswords is ProxyConfig.RecordPasswords, fixed at construction.
+	recordPasswords bool
 
 	// secretSink receives secret values submitted from the browser's
 	// secret-entry field (ws_handler "secret_submit"). The daemon wires it to
@@ -307,6 +317,10 @@ type ProxyConfig struct {
 	StatusURL     string
 	AllowExternal bool // Allow binding to non-localhost addresses (0.0.0.0, ::). Requires explicit opt-in for security.
 	SkipTLSVerify bool // Skip TLS certificate verification (default: false, verifies certs). Set true for self-signed/expired certs in dev.
+	// RecordPasswords is the operator's .agnt.kdl opt-in to record what is
+	// typed into password fields of this proxy's pages (record_passwords.go).
+	// Never set from an MCP tool call.
+	RecordPasswords bool
 	// StrictListenPort disables the silent :0 auto-assign fallback when
 	// ListenPort is already in use. When true, a bind conflict surfaces
 	// as a hard error from Start(). Used by autostart when a user
@@ -526,6 +540,7 @@ func NewProxyServer(config ProxyConfig) (*ProxyServer, error) {
 		AllowExternal:       config.AllowExternal,
 		StrictListenPort:    config.StrictListenPort && config.ListenPort > 0,
 		SkipTLSVerify:       config.SkipTLSVerify,
+		recordPasswords:     config.RecordPasswords,
 		logger:              logger,
 		pageTracker:         NewPageTracker(100, 5*time.Minute),
 		ready:               make(chan struct{}),
@@ -798,6 +813,8 @@ func NewProxyServer(config ProxyConfig) (*ProxyServer, error) {
 }
 
 // Start begins the proxy server.
+// ctx is the lifetime of the proxy and of every request it serves, not a limit
+// on starting: once it ends, requests are canceled. Wait on Ready for the start.
 func (ps *ProxyServer) Start(ctx context.Context) error {
 	debug.Log("proxy", "Start: id=%s addr=%s", ps.ID, ps.ListenAddr)
 	// Build the injected-script bundles now, while the browser is still on

@@ -15,5 +15,13 @@
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') tip.hidden = true; });
   window.addEventListener('resize', function () { if (!tip.hidden) place(); });
+  // The reel shows the retention chosen in the form.
+  var keep = document.getElementById('ws-retention');
+  var tape = {'30 days': 122, '90 days': 150, '1 year': 196};
+  keep.addEventListener('change', function () {
+    document.getElementById('tape').setAttribute('r', tape[keep.value]);
+    document.getElementById('kept-for').textContent = keep.value;
+    document.querySelectorAll('#scale li').forEach(function (li) { li.className = li.textContent === keep.value ? 'set' : ''; });
+  });
   document.body.dataset.ready = '1';
 })();

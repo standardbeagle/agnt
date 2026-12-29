@@ -9,6 +9,8 @@ import (
 	"time"
 
 	cdp "github.com/chromedp/chromedp"
+
+	"github.com/standardbeagle/agnt/internal/testutil/chromecheck"
 )
 
 // TestSessionManagerIntegration tests the automation session manager with a real browser.
@@ -27,9 +29,10 @@ func TestSessionManagerIntegration(t *testing.T) {
 
 	// Test 1: Start a session
 	config := SessionConfig{
-		ID:       "test-session-1",
-		URL:      "about:blank",
-		Headless: true,
+		NoSandbox: chromecheck.NoSandbox(),
+		ID:        "test-session-1",
+		URL:       "about:blank",
+		Headless:  true,
 	}
 
 	session, err := manager.Start(ctx, "test-session-1", config)
@@ -89,9 +92,10 @@ func TestSessionNavigationIntegration(t *testing.T) {
 	manager := NewSessionManager()
 
 	config := SessionConfig{
-		ID:       "nav-test",
-		URL:      "data:text/html,<h1>Test Page</h1>",
-		Headless: true,
+		NoSandbox: chromecheck.NoSandbox(),
+		ID:        "nav-test",
+		URL:       "data:text/html,<h1>Test Page</h1>",
+		Headless:  true,
 	}
 
 	session, err := manager.Start(ctx, "nav-test", config)

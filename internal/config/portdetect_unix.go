@@ -5,6 +5,7 @@ package config
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -107,14 +108,25 @@ func FindPIDsByPort(ctx context.Context, port int) []int {
 // matches FindPIDsByPort to preserve hot-path latency: netstat.exe shells
 // out (~50-150ms) and we don't pay it when /proc/net/tcp answers.
 func FindPIDsByPortTagged(ctx context.Context, port int) (linuxPIDs, windowsPIDs []int) {
-	if runtime.GOOS == "linux" {
-		linux := findPIDsByPortProc(port)
-		if len(linux) == 0 && platform.IsWSL() {
-			return nil, findPIDsByPortNetstatExe(ctx, port)
-		}
-		return linux, nil
+	linuxPIDs, windowsPIDs, _ = ScanPortListeners(ctx, port)
+	return linuxPIDs, windowsPIDs
+}
+
+// ScanPortListeners is FindPIDsByPortTagged for callers that must tell "no
+// listener" from "the scan failed": a non-nil error means nothing is known
+// about the port. The WSL netstat.exe fallback stays best effort and reports
+// no error, because interop is switched off on some hosts and would fail every
+// scan there.
+func ScanPortListeners(ctx context.Context, port int) (linuxPIDs, windowsPIDs []int, err error) {
+	if runtime.GOOS != "linux" {
+		linuxPIDs, err = findPIDsByPortLsof(ctx, port)
+		return linuxPIDs, nil, err
 	}
-	return findPIDsByPortLsof(ctx, port), nil
+	linuxPIDs, err = findPIDsByPortProc(port)
+	if len(linuxPIDs) == 0 && platform.IsWSL() {
+		windowsPIDs = findPIDsByPortNetstatExe(ctx, port)
+	}
+	return linuxPIDs, windowsPIDs, err
 }
 
 // findPIDsByPortNetstatExe shells to Windows-side netstat.exe (visible from
@@ -136,14 +148,18 @@ func findPIDsByPortNetstatExe(ctx context.Context, port int) []int {
 }
 
 // findPIDsByPortProc parses /proc/net/tcp{,6} for sockets listening on the
-// target port, then scans /proc/*/fd/ to map inodes to PIDs.
-func findPIDsByPortProc(port int) []int {
+// target port, then scans /proc/*/fd/ to map inodes to PIDs. A missing tcp6
+// table is a host without IPv6, not a failure.
+func findPIDsByPortProc(port int) ([]int, error) {
 	// Find inodes for sockets listening on target port
 	inodes := make(map[string]struct{})
 	for _, path := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
 		data, err := os.ReadFile(path)
-		if err != nil {
+		if path == "/proc/net/tcp6" && errors.Is(err, os.ErrNotExist) {
 			continue
+		}
+		if err != nil {
+			return nil, err
 		}
 		for _, line := range strings.Split(string(data), "\n")[1:] {
 			inode, listenPort, ok := parseProcNetTCPLine(line)
@@ -156,13 +172,13 @@ func findPIDsByPortProc(port int) []int {
 		}
 	}
 	if len(inodes) == 0 {
-		return nil
+		return nil, nil
 	}
 
 	// Scan /proc/*/fd/ for matching inodes
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var pids []int
 	for _, entry := range entries {
@@ -193,7 +209,7 @@ func findPIDsByPortProc(port int) []int {
 			}
 		}
 	}
-	return pids
+	return pids, nil
 }
 
 // ProcessNameByPID returns the process name for a given PID.
@@ -542,13 +558,18 @@ func lsofListenerArgs(port int) []string {
 }
 
 // findPIDsByPortLsof uses lsof to find the PIDs listening on port on macOS.
-func findPIDsByPortLsof(ctx context.Context, port int) []int {
+// lsof exits 1 when nothing matches, so that status is an empty result.
+func findPIDsByPortLsof(ctx context.Context, port int) ([]int, error) {
 	cmd := exec.CommandContext(ctx, "lsof", lsofListenerArgs(port)...)
 	output, err := cmd.Output()
-	if err != nil {
-		return nil
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return nil, nil
 	}
-	return parseLsofPIDs(output)
+	if err != nil {
+		return nil, fmt.Errorf("lsof: %w", err)
+	}
+	return parseLsofPIDs(output), nil
 }
 
 // parseLsofPIDs parses `lsof -t` output: one PID per line, de-duplicated (a

@@ -3,12 +3,19 @@ sidebar_position: 6
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import LiveDemo from '@site/src/components/LiveDemo';
 
 # Chaos Engineering
 
 agnt includes a built-in chaos engineering system for testing how your frontend handles network failures, slow connections, and unreliable APIs. Test the unhappy paths without changing your code.
 
 <DemoVideo src="/video/chaos-testing.webm" poster="/img/chaos-testing-poster.webp" label="A chaos rule fails every telemetry call while the ops console still says LIVE; agnt catches the swallowed error, the AI fixes it, and under the same chaos the page says RECONNECTING, then recovers." />
+
+<LiveDemo demo="chaos-testing" title="Try this one yourself">
+
+The same control room, running in your browser with agnt attached. Nothing to install.
+
+</LiveDemo>
 
 *Full story: [It said LIVE.](/demos/chaos-testing).*
 

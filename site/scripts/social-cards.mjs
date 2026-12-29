@@ -13,7 +13,8 @@
 // Render on a fleet runner, not the hub. The card reads the doc's title, its
 // front-matter description (else its first paragraph) and, when the page shows
 // a demo, that demo's poster frame, or a clean frame from the demo video when
-// agnt's badge covers the poster (see chooseShot). Fonts are vendored in
+// agnt's badge covers the poster (see chooseShot). A title too long to sit
+// beside the frame gets a card without it. Fonts are vendored in
 // scripts/fonts (SIL OFL) so every machine renders the same card. A title or
 // description that does not fit is a hard error, never a clipped card.
 import {fileURLToPath, pathToFileURL} from 'node:url';
@@ -144,6 +145,7 @@ const fileUrl = (p) => pathToFileURL(p).href;
 // frame pulled from the demo video), or null for a typographic card.
 function cardHTML(doc) {
   const logo = readFileSync(path.join(here, 'standard-beagle-logo.svg'), 'utf8');
+  const mark = readFileSync(path.join(imgDir, 'logo.svg'), 'utf8');
   const shot = doc.shot ? `<figure class="shot"><img src="${doc.shot}" alt=""></figure>` : '';
   return `<!doctype html><html><head><meta charset="utf-8"><style>
 @font-face{font-family:"Montserrat";src:url("${fileUrl(path.join(here, 'fonts', 'Montserrat-latin.woff2'))}") format("woff2");font-weight:100 900}
@@ -164,12 +166,13 @@ h1{font-family:"Montserrat";font-weight:800;color:#08312a;letter-spacing:-.015em
 .foot{flex:none;height:96px;background:#fff;border-top:1px solid #dfe7e4;display:flex;align-items:center;justify-content:space-between;padding:0 64px}
 .brand{display:flex;align-items:center}
 .brand svg{height:38px;width:auto;display:block}
-.prod{margin-left:18px;padding-left:18px;border-left:2px solid #dfe7e4;font:800 32px/38px "Montserrat";letter-spacing:-.01em;color:#08312a}
+.brand .prod svg{width:32px;height:32px;margin-right:12px}
+.prod{display:flex;align-items:center;margin-left:18px;padding-left:18px;border-left:2px solid #dfe7e4;font:800 32px/38px "Montserrat";letter-spacing:-.01em;color:#08312a}
 .url{font:600 24px/1 "Montserrat";color:#08312a}.url b{color:#e05403;font-weight:700}
 .rule{position:absolute;left:0;top:0;width:12px;height:534px;background:#e05403}
 </style></head><body><div class="rule"></div>
 <div class="main${shot ? ' has-shot' : ''}"><div class="text"><p class="eyebrow">${esc(doc.section)}</p><h1 id="t">${esc(doc.title)}</h1>${doc.description ? `<p class="desc" id="d">${esc(doc.description)}</p>` : ''}</div>${shot}</div>
-<div class="foot"><div class="brand">${logo}<span class="prod">agnt</span></div><span class="url">dev.standardbeagle.com/<b>agnt</b></span></div>
+<div class="foot"><div class="brand">${logo}<span class="prod">${mark}agnt</span></div><span class="url">dev.standardbeagle.com/<b>agnt</b></span></div>
 </body></html>`;
 }
 
@@ -337,7 +340,15 @@ async function render(docs, out) {
       problems.push(`${doc.id}: frame image failed to load`);
       continue;
     }
-    const problem = await fit(page, {hasShot: !!shot});
+    let problem = await fit(page, {hasShot: !!shot});
+    if (problem && shot) {
+      // The words matter more than the picture: give a long title the full width.
+      console.log(`${doc.id}: ${problem} beside the frame; typographic card`);
+      writeFileSync(htmlFile, cardHTML({...doc, shot: null}));
+      await page.goto(fileUrl(htmlFile), {waitUntil: 'load'});
+      await page.evaluate(() => document.fonts.ready);
+      problem = await fit(page, {hasShot: false});
+    }
     if (problem) { problems.push(`${doc.id}: ${problem}`); continue; }
     const file = doc.id === 'site' ? fallbackCard : path.join(out, `${doc.id}.png`);
     mkdirSync(path.dirname(file), {recursive: true});

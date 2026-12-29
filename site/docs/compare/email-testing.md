@@ -50,7 +50,8 @@ vendor's site.*
 - **Mailosaur and MailSlurp** give you real inboxes and real phone numbers, so
   you can test mail and texts that cross the internet: from staging, from a
   device farm, or from a third-party service that sends on your behalf. agnt
-  only sees what your app sends to it locally.
+  leaves real inboxes and phone numbers out on purpose: it runs on your
+  machine and only sees what your app sends to it there.
 - **The providers' own test addresses.** Postmark's
   [bounce-testing domain](https://postmarkapp.com/developer/user-guide/sandbox-mode/generate-fake-bounces),
   Resend's [test recipients](https://resend.com/docs/dashboard/emails/send-test-emails)

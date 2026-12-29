@@ -76,7 +76,7 @@ func (d Device) withSpare(server, token string) Device {
 // ErrNoDevice means no redeem has happened on this machine.
 var ErrNoDevice = errors.New("license: this machine has not redeemed a seat; run `agnt license redeem <code>` from your claim link")
 
-// devicePath is where versions up to 0.18 kept their one device record. It is
+// devicePath is where older versions kept their one device record. It is
 // read, never written: a seat's own file takes precedence over it.
 func devicePath() string { return filepath.Join(filepath.Dir(statePath()), "license.device") }
 

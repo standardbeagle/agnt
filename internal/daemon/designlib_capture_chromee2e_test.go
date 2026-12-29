@@ -266,14 +266,15 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 		}
 		run(chromedp.Click(".mx-review summary", chromedp.ByQuery))
 		shot("12-focus-rechecked", ".mx-review")
-		var aligned bool
+		var tops []float64
 		run(chromedp.Evaluate(`(()=>{
             const tops=[...document.querySelectorAll(".mx-rechecked a")].map(a=>{
                 const r=document.createRange();r.selectNodeContents(a.lastChild);return r.getBoundingClientRect().top;
             });
-            return tops.length===7 && Math.max(...tops)-Math.min(...tops)<1;
-        })()`, &aligned))
-		assert.True(t, aligned, "the seven resolved labels share a baseline")
+            return tops;
+        })()`, &tops))
+		require.Len(t, tops, 7)
+		assert.Less(t, slices.Max(tops)-slices.Min(tops), 1.0, "the resolved labels share a baseline: tops %v", tops)
 		var explains bool
 		run(chromedp.Click(".mx-accounting summary", chromedp.ByQuery), chromedp.Evaluate(`document.querySelector('.mx-report').innerText.includes('5,376 to 2,688') && document.querySelector('.mx-report').innerText.includes('plain :focus axis removed')`, &explains))
 		assert.True(t, explains, "the disclosure explains the denominator change")

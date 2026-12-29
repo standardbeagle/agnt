@@ -68,10 +68,14 @@ func runPTYChild(ctx context.Context, quit func(), args []string, socketPath str
 	adapter := resolveAgentAdapter(command, projectPath)
 	launch, adapterPrompt, injectInitialPrompt := phaseCmdArgsAndPrompt(adapter, command, cmdArgs, setupPhase, socketPath, projectPath)
 
+	defer launch.cleanup()
+
 	stopSpinner := spinner(fmt.Sprintf("Starting %s...", command))
 	c := commandWithArgs(command, launch.Args...)
 	env := append(os.Environ(), "AGNT_PROJECT_PATH="+projectPath, hookrules.AgntRunEnv+"=1", "AGNT_SESSION_CODE="+sessionCode)
 	env = append(env, launch.Env...)
+	resume := newResumeRelay(setupPhase, projectPath)
+	env = append(env, resume.childEnv()...)
 	c.Env = shimChildEnv(env, projectPath)
 
 	ptmx, err := startPollablePTY(c)
@@ -121,19 +125,14 @@ func runPTYChild(ctx context.Context, quit func(), args []string, socketPath str
 		// The child is already running (its own session, pgid == pid). Returning
 		// here without reaping it left the agent and any jobs it spawned alive
 		// with no owner once the pty closed.
-		if sessionPGID > 1 {
-			_ = syscall.Kill(-sessionPGID, syscall.SIGKILL)
-		} else if c.Process != nil {
-			_ = c.Process.Kill()
-		}
-		if c.Process != nil {
-			_, _ = c.Process.Wait()
-		}
+		stopUnownedChild(c, sessionPGID)
 		return 0, fmt.Errorf("failed to set raw mode: %w", err)
 	}
 	defer func() { _ = term.Restore(int(os.Stdin.Fd()), oldState) }()
 
+	resume.started(c.Process.Pid, launch.Injected)
 	handle := &ptyHandle{
+		Resume:       resume,
 		Quit:         quit,
 		Backend:      ptmx,
 		Width:        width,
@@ -179,6 +178,7 @@ func runPTYChild(ctx context.Context, quit func(), args []string, socketPath str
 	go handleSIGCHLD(ctx, rt.Done(), c, ptmx, oldState, rt, &width, &height)
 
 	waitErr := awaitSessionEnd(ctx, rt, c, ptmx)
+	resume.finish(waitErr, ctx.Err() != nil)
 	finishSession(height, waitErr, ctx.Err() != nil, rt)
 	return sessionPGID, nil
 }

@@ -4,6 +4,8 @@ title: Replay Testing
 description: Record a run's pages, API and third-party calls into a scenario, replay it offline in headless Chrome, and measure live vs replay time, flake rate and cloud-grid cost.
 ---
 
+import LiveDemo from '@site/src/components/LiveDemo';
+
 # Replay Testing
 
 **End-to-end tests stop failing when a backend is slow, flaky or down.**
@@ -38,6 +40,14 @@ and `undo` are free.
 Without a license, a gated action tells you which state the license is in and how
 to fix it. See [Licensing](#licensing) below.
 :::
+
+<LiveDemo demo="replay-tests" title="Record one on a sample site">
+
+Book a ferry seat once, switch the server off and watch the booking replay.
+The demo answers requests inside the page; everything on this page describes the
+installed version, which drives headless Chrome.
+
+</LiveDemo>
 
 ## The loop
 

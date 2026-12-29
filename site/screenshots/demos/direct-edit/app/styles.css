@@ -1,46 +1,54 @@
 /* Kettle & Kiln: a synthetic demo page for agnt's direct-edit demo. */
+@font-face { font-family: Newsreader; src: url(newsreader.woff2) format("woff2"); font-weight: 200 800; font-display: block; }
+@font-face { font-family: "Albert Sans"; src: url(albert-sans.woff2) format("woff2"); font-weight: 100 900; font-display: block; }
+
+/* Glazes: celadon with its crackle, tenmoku that breaks amber at the edge, bare clay. */
 :root {
-  --ink: #23201c;
-  --muted: #6b645b;
-  --paper: #f7f3ec;
-  --card: #fffdf9;
-  --line: #e4dccf;
-  --accent: #2f6b4f;
+  --ink: #1c2722;
+  --muted: #46554d;
+  --celadon: #a3cbb6;
+  --porcelain: #fbfdfb;
+  --line: #d3e0d8;
+  --tenmoku: #241612;
+  --clay: #c49a78;
   --space-2: 8px;
   --space-4: 16px;
   --space-6: 24px;
   --space-8: 32px;
   --media-sm: 256px;
   --media-lg: 416px;
-  --radius: 14px;
 }
 
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 "DejaVu Sans", "Liberation Sans", sans-serif; }
+*, ::before { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; background: var(--celadon) url(crackle.svg); color: var(--ink); font: 16px/1.5 "Albert Sans", sans-serif; }
+a:focus-visible { outline: 3px solid var(--clay); outline-offset: 3px; }
 
-.top { display: flex; align-items: center; justify-content: space-between; padding: 18px 56px; border-bottom: 1px solid var(--line); }
-.brand { font: 400 24px/1 "DejaVu Serif", "Liberation Serif", serif; color: var(--ink); text-decoration: none; }
-.top nav { display: flex; gap: 28px; }
-.top nav a { color: var(--muted); text-decoration: none; font-size: 15px; }
-.top nav .cart { color: var(--ink); }
+.top { position: relative; display: flex; align-items: center; justify-content: space-between; height: 54px; padding: 0 48px; background: var(--tenmoku); }
+.top::after { content: ""; position: absolute; left: 0; right: 0; top: calc(100% - 4px); height: 92px; background: url(drip.svg) right top repeat-x; pointer-events: none; }
+.brand { font: 500 30px/1 Newsreader, serif; color: #fff; text-decoration: none; }
+.top nav { display: flex; gap: 30px; }
+.top nav a { color: #eadfd6; text-decoration: none; font-size: 17px; }
+.top nav a:hover { color: #fff; text-decoration: underline; text-underline-offset: 6px; }
+.top nav .cart { color: #fff; font-weight: 700; }
 
-.layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 48px; padding: 36px 56px; }
-
-.eyebrow { margin: 0 0 8px; color: var(--accent); font-size: 14px; letter-spacing: .12em; text-transform: uppercase; }
+.layout { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) 296px; gap: 32px; padding: 50px 48px 24px; }
 
 .hero-title {
-  margin: 0 0 14px;
-  font-family: "DejaVu Serif", "Liberation Serif", serif;
-  font-size: 46px;
-  line-height: 1.12;
+  margin: 0 0 10px;
+  font-family: Newsreader, serif;
+  font-size: 66px;
+  line-height: 0.98;
   font-weight: 800;
-  letter-spacing: -0.01em;
-  max-width: 15em;
+  letter-spacing: -0.025em;
+  max-width: 11em;
+  text-wrap: balance;
 }
 
-.lead { margin: 0 0 28px; max-width: 34em; color: var(--muted); font-size: 18px; }
+.lead { margin: 0 0 20px; font-size: 18px; }
 
-.plan { display: flex; gap: var(--space-6); align-items: flex-start; padding: var(--space-6); background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+/* Glazed white, and bare clay where the piece stood in the kiln. */
+.plan, .roast { background: var(--porcelain); border-bottom: 12px solid var(--clay); border-radius: 10px 10px 4px 4px; }
+.plan { display: flex; gap: var(--space-6); align-items: flex-start; min-height: 332px; padding: var(--space-6); }
 
 .plan-photo {
   display: block;
@@ -48,19 +56,25 @@ body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 "D
   width: 236px;
   height: 148px;
   object-fit: cover;
-  border-radius: 10px;
+  border-radius: 6px;
 }
 
 .plan-text { min-width: 0; }
-.plan-text h2 { margin: 0 0 6px; font: 400 24px/1.2 "DejaVu Serif", "Liberation Serif", serif; }
+.plan-text h2 { margin: 0 0 8px; font: 500 32px/1.1 Newsreader, serif; letter-spacing: -0.015em; }
 .plan-text p { margin: 0 0 12px; color: var(--muted); }
-.facts { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 16px; padding: 0; list-style: none; font-size: 14px; }
-.facts li::before { content: "· "; color: var(--accent); }
-.btn { display: inline-block; padding: 10px 18px; background: var(--accent); color: #fff; border-radius: 999px; text-decoration: none; font-size: 15px; }
+.facts { margin: 0 0 18px; padding: 0; list-style: none; font-weight: 600; line-height: 1.6; }
+.btn { display: inline-block; padding: 12px 20px; background: var(--tenmoku); color: #fff; border-radius: 6px; text-decoration: none; font-size: 17px; font-weight: 600; white-space: nowrap; }
+.btn:hover { background: #4b2817; }
 
-.roast { align-self: start; padding: var(--space-6); background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
-.roast h3 { margin: 0 0 12px; font: 400 20px/1.2 "DejaVu Serif", "Liberation Serif", serif; }
+.roast { align-self: end; padding: 20px var(--space-6); }
+.roast h2 { margin: 0 0 6px; font: 500 28px/1.2 Newsreader, serif; letter-spacing: -0.015em; }
 .roast ol { margin: 0; padding: 0; list-style: none; }
-.roast li { display: flex; flex-direction: column; padding: 10px 0; border-top: 1px solid var(--line); }
-.roast li span { color: var(--muted); font-size: 14px; }
-.ship { margin: 12px 0 0; color: var(--accent); font-size: 14px; }
+.roast li { position: relative; display: flex; flex-direction: column; justify-content: center; min-height: 82px; padding-left: 78px; border-top: 1px solid var(--line); line-height: 1.35; }
+.roast li b { font-size: 17px; }
+.roast li span { color: var(--muted); font-size: 15px; }
+/* Each tea, brewed, in its bowl. */
+.roast li::before { content: ""; position: absolute; left: 0; top: 50%; width: 64px; height: 64px; margin-top: -32px; border-radius: 50%; border: 6px solid var(--rim); background: radial-gradient(circle at 50% 54%, var(--tea) 0 64%, var(--wall) 68%); }
+.green { --rim: #dfe9e2; --wall: #b9ccc0; --tea: #a9b83a; }
+.oolong { --rim: #a3cbb6; --wall: #6d9f87; --tea: #d08a1e; }
+.black { --rim: #241612; --wall: #6b3a1c; --tea: #a33216; }
+.ship { margin: 0; padding-top: 14px; border-top: 1px solid var(--line); font-weight: 700; }

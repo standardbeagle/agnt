@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// oldRootSHA256 is the hash of the root public key every release up to 0.18.0
+// oldRootSHA256 is the hash of the root public key every release before the new root
 // trusts (its base32 text). Licenses are sold under a new root only.
 const oldRootSHA256 = "befb97e6ec8a58eab90c62c8745490be4ac18d3a7e38ccbd7ebb68e80113f8e3"
 

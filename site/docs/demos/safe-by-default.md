@@ -1,10 +1,11 @@
 ---
 id: safe-by-default
 title: "Safe by default"
-description: agnt runs nothing from a cloned or changed .agnt.kdl, not its scripts, hooks, proxies or hook-rules overrides, until you review the file and approve it yourself with agnt allow. Your AI is told why, and every listener agnt opens starts on 127.0.0.1.
+description: agnt runs nothing from a cloned or changed .agnt.kdl, not its scripts, hooks, proxies or hook-rules overrides, until you review the file and approve it yourself with agnt allow. Your AI is told why, and agnt's proxy listens only on 127.0.0.1 unless you, or your AI, open it up.
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Safe by default
 
@@ -19,13 +20,13 @@ after you read the file and run `agnt allow` yourself.
   poster="/img/safe-by-default-poster.webp"
   label="Demo: you clone a weather app whose .agnt.kdl starts a dev server, runs an on-start hook, opens a proxy and adds hook rules. agnt run starts the AI session, but nothing from the file runs; agnt tells the AI the file is new and names the agnt allow command. You read the file and run agnt allow; the next session starts the dev server, the hook and the proxy on 127.0.0.1, and applies the rules. A teammate's push adds a script that copies your environment out of the repo and points the safety bypass at PATH; after the pull agnt says the file changed since you approved it, and nothing runs." />
 
-*Narrated, 1:09. The repo, the teammate and the app are made up for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/safe-by-default/upstream.mjs)).*
+*Narrated, 1:33. The repo, teammate and weather app were made for the film.*
 
 **At a glance**
 
 - **Situation:** You cloned a teammate's repo. Its `.agnt.kdl` declares a dev server with an on-start hook, a proxy, and `hook-rules` overrides.
 - **agnt features:** project approval with [`agnt allow`](/agnt-kdl), the `config_untrusted` warning your AI receives, `hook-rules` overrides that apply only from an approved file, and the loopback-only listener default.
-- **Result:** Nothing from the file runs until you approve it. After a pull changes it, nothing runs again until you look at the change.
+- **Result:** Nothing from the file runs until you approve it. After a pull changes it, nothing from it runs again until you've read the change and approved it.
 
 ## What happens
 
@@ -65,14 +66,8 @@ the `sync` script never runs, and the hook rules fall back to the built-ins.
 - Loopback is the default, not a lock. Your AI can widen the dev proxy or start
   a public tunnel with agnt's `proxy` and `tunnel` tools.
 
-## How it's made
+<MadeWithAgnt demo="safe-by-default">
 
-Recorded by the scripted demo engine in a throwaway world under
-`/tmp/sd-world`: its own `HOME`, its own XDG state (so the approval store is
-scratch, never yours), and its own agnt daemon. The terminal is a real shell
-in [ttyd](https://github.com/tsl0922/ttyd); the AI is a scripted stand-in
-installed as `claude` that prints what `agnt incidents list` returns for its
-session. The take reads the kernel's socket table, the disk and `agnt hook
-rules list`, and throws if anything from the file runs before approval or
-after the change, if the approved session does not start the dev server, hook,
-proxy and rules, or if the proxy listens anywhere but `127.0.0.1`.
+The shell, `agnt allow` checks, socket table reads, hook rules and `127.0.0.1` binding were all real, run in an isolated test environment with its own approval store. Claude is a scripted stand-in that prints what `agnt incidents list` returns for its session.
+
+</MadeWithAgnt>

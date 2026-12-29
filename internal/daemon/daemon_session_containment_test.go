@@ -41,6 +41,7 @@ func TestMain(m *testing.M) {
 		runCrawlBackend(port)
 		return
 	}
+	requireChrome()
 	// Note: there is NO global test-only fence for startupOrphanPGIDScan
 	// here. The scan is gated via DaemonConfig.OrphanScanEnabled, which
 	// defaults to false (zero value = scan disabled). Any test that uses

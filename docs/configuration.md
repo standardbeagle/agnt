@@ -74,7 +74,7 @@ settings {
 |---|---|---|
 | `default-timeout` | `0` | Whole seconds; `0` means no timeout. A fractional or negative value is refused, because truncating `0.5` (or ignoring `-30`) would silently mean "no limit". |
 | `max-output-buffer` | `262144` | A non-positive value falls back to the default. |
-| `graceful-timeout` | `5` | Whole seconds; a non-positive value falls back to the default. |
+| `graceful-timeout` | `5` | Whole seconds; a non-positive value falls back to the default. Holds for every stop and restart of a script, for the daemon's own end, for what an agent under `agnt run` left in the background, for a lifecycle hook that runs out of time and for the programs of `agnt acp`. A program that ends sooner is not waited for. `PROC STOP` with force kills at once. On Windows, which has no SIGTERM, only the kill applies. |
 
 The defaults live in `config.DefaultConfig` (`internal/config/config.go`) and are
 threaded into the process manager by `newDaemonConfig` (`cmd/agnt/daemon.go`),
@@ -662,6 +662,57 @@ alerts {
 | `on-proc-stop` | bool | `true` | Explicit stop/restart clears that process's errors. Crash restarts do **not** clear — crash evidence is preserved for diagnosis. |
 | `on-session-end` | bool | `true` | When a project's last session disconnects, its alert-ring entries are cleared alongside the startup log (incident inboxes are per-session and torn down anyway). |
 
+## Recording Password Fields (`proxies.<id>.record-passwords` in `.agnt.kdl`)
+
+The script agnt injects into proxied pages records form input. **The contents
+of every non-password field are recorded**: the value of an `input` event (up
+to 100 characters) and every change to an element's `value` attribute. They
+land in the traffic log (`proxylog`), `currentpage` and the interaction and
+mutation history in the page. Keystrokes are never recorded as characters in
+any field (see `docs/mcp-tools.md`).
+
+A password field is the exception: its `input` events carry an empty value and
+nothing about a key pressed in it is kept. That holds for an input that is, or
+in this page has been, `type="password"` (a "show password" button switches it
+to `text`), one whose `autocomplete` is `current-password` or `new-password`,
+and a web component whose `type` is `password`. For development
+flows with **test accounts**, the operator can turn recording on for one proxy:
+
+```kdl
+proxies {
+    dev {
+        script "dev"
+        record-passwords true
+    }
+}
+```
+
+**Use it with test accounts only.** The typed text is kept as is in the traffic
+log and `currentpage`, where the agent reads it.
+
+- **Typed values only.** The option covers the value of recorded `input`
+  events. In page markup, captures and the mutation log a password field's
+  value stays `[redacted]`, the page's own history does not hold it, and
+  `replaytest` leaves it out of a scenario's typed steps (use `fields` /
+  `field_env`). HTTP request bodies are not covered by this option in either
+  direction: the traffic log keeps the login request as the page sent it.
+- **Per proxy, operator only.** Only a proxy declared in `.agnt.kdl` can have
+  it; a proxy an agent starts with `proxy start` never does. The value must be
+  a bare `true` or `false`.
+- **Visible.** Each time the daemon starts or restarts a proxy with it on, the
+  project's startup log gets a `record_passwords_on` warning.
+- **Trusted callers only.** The page is told to record only when it is served
+  to a trusted caller (the local browser, an identified tailnet peer or a
+  Cloudflare Access-verified caller; see *Exposure and the browser panel*).
+  Every event on a password field carries `password: true`, and the proxy
+  redacts its value and key when it comes from any other connection.
+- **Off while exposed.** While a public URL is bound to the proxy (a tunnel,
+  its named tunnel, or `public-url`) the page is not told to record, and the
+  proxy redacts what a page opened earlier still sends. A tunnel started
+  without a `proxy_id`, or by another program, binds no URL to the proxy: its
+  visitors are not trusted and not recorded, but your own browser still is.
+- Changing the key restarts the proxy, like its other keys.
+
 ## Auth Breakout (internal/config/agnt.go, auth-breakout in .agnt.kdl; runtime: internal/proxy/authbreakout.go)
 
 The proxy's always-wrap model renders every page inside a content `<iframe>`.
@@ -960,6 +1011,9 @@ crawl. CSS discovery runs either way.
 See the [state glossary](mcp-tools.md#state-glossary),
 [budgets, timeouts and `no_shots`](mcp-tools.md#budgets-timeouts-and-no_shots)
 and [Kiln timing example](mcp-tools.md#kiln-timing-and-coverage).
+
+Libraries recorded by walking the app are in `.agnt/design-library/saved/`.
+They hold no page text, titles or screenshots.
 
 The project’s `.agnt/design-library/` stores observations, short button
 and link labels, matched CSS and source locations, measurements, check
@@ -1291,6 +1345,7 @@ file changes. Three tiers:
    `shell-args`/`cwd`/`env`; for proxies, the effective target
    (`url`/`target`), `host`, `port`, `listen-port`, `bind`, `script`,
    `url-pattern`, `fallback-port`, `max-log-size`, `skip-tls-verify`,
+   `record-passwords`,
    `allow-external`, `public-url`, `wait-for`, and `cloudflare-tunnel`. The
    daemon stops and restarts the process/proxy with the new config on the
    next reconcile pass — no full daemon restart needed, but the child
@@ -1362,6 +1417,7 @@ definitions in `internal/config/agnt.go` carry the full comments.
 | `public-url`, `status-url` | See *Proxy Display Address*. |
 | `cloudflare-tunnel { … }` | See *Named Cloudflare Tunnel*. |
 | `skip-tls-verify` | Do not verify the target's TLS certificate. Default `false`. Without it, a certificate-verification failure is bypassed automatically (with a warning diagnostic) only when the target is `localhost` or every address it resolves to is loopback, private, link-local or a tailnet peer. Any other HTTPS target with a bad certificate fails with the certificate error and an error diagnostic until `skip-tls-verify` is set. |
+| `record-passwords` | Record what is typed into password fields of this proxy's pages, for test accounts. Default `false`. See *Recording Password Fields*. |
 | `wait-for` | Script names that must be running before the proxy forwards; until then requests get `503`. Every name must be a declared script. |
 | `max-log-size` | Traffic-log entries kept. Default `1000`. |
 

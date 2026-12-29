@@ -1,0 +1,71 @@
+// A design library recording being stopped by two callers while pages still send readings: StopDesignWalk
+// and DiscardDesignWalk against each other and handleDesignWalkReading (internal/proxy/design_walk.go).
+//
+// The agent and the panel can both end a recording, and saving takes a while. The protection: a recording has
+// one phase, moved only by designWalk.move. The one that moves it to Saving is the only one that saves or
+// discards; a save that fails moves it back, with what was read meanwhile. Without it (unprotected/) a
+// discard comes in while the save runs: the user is told it was discarded, and the library is on disk.
+//
+// Not driven (../README.md). Tests: TestDesignWalk* in internal/proxy/design_walk_test.go.
+model "design-walk-race"
+fixture "design-walk-recording-one-reading"
+
+actor "agent" role="agent"
+actor "panel" role="panel"
+actor "disk" role="disk"
+
+machine "Walk" {
+    state "Recording" initial=#true observe="the proxy holds the recording"
+    state "Ended" terminal=#true observe="the proxy holds no recording"
+    instance "walk"
+    action "discard" environment=#true {
+        move from="Recording" to="Ended"
+        roles "panel"
+        requires "save is Idle" bound=#true
+        effect instance="answer" from="None" to="Discarded"
+    }
+    action "retire" environment=#true description="the library is saved: the recording ends" {
+        move from="Recording" to="Ended"
+        roles "agent"
+        requires "save is Done" bound=#true
+    }
+}
+
+machine "Save" {
+    state "Idle" initial=#true terminal=#true observe="no stop is saving"
+    state "Writing" observe="one stop writes the library"
+    state "Done" terminal=#true observe="the library is in its place"
+    instance "save"
+    action "stop" environment=#true {
+        move from="Idle" to="Writing"
+        roles "agent"
+        requires "walk is Recording" bound=#true
+    }
+    action "failed" environment=#true description="the disk refuses: the recording goes on" {
+        move from="Writing" to="Idle"
+        roles "disk"
+    }
+    action "saved" environment=#true {
+        move from="Writing" to="Done"
+        roles "disk"
+        effect instance="library" from="Absent" to="OnDisk"
+    }
+}
+
+machine "Library" {
+    state "Absent" initial=#true terminal=#true observe="no saved library of that name"
+    state "OnDisk" terminal=#true observe="the library can be opened"
+    instance "library"
+}
+
+machine "Answer" {
+    state "None" initial=#true terminal=#true observe="nobody was told of a discard"
+    state "Discarded" terminal=#true observe="the panel says it was discarded"
+    instance "answer"
+}
+
+invariant "discarded-is-not-saved" "answer is Discarded => library is Absent"
+
+variant "unprotected" expect="discarded-is-not-saved" description="a discard does not ask whether a stop is saving" {
+    change "Walk.discard" "requires" from="save is Idle" to="walk is Recording"
+}
