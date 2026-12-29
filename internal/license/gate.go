@@ -1,6 +1,7 @@
 package license
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -37,28 +38,38 @@ var now = time.Now
 // process: a cache loaded once kept answering "no license installed. Run
 // `agnt activate`" after the user had done exactly that, and kept serving a
 // deactivated or expired license until the server restarted. Each read now
-// compares the file's stamp (one stat) with the one it loaded, reloads on a
+// compares the stamp (three stats) with the one it loaded, reloads on a
 // difference, and re-evaluates expiry against the clock.
 type Manager struct {
 	mu      sync.RWMutex
 	loaded  bool
 	status  Status
 	loadErr error // unexpected I/O error from the last Load; nil on success
-	stamp   fileStamp
+	stamp   diskStamp
+	// early is when Check last said that the license ends soon.
+	early time.Time
 	// pinned marks a Manager built by NewManagerForTest: its status was
 	// supplied, not read, so it never consults the disk or the clock.
 	pinned bool
 }
 
-// fileStamp identifies one version of the license file.
+// diskStamp identifies one version of what a license is judged by: its file,
+// and what the machine and its saved licenses know of revoked keys.
+type diskStamp struct{ license, revocations, saved fileStamp }
+
+// fileStamp identifies one version of a file.
 type fileStamp struct {
 	exists  bool
 	modTime time.Time
 	size    int64
 }
 
-func currentStamp() fileStamp {
-	info, err := os.Stat(statePath())
+func currentStamp() diskStamp {
+	return diskStamp{license: stampOf(statePath()), revocations: stampOf(revocationsPath()), saved: stampOf(savedDir())}
+}
+
+func stampOf(path string) fileStamp {
+	info, err := os.Stat(path)
 	if err != nil {
 		return fileStamp{}
 	}
@@ -104,7 +115,7 @@ func (m *Manager) Load() error {
 	}
 	payload, err := Validate(blob)
 	if err != nil {
-		m.publish(Status{State: StateInvalid}, nil, stamp)
+		m.publish(Status{State: StateInvalid, Problem: err}, nil, stamp)
 		return nil
 	}
 	m.publish(Evaluate(payload, now()), nil, stamp)
@@ -119,7 +130,7 @@ func (m *Manager) set(s Status, loadErr error) {
 	m.mu.Unlock()
 }
 
-func (m *Manager) publish(s Status, loadErr error, stamp fileStamp) {
+func (m *Manager) publish(s Status, loadErr error, stamp diskStamp) {
 	m.mu.Lock()
 	m.status = s
 	m.loadErr = loadErr
@@ -143,11 +154,16 @@ func (m *Manager) Reload() error {
 func (m *Manager) ensureCurrent() {
 	m.mu.RLock()
 	loaded, pinned, stamp := m.loaded, m.pinned, m.stamp
+	var clock *ClockError
+	// The clock may be set right, or wrong, at any time.
+	again := errors.As(m.status.Problem, &clock) || m.status.Payload.fromFuture()
+	// So may a file that could not be read, without a new stamp.
+	again = again || m.loadErr != nil
 	m.mu.RUnlock()
 	if pinned {
 		return
 	}
-	if !loaded || stamp != currentStamp() {
+	if !loaded || again || stamp != currentStamp() {
 		_ = m.Load()
 		return
 	}
@@ -182,81 +198,103 @@ func (m *Manager) LoadError() error {
 type GateError struct {
 	Capability Capability
 	State      State
-	// Seat marks a team seat license, which renews with `agnt license
-	// refresh` rather than a new key.
-	Seat bool
-	// Trial marks a free trial, which ends for good.
-	Trial bool
-	// GraceDays is the grace the expired license had.
-	GraceDays int
+	// Payload is the installed license; nil when there is none or it does not
+	// verify.
+	Payload *Payload
+	// Problem is why an invalid license does not verify.
+	Problem error
 	// Saved names a license set aside on this machine that does grant the
 	// capability now, as a sentence with a leading space; empty when none does.
 	Saved string
 }
 
-// ended says when an expired license stopped working, in the license's own
-// terms.
-func (e *GateError) ended(what string) string {
-	switch e.GraceDays {
+func (e *GateError) Error() string { return e.reason() + e.Saved }
+
+func (e *GateError) reason() string {
+	pro := fmt.Sprintf("%q is a Pro feature — ", e.Capability)
+	p := e.Payload
+	if p == nil {
+		p = &Payload{}
+	}
+	switch e.State {
+	case StateMissing:
+		return pro + "no license installed. " + GetLicense()
+	case StateInvalid:
+		if e.Problem == nil {
+			return pro + "the installed license is invalid. Re-run `agnt activate <key>` with a valid key."
+		}
+		return pro + "the installed license cannot be used: " + Explain(e.Problem) + "."
+	case StateExpired:
+		return pro + ended(p) + ". " + Renew(p)
+	default:
+		// Serving state but capability not granted by this license.
+		return fmt.Sprintf("%q is not included in your current license plan.%s", e.Capability, buyHint())
+	}
+}
+
+// ended says that an expired license stopped working, in its own terms.
+func ended(p *Payload) string {
+	what := "your license"
+	switch {
+	case p.Trial():
+		return "your free trial has ended"
+	case p.SeatID != "":
+		what = "your seat license"
+	}
+	switch days := p.graceDays(); days {
 	case 0:
 		return what + " has expired"
 	case 1:
 		return what + " expired more than a day ago"
-	}
-	return fmt.Sprintf("%s expired more than %d days ago", what, e.GraceDays)
-}
-
-func (e *GateError) Error() string { return e.reason() + e.Saved }
-
-func (e *GateError) reason() string {
-	switch e.State {
-	case StateMissing:
-		return fmt.Sprintf("%q is a Pro feature — no license installed. Run `agnt activate <key>` to enable it.", e.Capability)
-	case StateInvalid:
-		return fmt.Sprintf("%q is a Pro feature — the installed license is invalid. Re-run `agnt activate <key>` with a valid key.", e.Capability)
-	case StateExpired:
-		switch {
-		case e.Trial:
-			return fmt.Sprintf("%q is a Pro feature — your free trial has ended. If you have bought agnt Pro, install that license with the link in your mail.", e.Capability)
-		case e.Seat:
-			return fmt.Sprintf("%q is a Pro feature — %s. If your team renewed, run `agnt license refresh`.", e.Capability, e.ended("your seat license"))
-		}
-		return fmt.Sprintf("%q is a Pro feature — %s. Renew and run `agnt activate <key>`.", e.Capability, e.ended("your license"))
 	default:
-		// Serving state but capability not granted by this license.
-		return fmt.Sprintf("%q is not included in your current license plan.", e.Capability)
+		return fmt.Sprintf("%s expired more than %d days ago", what, days)
 	}
 }
 
 // Check authorizes a Pro capability. It returns nil when the license is in a
-// serving state (Valid or Grace) and grants cap; otherwise a *GateError. When
-// the state is Grace, it also returns a non-empty warning the caller should
-// surface (the error is still nil — Pro is allowed during grace). An
-// unexpected license-read I/O error is returned as-is: remediating with
-// `agnt activate` cannot fix a disk problem, so it must not be misreported
+// serving state (Valid or Grace) and grants cap; otherwise a *GateError. The
+// warning, when there is one, is for the user: in the grace period on every
+// call, and shortly before the end (EndsSoon) once a day. The error is still
+// nil then. An unexpected license-read I/O error is returned as-is: remediating
+// with `agnt activate` cannot fix a disk problem, so it must not be misreported
 // as a missing license.
 func (m *Manager) Check(cap Capability) (warning string, err error) {
 	if loadErr := m.LoadError(); loadErr != nil {
-		return "", fmt.Errorf("reading license: %w", loadErr)
+		return "", fmt.Errorf("reading license: %w. The license was left as it is: make that file readable for you and try again", loadErr)
 	}
 	s := m.Status()
-	gate := &GateError{Capability: cap, State: s.State}
-	if s.Payload != nil {
-		gate.Seat, gate.Trial, gate.GraceDays = s.Payload.SeatID != "", s.Payload.Trial(), s.Payload.graceDays()
-	}
 	if !s.State.serving() || s.Payload == nil || !s.Payload.Grants(cap) {
+		gate := &GateError{Capability: cap, State: s.State, Payload: s.Payload, Problem: s.Problem}
 		if !m.pinned {
 			gate.Saved = savedGranting(cap)
 		}
 		return "", gate
 	}
 	if s.State == StateGrace {
-		warning = fmt.Sprintf("license expired; Pro features keep working for %d more day(s). Renew to avoid interruption.", s.DaysLeft)
-		if gate.Seat {
-			warning = fmt.Sprintf("seat license expired; Pro features keep working for %d more day(s). If your team renewed, run `agnt license refresh`.", s.DaysLeft)
+		what := "license"
+		if s.Payload.SeatID != "" {
+			what = "seat license"
 		}
+		return fmt.Sprintf("%s expired; Pro features keep working for %d more day(s). %s", what, s.DaysLeft, Renew(s.Payload)), nil
 	}
-	return warning, nil
+	return m.endsSoon(s), nil
+}
+
+// endsSoon is EndsSoon at most once a day, so that it does not come with every
+// call.
+func (m *Manager) endsSoon(s Status) string {
+	text := EndsSoon(s)
+	if text == "" {
+		return ""
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	at := now()
+	if since := at.Sub(m.early); !m.early.IsZero() && since >= 0 && since < earlyEvery {
+		return ""
+	}
+	m.early = at
+	return text
 }
 
 // savedGranting names the saved license that grants cap for the longest time.

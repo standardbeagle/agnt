@@ -13,6 +13,9 @@
   changed a little.** A difference below `diff_threshold` still passes, and is now
   named with its size and its diff image.
 - **`snapshot` takes pages without a `viewport`**, as its own example shows them.
+- **A crawl no longer crashes the daemon when Chrome stops.** If Chrome stopped
+  between two steps of a crawl, the daemon panicked. The crawl now ends with an
+  error.
 
 ## [0.20.0] - 2026-12-29
 
