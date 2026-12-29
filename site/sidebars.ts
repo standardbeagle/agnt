@@ -75,6 +75,7 @@ const sidebars: SidebarsConfig = {
             'demos/redesign-component',
             'demos/component-states',
             'demos/design-library',
+            'demos/design-library-walk',
             'demos/direct-edit',
           ],
         },

@@ -1,0 +1,152 @@
+WEBVTT
+
+00:00:00.002 --> 00:00:02.038
+Your AI coding assistant built this room
+
+00:00:02.038 --> 00:00:03.666
+booking app, one page at a time.
+
+00:00:03.666 --> 00:00:05.498
+And it looks consistent, doesn't it?
+
+00:00:05.798 --> 00:00:06.696
+Let's find out.
+
+00:00:07.231 --> 00:00:09.087
+agnt wraps your AI coding tools,
+
+00:00:09.087 --> 00:00:10.654
+and gives them an augmented
+
+00:00:10.654 --> 00:00:11.814
+view of the browser.
+
+00:00:11.814 --> 00:00:13.380
+This is its design library,
+
+00:00:13.380 --> 00:00:15.411
+which is a Pro feature. It collects
+
+00:00:15.411 --> 00:00:17.325
+the styles your app really draws.
+
+00:00:17.881 --> 00:00:19.976
+Nothing is read until you press Start.
+
+00:00:19.976 --> 00:00:21.960
+Then you just walk through your app,
+
+00:00:21.960 --> 00:00:23.724
+and agnt reads every page as you
+
+00:00:23.724 --> 00:00:25.488
+open it: the rooms, one of them,
+
+00:00:25.488 --> 00:00:26.976
+the team page, and billing.
+
+00:00:27.521 --> 00:00:28.808
+When you press Stop,
+
+00:00:28.808 --> 00:00:31.125
+it saves all of that as one library.
+
+00:00:31.654 --> 00:00:33.621
+So here are the buttons, and there are
+
+00:00:33.871 --> 00:00:35.167
+seven different styles,
+
+00:00:35.167 --> 00:00:36.914
+in an app with only four pages.
+
+00:00:36.914 --> 00:00:37.760
+Take these two.
+
+00:00:37.760 --> 00:00:39.507
+You'd swear they were the same,
+
+00:00:39.507 --> 00:00:41.536
+but one of them has tighter corners,
+
+00:00:41.536 --> 00:00:43.001
+and a little more padding.
+
+00:00:43.532 --> 00:00:44.883
+Then there are the fonts.
+
+00:00:44.883 --> 00:00:46.990
+There should be one, and there are two.
+
+00:00:46.990 --> 00:00:49.096
+And the billing page asks for the brand
+
+00:00:49.096 --> 00:00:51.257
+font, but never loads it, so the browser
+
+00:00:51.257 --> 00:00:52.662
+quietly draws another one.
+
+00:00:53.213 --> 00:00:54.798
+Every style tells you which
+
+00:00:54.798 --> 00:00:56.971
+component drew it, and in which file.
+
+00:00:56.971 --> 00:00:58.615
+Press Show on the live page,
+
+00:00:58.615 --> 00:00:59.966
+and agnt opens your app
+
+00:00:59.966 --> 00:01:01.786
+and outlines that exact button.
+
+00:01:02.573 --> 00:01:04.622
+Claude can read the same library. Seven
+
+00:01:04.622 --> 00:01:06.618
+components each draw their own button,
+
+00:01:06.868 --> 00:01:08.642
+so that's how you end up with seven.
+
+00:01:08.642 --> 00:01:10.416
+Claude gives them one shared button,
+
+00:01:10.416 --> 00:01:11.598
+and loads the brand font
+
+00:01:11.598 --> 00:01:12.584
+on the billing page.
+
+00:01:13.114 --> 00:01:15.106
+Then we take exactly the same walk
+
+00:01:15.106 --> 00:01:17.157
+again, through the same four pages,
+
+00:01:17.157 --> 00:01:18.680
+so it's a fair comparison.
+
+00:01:19.230 --> 00:01:21.719
+And the seven button styles are down to
+
+00:01:21.969 --> 00:01:23.632
+two, one for the main action,
+
+00:01:23.632 --> 00:01:25.237
+and one for everything else.
+
+00:01:25.237 --> 00:01:27.244
+And every page is back to one font.
+
+00:01:27.792 --> 00:01:28.423
+agnt.
+
+00:01:28.673 --> 00:01:30.234
+Your AI sees every
+
+00:01:30.583 --> 00:01:31.400
+style.
+
