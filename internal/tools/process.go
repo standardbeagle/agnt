@@ -99,6 +99,10 @@ func webServerRunHint(input RunInput, command string) string {
 		return ""
 	}
 	hay := strings.ToLower(input.ScriptName + " " + command)
+	// How a detected WinForms or WPF app is started: a window, not a server.
+	if strings.Contains(hay, "dotnet.exe run") {
+		return ""
+	}
 	// Dev-server script names and common server runtimes/commands.
 	needles := []string{
 		"dev", "serve", "server", "preview", "start",
