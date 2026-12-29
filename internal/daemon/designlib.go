@@ -190,37 +190,34 @@ func (s *designCrawlState) view(free bool) *designlib.CrawlProgress {
 		Elapsed: s.elapsedLocked(), Error: s.lastErr, Selector: s.selector, Path: s.path, Plan: s.plan}
 }
 
-// designStore returns the project's library store, opening it once.
-func (d *Daemon) designStore(projectPath string) (*designlib.Store, error) {
-	projectPath = normalizePath(projectPath)
-	if v, ok := d.designStores.Load(projectPath); ok {
-		return v.(*designlib.Store), nil
-	}
-	st, err := designlib.Open(projectPath)
-	if err != nil {
-		return nil, err
-	}
-	v, _ := d.designStores.LoadOrStore(projectPath, st)
-	return v.(*designlib.Store), nil
-}
-
-func (d *Daemon) designCrawl(projectPath string) *designCrawlState {
-	v, _ := d.designCrawls.LoadOrStore(normalizePath(projectPath), &designCrawlState{})
-	return v.(*designCrawlState)
-}
-
-// freeDesignStore is the project's one-component store (designlib.FreeDir).
-func (d *Daemon) freeDesignStore(projectPath string) (*designlib.Store, error) {
-	key := normalizePath(projectPath) + "\x00component-states"
+// openedDesignStore returns the store kept under key, opening it once.
+func (d *Daemon) openedDesignStore(key string, open func() (*designlib.Store, error)) (*designlib.Store, error) {
 	if v, ok := d.designStores.Load(key); ok {
 		return v.(*designlib.Store), nil
 	}
-	st, err := designlib.OpenFree(normalizePath(projectPath))
+	st, err := open()
 	if err != nil {
 		return nil, err
 	}
 	v, _ := d.designStores.LoadOrStore(key, st)
 	return v.(*designlib.Store), nil
+}
+
+// designStore is the project's library (designlib.Dir).
+func (d *Daemon) designStore(projectPath string) (*designlib.Store, error) {
+	projectPath = normalizePath(projectPath)
+	return d.openedDesignStore(projectPath, func() (*designlib.Store, error) { return designlib.Open(projectPath) })
+}
+
+// freeDesignStore is the project's one-component store (designlib.FreeDir).
+func (d *Daemon) freeDesignStore(projectPath string) (*designlib.Store, error) {
+	projectPath = normalizePath(projectPath)
+	return d.openedDesignStore(projectPath+"\x00component-states", func() (*designlib.Store, error) { return designlib.OpenFree(projectPath) })
+}
+
+func (d *Daemon) designCrawl(projectPath string) *designCrawlState {
+	v, _ := d.designCrawls.LoadOrStore(normalizePath(projectPath), &designCrawlState{})
+	return v.(*designCrawlState)
 }
 
 // designView chooses, once per call, the store a call works on: the Pro
@@ -1302,21 +1299,13 @@ func (v *designVisitor) Visit(ctx context.Context, path string) ([]string, error
 	if err != nil {
 		return nil, fmt.Errorf("read page: %w", err)
 	}
-	if len(raw) > designlib.MaxObsBytes {
-		return nil, fmt.Errorf("page reading is %d bytes, over the %d cap", len(raw), designlib.MaxObsBytes)
-	}
-	var obs designlib.PageObs
-	if err := json.Unmarshal(raw, &obs); err != nil {
-		return nil, fmt.Errorf("page reading: %w", err)
-	}
-	v.readStates(navCtx, &obs)
-	if err := obs.Validate(); err != nil {
+	obs, err := designlib.DecodeObs(raw)
+	if err != nil {
 		return nil, err
 	}
-	// An error page is not part of the design system: a themed 404 or a
-	// dev-server error overlay would add its colours and components.
-	if obs.Status >= 400 {
-		return nil, fmt.Errorf("HTTP %d: not added to the library", obs.Status)
+	v.readStates(navCtx, &obs)
+	if err := obs.Admit(); err != nil {
+		return nil, err
 	}
 	if landed := strings.SplitN(obs.URL, "?", 2)[0]; landed != strings.SplitN(path, "?", 2)[0] && len(v.redirects) < 20 {
 		v.redirects = append(v.redirects, path+" -> "+landed)
