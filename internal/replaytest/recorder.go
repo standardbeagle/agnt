@@ -443,11 +443,17 @@ func addInteractionStep(sc *Scenario, ev *proxy.InteractionEvent) bool {
 	if kind == StepInput && isToggleTarget(ev.Target) {
 		return false
 	}
+	// A scenario is a file, often committed: a password never goes into it,
+	// recorded (record-passwords) or not. Replay takes it from fields/field_env.
+	value := ev.Value
+	if ev.Password {
+		value = ""
+	}
 	last := &sc.Steps[len(sc.Steps)-1]
 	// The page reports the field's whole value on every keystroke;
 	// keep only the last one so replay types it once.
 	if kind == StepInput && last.Kind == StepInput && last.Selector == sel {
-		last.Value = ev.Value
+		last.Value = value
 		return false
 	}
 	if kind == StepSubmit && last.Kind == StepClick && clickSubmitted(last.Selector, sel, ev.Submitter) {
@@ -464,7 +470,7 @@ func addInteractionStep(sc *Scenario, ev *proxy.InteractionEvent) bool {
 		Index:     len(sc.Steps),
 		Kind:      kind,
 		Selector:  sel,
-		Value:     ev.Value,
+		Value:     value,
 		Submitter: ev.Submitter,
 	})
 	return true

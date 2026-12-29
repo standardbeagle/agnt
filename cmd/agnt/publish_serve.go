@@ -33,6 +33,7 @@ import (
 
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/daemon"
+	"github.com/standardbeagle/agnt/internal/filelock"
 	"github.com/standardbeagle/agnt/internal/httpcaps"
 	"github.com/standardbeagle/agnt/internal/platform"
 	"github.com/standardbeagle/agnt/internal/proxy"
@@ -775,12 +776,12 @@ func acquireServeStoreLock(storeDir string) (release func(), err error) {
 	if err != nil {
 		return nil, fmt.Errorf("open store lock %s: %w", path, err)
 	}
-	if err := tryLockFile(f); err != nil {
+	if err := filelock.TryLock(f); err != nil {
 		f.Close()
 		return nil, fmt.Errorf("another 'agnt publish serve' is already using the store %s (one serve per folder: stop it first, or give this run its own --store): %v", storeDir, err)
 	}
 	return func() {
-		_ = unlockFile(f)
+		_ = filelock.Unlock(f)
 		_ = f.Close()
 	}, nil
 }

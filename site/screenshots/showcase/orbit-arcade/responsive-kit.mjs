@@ -54,18 +54,22 @@ export const PHONE_FIX = `
 /* ---------- responsive ---------- */
 @media (max-width: 900px) {
   .layout { flex-direction: column; align-items: stretch; }
-  .rail { position: static; flex: none; width: auto; height: auto; border-left: 0; border-top: 1px solid #dde0e8; }
+  .rail { position: static; flex: none; width: auto; height: auto; border-left: 0; border-top: 1px solid #5f45d6; }
   .chat { max-height: 280px; }
-  .hero { flex-direction: column; }
-  .hero-art { flex: none; width: 100%; }
+  .hero { flex-direction: column; align-items: flex-start; justify-content: flex-end; min-height: 460px; }
+  .hero-art { flex: none; width: 100%; height: 300px; border-radius: 17px 17px 0 0; }
+  .hero-art img { object-position: 78% center; }
+  .hero-art::after { background: linear-gradient(0deg, #1b0b5c 4%, rgba(27, 11, 92, 0.7) 34%, rgba(27, 11, 92, 0) 62%); }
 }
 @media (max-width: 600px) {
   .topbar { gap: 16px; padding: 0 16px; }
   .nav, .coins { display: none; }
   .main { padding: 16px; }
   .hero { padding: 16px; }
+  .hero h1 { font-size: 46px; }
   .board th:nth-child(3), .board td:nth-child(3), .board th:nth-child(4), .board td:nth-child(4) { display: none; }
-  .board th, .board td { padding: 9px 10px; }
+  .board th, .board td { padding: 9px 8px; }
+  .board td:nth-child(2) { white-space: normal; }
 }
 `;
 

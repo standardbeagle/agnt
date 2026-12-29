@@ -1,101 +1,185 @@
 WEBVTT
 
-00:00:00.000 --> 00:00:01.599
+00:00:00.002 --> 00:00:01.499
 Your AI coding assistant built
 
-00:00:01.599 --> 00:00:03.145
-checkout for this plant shop.
+00:00:01.499 --> 00:00:03.146
+the checkout for this plant shop.
 
-00:00:03.145 --> 00:00:05.276
-Every order waits on the shop's own API,
+00:00:03.146 --> 00:00:04.692
+And every time somebody orders,
 
-00:00:05.276 --> 00:00:06.982
-and on a shipping-rates service.
+00:00:04.692 --> 00:00:06.439
+the page has to wait for the shop's
 
-00:00:07.524 --> 00:00:09.419
+00:00:06.439 --> 00:00:08.036
+own server, and then for another
+
+00:00:08.036 --> 00:00:09.283
+company's shipping rates.
+
+00:00:09.823 --> 00:00:11.597
+So whenever you test it, your test
+
+00:00:11.597 --> 00:00:13.319
+has to sit and wait for them too.
+
+00:00:13.319 --> 00:00:15.249
+And if either one's having a bad day,
+
+00:00:15.449 --> 00:00:16.297
+your test fails,
+
+00:00:16.297 --> 00:00:17.834
+even though your code's fine.
+
+00:00:18.392 --> 00:00:20.106
 agnt wraps your AI coding tools,
 
-00:00:09.419 --> 00:00:11.374
-and gives them your live browser.
+00:00:20.106 --> 00:00:21.552
+and gives them an augmented
 
-00:00:11.374 --> 00:00:13.388
-Its replay testing, a Pro feature,
+00:00:21.552 --> 00:00:22.623
+view of the browser.
 
-00:00:13.388 --> 00:00:15.876
-records one real run through agnt's proxy.
+00:00:23.171 --> 00:00:24.976
+One of its Pro features is replay
 
-00:00:16.407 --> 00:00:18.118
-Pick Express. Place the order.
+00:00:24.976 --> 00:00:26.671
+testing. You do the thing once,
 
-00:00:20.402 --> 00:00:23.097
-Stop saves the run as a file you can review:
+00:00:26.671 --> 00:00:28.093
+for real, and agnt records
 
-00:00:23.097 --> 00:00:24.873
-both pages, every API answer,
+00:00:28.093 --> 00:00:29.898
+everything that the servers said.
 
-00:00:24.873 --> 00:00:26.711
-and the rates service's reply.
+00:00:30.435 --> 00:00:32.202
+So let's buy some plants.
 
-00:00:27.271 --> 00:00:29.427
-Compare runs the flow three times live,
+00:00:32.202 --> 00:00:34.039
+You pick express shipping,
 
-00:00:29.427 --> 00:00:31.362
+00:00:34.739 --> 00:00:35.892
+and you place the order.
+
+00:00:37.115 --> 00:00:38.479
+And all of that gets saved
+
+00:00:38.479 --> 00:00:39.842
+as a file in your project.
+
+00:00:39.842 --> 00:00:41.258
+It's got both of the pages,
+
+00:00:41.258 --> 00:00:43.147
+every answer from the shop's server,
+
+00:00:43.147 --> 00:00:44.353
+and the shipping rates.
+
+00:00:44.884 --> 00:00:46.059
+So is it any quicker?
+
+00:00:46.059 --> 00:00:47.906
+To find out, Claude runs the test
+
+00:00:47.906 --> 00:00:49.977
+three times against the real servers,
+
+00:00:49.977 --> 00:00:51.936
 and three times from the recording.
 
-00:00:31.911 --> 00:00:33.187
-Replay finishes sooner,
+00:00:52.473 --> 00:00:54.316
+And yes, the replay's a lot quicker,
 
-00:00:33.187 --> 00:00:35.073
-because nothing waits on a server.
+00:00:54.316 --> 00:00:55.545
+because it isn't waiting
 
-00:00:35.610 --> 00:00:37.969
-Now stop the backend and the rates service.
+00:00:55.545 --> 00:00:56.518
+around for anybody.
 
-00:00:37.969 --> 00:00:40.108
-The live page can't even load the cart.
+00:00:57.073 --> 00:00:58.119
+Now let's be mean,
 
-00:00:40.950 --> 00:00:42.355
-The replay still passes.
+00:00:58.119 --> 00:01:00.270
+and switch off both of those servers.
 
-00:00:42.355 --> 00:00:44.463
-agnt answers every page and API call
+00:01:00.670 --> 00:01:02.021
+And the real page is stuck.
 
-00:00:44.463 --> 00:00:46.747
-from the recording, in headless Chrome,
+00:01:02.021 --> 00:01:03.122
+It can't even show you
 
-00:00:46.747 --> 00:00:49.557
-so a slow or broken backend can't fail the test.
+00:01:03.122 --> 00:01:04.123
+what's in your cart.
 
-00:00:50.095 --> 00:00:52.032
-Claude refactors the shipping code,
+00:01:04.661 --> 00:01:05.645
+So what do you think
 
-00:00:52.032 --> 00:00:53.582
-and replays before it ships.
+00:01:05.645 --> 00:01:06.628
+happens to the test?
 
-00:00:54.121 --> 00:00:56.044
-Picking Express now throws an error,
+00:01:07.174 --> 00:01:08.013
+It still passes.
 
-00:00:56.044 --> 00:00:57.113
-and the replay fails
+00:01:08.013 --> 00:01:09.428
+Every page and every answer
 
-00:00:57.113 --> 00:00:58.769
-on it, with no backend running.
+00:01:09.428 --> 00:01:11.105
+is coming out of that recording,
 
-00:00:59.297 --> 00:01:01.145
-Claude fixes the field it misread,
+00:01:11.105 --> 00:01:12.730
+so it doesn't matter that those
 
-00:01:01.145 --> 00:01:02.123
-and replays again.
+00:01:12.730 --> 00:01:14.040
+two servers aren't there.
 
-00:01:02.672 --> 00:01:03.721
-It passes.
+00:01:14.590 --> 00:01:16.502
+But a test that always passes isn't
 
-00:01:04.247 --> 00:01:04.960
+00:01:16.502 --> 00:01:18.414
+much use. So let's break something.
+
+00:01:18.414 --> 00:01:20.326
+Claude tidies up the shipping code,
+
+00:01:20.326 --> 00:01:22.129
+gets the name of one field wrong,
+
+00:01:22.329 --> 00:01:23.936
+and then runs the replay.
+
+00:01:24.480 --> 00:01:26.149
+And it fails, as it should.
+
+00:01:26.149 --> 00:01:28.066
+When you pick express shipping,
+
+00:01:28.066 --> 00:01:29.611
+the page throws an error.
+
+00:01:29.611 --> 00:01:31.961
+So you've caught a real bug, and those
+
+00:01:31.961 --> 00:01:33.877
+servers are still switched off.
+
+00:01:34.408 --> 00:01:36.475
+Then Claude puts the right field back,
+
+00:01:36.475 --> 00:01:37.454
+and runs it again.
+
+00:01:38.000 --> 00:01:39.049
+And it passes.
+
+00:01:39.575 --> 00:01:40.288
 agnt.
 
-00:01:05.210 --> 00:01:07.258
-Record once. Test without the
+00:01:40.788 --> 00:01:42.278
+Record once. Replay
 
-00:01:07.816 --> 00:01:08.529
-backend.
+00:01:42.616 --> 00:01:43.433
+offline.
 

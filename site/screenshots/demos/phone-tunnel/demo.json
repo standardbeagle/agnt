@@ -33,7 +33,7 @@
       "id": "hook",
       "type": "coldopen",
       "from": "phone",
-      "at": "mark:beat:tap+2.6",
+      "at": "mark:beat:tap+7",
       "dur": 2.3,
       "text": "Works on a laptop. Not on a phone.",
       "push": 1.06
@@ -57,7 +57,7 @@
           "end"
         ]
       ],
-      "endAt": "mark:tagline+0.3"
+      "endAt": "mark:tagline+0.08"
     },
     {
       "id": "card-outro",
@@ -65,7 +65,7 @@
       "dur": 3,
       "kicker": "agnt · open source",
       "title": "Your dev build, on your phone.",
-      "chip": "public link · closed after",
+      "chip": "Public link · closed after",
       "sub": "agnt's tunnel opens your dev server on a phone. Its errors arrive labelled untrusted, and Claude confirms them on its own page.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
@@ -85,54 +85,76 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your coding assistant just built booking for a ferry line. On a laptop, Book works."
+        "text": "This is the booking page for a ferry line, and your AI coding assistant's just finished it. You pick a sailing, you press Book, <#0.2#> and you're booked. So on your laptop, it works perfectly."
+      },
+      {
+        "id": "n0b",
+        "text": "But most people are going to book this on their phone, probably while they're running for the boat."
       },
       {
         "id": "n1",
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n1b",
         "beat": "tunnel",
-        "text": "But most people book on their phones. agnt wraps your AI coding tools, and gives them a live view of your browser. agnt's tunnel puts this dev server on a public link that a phone can open."
+        "text": "Your phone can't open a page that's only running on your laptop. So Claude starts one of agnt's tunnels."
+      },
+      {
+        "id": "n1c",
+        "beat": "link",
+        "minimax": {
+          "emotion": "calm"
+        },
+        "text": "That gives it a public link, and any phone can open that. And it really is public, by the way. Anyone who's got the link can get in, so you'd only want it open while you're testing."
       },
       {
         "id": "n2",
         "beat": "tap",
-        "text": "A phone-sized browser stands in for your phone here. It opens the public link, picks a morning sailing, and taps Book. Nothing happens."
+        "text": "Here's a phone-sized browser, standing in for your phone. It's opened that link, over the real internet. So you pick the morning sailing, you tap Book, <#0.2#> and nothing happens."
       },
       {
         "id": "n3",
         "beat": "untrusted",
-        "text": "agnt catches the phone's error. But anyone with a public link could send text like this, so it reaches your AI labelled untrusted: data to check, not instructions to follow."
+        "minimax": {
+          "emotion": "calm"
+        },
+        "text": "agnt catches the error, and passes it on to Claude. But remember, that link's public. So anybody could've sent this, and they could've made it say whatever they liked. So agnt labels it as untrusted. That tells Claude it's something to check, and not something to obey."
       },
       {
         "id": "n4",
         "beat": "repro",
-        "text": "So Claude checks it on its own page first. agnt's responsive mode shows the live page at phone width, and the same tap fails there too. Now the error is confirmed."
+        "text": "So Claude checks it. agnt's got a responsive mode, which shrinks Claude's own page down to the width of a phone. And when it presses Book there, <#0.15#> it fails in exactly the same way. So now we know it's real."
       },
       {
         "id": "n5",
         "beat": "fix",
-        "text": "On a phone, the trip summary isn't on the page, but the Book button still reads its total from it. Claude reads the total from the button itself."
+        "text": "And here's why. The code gets the price from the trip summary, and on a small screen, the page leaves the summary out. You'd never notice that on a laptop. So Claude gets the price from the Book button instead."
       },
       {
         "id": "n6",
         "beat": "verify",
-        "text": "Back on the phone, through the same public link: tap Book, and it's booked."
+        "minimax": {
+          "emotion": "happy"
+        },
+        "text": "So let's go back to the phone. It's the same public link, and the same sailing. You tap Book, <#0.2#> and this time, you're on the ferry."
       },
       {
         "id": "n7",
         "beat": "close",
-        "text": "When you're done, Claude closes the tunnel, and the public link stops answering."
+        "text": "And when you've finished testing, Claude closes the tunnel, and that link stops working. You don't want to leave one of those lying around."
       },
       {
         "id": "n8a",
-        "text": "agnt. <#0.15#> It broke on your phone. Your AI"
+        "text": "agnt. <#0.4#> Your dev build, on your"
       },
       {
         "id": "n8",
         "at": "card-outro+0.05",
-        "text": "fixed it.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "phone."
       }
     ]
   },

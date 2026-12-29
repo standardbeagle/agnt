@@ -1,0 +1,59 @@
+.root {
+  margin-bottom: 1rem;
+}
+
+.stage {
+  position: relative;
+}
+
+.video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--ifm-color-emphasis-200);
+  border-radius: 8px;
+  background: #06211a;
+}
+
+.offer {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.offerLabel {
+  padding: 0.75rem 1.5rem;
+  border-radius: 8px;
+  background: #06211a;
+  color: #fff;
+  font-size: 1.25rem;
+  font-weight: 700;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+@media (hover: hover) {
+  .stage:hover .offer {
+    background: rgb(0 0 0 / 35%);
+  }
+
+  .stage:hover .offerLabel {
+    opacity: 1;
+  }
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .offerLabel {
+    transition: none;
+  }
+}

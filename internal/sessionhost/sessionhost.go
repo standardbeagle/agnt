@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/creack/pty"
+	"github.com/standardbeagle/agnt/internal/progresume"
 	"github.com/standardbeagle/agnt/internal/scope"
 	"github.com/standardbeagle/agnt/internal/shims"
 	goprocess "github.com/standardbeagle/go-cli-server/process"
@@ -176,6 +177,8 @@ func Create(cfg CreateConfig) (*Session, error) {
 	for k, v := range cfg.Env {
 		env = append(env, k+"="+v)
 	}
+	// A client's token is for the client's terminal, not for this one.
+	env = progresume.DropToken(env)
 	// Shadow dev/build/kill commands with the project's shim bin dir so
 	// shells inside daemon-owned sessions route through the daemon. The
 	// daemon-side CREATE handler (hub_sessionhost.go) records the install

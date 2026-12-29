@@ -6,7 +6,7 @@ const state = {finish: 'graphite', shade: 'dome', arm: 'short', light: 2700};
 let catalog;
 
 const hero = createLamp($('#hero-lamp'), {cx: 0.66, cy: 0.84, scale: 1.4, yaw: -0.62});
-const preview = createLamp($('#preview-lamp'), {cx: 0.42, cy: 0.8, scale: 1.3, yaw: -0.4, interactive: true});
+const preview = createLamp($('#preview-lamp'), {cx: 0.36, cy: 0.78, scale: 1.5, yaw: -0.4, interactive: true});
 
 // Frame the hero lamp for the viewport: beside the copy on desktop, above it on phones.
 function frameHero() {

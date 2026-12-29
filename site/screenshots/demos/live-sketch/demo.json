@@ -43,7 +43,6 @@
       "kicker": "agnt · sketch mode",
       "title": "Don't describe it. Draw it.",
       "sub": "Your coding assistant gets the drawing, the note, and the elements under it.",
-      "footer": "Real proxy, real source edit, measured by agnt.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt"
@@ -62,45 +61,56 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your AI coding assistant is building this finance app, and the Goals panel is still empty. So you draw what belongs there."
+        "text": "Your AI coding assistant is building this finance app, for people who are saving up for something. But the Goals panel, which is kind of the best bit, is still empty."
+      },
+      {
+        "id": "n1b",
+        "text": "Now, you know what you want in there. You want a row of rings, that fill up as the money comes in. You could write all of that down, and explain exactly where they go. <#0.2#> Or you could just draw them."
       },
       {
         "id": "n2",
-        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser. Its sketch mode snaps each loop to a circle. Then a note, in your own words."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n2b",
+        "text": "Its sketch mode lets you draw right on top of the running app. It's already turned your wobbly loops into proper circles, so nobody needs to know. And then you can scribble a note beside them, in your own words."
       },
       {
         "id": "n3",
         "beat": "chip",
-        "text": "Done drops the sketch into agnt's panel. Add one line, and send it to Claude."
+        "text": "When you're done, the sketch goes into agnt's panel. You add one line, to say what it's for, and you send it to Claude."
       },
       {
         "id": "n4",
-        "text": "It arrives as elements, not pixels: a row of three equal circles, your note, and what sits under them. The empty Goals panel."
+        "text": "And Claude doesn't have to squint at a picture. agnt tells it that there are three circles in a row, all the same size, and it passes on your note. Then Claude looks up what's underneath them, and it's that empty Goals panel."
       },
       {
         "id": "n5",
-        "text": "Claude reads the goals from the app's own API, and writes a ring for each one, sized to your circles."
+        "text": "So now it knows what to build, and where to put it. The app already keeps track of everybody's goals, so Claude gets the real numbers from there. Then it writes one ring for each goal, the same size as the circles that you drew."
       },
       {
         "id": "n6",
         "beat": "ghost",
-        "text": "On reload, agnt ghosts your sketch over the page and checks every circle. Each ring landed where you drew it."
+        "text": "And when the page reloads, agnt lays your sketch back over the top, and measures it. All three of them were built here, it says, just a few pixels away from where you drew them."
       },
       {
         "id": "n7",
-        "text": "Seventy-seven, seventy-five, thirty-five percent. From three circles."
+        "minimax": {
+          "emotion": "happy"
+        },
+        "text": "So there's a sea kayak, and it's seventy-seven percent paid for. There's some money for a rainy day. And there's a trip to Lisbon, which might have to wait a bit. <#0.2#> And all you did was draw three circles, and write a note."
       },
       {
         "id": "n8a",
-        "text": "agnt. <#0.15#> Don't describe it."
+        "text": "agnt. <#0.4#> Don't describe it."
       },
       {
         "id": "n8",
         "at": "card-outro+0.05",
-        "text": "Draw it.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "Draw it."
       }
     ]
   },

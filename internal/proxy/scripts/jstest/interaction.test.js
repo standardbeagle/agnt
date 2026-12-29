@@ -14,8 +14,13 @@ const MODULES = ['frames', 'core', 'utils', 'interaction'];
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });
 
-function page(html) {
-  rt = loadModules(MODULES, { html: `<!doctype html><html><body>${html}</body></html>` });
+// page loads the modules; opts.recordPasswords stands for the proxy's inline
+// page config (window.__devtool_record_passwords), set before the bundle runs.
+function page(html, opts = {}) {
+  rt = loadModules(MODULES, {
+    html: `<!doctype html><html><body>${html}</body></html>`,
+    before: (win) => { if (opts.recordPasswords) win.__devtool_record_passwords = true; },
+  });
   expect(rt.errors).toEqual({});
   return rt.window;
 }
@@ -45,8 +50,19 @@ describe('keystroke capture', () => {
     expect(keys).toHaveLength(9);
     for (const k of keys) {
       expect(k.key).toEqual({ key: '', code: '', masked: true });
+      expect(k.password).toBe(true);
     }
     expect(JSON.stringify(keys)).not.toMatch(/hunter|KeyH|Backspace|KeyV/);
+  });
+
+  it('with record-passwords, treats a password field like any other editable field', () => {
+    const win = page('<input id="pw" type="password">', { recordPasswords: true });
+    const pw = win.document.getElementById('pw');
+    keydown(win, pw, { key: 'h', code: 'KeyH' });
+    expect(lastOf(win, 'keydown').key).toEqual({ key: '', code: '', masked: true });
+    keydown(win, pw, { key: 'Enter', code: 'Enter' });
+    expect(lastOf(win, 'keydown').key).toMatchObject({ key: 'Enter', code: 'Enter' });
+    expect(lastOf(win, 'keydown').password).toBe(true);
   });
 
   it('masks characters typed into a text input and a textarea', () => {
@@ -98,6 +114,122 @@ describe('keystroke capture', () => {
     const win = page('<input id="c" type="checkbox">');
     keydown(win, win.document.getElementById('c'), { key: ' ', code: 'Space' });
     expect(lastOf(win, 'keydown').key).toMatchObject({ key: ' ', code: 'Space' });
+  });
+});
+
+// typeInto sets a field's value and fires the input event the tracker
+// debounces; the debounce is zeroed so the record lands on the next tick.
+// The record is the one sent to the proxy, not the page's own copy.
+async function typeInto(win, el, value) {
+  win.__devtool_interactions.config.debounceInput = 0;
+  el.value = value;
+  el.dispatchEvent(new win.Event('input', { bubbles: true }));
+  await wait(20); // past the debounce
+  const [socket] = rt.sockets;
+  if (socket.readyState !== 1) socket.open();
+  win.__devtool_interactions.flush();
+  const events = rt.sockets.flatMap((s) => s.sent).filter((m) => m && m.type === 'interactions').flatMap((m) => m.data.events);
+  return events.filter((e) => e.event_type === 'input').at(-1);
+}
+
+describe('input values', () => {
+  it('records the value of a non-password field', async () => {
+    const win = page('<input id="q" type="text">');
+    const rec = await typeInto(win, win.document.getElementById('q'), 'alice@example.test');
+    expect(rec.value).toBe('alice@example.test');
+    expect(rec.password).toBeUndefined();
+  });
+
+  it('withholds a password field value by default, and marks the event', async () => {
+    const win = page('<input id="pw" type="password">');
+    const rec = await typeInto(win, win.document.getElementById('pw'), 'hunter2');
+    expect(rec.value).toBe('');
+    expect(rec.password).toBe(true);
+    expect(JSON.stringify(win.__devtool_interactions.getHistory(500))).not.toMatch(/hunter/);
+  });
+
+  it('records a password field value with record-passwords, still marked', async () => {
+    const win = page('<input id="pw" type="password">', { recordPasswords: true });
+    const rec = await typeInto(win, win.document.getElementById('pw'), 'hunter2');
+    expect(rec.value).toBe('hunter2');
+    expect(rec.password).toBe(true);
+    // Only the proxy decides whether to keep it; the page holds no copy.
+    expect(lastOf(win, 'input')).toMatchObject({ value: '', password: true });
+  });
+
+  it.each([false, true])('a password field shown as text is still one (record-passwords: %s)', async (recordPasswords) => {
+    const win = page('<input id="pw" type="password">', { recordPasswords });
+    const pw = win.document.getElementById('pw');
+    pw.type = 'text'; // the "show password" button
+    keydown(win, pw, { key: 'h', code: 'KeyH' });
+    expect(lastOf(win, 'keydown')).toMatchObject({ password: true, key: { key: '', code: '', masked: true } });
+    const rec = await typeInto(win, pw, 'hunter2');
+    expect(rec).toMatchObject({ password: true, value: recordPasswords ? 'hunter2' : '' });
+  });
+
+  it('a password field shown as text by a page script before anything touched it', async () => {
+    const win = page('<input id="pw" type="password">');
+    const pw = win.document.getElementById('pw');
+    pw.setAttribute('type', 'text');
+    await wait();
+    expect((await typeInto(win, pw, 'hunter2')).value).toBe('');
+  });
+
+  it('an input that takes the password field\'s place is known by its autocomplete', async () => {
+    const win = page('<input id="pw" type="text" autocomplete="section-a current-password">');
+    expect(await typeInto(win, win.document.getElementById('pw'), 'hunter2')).toMatchObject({ value: '', password: true });
+  });
+});
+
+describe('fields inside a web component', () => {
+  // The listener sees the component as the target; type and value are its
+  // properties, as in the common component libraries.
+  function component(mode, type, opts) {
+    const win = page('', opts);
+    win.customElements.define('x-field', class extends win.HTMLElement {
+      constructor() {
+        super();
+        this.inner = win.document.createElement('input');
+        this.attachShadow({ mode }).appendChild(this.inner);
+        this.type = type;
+      }
+      get value() { return this.inner.value; }
+    });
+    const el = win.document.createElement('x-field');
+    el.id = 'f';
+    win.document.body.appendChild(el);
+    return { win, el };
+  }
+  async function typeInside(win, el, value) {
+    win.__devtool_interactions.config.debounceInput = 0;
+    el.inner.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'h', code: 'KeyH', bubbles: true, composed: true }));
+    el.inner.value = value;
+    el.inner.dispatchEvent(new win.Event('input', { bubbles: true, composed: true }));
+    await wait(20);
+    return JSON.stringify(win.__devtool_interactions.getHistory(500));
+  }
+
+  it.each(['open', 'closed'])('withholds a password (%s root)', async (mode) => {
+    const { win, el } = component(mode, 'password');
+    const history = await typeInside(win, el, 'hunter2');
+    expect(history).not.toMatch(/hunter|KeyH/);
+    expect(lastOf(win, 'input')).toMatchObject({ value: '', password: true });
+    expect(lastOf(win, 'keydown').password).toBe(true);
+  });
+
+  it('knows the inner input is a password field when the component does not say', async () => {
+    const { win, el } = component('open', undefined);
+    el.inner.type = 'password';
+    expect(await typeInside(win, el, 'hunter2')).not.toMatch(/hunter|KeyH/);
+    el.inner.type = 'text'; // shown
+    expect(await typeInside(win, el, 'hunter3')).not.toMatch(/hunter|KeyH/);
+  });
+
+  it.each(['open', 'closed'])('masks characters typed into an ordinary field (%s root)', async (mode) => {
+    const { win, el } = component(mode, 'text');
+    expect(await typeInside(win, el, 'alice')).not.toMatch(/KeyH/);
+    expect(lastOf(win, 'input').value).toBe('alice');
+    expect(lastOf(win, 'input').password).toBeUndefined();
   });
 });
 

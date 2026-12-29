@@ -220,29 +220,13 @@ func (t *Tunnel) Stop(ctx context.Context) error {
 
 	t.procMu.Lock()
 	cancel := t.cancel
-	cmd := t.cmd
 	t.procMu.Unlock()
 
+	// The cancel is the whole stop: SIGTERM, then the kill (launch sets that up
+	// with platform.StopOnCancel). The wait goroutine closes done once the
+	// process is gone.
 	if cancel != nil {
 		cancel()
-	}
-
-	if cmd != nil && cmd.Process != nil && !t.exited() {
-		// A process that has already exited (it crashed, or the cancel above
-		// got there first) is the outcome Stop wants, not a failure to stop.
-		// The error for that is not portable — os.ErrProcessDone on Unix, a
-		// raw "invalid argument" or "access denied" on Windows depending on
-		// whether it has been reaped — so the test is whether the process is
-		// in fact gone, which the wait goroutine reports by closing done.
-		if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
-			select {
-			case <-t.done:
-			case <-time.After(killExitGrace):
-				return fmt.Errorf("failed to kill tunnel process: %w", err)
-			case <-ctx.Done():
-				return fmt.Errorf("failed to kill tunnel process: %w", err)
-			}
-		}
 	}
 
 	// Wait for done or context timeout
@@ -255,10 +239,6 @@ func (t *Tunnel) Stop(ctx context.Context) error {
 	t.setState(StateStopped)
 	return nil
 }
-
-// killExitGrace is how long Stop waits for a process whose Kill failed to
-// turn out to have exited on its own.
-const killExitGrace = time.Second
 
 // exited reports whether the tunnel process has been reaped (done is closed).
 func (t *Tunnel) exited() bool {
@@ -565,7 +545,7 @@ func (t *Tunnel) launch(ctx context.Context, name string, cmd *exec.Cmd, handle 
 	pr, pw := io.Pipe()
 	cmd.Stdout = pw
 	cmd.Stderr = pw
-	cmd.WaitDelay = providerWaitDelay
+	platform.StopOnCancel(cmd, providerWaitDelay)
 
 	if err := cmd.Start(); err != nil {
 		_ = pw.Close()

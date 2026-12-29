@@ -99,6 +99,7 @@ func (d *Daemon) hubHandleAutomationStart(ctx context.Context, conn *hubpkg.Conn
 		Headless: headless,
 		ProxyURL: proxyURL,
 		Path:     projectPath,
+		Owner:    d.startOwnerSession(conn, config.StartScope, projectPath),
 	}
 
 	// Start the session
@@ -178,6 +179,7 @@ func (d *Daemon) hubHandleAutomationStatus(conn *hubpkg.Connection, cmd *hubprot
 	if info.Error != "" {
 		resp["error"] = info.Error
 	}
+	addExitRecord(resp, info.Exit)
 
 	data, _ := json.Marshal(resp)
 	return conn.WriteJSON(data)
@@ -223,6 +225,7 @@ func (d *Daemon) hubHandleAutomationList(conn *hubpkg.Connection, cmd *hubproto.
 		if info.Error != "" {
 			entry["error"] = info.Error
 		}
+		addExitRecord(entry, info.Exit)
 		entries[i] = entry
 	}
 
@@ -271,9 +274,9 @@ func (d *Daemon) hubHandleAutomationScreenshot(ctx context.Context, conn *hubpkg
 	// Parse viewport preset if specified
 	var viewportPreset *chromedp.ViewportPreset
 	if config.Viewport != "" {
-		vp := chromedp.GetViewport(config.Viewport)
-		if vp == nil {
-			return conn.WriteErr(hubproto.ErrInvalidArgs, fmt.Sprintf("unknown viewport: %s", config.Viewport))
+		vp, err := chromedp.GetViewport(config.Viewport)
+		if err != nil {
+			return conn.WriteErr(hubproto.ErrInvalidArgs, err.Error())
 		}
 		viewportPreset = vp
 	}

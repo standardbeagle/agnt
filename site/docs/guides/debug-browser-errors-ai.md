@@ -78,6 +78,7 @@ get_incidents {}
 | `http_5xx` / `http_4xx` | Error responses through the proxy (5xx as errors, 4xx as warnings) |
 | `transport_err` | The proxy could not reach your backend |
 | `process_crash` / `process_alert` / `build_fail` | A managed process crashed, logged an error pattern, or failed a build |
+| `browser_crash` / `automation_crash` | A Chrome agnt started crashed or quit without being asked to |
 | `chaos_swallowed_error` | Under a chaos rule, an injected failure that the page never reported |
 | `external` | Alert patterns matched in your AI tool's terminal output under `agnt run` |
 

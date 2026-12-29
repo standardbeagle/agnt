@@ -15,7 +15,7 @@ export function resetWorkCopy() {
   fs.rmSync(WORK, {recursive: true, force: true});
   fs.cpSync(path.join(here, 'app'), WORK, {recursive: true});
 }
-const TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8'};
+const TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2'};
 const CART = {items: [{name: 'Ridge 32L daypack', price: 118, qty: 1}, {name: 'Merino beanie', price: 28, qty: 1}]};
 const CODES = {TRAIL10: {expired: 'TRAIL10 expired on 30 November.'}, SUMMIT5: {amount: 5, label: 'SUMMIT5 applied: $5 off.'}};
 

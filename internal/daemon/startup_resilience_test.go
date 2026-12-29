@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"net"
 	"runtime"
 	"testing"
 	"time"
@@ -9,6 +10,8 @@ import (
 	goprocess "github.com/standardbeagle/go-cli-server/process"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // TestMonitorStartupFailure_EarlySuccessOnURLDetected proves the positive-
@@ -237,4 +240,20 @@ func TestLastLines(t *testing.T) {
 	assert.Equal(t, "line2\nline3", lastLines("line1\nline2\nline3", 2))
 	assert.Equal(t, "a\nb\nc", lastLines("\n\na\n\nb\n\nc\n\n", 5), "filters empty lines")
 	assert.Equal(t, "c", lastLines("a\nb\nc", 1))
+}
+
+// A relaunch that was cancelled kept waiting for its port, with the process's
+// operation gate held, so the stop that cancelled it waited too.
+func TestWaitForPortFree_EndsWithItsContext(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer l.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	returned := make(chan struct{})
+	go func() {
+		defer close(returned)
+		(&Daemon{}).waitForPortFree(ctx, l.Addr().(*net.TCPAddr).Port, time.Hour)
+	}()
+	wait.For(t, "the wait to end", returned)
 }

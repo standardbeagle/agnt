@@ -622,7 +622,12 @@
     '.agb, .agb * { box-sizing: border-box; }',
     '.agb { margin: 0; }',
     '.agb [data-k="frame"]:not([data-static]) { min-height: 24px; }',
-    '.agb.agb [data-static].snapshot-placeholder { min-height:0; background:#edf1f5; border-radius:2px; }',
+    '.agb.agb [data-static].snapshot-placeholder { min-height:0; }',
+    '.agb.agb [data-static].snapshot-placeholder:not(.snapshot-canvas) { background:#edf1f5; border-radius:2px; }',
+    // See-through, so it never paints over the page's own colours. Containment
+    // keeps the label from giving the box a size or a text baseline.
+    '.agb.agb [data-static].snapshot-canvas { contain:layout paint; outline:1px dashed currentColor; outline-offset:-1px; }',
+    '.agb .snapshot-canvas > span { display:block; padding:2px 4px; font:11px/1.3 system-ui, sans-serif; white-space:nowrap; }',
     '.agb.agb [data-static], .agb.agb[data-static] { all: unset; display: block; }',
     '.agb .s-instance { display: block; }',
     '.agb [data-k="image"], .agb .s-image, .agb .s-video, .agb .s-map, .agb .s-chart, .agb .s-avatar { position: relative; overflow: hidden; }',
@@ -635,6 +640,8 @@
     '.agb th, .agb td { text-align: left; padding: 6px 8px; }',
     '.agb .s-x { position: absolute; inset: 0; width: 100%; height: 100%; }',
     '.agb .s-caption { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; height: 100%; }',
+    // height: 100% resolves to nothing under a min-height, so the caption sat at the top.
+    '.agb [data-k="image"] > .s-caption, .agb .s-image > .s-caption, .agb .s-video > .s-caption, .agb .s-map > .s-caption, .agb .s-chart > .s-caption { position: absolute; inset: 0; }',
     '.agb img.s-img { display: block; width: 100%; height: auto; max-width: 100%; object-fit: cover; }'
   ].join('\n');
 
@@ -1208,6 +1215,13 @@
     });
   }
 
+  function canvasEntries(meta) {
+    return (meta && meta.unresolved || []).filter(function(item) { return isPlaceholderEntry(item) && /^canvas\b/.test(item.reason); });
+  }
+  function isCanvasNode(doc, id) {
+    return canvasEntries(doc && doc.redesign).some(function(item) { return item.id === id; });
+  }
+
   function renderNode(n, ids, ctx) {
     var el;
     if (ctx && ctx.overrides && typeof ctx.overrides[n.id] === 'string') n = Object.assign({}, n, { text: ctx.overrides[n.id] });
@@ -1255,6 +1269,10 @@
     } else if (n.kind === 'image') {
       if (lockedPlaceholder(renderDoc, n.id)) {
         el = h('div', 'snapshot-placeholder');
+        if (isCanvasNode(renderDoc, n.id)) {
+          el.className += ' snapshot-canvas';
+          el.appendChild(h('span', '', 'Canvas'));
+        }
         el.title = n.text;
         el.setAttribute('aria-label', n.text);
       } else el = placeholderBox(h('div', ''), n.text || 'Image');
@@ -1528,9 +1546,11 @@
     '.stage.pan-ready, .stage.pan-ready .frame * { cursor: grab !important; }',
     '.stage.playing .frame * { cursor: default !important; }',
     '.stage.playing .frame [data-link], .stage.playing .frame [data-link] * { cursor: pointer !important; }',
-    '.stage:not(.playing) .frame [data-link] { outline: 1px dashed #7c3aed; outline-offset: 2px; }',
+    // Marks for links and component copies belong to the wireframe. Over a
+    // finished design, or in Play, they read as part of the page.
+    '.stage:not(.playing) .frame .agb.wf [data-link] { outline: 1px dashed #7c3aed; outline-offset: 2px; }',
+    '.stage:not(.playing) .frame .agb.wf .s-instance { outline: 1px dotted #a855f7; outline-offset: 1px; }',
     '.stage.playing .frame .sel, .stage.playing .frame .hover { outline: none !important; }',
-    '.frame .s-instance { outline: 1px dotted #a855f7; outline-offset: 1px; }',
     '.bar select.pages { max-width: 160px; padding: 4px; font: inherit; }',
     '.btn[aria-pressed="true"] { background: #7c3aed; color: #fff; border-color: #7c3aed; }',
     '.stage.panning, .stage.panning .frame * { cursor: grabbing !important; user-select: none; }',
@@ -2878,7 +2898,13 @@
       if (ed.dragMake) { insert(ed.dragMake(), parentId, index); ed.dragMake = null; }
       else if (ed.dragId) { move(ed.dragId, parentId, index); ed.dragId = null; }
     });
-    // Existing nodes drag to reorder or re-parent.
+    // Existing nodes drag to reorder or re-parent. A drag that starts on
+    // words takes the element that holds them. The view's own frame cannot
+    // move, so words directly in it do.
+    var holders = {};
+    walk(viewRoot(), function(n, parent) {
+      if (parent && parent !== viewRoot() && ((n.kind === 'text' && n.inline) || plainWrapper(n))) holders[n.id] = holders[parent.id] || parent.id;
+    });
     Object.keys(ids).forEach(function(id) {
       if (id === viewRoot().id || lockedPlaceholder(ed.doc, id)) return;
       var x = ids[id];
@@ -2886,9 +2912,14 @@
       x.addEventListener('dragstart', function(e) {
         e.stopPropagation();
         if (ed.editing) { e.preventDefault(); return; }
-        ed.dragId = id;
+        ed.dragId = holders[id] || id;
+        var held = ids[ed.dragId];
+        if (held && held !== x) {
+          var box = held.getBoundingClientRect();
+          e.dataTransfer.setDragImage(held, e.clientX - box.left, e.clientY - box.top);
+        }
         e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('text/plain', id);
+        e.dataTransfer.setData('text/plain', ed.dragId);
       });
     });
   }
@@ -3580,7 +3611,9 @@
     if (!isBase) p.appendChild(el('span', { class: 'bp', text: 'Editing ' + bp.label + ' (≥ ' + (bp.minWidth || bp.width) + 'px) overrides' }));
     var s = effectiveStyle(n);
     if (lockedPlaceholder(ed.doc, n.id)) {
-      p.appendChild(el('div', { class: 'note', text: n.text + ' · Locked placeholder. Keep the original element here.' }));
+      p.appendChild(el('div', { class: 'note', text: n.text + (n.snapshotSrc && isCanvasNode(ed.doc, n.id) ?
+        ' · Live canvas, shown as it was at capture. Locked. Keep the original element here.' :
+        ' · Locked placeholder. Keep the original element here.') }));
       appendTree(p, notes);
       return;
     }
@@ -3787,14 +3820,20 @@
     return d;
   }
 
+  // plainWrapper reports formatting added in the board, such as bold on part
+  // of a text. An element copied from the page is not one.
+  function plainWrapper(n) {
+    return n.kind === 'frame' && !n.staticNode && /^(span|strong|em|b|i)$/.test(n.tag) &&
+      !n.richClass && !n.attrs && !n.at && !n.keyframes && !Object.keys(n.style || {}).length;
+  }
+
   // Editing can split one text run into several wrappers. Keep captured
   // elements and independently styled wrappers reachable in Layers.
   function formattedRun(n) {
     var text = '', formatted = false;
     function collect(child) {
       if (child.kind === 'text' && child.inline) { text += child.text; return true; }
-      if (child.kind !== 'frame' || child.staticNode || !/^(span|strong|em|b|i)$/.test(child.tag) ||
-          child.richClass || child.attrs || child.at || child.keyframes || Object.keys(child.style || {}).length) return false;
+      if (!plainWrapper(child)) return false;
       formatted = true;
       return child.children.every(collect);
     }
@@ -4462,7 +4501,7 @@
       ': ' + diff.changes.length + (diff.changes.length === 1 ? ' changed node' : ' changed nodes') +
       (kinds.length ? ' (' + kinds.map(function(k) { return counts[k] + ' ' + k; }).join(', ') +
         (kinds.reduce(function(sum, k) { return sum + counts[k]; }, 0) > diff.changes.length ? '; a node can count twice' : '') + ')' : '') + '.';
-    var scope = meta.inspectScope, guidance = [];
+    var scope = meta.inspectScope, guidance = [], canvases = canvasEntries(meta);
     var scoped = scopedRedesign(doc);
     if (scoped) {
       guidance.push('Intended Inspect scope: ' + quote(scope) + '.');
@@ -4495,6 +4534,10 @@
       guidance.join(' '),
       (meta.unresolved || []).some(isPlaceholderEntry) ?
         'For each locked placeholder in redesign.unresolved, keep the original element there.' : '',
+      canvases.length ? 'The source has ' + (canvases.length === 1 ? 'a live canvas' : canvases.length + ' live canvases') +
+        ' drawn by script (' + canvases.map(function(item) { return quote(item.id); }).join(', ') +
+        ' in redesign.provenance). Keep each <canvas> element and its drawing code. ' +
+        'The HTML only shows a still picture or a placeholder there. Do not replace a canvas with an image.' : '',
       'The original snapshot covers a single viewport of ' + meta.viewportWidth + 'px. Preserve responsive behaviour outside explicit overrides.'
     ];
     // Count only the rules cited below.

@@ -2,7 +2,211 @@
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-29
+
 ### Added
+- **`record-passwords`, for development flows with test accounts.** Set
+  `record-passwords true` on a proxy in `.agnt.kdl` and the values typed into
+  its pages' password fields appear in recorded interactions, where your AI can
+  read them. It is off by default, only you can turn it on, and every start of
+  that proxy says so in the startup log. Only trusted callers are recorded, and
+  nothing is while a public URL is bound.
+- **Live demos on the docs site.** Ten guided demos run agnt itself, built for
+  the browser, in the visitor's own tab: the design library beside the site it
+  was read from, chaos testing, error alerts, the design audit, pointing at an
+  element to change it, the Stripe mock and a playbook, the outbox, replay
+  tests, walkthroughs, and sketching. Nothing to install and no server behind
+  them.
+- **Record a design library by walking your app (Pro).** Start it from the panel
+  (Tools, Design library) or ask your AI, open the pages you care about, and
+  stop. agnt reads them in your own browser, so pages behind a sign-in are
+  included, and saves them as a library under a name. Compare two of them, or
+  one with your last crawl, to see which styles went and which findings are
+  fixed. Nothing is read until you start it, and typed text never is. Only
+  starting needs a license: stopping, reading and comparing always work.
+- **The design library shows the fonts the browser really drew.** A web font
+  your CSS asks for and the browser replaced is named with the pages that show
+  it, also in the free crawl of one component. Libraries saved by earlier
+  versions still open; crawl again to add their fonts.
+- **The design library shows elements of one kind that are not spaced alike
+  (Pro).** The new Differences section compares the padding, margin and gap of
+  every kind of element across the site, so a card with 20px where the others
+  have 24px is found even though both are common values. After a crawl, each
+  difference is drawn from a saved copy of its HTML and CSS where one could be
+  made, as it is and merged, next to the usual one and the CSS rule that sets
+  it. A recorded library lists the values only. **Open on the live page**
+  previews the merge on the running app and says when your own CSS has been
+  merged. Also `design_library {action: "summary", section: "differences"}`.
+- **An agent started with `agnt run` can be resumed after its terminal
+  restarts, and comes back inside agnt.** In a terminal that supports resume
+  messages (OSC 7577), such as BeagleTerm, agnt reports `agnt run ...` with the
+  agent's own resume command. Claude Code reports through BeagleTerm's plugin.
+  Not on Windows. See `docs/beagleterm.md`.
+
+### Fixed
+- **The file of a React component is shown on React 19, and it is the right
+  file.** The design library's "drawn by" and Inspect read a field React 19
+  removed, so the file was missing. On earlier versions it named the file that
+  uses the component; it now names the file the component is
+  written in. The development server has to serve your source files. Bundled
+  code, and `.js` files served by Vite, still show no file.
+- **A held port is no longer taken for a free one on a busy machine.** When
+  agnt could not name the program on a port, it tried a connection for 100 ms
+  and took a timeout for a free port. A free port refuses at once, so a timeout
+  now counts as held, and agnt says `port_cleanup_failed`.
+- **A lost answer is in the mock's log before the app can retry.** The mock
+  closed the connection first and logged the call after, so a fast retry could be
+  logged ahead of the call it repeated, and the `charge-timeout-retry` playbook
+  then said "The app did not repeat the call."
+- **On Windows, agnt no longer kills a process that only got the PID of one it
+  meant.** Windows gives a dead process's PID to a new one quickly, and agnt
+  killed by PID alone. When you answered a port-conflict question after the
+  program had exited, or a lifecycle hook ran out of time, an unrelated program
+  could die, also when agnt runs under WSL. agnt now checks that it is still the
+  same process, or still holds the port. Clearing a port
+  for autostart also ends the children of the program that held it. Ctrl+C in
+  `agnt ai` has the same check on every system.
+- **A component crawl that cannot be saved changes nothing.** The library kept
+  showing the unsaved pages until the daemon restarted, and the free library
+  lost the component it had shown. A crawl that would take the library over its
+  16 MB limit is refused; it used to drop every component's states. A route
+  whose CSS could not be read again no longer keeps the component's old states,
+  nor counts as checked.
+- **`agnt --socket PATH run claude` works.** `--socket` was started as the
+  command. It now picks the daemon for the agent and everything it starts.
+- `agnt init --no-autostart` starts Claude Code, as `agnt init` does, instead of
+  failing with "command is required".
+- **Downloads are checked before they are used in two more places.** An agnt
+  installed on an SSH host from a release, and the binary the PyPI package
+  fetches, must match the release's `SHA256SUMS`. A release without that file is
+  refused there.
+- **`agnt daemon stop` no longer leaves scripts running.** The daemon could exit
+  while it was still stopping its scripts, and one that had not ended by then
+  kept running with nothing tracking it. `agnt daemon restart` and
+  `agnt upgrade` stop the daemon the same way. The daemon now exits once its
+  scripts have stopped.
+- **Stopping the daemon during a crawl no longer cuts the app's reset off
+  without a trace.** A reset could take 120 seconds, longer than `agnt daemon
+  stop` or an upgrade waited, and the next daemon's start then killed the old
+  one in the middle of it. All resets now share 30 seconds when the daemon stops,
+  and `agnt daemon stop`, `restart` and upgrades wait long enough for that. A
+  reset that takes longer is stopped and recorded as failed in `run.json`.
+- When autostart prunes a removed script, it also drops the exited process.
+  This prevents restarting it without a script entry. Its old output is no
+  longer available through `PROC`.
+- A config reload could leave a proxy running after the script that printed its
+  URL had stopped.
+- **`go install github.com/standardbeagle/agnt/cmd/agnt` works again.** It
+  stopped with "downloaded zip file too large": the docs site's videos had taken
+  the repository over Go's 500 MB limit. They are now on a branch of their own.
+  0.19.0 itself still cannot be installed this way.
+- **A dev server gets the whole `graceful-timeout` to save.** Several stops
+  (restart, changed config, session end, the daemon's end) carried a limit of
+  their own of 5 to 20 seconds and killed a program that needed longer, however
+  high the setting. A lifecycle hook that ran out of time, a command of an ACP
+  agent, the ACP agent itself, a tunnel and a browser agnt started were killed
+  at once; on Linux and macOS they now get SIGTERM and time to finish first. A
+  process agnt stops by its number gets one SIGTERM, not two.
+- **Programs agnt starts no longer inherit the terminal's `OSC7577_TOKEN`**, the
+  secret with which a program tells its terminal how to bring it back. The agent
+  under `agnt run` gets one of its own, and a command run through a shim keeps
+  what it would have without agnt.
+- **agnt says "Verified" only when every problem count is zero.** One count
+  reaching zero was enough while another stayed above it. The result now says
+  what got better and names what is left to fix. A count that is missing from the
+  second answer, or too small to show, no longer passes for zero.
+- **An action that ran and failed now says `success: false`.** The `daemon`,
+  `automation` and `session` tools left `success` out of the result when it was
+  false, so a `stop_all` that could not stop every process said nothing about
+  success. This replaces the 0.19.0 note that `stop_all` omits the field.
+  `status` and `list` still have no `success`, and neither has a call that was
+  refused with a tool error.
+- **`proc` and `proxy` say `success: false` too.** A script that failed in
+  `proxy exec`, or a `navigate` or `resize` the page refused, came back with no
+  `success` at all. `proc run`, `proc run_group` and `proxy start` never had the
+  field and now do; a group is false when any of its processes did not start.
+- **Installing `@standardbeagle/agnt` on Node <18 now reports the Node version
+  needed.** Instead of failing with `Cannot find module 'stream/promises'`, the
+  postinstall script prints the running Node version and states that Node >=18
+  is required.
+- **A password typed into a page no longer reaches the agent inside the page's
+  HTML.** Some pages, such as React forms, copy what is typed into the field's
+  `value` attribute. The mutation log, DOM captures and snapshots, element info,
+  accessibility and DOM audits, and the context sent from Design and Inspect
+  passed that attribute on. They now show `[redacted]` in its place.
+- **A password field stays one when a "show password" button shows its text.**
+  Its value is withheld from recorded interactions and page markup like before
+  the switch, and so is that of a password field inside a web component. The
+  React props Inspect sends with "Edit via AI" redact passwords too.
+- **A misspelt screenshot viewport is refused.** `automation {action:
+  "screenshot"}` guessed at a name it did not know: `p` gave the mobile size and
+  `not-a-tablet` the tablet size. It now takes a preset, an alias such as
+  `phone`, or the start (3 letters or more) of exactly one preset name, and
+  otherwise lists the valid names.
+- **A Chrome that crashes is reported.** A browser started with the `browser` or
+  `automation` tool that ended on its own used to vanish, and `status` answered
+  "not found". The agent session that started it now gets an incident
+  (`browser_crash` or `automation_crash`), and the project's startup log an
+  entry. For 15 minutes `status` and `list` show it as `crashed`, or `exited`
+  for exit code 0, with the exit status and the end of its output. `stop`
+  dismisses that record.
+- **The Windows install script works again.** `install.ps1` stopped with "no
+  checksum" for every release that has a `SHA256SUMS` file, because it could not
+  read the file as text.
+- **A script whose port could not be checked no longer starts without a word.**
+  A port scan that failed counted as a free port. agnt now scans again, and
+  records `port_cleanup_failed` with the reason if it never finds the holder.
+- **On Windows, a command keeps its exit code when its session ends.** A shim
+  removed while its command still ran lost it.
+- **On Windows, the daemon no longer leaves its startup lock file behind.** A
+  client that starts during the daemon's own start now waits for it.
+- **agnt's panel is drawn when your app is opened inside another page's frame.**
+  Nothing was drawn there before.
+
+## [0.19.0] - 2026-12-25
+
+### Added
+- **Redesign a component in place (free).** On a page open through agnt,
+  select an element in Inspect and choose **Design ▾ › Redesign this
+  element**. Edit a static copy in place. The original returns when you close
+  the board. Select a regular HTML component with a visible box. Captures are
+  limited to 2,000 nodes, 32 levels of nesting and 512 KiB. Capture notes
+  explain omissions and placeholders.
+- **Send a component to Figma (free in agnt).** In Inspect, choose
+  **Design ▾ › Send to Figma** to export up to 500 editable layers and 8 MiB
+  of images. Open your app through agnt and connect your AI to the project
+  and Figma's remote MCP server. You need a paid Figma Full seat, file edit
+  access and `curl` for images. Check text and images before sending;
+  unmapped CSS and font substitutions are listed.
+- **Check component states in the design library.** Choose **Design ▾ › Check
+  its states** in Inspect to compare hover, keyboard focus, disabled and
+  forced-colors states and recheck supported findings. Requires Chrome or
+  Chromium. Single-component crawls render states unless `plan: true` requests
+  a count only. Crawling one component from one page is free and replaces the
+  previous result. Keeping the full library and crawling the whole site
+  require agnt Pro; full-library crawls render states only when enabled.
+- **Edit multiple elements in Inspect (free).** On a page open through agnt,
+  Shift-click or use **Select matching** to edit up to 200 elements together.
+  Edit a stylesheet rule or selector, combine states with a width or
+  container query and a pseudo-element, and use visual shadow, gradient and
+  font editors. Copy and paste styles, resize the panel or queue an undoable
+  removal with the palette's Delete button.
+- **Run statewalk models against your app (agnt Pro).** From the approved
+  project root, run `agnt crawl run` with your disposable local app and proxy
+  running under agnt. Requires Chrome or Chromium, statewalk 1.1.0+ with
+  driver protocol 1, `.agnt.json` model bindings and an approved
+  [breakable crawl configuration](docs/configuration.md). agnt runs your
+  reset script and cannot verify that your database is disposable.
+- **Find WordPress templates and styles in Inspect (free).** For a local
+  WordPress 6.1+ site, install the development-only mu-plugin printed by
+  `agnt wordpress plugin`; it runs only when `WP_ENVIRONMENT_TYPE` is `local`
+  or `development`. Inspect identifies template files, template parts and
+  database posts. Without the plugin, it infers the theme and template,
+  matches local stylesheets and finds tokens in `theme.json` and
+  `styles/*.json`.
+- **A new agnt logo.** Four corners closing on a dot, the mark from the demo
+  films. It is on agnt's button and panel in the page, the waiting and error
+  pages, the MCP server entry, the README and the docs site.
 - **Inspect's pickers work in Redesign.** Redesign Properties shares Inspect's
   colour mixer, contrast readout, font picker and box and text shadow editors.
   Token choices stay as `var(--name)` in the saved design and AI request. The
@@ -15,7 +219,135 @@
   CSS from content and structure changes that apply everywhere.
   In full screen, Fit centres small captures and enlarges them up to 2×.
 
+### Changed
+- **Breakable crawl configs need canaries and `persona-check`.** With
+  `breakable true`, declare a GET canary for every provider and a
+  `persona-check` path if the app uses sign-in. Each canary now has 30 seconds
+  by default, up from 10. Set `canary-timeout` to 1–600 seconds to change it.
+  After editing `.agnt.kdl`, approve it again and restart managed backends.
+- **Check the models path in projects with a `crawl` block.** agnt now expects
+  `models` to be a directory inside the project if it exists, even without a
+  breakable crawl. If that name is already a file, set `models` in the `crawl`
+  block to another directory and approve the configuration again.
+- **Crawl checks now follow environment precedence.** By default, `.env`,
+  `.env.local`, `.env.development` and `.env.development.local` override
+  launch values, with later files winning. Set `env-files` to match your app's
+  load order or `env-precedence "process"` to prefer launch values. Known live
+  keys now fail checks under any variable name, including in example and
+  sample files and for undeclared providers.
+- **Design library crawls fetch external assets by default.** Crawls now load
+  external stylesheets, fonts and images over HTTPS without cookies or
+  credentials. To switch this off, set `static-assets "off"` in the `crawl`
+  block of `.agnt.kdl`.
+- **`stop_all` reports partial failures.** When a process remains running, the
+  `daemon` tool's `stop_all` action now omits `success` instead of returning
+  `success: true`. Check `processes_failed` and the returned message before
+  starting another copy.
+- **The `crawl` tool rejects numeric seeds above 2^53.** When replaying a
+  verification, pass the decimal string returned in `run_seed` as `seed`.
+  Numeric `seed` values above 2^53 are now rejected.
+- **Check existing flow names.** Back up any recording named `<name>.prev`
+  before recording `<name>` again: agnt saves the previous recording under
+  that filename and overwrites any existing one. New flow names have at most
+  59 characters and cannot end in a dot or `.prev`.
+
 ### Fixed
+- **agnt no longer loses track of a script that is being restarted.** When a
+  project's autostart ran while auto-restart was replacing a crashed script that
+  `.agnt.kdl` does not have, agnt forgot the script. The new process was missing
+  from the script list, was not restarted, and could outlive the session.
+- **Ending Pro work never needs a license, and what it made stays readable.**
+  `flow stop`, `replaytest stop` and `cancel`, and `design_library stop` work
+  after a license ends; so do `replaytest undo`, `flow report` and `compare`, and
+  `summary` and `export` of a saved design library. Starting stays Pro.
+- **A stop no longer costs an earlier recording.** `replaytest stop` keeps the
+  scenario it replaces for `undo`, and `flow stop` keeps the recording it replaces
+  as `<name>.prev`. A flow recording that could not be saved is kept until the
+  session ends, and the next `stop` saves it. New flow names have at most 59
+  characters and cannot end in a dot or `.prev`. A crawl that ends without state results
+  keeps the last ones.
+- **`flow stop` keeps the last call.** A call answered just before the stop could
+  be missing from the recording without a word. Stop now waits up to a second for
+  requests that have not ended, and the report says how many still had not. A
+  recording holds only requests that began after its start.
+- **A long replay no longer overwrites a newer recording.** `replaytest replay`,
+  `compare` and `refine` saved the scenario as they had loaded it, minutes later,
+  over a recording, edit or undo made meanwhile. They now save nothing then, fail
+  and say so, also when they had nothing to save.
+- **A scheduled message is never typed twice.** When the daemon ended, or the
+  answer was lost, while a message was being delivered, it was sent again, so an
+  agent could get the same instruction twice. Such a message is now kept as
+  `unconfirmed`: the project's startup log and `agnt session tasks` show it,
+  also after a restart, and you decide whether to schedule it again.
+  `agnt session cancel` removes it.
+- **Redesign: dragging an element by its words moves the element.** Only the
+  words moved before, and left the element empty. Words directly in the
+  component itself still move on their own.
+- **Redesign keeps what the page pins to an edge at that edge.** An image, icon,
+  button or a box with generated content set to `bottom: 0` or `right: 0` stayed
+  where it was when its container grew. Offsets in per cent now follow the
+  container too. Boards captured before this keep their old offsets.
+- **agnt's re-check no longer says "still failing" about a count it cannot read.**
+  It reads longer names such as `overflowCount` or `totalIssues`. When the
+  answer changed under a name it does not know, it says "could not compare". A
+  later run of the same check now replaces an earlier failed result.
+- **Inspect and Send stay in view in a short window.** A long conversation pushed
+  the panel's buttons below its edge. The conversation now gives way first and
+  scrolls on its own.
+- **Redesign shows a canvas as it looks on the page.** A chart or sparkline was
+  a pale block in the copy. The copy now has its pixels at capture, with
+  transparency. If they cannot be read, a see-through box marked **Canvas**
+  keeps the space and Capture notes says why. Your AI is told to keep the live
+  canvas and not to replace it with an image.
+- **Redesign works on a component whose text keeps changing.** A reading that
+  updated every second made Redesign refuse to open, or put the original back
+  while you worked. The board now keeps the text it copied. Only your own text
+  edits reach your AI. A changed structure, class, link or key still refuses.
+- **A proxy always runs with the config you saved last.** One created for a
+  detected URL while `.agnt.kdl` was being reloaded kept the old settings until
+  the next edit.
+- **Ending a session no longer leaves a "context canceled" alert** for the next
+  session of the project to find.
+- **Starting agnt after a crash no longer ends another program.** The cleanup
+  of processes left by the last daemon knew them by number only, and the system
+  may have given that number to something else since. It now compares the start
+  time too, on every system.
+- **A stop lets a program finish cleaning up.** A command that a program started
+  because it was asked to stop, such as `docker compose down` in a shell trap,
+  could be ended at once. Each process is now asked once. A program that still
+  runs after the grace period is ended.
+- **A stop always answers.** Stopping a process the system cannot end, such as
+  one waiting for a network drive that is gone, hung. `proc stop` now gives up
+  after some seconds and says that the process still runs. agnt keeps listing it
+  and starts no second copy beside it, and `stop_all` names what still runs.
+- **Redesign: text you make larger gets a taller line.** A unitless
+  `line-height` is kept as the number the page uses. The board held it at the
+  captured pixels, so a larger heading ran over the text around it and did not
+  match the page your AI then built.
+- **Typing a number in Inspect keeps every digit.** The first digit moved the
+  row into CHANGED and dropped the cursor, so typing 400 set 4. A row now stays
+  put while you type or drag, and moves once you leave the field.
+- **agnt's button and status capsule keep off the sketch compare bar** instead of
+  covering its left end, also after the page reloads. They return to their place
+  when you dismiss the bar.
+- **agnt's button and status capsule keep off the failure injection bar.** The
+  button could slide behind it, leaving only its badge in view.
+- **agnt's button finds clear space when the page is shifted or scaled.** Beside a
+  side panel it checked the wrong part of the page and could settle on text.
+  It also no longer rests with its edge over a heading or a control.
+- **agnt's status capsule stays with its button** when the window is resized or
+  the page moves the button. It used to stay where it was first drawn.
+- **A failure your page already reported no longer returns as a new card.** When
+  a page starts reporting an injected failure, the card resolves in place. The
+  next alert could show the same report again as a second card.
+- **Hi-fi boards look finished.** The dotted and dashed outlines around
+  component copies and links now show in the wireframe only. They used to stay
+  on top of a Hi-fi design, and around copies in Play too. An image
+  placeholder's caption sits in its middle again.
+- **A second daemon no longer stops the first.** A daemon started with
+  `AGNT_SOCKET` shared the main daemon's saved proxies and process list. On
+  start it could stop the main daemon and everything it ran. Each such daemon
+  now keeps its own files.
 - **On-page Redesign follows the component height.** Small headings keep
   their size and edits move the content below. Properties shares Inspect’s
   numeric controls, shows transparency and hides single-row Layers. Grid

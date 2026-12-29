@@ -1,0 +1,17 @@
+:root { --sea: #0d4a55; --deep: #08323a; --foam: #eaf5f3; --coral: #e2553d; --line: #b5d3cf; --soft: #3f666c; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--foam); color: var(--deep); font: 17px/1.45 "Trebuchet MS", "Lucida Grande", Verdana, sans-serif; }
+header { display: flex; align-items: center; gap: 14px; padding: 16px 40px; background: var(--sea); color: #fff; font-size: 24px; font-weight: 700; }
+main { padding: 32px 40px 60px; max-width: 820px; }
+h1 { font-size: 32px; line-height: 1.15; margin: 0 0 18px; }
+.routes { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 26px; }
+button { font: inherit; font-weight: 700; padding: 11px 22px; border-radius: 999px; border: 2px solid var(--sea); background: #fff; color: var(--sea); cursor: pointer; }
+button[aria-pressed=true] { background: var(--sea); color: #fff; }
+button:focus-visible { outline: 3px solid var(--coral); outline-offset: 2px; }
+.boat { display: grid; grid-template-columns: 90px 1fr auto; gap: 16px; align-items: center; min-height: 74px; padding: 12px 0; border-top: 1px solid var(--line); }
+.boat time { font-size: 27px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.boat .hold { background: var(--coral); border-color: var(--coral); color: #fff; }
+.boat .full { color: var(--soft); font-weight: 700; padding: 0 22px; }
+.boat small, .quiet { color: var(--soft); font-size: 15px; }
+#ticket { margin: 26px 0 0; padding: 18px 22px; background: var(--deep); color: #fff; font-size: 19px; }
+#ticket[hidden] { display: none; }

@@ -1,110 +1,179 @@
 WEBVTT
 
-00:00:02.166 --> 00:00:04.109
-This is your project: an API,
+00:00:02.201 --> 00:00:03.590
+This project has an API,
 
-00:00:04.109 --> 00:00:06.922
-a worker and a web page, in plain folders.
+00:00:03.590 --> 00:00:04.979
+a worker and a web page,
 
-00:00:06.922 --> 00:00:09.334
-Only you know how they fit together.
+00:00:04.979 --> 00:00:06.309
+each in its own folder.
 
-00:00:09.861 --> 00:00:11.810
+00:00:06.309 --> 00:00:08.219
+And how do they all fit together?
+
+00:00:08.519 --> 00:00:10.451
+Right now, only you know that.
+
+00:00:10.977 --> 00:00:12.667
 agnt wraps your AI coding tools,
 
-00:00:11.810 --> 00:00:14.673
-and gives them a supercharged view of your live
+00:00:12.667 --> 00:00:14.356
+and gives them an augmented view
 
-00:00:14.673 --> 00:00:17.414
-browser and your build output. Run agnt init,
+00:00:14.356 --> 00:00:16.310
+of the browser and your build output.
 
-00:00:17.414 --> 00:00:19.850
-and your AI sets up the project for you.
+00:00:16.310 --> 00:00:17.736
+And when you run agnt init,
 
-00:00:20.406 --> 00:00:22.341
-It writes one file. Three scripts,
+00:00:17.736 --> 00:00:19.531
+your AI reads through the project,
 
-00:00:22.341 --> 00:00:24.106
-each with its command and port.
+00:00:19.531 --> 00:00:21.221
+and works out the setup for you.
 
-00:00:24.106 --> 00:00:25.643
-The worker and the web page
+00:00:21.775 --> 00:00:23.048
+What you get is one file.
 
-00:00:25.643 --> 00:00:27.237
-wait until the API is ready.
+00:00:23.048 --> 00:00:24.575
+There are three scripts in it,
 
-00:00:27.777 --> 00:00:30.376
-A hook loads sample data when the API starts.
+00:00:24.575 --> 00:00:26.458
+each with the command that starts it.
 
-00:00:30.376 --> 00:00:32.974
-If the worker crashes, it restarts by itself.
+00:00:26.985 --> 00:00:28.637
+And it's noticed that the worker
 
-00:00:32.974 --> 00:00:35.688
-And agnt's proxy sits in front of the web page.
+00:00:28.637 --> 00:00:30.444
+and the web page both need the API,
 
-00:00:36.234 --> 00:00:37.673
-Your AI wrote this file,
+00:00:30.444 --> 00:00:32.147
+so they'll wait until it's ready.
 
-00:00:37.673 --> 00:00:39.652
-so agnt runs nothing from it yet.
+00:00:32.147 --> 00:00:33.851
+That's the bit everybody forgets.
 
-00:00:39.652 --> 00:00:40.732
-You read it first.
+00:00:34.393 --> 00:00:35.867
+There's a hook that loads some
 
-00:00:41.271 --> 00:00:43.760
-Then you approve it, with agnt allow.
+00:00:35.867 --> 00:00:37.439
+sample data when the API starts.
 
-00:00:44.795 --> 00:00:47.569
-Now one command starts it all, in order.
+00:00:37.983 --> 00:00:39.335
+If the worker crashes,
 
-00:00:47.569 --> 00:00:49.719
-First the API. Then the worker,
+00:00:39.335 --> 00:00:40.809
+it comes back by itself.
 
-00:00:49.719 --> 00:00:51.591
-the web page and its proxy.
+00:00:41.358 --> 00:00:42.572
+And agnt's proxy sits
 
-00:00:52.134 --> 00:00:53.866
-Later, you ask for a mail catcher.
+00:00:42.572 --> 00:00:44.017
+in front of the web page,
 
-00:00:53.866 --> 00:00:56.260
-Claude adds it to the file, but it doesn't run.
+00:00:44.017 --> 00:00:45.635
+so your AI can see that too.
 
-00:00:56.810 --> 00:00:57.865
-Open a new session,
+00:00:46.185 --> 00:00:47.563
+But your AI wrote this file,
 
-00:00:57.865 --> 00:00:59.586
-and agnt says the file changed.
+00:00:47.563 --> 00:00:48.941
+and you haven't read it yet.
 
-00:00:59.586 --> 00:01:02.085
-It starts nothing until you approve it again.
+00:00:49.241 --> 00:00:50.732
+So agnt won't run any of it.
 
-00:01:02.633 --> 00:01:04.961
-So you check what changed, line by line,
+00:00:51.298 --> 00:00:53.174
+Once you're happy with it, you type
 
-00:01:04.961 --> 00:01:07.056
-and approve it. Now the mail catcher
+00:00:53.174 --> 00:00:55.157
+agnt allow, and that's your approval.
 
-00:01:07.056 --> 00:01:08.686
-starts with everything else.
+00:00:56.189 --> 00:00:58.246
+Now one command starts the whole thing,
 
-00:01:10.325 --> 00:01:12.788
-For a quick change, use agnt's own editor.
+00:00:58.246 --> 00:00:59.249
+in the right order.
 
-00:01:12.788 --> 00:01:14.722
-Saving there keeps your approval,
+00:00:59.249 --> 00:01:01.359
+The API goes first, and once it's ready,
 
-00:01:14.722 --> 00:01:16.364
-and applies the change live.
+00:01:01.359 --> 00:01:03.205
+the worker and the web page follow,
 
-00:01:16.364 --> 00:01:17.830
-Only the worker restarts.
+00:01:03.205 --> 00:01:04.471
+with the proxy in front.
 
-00:01:18.385 --> 00:01:19.098
+00:01:05.005 --> 00:01:06.599
+Later on, you ask Claude
+
+00:01:06.599 --> 00:01:07.862
+for a mail catcher.
+
+00:01:07.862 --> 00:01:09.390
+It writes one, and adds
+
+00:01:09.390 --> 00:01:10.652
+it to the file, and
+
+00:01:10.952 --> 00:01:12.036
+it doesn't run.
+
+00:01:12.598 --> 00:01:14.559
+That's on purpose. Open a new session,
+
+00:01:14.559 --> 00:01:16.366
+and agnt says the file has changed,
+
+00:01:16.366 --> 00:01:17.759
+and it won't start anything
+
+00:01:17.759 --> 00:01:19.359
+until you've approved it again.
+
+00:01:19.929 --> 00:01:21.615
+So you take a look at exactly what
+
+00:01:21.615 --> 00:01:23.598
+changed, and if you're fine with it, you
+
+00:01:23.598 --> 00:01:25.234
+allow it. And this time, the mail
+
+00:01:25.234 --> 00:01:27.167
+catcher starts up with everything else.
+
+00:01:28.809 --> 00:01:29.885
+For a small change,
+
+00:01:29.885 --> 00:01:31.130
+there's a quicker way.
+
+00:01:31.130 --> 00:01:32.489
+agnt has its own editor,
+
+00:01:32.489 --> 00:01:34.074
+and since that's you typing,
+
+00:01:34.074 --> 00:01:35.942
+saving there keeps your approval.
+
+00:01:36.468 --> 00:01:38.372
+The change goes live right away, too.
+
+00:01:38.372 --> 00:01:39.658
+Only the worker restarts,
+
+00:01:39.658 --> 00:01:41.407
+and everything else keeps running.
+
+00:01:41.937 --> 00:01:42.615
 agnt.
 
-00:01:19.348 --> 00:01:21.430
+00:01:42.865 --> 00:01:45.249
 Your AI writes the setup. You
 
-00:01:21.982 --> 00:01:22.730
+00:01:45.783 --> 00:01:46.531
 decide.
 

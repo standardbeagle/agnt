@@ -32,7 +32,7 @@ export default async function run(d) {
   d.beat('run');
   const vo1 = sayOver(d, 'n1');
   await typeIn(d, 'clear; agnt', {delay: 60});
-  await d.badge('agnt', 'wraps your AI coding tools · live browser + build output', {mode: 'stamp', at: 'middle', holdMs: 3400, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'middle', holdMs: 3400, sfx: false});
   const up = await until('the AI tool, the dev server and the proxy are up', (s) => !!(s.aiPid && s.dev && s.proxy && s.kdl), 30000);
   if (!/run "npm run dev"/.test(up.kdl)) throw new Error('the generated config does not run npm run dev: ' + up.kdl);
   if (up.proxy.host !== '127.0.0.1') throw new Error('the proxy listens on ' + up.proxy.host);
@@ -43,6 +43,9 @@ export default async function run(d) {
   const vo2 = sayOver(d, 'n2');
   for (const id of ['#r-ai', '#r-dev', '#r-proxy']) { await d.label(id, '', {tone: 'good'}); await d.sleep(850); }
   await vo2;
+  const vo2b = sayOver(d, 'n2b');
+  await d.label('#r-kdl', '', {tone: 'good', only: true});
+  await vo2b;
   await d.clearLabels();
   // Nothing about approval reached the AI: agnt wrote this file itself.
   const told = (await state()).ai.filter((x) => x.msg);

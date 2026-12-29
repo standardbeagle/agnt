@@ -1,4 +1,4 @@
-// Upstream for the audit-accessibility demo: "Larkspur Clinic", a synthetic
+// Upstream for the audit-accessibility demo: "Brightwell Eye Clinic", a synthetic
 // booking form. Loopback only. Served from a per-demo working copy
 // (out/.work/app, gitignored) seeded from ./app and re-read on every request,
 // so the scripted AI's edits show on the next reload and ./app stays as it is.
@@ -13,7 +13,7 @@ export function resetWorkCopy() {
   fs.rmSync(WORK, {recursive: true, force: true});
   fs.cpSync(path.join(here, 'app'), WORK, {recursive: true});
 }
-const TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml'};
+const TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2'};
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (!fs.existsSync(WORK)) resetWorkCopy();

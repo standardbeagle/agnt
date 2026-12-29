@@ -286,7 +286,7 @@
       warn(kit.limits(meta).replace(/shown as (a )?placeholder/g, 'shown as $1locked placeholder'));
       (meta.unresolved || []).forEach(function(item) {
         if (/ kept in the original$/.test(item.reason)) {
-          if (!/placeholder/i.test(meta.summary)) warn('Locked placeholders stand in for original elements.');
+          if (!/placeholder|live canvas/i.test(meta.summary)) warn('Locked placeholders stand in for original elements.');
         } else if (!/left unresolved/.test(meta.summary)) warn(item.reason);
       });
       changes.forEach(function(c) {

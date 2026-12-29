@@ -11,6 +11,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/license"
 	"github.com/standardbeagle/agnt/internal/protocol"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/standardbeagle/go-sdk/mcp"
 )
 
@@ -18,8 +19,12 @@ import (
 type DesignLibraryInput struct {
 	Kind        string   `json:"kind,omitempty" jsonschema:"For states: filter findings by kind, such as contrast or no_visible_focus"`
 	Severity    string   `json:"severity,omitempty" jsonschema:"For states: filter findings by high or review"`
-	Action      string   `json:"action" jsonschema:"Action: crawl, recheck, status, summary, states, export, stop, clear"`
-	ProxyID     string   `json:"proxy_id,omitempty" jsonschema:"For crawl or recheck: the proxy to crawl through; omit when the project has one"`
+	Action      string   `json:"action" jsonschema:"Action: crawl, record, recheck, status, summary, states, list, compare, export, stop, clear"`
+	ProxyID     string   `json:"proxy_id,omitempty" jsonschema:"For crawl or recheck: the proxy to crawl through. For record and stop: the proxy the person walks the app on. Omit when the project has one"`
+	Library     string   `json:"library,omitempty" jsonschema:"For summary or export: a saved library by name (list shows them); default is the library a crawl keeps"`
+	Before      string   `json:"before,omitempty" jsonschema:"For compare: the earlier library's name; current is the one a crawl keeps"`
+	After       string   `json:"after,omitempty" jsonschema:"For compare: the later library's name; current is the one a crawl keeps"`
+	Discard     bool     `json:"discard,omitempty" jsonschema:"For stop: end a recording without saving it"`
 	Start       []string `json:"start,omitempty" jsonschema:"For crawl: paths to start from (default /). Same-origin paths only"`
 	MaxPages    int      `json:"max_pages,omitempty" jsonschema:"For crawl: pages to visit at most (default 40, ceiling 200). One page per route: /orders/17 stands for /orders/:id"`
 	MaxDepth    int      `json:"max_depth,omitempty" jsonschema:"For crawl: link hops from a start path (default 4)"`
@@ -27,8 +32,8 @@ type DesignLibraryInput struct {
 	States      *bool    `json:"states,omitempty" jsonschema:"For crawl: render CSS state witnesses in disposable browser contexts (slower, defaults to project render-states or false)"`
 	NoShots     bool     `json:"no_shots,omitempty" jsonschema:"For crawl or recheck: do not save new screenshots"`
 	Wait        *int     `json:"wait_seconds,omitempty" jsonschema:"For crawl or recheck: wait up to this long for the crawl to finish before answering (default 300, at most 600; 0 returns at once and status reports progress)"`
-	Section     string   `json:"section,omitempty" jsonschema:"For summary: overview (default), colors, typography, spacing, shapes, components, outliers, pages or all"`
-	Name        string   `json:"name,omitempty" jsonschema:"For summary with section components: one component by name, with every variant. For export: the design system's name (default the project folder)"`
+	Section     string   `json:"section,omitempty" jsonschema:"For summary: overview (default), findings, colors, typography, spacing, shapes, components, differences, outliers, pages or all"`
+	Name        string   `json:"name,omitempty" jsonschema:"For summary with section components: one component by name, with every variant (also by the framework component that draws it). With section pages: what one route shows. For record: the saved library's name, such as before-cleanup. For export: the design system's name (default the project folder)"`
 	Detail      string   `json:"detail,omitempty" jsonschema:"For states: compact (default), fix for actionable findings or full for longhands, edges and diagnostics"`
 	Family      string   `json:"family,omitempty" jsonschema:"For states, recheck or crawl, a component name or family fingerprint. On crawl it crawls that one component: the pages that show it, and its states. Omit on states for findings across families"`
 	Selector    string   `json:"selector,omitempty" jsonschema:"For crawl: one CSS selector on the single start page; crawls the component that holds that element"`
@@ -50,27 +55,34 @@ type DesignLibraryOutput struct {
 	LicenseWarning string                 `json:"license_warning,omitempty"`
 }
 
-const designLibraryDescription = `Build and read the app's design library: the colours, text styles, spacing, radii, gradients, shadows and repeated components its pages actually render, gathered by crawling the app through the agnt proxy in headless Chrome (agnt Pro).
+const designLibraryDescription = `Build and read the app's design library: the colours, text styles, spacing, radii, gradients, shadows and repeated components its pages actually render, and the fonts the browser really drew. It is gathered by crawling the app through the agnt proxy in headless Chrome, or from the pages a person opens (agnt Pro).
 
-Use it before restyling or adding UI, to reuse what exists instead of inventing values, and to find drift: "off-system" values that are almost a system value (#2463eb beside #2563eb, 15px beside 16px), each with the pages and selectors that use them.
+Use it before restyling or adding UI, to reuse what exists instead of inventing values, and to find drift: "off-system" values that are almost a system value (#2463eb beside #2563eb, 15px beside 16px), each with the pages and selectors that use them; and "differences", the same kind of element with different padding, margin or gap on different pages, with the CSS rule that sets each and a page that draws them side by side.
 
 Actions:
   crawl:   Visit the app from / (or start), one page per route, read each page and screenshot its components. timeout_seconds defaults to 900 with states (including render-states in .agnt.kdl), otherwise 300. wait_seconds defaults to 300. Poll status if the crawl is still running.
            With family (or selector and one start page): crawl one component. It re-reads only the pages that show it, renders all its states and replaces only its results. plan: true counts first. One component and its states are free.
-  status:  Crawl progress, library counts and the URL of the library page (open it in the browser)
-  summary: The library as JSON, by section: overview, colors, typography, spacing, shapes, components (name: one component), outliers, pages, all
+  record:  Read the pages the user opens in their own browser through the proxy, also those behind a sign-in that a crawl does not reach. Only when the user asks for it. Give it a name; the user walks the app; stop saves it as a library of that name, which never changes. Field values are never read.
+  status:  Crawl and recording progress, library counts and the URL of the library page (open it in the browser)
+  summary: The library as JSON, by section: overview, findings (as text, worst first), colors, typography, spacing, shapes, components (name: one component), differences, outliers, pages, all
            Set limit (default 12 for compact family states, otherwise 40, maximum 500) and offset per list. Pass <list>_next_offset as offset to continue until it is absent.
   states:  Read findings across families. Retrieve evidence with finding, evidence_ids or status, optionally scoped by family. Use detail: "fix" for fixes or "full" for longhands, edges, reachability and diagnostics. Use the component name or fingerprint for family.
   recheck: After a CSS fix, pass one finding ID, a list or a family to repeat their checks and baselines. Read recheck.results for this run and open_findings_remaining for the selected families. Use states to page through the backlog.
   export:  Write DESIGN.md (google-labs-code format: YAML tokens + sections) from the library; refuses to replace a hand-written one unless overwrite is true.
-  stop:    Stop a running crawl (what it read so far is kept)
-  clear:   Forget the library
+  list:    Saved libraries, newest first
+  compare: What changed between two libraries (before, after): counts, styles added and removed, findings fixed and new. "current" is the library a crawl keeps
+  stop:    Stop a recording and save it (discard: true saves nothing), or stop a running crawl (what it read so far is kept)
+           A library already made stays readable without a license: summary, export, list and compare.
+  clear:   Forget the crawled library (saved ones stay)
 
 Examples:
   design_library {action: "crawl"}
   design_library {action: "summary", section: "outliers"}
+  design_library {action: "summary", section: "differences"}
   design_library {action: "summary", section: "components", name: "btn-primary"}
   design_library {action: "crawl", states: true}
+  design_library {action: "record", name: "before-cleanup"}
+  design_library {action: "compare", before: "before-cleanup", after: "current"}
   design_library {action: "crawl", family: "button", plan: true}
   design_library {action: "crawl", selector: ".btn--ghost", start: ["/settings"]}
   design_library {action: "states"}
@@ -84,7 +96,8 @@ The crawl never follows logout, delete or other state-changing links, stays on t
 // daemon checks both again on every call.
 func RegisterDesignLibraryTool(server *mcp.Server, lic *license.Manager, dt *DaemonTools) {
 	addLenientTool(server, &mcp.Tool{Name: "design_library", Description: designLibraryDescription},
-		makeDesignLibraryHandler(lic, dt))
+		makeDesignLibraryHandler(lic, dt),
+		paramShape{"finding", &jsonschema.Schema{Types: []string{"null", "string", "array"}, Items: &jsonschema.Schema{Type: "string"}}})
 }
 
 func validateDesignLibraryInput(in DesignLibraryInput) error {
@@ -96,6 +109,18 @@ func validateDesignLibraryInput(in DesignLibraryInput) error {
 	}
 	if (in.Kind != "" || in.Severity != "") && in.Action != "states" {
 		return errors.New("kind and severity apply only to states")
+	}
+	if in.Library != "" && in.Action != "summary" && in.Action != "export" {
+		return errors.New("library applies to summary and export")
+	}
+	if (in.Before != "" || in.After != "") != (in.Action == "compare") {
+		return errors.New("compare takes before and after, the names of two libraries, and no other action does")
+	}
+	if in.Discard && in.Action != "stop" {
+		return errors.New("discard applies to stop: it ends a recording without saving it")
+	}
+	if in.Action == "record" && in.Name == "" {
+		return errors.New("record needs a name for the library it will save, such as before-cleanup")
 	}
 	if err := designlib.ValidateFindingFilters(in.Kind, in.Severity); err != nil {
 		return err
@@ -134,9 +159,9 @@ func validateDesignLibraryInput(in DesignLibraryInput) error {
 		return errors.New("states applies only to crawl")
 	}
 	switch in.Action {
-	case "crawl", "recheck", "status", "summary", "states", "export", "stop", "clear":
+	case "crawl", "record", "recheck", "status", "summary", "states", "list", "compare", "export", "stop", "clear":
 	default:
-		return fmt.Errorf("unknown action %q (want crawl, recheck, status, summary, states, export, stop or clear)", in.Action)
+		return fmt.Errorf("unknown action %q (want crawl, record, recheck, status, summary, states, list, compare, export, stop or clear)", in.Action)
 	}
 	if in.MaxPages < 0 || in.MaxDepth < 0 || in.Timeout < 0 || in.Limit < 0 || in.Offset < 0 || (in.Wait != nil && *in.Wait < 0) {
 		return errors.New("max_pages, max_depth, timeout_seconds, wait_seconds, limit and offset must not be negative")
@@ -170,10 +195,15 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 		// Free: one component and its states, on a store of their own. The
 		// daemon makes the same choice on every call.
 		component := in.Action == "crawl" && (in.Family != "" || in.Selector != "")
+		var gated error // the refusal, if the daemon has no saved library to read
 		warning, err := lic.Check(license.CapComponentExtract)
 		if err != nil {
 			switch {
-			case in.Action == "status" || in.Action == "stop" || in.Action == "states" || in.Action == "recheck":
+			case in.Action == "status" || in.Action == "stop" || in.Action == "states" || in.Action == "recheck" || in.Action == "list" || in.Action == "compare":
+			case in.Action == "summary" || in.Action == "export":
+				// A library made with a license stays readable. The daemon knows
+				// whether there is one, and refuses when there is not.
+				gated = err
 			case component && len(in.Start) == 1:
 			case component:
 				return errorResult(validationError("design_library", errors.New("without the design library a crawl reads one page: name it with exactly one start path"))), out, nil
@@ -182,9 +212,13 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 			}
 		}
 		out.LicenseWarning = warning
-		if in.Action == "crawl" && !component {
+		if in.Action == "record" || in.Action == "crawl" && !component {
+			what := "Crawling a whole site"
+			if in.Action == "record" {
+				what = "Recording the pages you walk"
+			}
 			if _, err := lic.Check(license.CapWholeSite); err != nil {
-				return errorResult(designLibraryGateMessage(license.CapWholeSite, "Crawling a whole site", err)), out, nil
+				return errorResult(designLibraryGateMessage(license.CapWholeSite, what, err)), out, nil
 			}
 		}
 		if err := dt.ensureConnected(); err != nil {
@@ -208,12 +242,22 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 			params["family"], params["offset"], params["limit"] = in.Family, in.Offset, in.Limit
 		case "summary":
 			params["section"], params["name"], params["limit"] = in.Section, in.Name, in.Limit
-			params["offset"] = in.Offset
+			params["offset"], params["library"] = in.Offset, in.Library
+		case "record":
+			params["proxy_id"], params["name"] = in.ProxyID, in.Name
+		case "stop":
+			params["proxy_id"], params["discard"] = in.ProxyID, in.Discard
+		case "compare":
+			params["before"], params["after"] = in.Before, in.After
 		case "export":
+			params["library"] = in.Library
 			params["path"], params["overwrite"], params["name"] = in.Path, in.Overwrite, in.Name
 		}
 		client := dt.currentClient()
 		out.Result, err = client.DesignLibrary(strings.ToUpper(in.Action), dt.scopeFilter(nil), params)
+		if err != nil && gated != nil && strings.Contains(err.Error(), "the design library is part of agnt Pro") {
+			return errorResult(designLibraryGateMessage(license.CapComponentExtract, "The design library", gated) + " " + designlib.FreeOption), out, nil
+		}
 		if err != nil {
 			return formatDaemonError(err, "design_library "+in.Action), out, nil
 		}

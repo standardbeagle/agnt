@@ -38,7 +38,7 @@
       "contentFrame": "top",
       "url": "http://127.0.0.1:8131/",
       "script": "./segments/desk.mjs",
-      "endAt": "mark:tagline+0.3"
+      "endAt": "mark:tagline+0.08"
     },
     {
       "id": "card-outro",
@@ -66,53 +66,63 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your coding assistant is about to migrate a shop's checkout tests, on a dev box you reach over SSH."
+        "text": "Your AI coding assistant's got a big job to do. It has to move all of a shop's checkout tests over to a new cart. And it'll be doing that on a dev box, which is just another computer that you log in to over the network. <#0.2#> So there's a lot riding on your Wi-Fi."
       },
       {
         "id": "n1",
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n1b",
         "beat": "connected",
-        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output. agnt ssh opens your terminal on a session that the dev box's agnt owns. Not your laptop."
+        "text": "That's why you connect with agnt ssh. You get a terminal on the dev box, just like you would with normal SSH. But the session belongs to agnt, over there, and your laptop's only looking in on it."
       },
       {
         "id": "n2",
         "beat": "drop",
-        "text": "Then the Wi-Fi drops."
+        "text": "And then, <#0.2#> there goes the Wi-Fi."
       },
       {
         "id": "n3",
-        "text": "Your terminal lost the link. The session didn't: it keeps running on the dev box, and agnt ssh keeps retrying, with backoff."
+        "text": "Normally, that could be the end of it. The connection dies, and it takes Claude down with it. But here, Claude's still working away on the dev box. It's only your terminal that can't see it any more. So agnt ssh keeps on trying to get back in."
       },
       {
         "id": "n4",
         "beat": "back",
-        "text": "The link is back. agnt ssh reattached the same session, and Claude kept working the whole time you were offline."
+        "minimax": {
+          "emotion": "happy"
+        },
+        "text": "And there it is. It's the same session, and Claude's got through a few more files while you were offline. I don't think it even noticed."
       },
       {
         "id": "n5",
         "beat": "crash",
-        "text": "Now close the terminal. Or close the laptop."
+        "text": "So let's do something a bit more drastic, and close the terminal altogether. It'd be the same if you shut the laptop and went to lunch."
       },
       {
         "id": "n6",
         "beat": "reattach",
-        "text": "Open a new terminal, run the same command, and you're back in the same session, with everything it printed while you were gone."
+        "text": "When you're back, you open a new one, and run the same command. And you're right back in that session, with everything it printed while you were gone."
       },
       {
         "id": "n6b",
         "beat": "done",
-        "text": "The migration finished on the dev box. Nothing was lost."
+        "minimax": {
+          "emotion": "happy"
+        },
+        "text": "And there goes the last file. That's all twelve of them moved over, and nobody had to start again."
       },
       {
         "id": "n7a",
-        "text": "agnt. <#0.15#> Close the laptop. Your AI keeps"
+        "text": "agnt. <#0.4#> Close the laptop. The work keeps"
       },
       {
         "id": "n7",
         "at": "card-outro+0.05",
-        "text": "working.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "going."
       }
     ]
   },

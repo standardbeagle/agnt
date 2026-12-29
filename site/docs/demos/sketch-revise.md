@@ -5,6 +5,7 @@ description: A build from a sketch comes out in the wrong place. agnt measures t
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Not where you drew it? Send it back.
 
@@ -18,41 +19,42 @@ note and send it again instead of starting over.
   poster="/img/sketch-revise-poster.webp"
   label="Demo: on a greenhouse control screen two boxes are drawn side by side, Watering today and Alerts. The first build stacks them, and agnt's check reads Nothing here yet in the Alerts box. The sketch is reopened, a note is added, Claude fixes a breakpoint, and the same check finds both panels where they were drawn." />
 
-*Narrated, 1:00. Fernhill is an invented greenhouse, written for this video.*
+*Narrated, 1:49. Fernhill is a small greenhouse control screen made for the film.*
 
 **At a glance**
 
 - **Problem:** The AI built your sketch, but not where you drew it.
 - **Edge case:** The layout is only wrong at your window width: two columns that start at 1400px in a 1280px window.
 - **agnt features:** [sketch mode](/api/frontend/sketch-mode) labels, Compare with sketch, Edit sketch, and Edit on the sketch in the panel.
-- **Result:** The Alerts box goes from *Nothing here yet* to within 6px of the drawing.
+- **Result:** The Alerts box goes from *Nothing here yet* to *Built here · Δ2px*.
 
 ## What happens
 
-**Draw.** Two labelled boxes go down side by side: a wide one for watering and
-a narrow one for alerts.
+**The miss.** The film opens on the first build, with your sketch laid over it.
+There are two panels, and they aren't where you drew them.
 
-**Edit before sending.** One label was forgotten. **Edit** on the sketch in
-agnt's panel reopens it, and attaching it again replaces the old version. The
-panel still holds one sketch.
+**Draw.** Then it goes back to the greenhouse screen, with a big empty space in
+the middle. Two boxes go down side by side: a wide one for watering and a
+narrow one for alerts.
 
-**Build, and miss.** Claude builds both panels. On reload agnt lays the sketch
-over the page: the watering panel is hundreds of pixels too wide, and the
-Alerts box says **≠ Nothing here yet**.
+**Edit before sending.** You never labeled the second box. **Edit** on the sketch
+in agnt's panel opens it up again, you add the label, and attaching it replaces
+the old version. The panel still holds one sketch.
 
-**Send it back.** **Edit sketch** on the compare bar brings the drawing back.
-Add a note, *side by side*, and send it again.
+**Build, and miss.** Claude builds both panels. On the reload agnt lays the
+sketch back over the page and measures. The watering panel is 405px too wide,
+so the alerts got pushed down underneath, and the box you left for them says
+**≠ Nothing here yet**.
 
-**Fix the cause.** Claude checks the live page: the window is 1280px wide, and
-the two columns only start at 1400px. It changes that one number. The same
-check now finds both panels where they were drawn.
+**Send it back.** **Edit sketch** on the compare bar brings the drawing back, just
+as you left it. You write *side by side* on it and send it again.
 
-## How it's made
+**Fix the cause.** Claude measures the live page. The window is 1280px wide, and
+the two columns only start at 1400px, so that's one number to change. Then the
+same check runs again: the watering panel is at Δ0px and the alerts at Δ2px.
 
-The scripted demo engine records the take against the real stack. Claude's side
-is scripted, and its first build contains the mistake on purpose: the
-stylesheet really stacks the panels at this width. Both verdicts are agnt's own
-measurements (`__devtool_sketch.compareInfo()`). The take throws if the first
-check does not fail, if the panel ever holds more than one sketch, or if either
-panel ends more than 6px from its box. `make demo NAME=sketch-revise`
-re-records it.
+<MadeWithAgnt demo="sketch-revise">
+
+Both sketch comparisons came from agnt's own measurements against the live page, and the first stylesheet really stacks the panels at 1280px. Claude's side is scripted, with that breakpoint mistake included on purpose in the first build.
+
+</MadeWithAgnt>

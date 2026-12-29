@@ -33,7 +33,7 @@ func TestReconcileKeepsScriptOnStopFailure(t *testing.T) {
 	require.NoError(t, d.ProcessManager().Register(p))
 	defer d.ProcessManager().RemoveByPath(id, dir)
 	_, err = d.ReconcileProjectConfig(t.Context(), dir)
-	require.ErrorContains(t, err, "cannot stop process")
+	require.ErrorContains(t, err, "is still starting") // it never leaves Starting
 	got, err := d.ProcessManager().Get(id)
 	require.NoError(t, err)
 	require.Same(t, p, got)

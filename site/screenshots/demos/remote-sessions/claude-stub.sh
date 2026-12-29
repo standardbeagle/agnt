@@ -25,7 +25,7 @@ for f in "${files[@]}"; do
   if [ "$n" -eq "$total" ]; then
     while [ ! -e "$RS_FINISH" ]; do sleep 0.2; done
   else
-    sleep 2.3
+    sleep 4.2
   fi
   printf '%s%s%s  %s✓%s %-22s %smigrated · passing%s  %s%2d/%d%s\n' \
     "$dim" "$(date +%H:%M:%S)" "$off" "$green" "$off" "$f.spec.ts" "$dim" "$off" "$bold" "$n" "$total" "$off"

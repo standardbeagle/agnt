@@ -29,13 +29,17 @@ function response({ status = 200, body = '{"ok":true}', type = 'cors', contentTy
 // frame, and a native fetch that answers with the response the test builds.
 function boot({ capture = Date.now() + 60_000, answer = () => response(), xhr = false } = {}) {
   const frames = [];
+  let sent;
+  // Resolves with the first replay_capture frame. The body signature is hashed
+  // on a worker thread, so counting ticks is not enough to see it.
+  const captured = new Promise((resolve) => { sent = resolve; });
   rt = loadModules(['frames', 'api-tracker'], {
     url: PAGE,
     before: (win) => {
       Object.defineProperty(win, 'crypto', { value: webcrypto, configurable: true });
       win.TextEncoder = TextEncoder;
       win.TextDecoder = TextDecoder;
-      win.__devtool_core = { send: (type, data) => { frames.push({ type, data }); return true; } };
+      win.__devtool_core = { send: (type, data) => { frames.push({ type, data }); if (type === 'replay_capture') sent(); return true; } };
       if (capture !== null) win.localStorage.setItem('__agnt_replay_capture', String(capture));
       win.fetch = (input, init) => Promise.resolve(answer(input, init));
       if (xhr) {
@@ -57,15 +61,16 @@ function boot({ capture = Date.now() + 60_000, answer = () => response(), xhr = 
   });
   expect(rt.errors).toEqual({});
   const captures = () => frames.filter((f) => f.type === 'replay_capture').map((f) => f.data);
-  return { win: rt.window, captures };
+  return { win: rt.window, captures, captured };
 }
 
 const sig = (s) => createHash('sha256').update(s).digest('hex').slice(0, 16);
 
 describe('replay capture of cross-origin fetch', () => {
   it('reports a cross-origin response with its body, status, type and request signature', async () => {
-    const { win, captures } = boot({ answer: () => response({ status: 201, body: '{"id":7}' }) });
+    const { win, captures, captured } = boot({ answer: () => response({ status: 201, body: '{"id":7}' }) });
     await win.fetch('https://pay.example/v1/charges?currency=usd', { method: 'post', body: '{"amount":5}' });
+    await captured;
     await flush();
     expect(captures()).toEqual([{
       method: 'POST',
@@ -121,8 +126,9 @@ describe('replay capture of cross-origin fetch', () => {
       start(c) { c.enqueue(new Uint8Array(32769).fill(120)); },
       cancel,
     })));
-    const { win, captures } = boot({ answer: () => r });
+    const { win, captures, captured } = boot({ answer: () => r });
     await win.fetch('https://api.other.test/fail');
+    await captured;
     await flush();
     expect(cancel).toHaveBeenCalledOnce();
     expect(r.clone).toHaveBeenCalledOnce();
@@ -132,8 +138,9 @@ describe('replay capture of cross-origin fetch', () => {
 
   it('cuts a body past 32KB and says so', async () => {
     const big = 'x'.repeat(32 * 1024 + 10);
-    const { win, captures } = boot({ answer: () => response({ body: big, contentType: 'text/plain' }) });
+    const { win, captures, captured } = boot({ answer: () => response({ body: big, contentType: 'text/plain' }) });
     await win.fetch('https://api.other.test/big');
+    await captured;
     await flush();
     expect(captures()[0].body.length).toBe(32 * 1024);
     expect(captures()[0].truncated).toBe(true);
@@ -142,11 +149,12 @@ describe('replay capture of cross-origin fetch', () => {
 
 describe('replay capture of cross-origin XHR', () => {
   it('reports the response text and the request body signature', async () => {
-    const { win, captures } = boot({ xhr: true });
+    const { win, captures, captured } = boot({ xhr: true });
     const x = new win.XMLHttpRequest();
     x.open('PUT', 'https://api.other.test/cart/3');
     x.send('{"qty":2}');
     x.finish(200, '{"qty":2}', 'application/json');
+    await captured;
     await flush();
     expect(captures()).toEqual([{
       method: 'PUT',

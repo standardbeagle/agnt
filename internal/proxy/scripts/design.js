@@ -332,10 +332,10 @@
     // Store element reference
     state.selectedElement = element;
     state.selector = getUtils().generateSelector(element);
-    state.xpath = generateXPath(element);
-    state.originalHTML = element.innerHTML;
+    state.xpath = getUtils().generateXPath(element);
+    state.originalHTML = getUtils().passwordSafeInnerHTML(element);
     state.currentIndex = 0;
-    state.alternatives = [element.innerHTML]; // Start with original
+    state.alternatives = [state.originalHTML]; // Start with original
 
     // Capture context (parent with siblings)
     state.contextHTML = captureContext(element);
@@ -428,36 +428,6 @@
     // style-editor.open() instead.
   }
 
-  // Generate XPath for element
-  function generateXPath(element) {
-    if (element.id) {
-      return '//*[@id="' + element.id + '"]';
-    }
-
-    var path = '';
-    var node = element;
-
-    while (node && node.nodeType === Node.ELEMENT_NODE) {
-      var index = 0;
-      var sibling = node.previousSibling;
-
-      while (sibling) {
-        if (sibling.nodeType === Node.ELEMENT_NODE && sibling.nodeName === node.nodeName) {
-          index++;
-        }
-        sibling = sibling.previousSibling;
-      }
-
-      var tagName = node.nodeName.toLowerCase();
-      var pathIndex = index > 0 ? '[' + (index + 1) + ']' : '';
-      path = '/' + tagName + pathIndex + path;
-
-      node = node.parentNode;
-    }
-
-    return path;
-  }
-
   // captureContext summarises the parent: its opening tag, the target in full
   // (marked data-design-target), and up to CONTEXT_SIBLING_CAP siblings as
   // tag/class/id stubs. Built as a string: deep-cloning the parent and
@@ -474,6 +444,7 @@
       var child = kids[i];
       if (child === element) {
         var marked = element.cloneNode(true);
+        getUtils().redactPasswordValueAttrs(marked, element);
         marked.setAttribute('data-design-target', 'true');
         parts.push(marked.outerHTML);
         continue;
@@ -613,7 +584,7 @@
         if (el === element || element.contains(el) || el.contains(element)) continue;
         var shared = classes.some(function (c) { return el.classList.contains(c); });
         if (!shared) continue;
-        var html = el.outerHTML;
+        var html = getUtils().passwordSafeOuterHTML(el);
         if (html && html.length > 20) out.push(html.slice(0, 800));
       }
       return out.length ? out : null;
@@ -1753,7 +1724,7 @@
       var nm = a.name.toLowerCase();
       if (nm === 'style' && skipStyle) continue;
       if (nm === oidAttr || nm === SWAP_ATTR || nm.indexOf('on') === 0) continue;
-      out += ' ' + a.name + '="' + escAttr(a.value) + '"';
+      out += ' ' + a.name + '="' + escAttr(getUtils().exportAttrValue(el, a)) + '"';
     }
     return out;
   }
@@ -2332,6 +2303,7 @@
       var meta = state.altMeta && state.altMeta[index];
       if (meta && meta.style) clone.setAttribute('style', (clone.getAttribute('style') || '') + ';' + meta.style);
       clone.innerHTML = state.alternatives[index] || '';
+      getUtils().restorePasswordValues(clone, target); // the preview can be submitted
       var parent = target.parentNode;
       parent.insertBefore(clone, target.nextSibling);
       var priorDisplay = {
@@ -2998,6 +2970,7 @@
   function part(el, extra) {
     if (!el) return '';
     var c = el.cloneNode(true);
+    getUtils().redactPasswordValueAttrs(c, el);
     var os = window.__devtool_override_store;
     if (os && os.OID_ATTR) c.removeAttribute(os.OID_ATTR);
     if (extra) c.setAttribute('style', [(c.getAttribute('style') || ''), extra].filter(Boolean).join(';'));
@@ -3093,7 +3066,7 @@
       if (mp) return buildMetricVariants(element, scheme, mp);
 
       var cs = pageDom.computed(element);
-      var inner = element.innerHTML;
+      var inner = getUtils().passwordSafeInnerHTML(element);
       var steps = pxSteps(scheme.spacing);
       var pad = parseFloat(cs.paddingTop) || 0;
       var smaller = steps.filter(function (v) { return v < pad; }).pop();
@@ -3422,7 +3395,7 @@
   // askMatch sends the measured differences back as a "match" request.
   function askMatch(rec, el, diffs, statusRow) {
     var html = '';
-    try { html = el.outerHTML.slice(0, 4000); } catch (e) { html = ''; }
+    try { html = getUtils().passwordSafeOuterHTML(el).slice(0, 4000); } catch (e) { html = ''; }
     var ref = sendTracked('design_chat', {
       timestamp: Date.now(),
       message: 'The source for “' + rec.name + '” differs from the preview after the reload: ' + diffs.join('; '),

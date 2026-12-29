@@ -12,25 +12,20 @@ import (
 	"github.com/standardbeagle/agnt/internal/platform"
 	"github.com/standardbeagle/agnt/internal/seams"
 	"github.com/standardbeagle/agnt/internal/selflog"
+	goprocess "github.com/standardbeagle/go-cli-server/process"
 	"github.com/standardbeagle/go-cli-server/script"
 )
 
 // defaultCleanupGracePeriod is used when config has no explicit value.
 const defaultCleanupGracePeriod = 5 * time.Second
 
-// sessionPGIDGracePeriod is how long we give the PTY child session pgid
-// to respond to SIGTERM before escalating to SIGKILL. On a dropped connection
-// this fires only after the owning agnt wrapper is confirmed gone; explicit
-// unregister/shutdown are independently authoritative. Anything surviving in
-// the pgid is therefore teardown work, commonly a backgrounded process.
-const sessionPGIDGracePeriod = 2 * time.Second
-
 // sessionLifecycleGates is a set of mutexes keyed by a string: lock(key)
-// waits for and takes key's mutex, and the returned func releases it. A key's
+// waits for and takes key's mutex, and the returned func releases it. lockCtx
+// gives the wait up when its context ends, and tryLock does not wait. A key's
 // entry exists only while someone holds or waits for it. The daemon keeps one
 // set per kind of key (session code, project path, resource).
 type sessionLifecycleGate struct {
-	mu   sync.Mutex
+	held chan struct{} // capacity 1: full while someone holds the gate
 	refs int
 }
 
@@ -40,28 +35,72 @@ type sessionLifecycleGates struct {
 }
 
 func (g *sessionLifecycleGates) lock(code string) func() {
+	unlock, _ := g.lockCtx(context.Background(), code) // never ends early
+	return unlock
+}
+
+// tryLock is lock for a caller that does not wait: when someone holds the gate
+// or waits for it, it reports false and the gate is not taken.
+func (g *sessionLifecycleGates) tryLock(code string) (unlock func(), free bool) {
 	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.gates[code] != nil {
+		return nil, false
+	}
+	gate := g.addLocked(code)
+	gate.refs++
+	gate.held <- struct{}{} // nobody else has the gate yet
+	return func() { g.release(code, gate) }, true
+}
+
+// addLocked makes key's gate. The caller holds g.mu.
+func (g *sessionLifecycleGates) addLocked(code string) *sessionLifecycleGate {
 	if g.gates == nil {
 		g.gates = make(map[string]*sessionLifecycleGate)
 	}
+	gate := &sessionLifecycleGate{held: make(chan struct{}, 1)}
+	g.gates[code] = gate
+	return gate
+}
+
+func (g *sessionLifecycleGates) release(code string, gate *sessionLifecycleGate) {
+	<-gate.held
+	g.unref(code, gate)
+}
+
+// unref ends one hold of or wait for gate, and drops its entry with the last.
+func (g *sessionLifecycleGates) unref(code string, gate *sessionLifecycleGate) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	gate.refs--
+	if gate.refs == 0 && g.gates[code] == gate {
+		delete(g.gates, code)
+	}
+}
+
+// lockCtx is lock for a caller whose wait can be called off. When ctx has
+// ended it returns its error and the gate is not held.
+func (g *sessionLifecycleGates) lockCtx(ctx context.Context, code string) (func(), error) {
+	g.mu.Lock()
 	gate := g.gates[code]
 	if gate == nil {
-		gate = &sessionLifecycleGate{}
-		g.gates[code] = gate
+		gate = g.addLocked(code)
 	}
 	gate.refs++
 	g.mu.Unlock()
 
-	gate.mu.Lock()
-	return func() {
-		gate.mu.Unlock()
-		g.mu.Lock()
-		gate.refs--
-		if gate.refs == 0 && g.gates[code] == gate {
-			delete(g.gates, code)
-		}
-		g.mu.Unlock()
+	// An ended context wins over a free gate: select picks either at random.
+	if err := ctx.Err(); err != nil {
+		g.unref(code, gate)
+		return nil, err
 	}
+	select {
+	case gate.held <- struct{}{}:
+	case <-ctx.Done():
+		g.unref(code, gate)
+		return nil, ctx.Err()
+	}
+	return func() { g.release(code, gate) }, nil
 }
 
 // killSessionPGID reaps every process that inherited the session pgid
@@ -343,6 +382,11 @@ func reapSessionPGID(
 	return sessionPGIDReapKilled, err
 }
 
+// killSessionPGID stops what is left in the process group of the session's
+// agent, commonly a dev server it put in the background, with the configured
+// grace. On a dropped connection this runs only after the owning agnt wrapper
+// is confirmed gone; explicit unregister/shutdown are independently
+// authoritative.
 func (d *Daemon) killSessionPGID(session *Session, expected *sessionPGIDIdentity) {
 	session.mu.RLock()
 	pgid := session.SessionPGID
@@ -355,12 +399,13 @@ func (d *Daemon) killSessionPGID(session *Session, expected *sessionPGIDIdentity
 		return
 	}
 
-	debug.Log("daemon", "session %s: killing pgid %d (grace=%s)", code, pgid, sessionPGIDGracePeriod)
+	grace := d.stopGrace()
+	debug.Log("daemon", "session %s: killing pgid %d (grace=%s)", code, pgid, grace)
 
 	outcome, err := reapSessionPGID(code, projectPath, pgid, []int{os.Getpid(), ownerPID}, expected,
 		checkedPGIDMembers, platform.ProcessBirthID,
 		func(pgid int) error {
-			return platform.KillSessionPGID(pgid, os.Getpid(), sessionPGIDGracePeriod, false)
+			return platform.KillSessionPGID(pgid, os.Getpid(), grace, false)
 		})
 
 	if outcome != sessionPGIDReapKilled {
@@ -732,8 +777,7 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 		}
 	}
 
-	// Use a reasonable timeout for cleanup
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := d.stopContext(context.Background())
 	defer cancel()
 
 	// Check if any other sessions remain for this project
@@ -751,18 +795,16 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 
 	// Detach the ending session from the project's shim manifest entry.
 	// Runs for EVERY session end, not just the last — see
-	// releaseProjectShims for why a skipped detach leaks the bin dir.
-	d.releaseProjectShims(projectPath, sessionCode)
+	// releaseProjectShims for why a skipped detach leaks the bin dir. The one
+	// exception is a session-host session of the project that runs under the
+	// same id: the entry is its own, and SESSION-HOST KILL releases it.
+	if !d.sessionHostRuns(projectPath, sessionCode) {
+		d.releaseProjectShims(projectPath, sessionCode)
+	}
 
 	var wg sync.WaitGroup
 
 	if !hasOtherSessions {
-		// The departing project stops contributing its automation quota to the
-		// daemon-wide ceiling.
-		if d.sessionm != nil {
-			d.sessionm.ClearProjectMaxSessions(projectPath)
-		}
-
 		// Last session for this project — stop all proxies and browsers
 		wg.Add(1)
 		go func() {
@@ -805,30 +847,58 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 		}()
 	}
 
+	// The processes that outlived their stop keep their records: they run on.
+	survivors := make(map[string]bool)
+
 	// Stop only orphaned script processes (no remaining observers)
 	if len(orphanedProcessIDs) > 0 || !hasOtherSessions {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			pm := d.hub.ProcessManager()
-			for _, pid := range orphanedProcessIDs {
-				if err := pm.Stop(ctx, pid); err != nil {
+			// First, so the auto-restart monitor cannot take these stops for
+			// crashes. The last session's end also covers the project's bare
+			// `proc run` processes.
+			ending := orphanedProcessIDs
+			if !hasOtherSessions && d.autoRestarter != nil {
+				ending = append(ending, d.autoRestarter.RegisteredIDs(projectPath)...)
+			}
+			d.cancelAutoRestarts(ctx, ending)
+			// Together, and each with a grace of its own: one after the other
+			// under one deadline, the last ones would be killed unasked.
+			procs := make([]*goprocess.ManagedProcess, len(orphanedProcessIDs))
+			errs := make([]error, len(orphanedProcessIDs))
+			var stops sync.WaitGroup
+			for i, pid := range orphanedProcessIDs {
+				if procs[i], errs[i] = pm.Get(pid); errs[i] != nil {
+					continue
+				}
+				stops.Add(1)
+				go func() {
+					defer stops.Done()
+					errs[i] = d.stopManaged(context.Background(), procs[i])
+				}()
+			}
+			stops.Wait()
+			for i, pid := range orphanedProcessIDs {
+				proc, err := procs[i], errs[i]
+				if err != nil {
+					survivors[pid] = proc != nil && !proc.IsDone()
 					debug.Log("daemon", "error stopping orphaned process %s: %v", pid, err)
 					d.recordStartupEntry(pid, "", "warning", "stop_failed",
 						fmt.Sprintf("error stopping orphaned process: %v", err), 0)
 				} else {
 					d.retireIncidentProcessOwner(pid)
 					debug.Log("daemon", "stopped orphaned process %s", pid)
-					if d.autoRestarter != nil {
-						d.autoRestarter.Unregister(pid)
-					}
 				}
 			}
 			// Last session: stop everything remaining for the project —
 			// including bare `proc run` processes, which are never in the
 			// orphaned-scripts list and would otherwise leak.
 			if !hasOtherSessions {
-				stoppedIDs, err := pm.StopByProjectPath(ctx, projectPath)
+				rest, cancelRest := d.stopContext(context.Background())
+				defer cancelRest()
+				stoppedIDs, err := pm.StopByProjectPath(rest, projectPath)
 				if err != nil {
 					debug.Log("daemon", "error stopping processes for project %s: %v", projectPath, err)
 					d.daemonStartupLog("warning", "stop_failed",
@@ -839,11 +909,10 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 				}
 				if len(stoppedIDs) > 0 {
 					debug.Log("daemon", "stopped processes: %v", stoppedIDs)
-					if d.autoRestarter != nil {
-						for _, id := range stoppedIDs {
-							d.autoRestarter.Unregister(id)
-						}
-					}
+				}
+				clear(survivors) // that stopped the orphans again
+				for _, proc := range procsForProject(pm.List(), projectPath) {
+					survivors[proc.ID] = !proc.IsDone()
 				}
 			}
 		}()
@@ -857,6 +926,10 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 		// Last session: remove ALL script entries for this project.
 		// The next session will re-register from current .agnt.kdl config.
 		for _, entry := range d.scriptRegistry.List(projectPath) {
+			if survivors[entry.ProcessID] {
+				entry.SetState(script.StateStopped) // so the next session starts it, once this one is gone
+				continue
+			}
 			d.scriptRegistry.Remove(entry.Name, projectPath)
 			d.scriptConfigs.Delete(entry.ProcessID)
 			d.portKillDeclined.Delete(entry.ProcessID)
@@ -903,32 +976,40 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 
 		debug.Log("daemon", "cleared script registry for project %s (last session)", projectPath)
 
-		// Clear this project's startup log — next session starts fresh.
-		// Scoped by the project's ProcessID prefix so tearing down this
-		// project's last session does not wipe other projects' startup logs
-		// from the shared ring buffer.
-		d.startupErrorStore.ClearByPrefix(makeProcessID(projectPath, ""))
-
-		// Retention trigger 3: clear the project's alert-ring entries too —
-		// the next session must not inherit errors from processes that were
-		// just torn down. Pinned errors survive (they live outside the ring).
-		d.maybeRetireOnSessionEnd(projectPath)
-
-		// The project's alerts settings go with it; the next session's
-		// connect applies them again from .agnt.kdl.
-		d.retireProjectAlertsConfig(projectPath)
-
 		// Cancel any in-flight autostart run for this project, then drop the
 		// handle so the next session triggers a fresh autostart. Matching the
 		// "script registry is ephemeral" rule: autostart state does not carry
 		// over between sessions. Cancel must precede Remove — Cancel(projectPath)
 		// looks the handle up by key and is a no-op once the entry is gone.
-		// It also precedes retireMocks: an autostart that has not yet started
-		// the mocks sees it is cancelled (applyMocksCtx) and does not.
+		// It also precedes the retire calls below: an autostart that has not
+		// yet applied the runtime config or started the mocks or the outbox
+		// sees it is cancelled (the apply...Ctx functions) and does not.
+		// Nor does it store alerts after they are cleared (autostartAlertMu).
 		if d.autostartManager != nil {
 			d.autostartManager.Cancel(projectPath)
 			d.autostartManager.Remove(projectPath)
 		}
+
+		// Clear this project's startup log — next session starts fresh.
+		// Scoped by the project's ProcessID prefix so tearing down this
+		// project's last session does not wipe other projects' startup logs
+		// from the shared ring buffer.
+		d.startupErrorStore.ClearByPrefix(makeProcessID(projectPath, ""))
+		for id, runs := range survivors {
+			if runs {
+				d.startupLog(projectPath).Warn(stripProcessPrefix(id), "stop_failed",
+					fmt.Sprintf("%s still runs: it could not be stopped when the project's last session ended", id))
+			}
+		}
+
+		// Retention trigger 3: clear the project's alert-ring entries too —
+		// the next session must not inherit errors from processes that were
+		// just torn down. Pinned errors survive (they live outside the ring).
+		d.autostartAlertMu.Lock()
+		d.maybeRetireOnSessionEnd(projectPath)
+		d.autostartAlertMu.Unlock()
+
+		d.retireProjectRuntimeConfig(projectPath)
 		d.retireMocks(projectPath)
 		d.retireOutbox(projectPath)
 		d.unwatchProject(projectPath)
@@ -936,6 +1017,9 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 		// Other sessions remain: only remove entries that were orphaned (no observers).
 		for _, pid := range orphanedProcessIDs {
 			if entry, ok := d.scriptRegistry.GetByProcessID(pid); ok {
+				if survivors[pid] {
+					continue
+				}
 				d.scriptRegistry.Remove(entry.Name, entry.ProjectPath)
 				d.scriptConfigs.Delete(pid)
 				d.portKillDeclined.Delete(pid)

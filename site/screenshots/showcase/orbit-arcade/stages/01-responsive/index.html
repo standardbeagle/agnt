@@ -12,9 +12,10 @@
     <canvas id="stars" aria-hidden="true"></canvas>
     <a class="brand" href="/">
       <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
-        <circle cx="20" cy="20" r="9" fill="currentColor"/>
-        <ellipse cx="20" cy="20" rx="18" ry="7" fill="none" stroke="currentColor" stroke-width="2.5" transform="rotate(-24 20 20)"/>
-        <rect x="31" y="7" width="5" height="5" fill="currentColor"/>
+        <circle cx="20" cy="20" r="11" fill="#ff6b57"/>
+        <path d="M10 15.500A11 11 0 0 1 30 15.500Z" fill="#ffc93c"/>
+        <path d="M3.500 27.300C8 33 33 22.500 36.500 12.700" fill="none" stroke="#fff1dc" stroke-width="3.500" stroke-linecap="round"/>
+        <circle cx="33" cy="7" r="3.500" fill="#5ff0c0"/>
       </svg>
       <span>Orbit Arcade</span>
     </a>
@@ -23,7 +24,7 @@
       <a href="#board">Leaderboard</a>
       <a href="#party">Party</a>
     </nav>
-    <div class="me"><span class="coins">2,480 sparks</span><span class="avatar" aria-label="Your profile">YO</span></div>
+    <div class="me"><span class="coins">2,480 sparks</span><span class="avatar" role="img" aria-label="Your profile"></span></div>
   </header>
 
   <div class="layout">
@@ -54,7 +55,7 @@
       <section class="section" id="board" aria-labelledby="board-title">
         <div class="section-head">
           <h2 id="board-title">Live leaderboard</h2>
-          <span class="season">Season 3 · week 6</span>
+          <span class="season">Season 3, week 6</span>
         </div>
         <div class="board">
           <table id="board-table">

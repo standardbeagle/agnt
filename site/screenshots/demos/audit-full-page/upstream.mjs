@@ -1,4 +1,4 @@
-// Upstream for the audit-full-page demo: "Fernhill Bike Hire", a synthetic
+// Upstream for the audit-full-page demo: "Wendle Bike Hire", a synthetic
 // booking page. Loopback only. The page is served from a per-demo working copy
 // (out/.work/app, gitignored) seeded from ./app and re-read on every request,
 // so the scripted AI's edits show on the next reload and ./app stays as it is.
@@ -30,7 +30,7 @@ const api = (u) => {
   const m = u.pathname.match(/^\/api\/bikes\/(\d)\/price$/);
   return m ? [160, {text: BIKES[m[1] - 1].price}] : null;
 };
-const TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml'};
+const TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2'};
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (!fs.existsSync(WORK)) resetWorkCopy();

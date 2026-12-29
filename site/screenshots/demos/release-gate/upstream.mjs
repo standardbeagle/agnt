@@ -27,7 +27,7 @@ export function resetWorkCopy() {
   return WORK;
 }
 
-const TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8'};
+const TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2'};
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (!fs.existsSync(WORK)) resetWorkCopy();

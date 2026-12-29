@@ -584,7 +584,7 @@ func (dt *DaemonTools) handleProcStop(input ProcInput) (*mcp.CallToolResult, Pro
 	return nil, ProcOutput{
 		ProcessID: getString(result, "process_id"),
 		State:     getString(result, "state"),
-		Success:   getBool(result, "success"),
+		Success:   new(getBool(result, "success")),
 	}, nil
 }
 
@@ -601,7 +601,7 @@ func (dt *DaemonTools) handleProcRestart(input ProcInput) (*mcp.CallToolResult, 
 	return nil, ProcOutput{
 		ProcessID: getString(result, "process_id"),
 		State:     getString(result, "state"),
-		Success:   getBool(result, "success"),
+		Success:   new(getBool(result, "success")),
 		Message:   getString(result, "message"),
 	}, nil
 }
@@ -632,7 +632,7 @@ func (dt *DaemonTools) handleProcAutoRestart(input ProcInput) (*mcp.CallToolResu
 
 	return nil, ProcOutput{
 		ProcessID: getString(result, "id"),
-		Success:   getBool(result, "auto_restart") == input.AutoRestartEnable,
+		Success:   new(getBool(result, "auto_restart") == input.AutoRestartEnable),
 		Message:   getString(result, "message"),
 	}, nil
 }
@@ -718,7 +718,7 @@ func (dt *DaemonTools) handleProcCleanupPort(input ProcInput) (*mcp.CallToolResu
 	output := ProcOutput{
 		// The daemon replies with port/killed_count/killed_pids and no success
 		// key, so a reply without an error is the success.
-		Success: true,
+		Success: new(true),
 	}
 
 	if pids, ok := result["killed_pids"].([]interface{}); ok {
@@ -784,6 +784,7 @@ func (dt *DaemonTools) handleProcRun(input ProcInput) (*mcp.CallToolResult, Proc
 	out := ProcOutput{
 		ProcessID: getString(result, "process_id"),
 		State:     getString(result, "state"),
+		Success:   new(getString(result, "state") != "failed"),
 	}
 	if waitingFor, ok := result["waiting_for"].([]interface{}); ok {
 		for _, w := range waitingFor {
@@ -848,6 +849,7 @@ func (dt *DaemonTools) handleProcRunGroup(input ProcInput) (*mcp.CallToolResult,
 	out := ProcOutput{
 		Count: getInt(result, "count"),
 	}
+	allStarted := true
 	if procs, ok := result["processes"].([]interface{}); ok {
 		for _, p := range procs {
 			if pm, ok := p.(map[string]interface{}); ok {
@@ -863,10 +865,12 @@ func (dt *DaemonTools) handleProcRunGroup(input ProcInput) (*mcp.CallToolResult,
 						}
 					}
 				}
+				allStarted = allStarted && gpr.Error == ""
 				out.GroupResults = append(out.GroupResults, gpr)
 			}
 		}
 	}
+	out.Success = new(allStarted)
 	return nil, out, nil
 }
 

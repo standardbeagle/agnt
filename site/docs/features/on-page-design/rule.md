@@ -1,5 +1,6 @@
 ---
 title: Edit a rule
+description: "Edit the CSS rule behind an element instead of the element itself: pick the rule or write a selector, see its matches outlined, and send the change to your AI."
 ---
 
 # Edit a rule

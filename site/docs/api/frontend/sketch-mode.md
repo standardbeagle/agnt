@@ -4,6 +4,7 @@ sidebar_position: 15
 
 import ModeVideo from '@site/src/components/ModeVideo';
 import DemoVideo from '@site/src/components/DemoVideo';
+import LiveDemo from '@site/src/components/LiveDemo';
 
 # Sketch Mode
 
@@ -18,6 +19,13 @@ An Excalidraw-like wireframing overlay injected into the page. The developer dra
 <DemoVideo src="/video/sketch-build.webm" poster="/img/sketch-build-poster.webp" label="Three labelled boxes drawn over a pricing TODO become pricing cards in the source, each measured against its box." />
 
 *Sketch as a construction tool: [Sketch it on your app. Get it built.](/demos/sketch-build).*
+
+<LiveDemo demo="sketch" title="Sketch on a sample page">
+
+Draw three boxes on a running page, send them, and compare the build with your
+drawing.
+
+</LiveDemo>
 
 ## API
 

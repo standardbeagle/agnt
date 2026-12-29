@@ -1,6 +1,7 @@
 package pathutil
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 )
@@ -30,28 +31,58 @@ const (
 // existing directory and renames it into place. NoSync skips fsync; SyncFile
 // syncs the file before rename. Use WriteFileAtomic to sync the directory too.
 func ReplaceFile(path, pattern string, data []byte, mode os.FileMode, syncFile bool) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), pattern)
+	tmp, err := stage(filepath.Dir(path), pattern, data, mode, syncFile)
 	if err != nil {
 		return err
 	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName) // no-op after a successful rename
-	if err := tmp.Chmod(mode); err != nil {
-		tmp.Close()
-		return err
+	defer os.Remove(tmp) // no-op after a successful rename
+	return os.Rename(tmp, path)
+}
+
+// ReplaceFileKeeping is ReplaceFile that keeps the file it replaces as prev, and
+// reports whether there was one. Both files are written before either is renamed,
+// so a full disk costs neither path nor what prev held.
+func ReplaceFileKeeping(path, prev, pattern string, data []byte, mode os.FileMode, syncFile bool) (bool, error) {
+	old, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, ReplaceFile(path, pattern, data, mode, syncFile)
 	}
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
+	if err != nil {
+		return false, err
 	}
-	if syncFile {
-		if err := tmp.Sync(); err != nil {
-			tmp.Close()
-			return err
-		}
+	dir := filepath.Dir(path)
+	next, err := stage(dir, pattern, data, mode, syncFile)
+	if err != nil {
+		return false, err
 	}
-	if err := tmp.Close(); err != nil {
-		return err
+	defer os.Remove(next)
+	kept, err := stage(dir, pattern, old, mode, syncFile)
+	if err != nil {
+		return false, err
 	}
-	return os.Rename(tmpName, path)
+	defer os.Remove(kept)
+	if err := os.Rename(kept, prev); err != nil {
+		return false, err
+	}
+	return true, os.Rename(next, path)
+}
+
+// stage writes data to a new temporary file in dir and returns its name.
+func stage(dir, pattern string, data []byte, mode os.FileMode, syncFile bool) (string, error) {
+	tmp, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return "", err
+	}
+	err = tmp.Chmod(mode)
+	if err == nil {
+		_, err = tmp.Write(data)
+	}
+	if err == nil && syncFile {
+		err = tmp.Sync()
+	}
+	if err := errors.Join(err, tmp.Close()); err != nil {
+		os.Remove(tmp.Name())
+		return "", err
+	}
+	return tmp.Name(), nil
 }

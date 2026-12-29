@@ -226,6 +226,12 @@ func (pm *ProxyManager) Stop(ctx context.Context, id string) error {
 	return pm.stopProxy(ctx, proxy)
 }
 
+// StopServer stops exactly this server. One created meanwhile under the same id
+// is left alone, which Stop, going by id, cannot promise.
+func (pm *ProxyManager) StopServer(ctx context.Context, server *ProxyServer) error {
+	return pm.stopProxy(ctx, server)
+}
+
 // stopProxy stops one proxy and retires that exact server.
 //
 // The delete is guarded by identity rather than by id: a proxy created again

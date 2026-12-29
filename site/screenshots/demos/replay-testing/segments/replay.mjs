@@ -16,6 +16,7 @@ import {fileURLToPath} from 'node:url';
 import {spawnGroup} from '../../../engine/lib/procs.mjs';
 import {APP, PORTS, resetApp} from '../upstream.mjs';
 import {startMCP} from './mcp.mjs';
+import {fitWords} from '../../../engine/lib/util.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DEMO = path.resolve(here, '..');
@@ -80,15 +81,18 @@ export default async function run(d) {
     // 0s: context first, on a slow drift.
     const vo0 = d.say('n0', {wait: false});
     await d.push('#order', {scale: 1.06, ms: 3000, frame: 'content'});
-    await d.label('#rates', 'shipping-rates service · another origin', {tone: 'info', frame: 'content'});
+    await d.sleep(3900);
+    await d.label('#rates', 'shipping-rates service · another origin', {tone: 'info', frame: 'content', side: 'bottom'});
     await vo0;
+    await d.say('n0b');
     await d.clearLabels();
 
     // agnt, in plain words; replay testing starts recording.
-    d.beat('record');
     const vo1 = d.say('n1', {wait: false});
-    await d.badge('agnt', 'wraps your AI coding tools · gives them your live browser', {mode: 'stamp', at: 'bottom', holdMs: 3200, sfx: false});
-    await d.sleep(3400);
+    await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3800, sfx: false});
+    await vo1;
+    d.beat('record');
+    const vo1b = d.say('n1b', {wait: false});
     const rec = await rt(st, {action: 'record', name: SCENARIO, proxy_id: d.env.PROXY_ID});
     if (rec.isError) throw new Error('record failed: ' + rec.text);
     if (!/calls to other origins are captured/.test(rec.text)) throw new Error('record did not switch on cross-origin capture: ' + rec.text);
@@ -96,15 +100,16 @@ export default async function run(d) {
     // first request (the cross-origin capture switch survives the reload).
     await d.goto(new URL('checkout', d.env.PROXY_URL).href);
     await checkoutReady(d);
-    await d.badge('replay testing · Pro', 'recording one real run', {mode: 'stamp', at: 'bottom', holdMs: 3000});
-    await vo1;
+    await d.badge('replay testing · Pro', 'recording one real run', {mode: 'stamp', at: 'bottom', holdMs: 4200});
+    await vo1b;
 
     // The run itself: the shop's own controls.
     d.beat('walk');
     const vo2 = d.say('n2', {wait: false});
+    await d.sleep(1500);
     await d.click('[data-testid="ship-express"]', {frame: 'content'});
     await d.cf().waitForFunction(() => document.querySelector('#total').textContent.startsWith('$'), undefined, {timeout: 5000});
-    await d.sleep(500);
+    await d.sleep(900);
     await d.click('[data-testid="place-order"]', {frame: 'content'});
     await confirmReady(d);
     await vo2;
@@ -124,14 +129,16 @@ export default async function run(d) {
     const vo3 = d.say('n3', {wait: false});
     await show(d, {t: 'call', s: `replaytest record · ${SCENARIO}`},
       {t: 'call', s: `replaytest stop · ${SCENARIO}`},
-      {t: 'ok', s: `${steps} steps · ${s.documents} pages · ${api} API calls`},
-      {t: 'ok', s: `${s.external} call to the rates service (other origin)`},
       {t: 'out', s: `.agnt/replaytests/${SCENARIO}.json`});
+    await d.sleep(3000);
+    await show(d, {t: 'ok', s: `${steps} steps · ${s.documents} pages · ${api} API calls`},
+      {t: 'ok', s: `${s.external} call to the rates service (other origin)`});
     await vo3;
 
     // Compare: live and replay, interleaved, three runs each.
     d.beat('compare');
     const vo4 = d.say('n4', {wait: false});
+    await d.sleep(1500);
     await show(d, {t: 'call', s: `replaytest compare · ${SCENARIO} · runs 3`});
     const cmpP = rt(st, {action: 'compare', name: SCENARIO, runs: 3}, 300000);
     await vo4;
@@ -159,18 +166,21 @@ export default async function run(d) {
       const alive = await fetch(`http://127.0.0.1:${p}/`).then(() => true, () => false);
       if (alive) throw new Error(`server on ${p} is still up`);
     }
-    await show(d, {t: 'err', s: 'backend :8122 stopped'}, {t: 'err', s: 'rates service :8123 stopped'});
+    await show(d, {t: 'call', s: 'both servers switched off'}, {t: 'err', s: 'backend :8122 stopped'}, {t: 'err', s: 'rates service :8123 stopped'});
     await d.goto(new URL('checkout', d.env.PROXY_URL).href);
+    await d.lane(LANE, {ms: 0}); // the new page starts at full width, under the lane
+    await show(d);
     await d.cf().waitForFunction(() => !document.querySelector('#banner').hidden, undefined, {timeout: 10000});
     const banner = await d.cf().evaluate(() => document.querySelector('#banner').textContent);
     if (!/502/.test(banner)) throw new Error('expected the live page to fail with a 502: ' + banner);
-    await d.label('#banner', 'live page · backend down', {tone: 'bad', frame: 'content'});
+    await d.label('#banner', 'live page · backend down', {tone: 'bad', frame: 'content', side: 'bottom'});
     await vo5;
+    const vo5b = d.say('n5b', {wait: false});
 
     // The replay, with nothing behind the front end.
     await show(d, {t: 'call', s: `replaytest replay · ${SCENARIO}`});
     const r1P = replay(st);
-    await d.sleep(300);
+    await vo5b;
     d.mark('rp1-a');
     const r1 = await r1P;
     d.mark('rp1-b');
@@ -190,9 +200,11 @@ export default async function run(d) {
     const was = '  return opt.price_cents;';
     const bad = '  return opt.price.cents;';
     if (!good.includes(was)) throw new Error('app.js does not hold the line the refactor changes');
+    await d.sleep(3400);
     fs.writeFileSync(file, good.replace(was, bad));
-    await show(d, {t: 'call', s: 'Edit app.js · shippingCents()'}, {t: 'err', s: '- ' + was.trim()}, {t: 'ok', s: '+ ' + bad.trim()},
-      {t: 'call', s: `replaytest replay · ${SCENARIO}`});
+    await show(d, {t: 'call', s: 'Edit app.js · shippingCents()'}, {t: 'del', s: was.trim()}, {t: 'add', s: bad.trim()});
+    await d.sleep(3400);
+    await show(d, {t: 'call', s: `replaytest replay · ${SCENARIO}`});
     const r2P = replay(st);
     await vo7;
     d.mark('rp2-a');
@@ -204,15 +216,15 @@ export default async function run(d) {
     const why = (/(TypeError: .*?\(reading '[^']+'\))/.exec(pageErr) || [pageErr])[1] || pageErr;
     d.beat('failed');
     const vo7b = d.say('n7b', {wait: false});
-    await show(d, {t: 'err', s: 'FAILED · page error on picking Express'}, {t: 'err', s: why.slice(0, 80)});
-    await d.badge('replay · failed', why.slice(0, 64), {tone: 'bad', mode: 'stamp', at: 'bottom', holdMs: 3000});
+    await show(d, {t: 'err', s: 'FAILED · page error on picking Express'}, {t: 'err', s: fitWords(why, 80)});
+    await d.badge('replay · failed', fitWords(why, 64), {tone: 'bad', mode: 'stamp', at: 'bottom', holdMs: 3000});
     await vo7b;
 
     // The fix.
     d.beat('fixed');
     const vo8 = d.say('n8', {wait: false});
     fs.writeFileSync(file, good);
-    await show(d, {t: 'call', s: 'Edit app.js · shippingCents()'}, {t: 'ok', s: '+ ' + was.trim()},
+    await show(d, {t: 'call', s: 'Edit app.js · shippingCents()'}, {t: 'del', s: bad.trim()}, {t: 'add', s: was.trim()},
       {t: 'call', s: `replaytest replay · ${SCENARIO}`});
     const r3P = replay(st);
     await vo8;

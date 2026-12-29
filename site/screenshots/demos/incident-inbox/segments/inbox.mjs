@@ -85,7 +85,7 @@ export async function setup(d) {
   await d.cf().waitForFunction(() => window.__devtool && window.__devtool_core && window.__devtool_core.isConnected(), undefined, {timeout: 15000});
 
   // The draft the user typed before the take: company name in, Website blank.
-  await d.cf().fill('#f-company', 'Northwind Traders');
+  await d.cf().fill('#f-company', 'Marlowe House');
   await d.cf().dispatchEvent('#f-company', 'input');
   await d.sleep(1500);
   // Start from an empty inbox (page-load noise, if any, is not this story).
@@ -108,6 +108,13 @@ export default async function run(d) {
   const st = d.prep;
   const cf = d.cf();
   try {
+    await d.page.evaluate(() => {
+      // agnt's own card stays off camera until the voice names it.
+      const s = document.createElement('style');
+      s.id = 'film-hide-cards';
+      s.textContent = '#__devtool-agentloop{visibility:hidden}';
+      window.__devtoolGetMountRoot().appendChild(s);
+    });
     // 0s — context first (this video is often seen alone), on a slow drift.
     const vo0 = d.say('n0', {wait: false});
     await d.push('#customer-form', {scale: 1.18, ms: 3000});
@@ -126,9 +133,10 @@ export default async function run(d) {
     d.beat('banner');
     const vo1b = d.say('n1b', {wait: false});
     await d.label('#banner', 'all the user gets', {tone: 'bad'});
-    await d.sleep(1700);
-    await d.label('#banner', 'should be: Customer created', {tone: 'warn', only: true});
     await vo1b;
+    const vo1c = d.say('n1c', {wait: false});
+    await d.label('#banner', 'should be: Customer created', {tone: 'warn', only: true});
+    await vo1c;
     await d.clearLabels();
     await d.moveTo(1000, 700, {ms: 400});
 
@@ -136,12 +144,14 @@ export default async function run(d) {
     const fail = await waitFor(() => st.mon.find((l) => l.startsWith('[http:500]')), 5000);
     if (!fail) throw new Error('monitor never showed the 500: ' + st.mon.join(' | '));
     await waitAsync(async () => (await cards(d)).length > 0, 6000);
+    await d.page.evaluate(() => window.__devtoolGetMountRoot().querySelector('#film-hide-cards')?.remove());
     d.beat('card');
     const vo2 = d.say('n2', {wait: false});
     await d.unfocus({ms: 500, wait: false});
     // Name the product on screen as the voice does, for viewers with no context.
-    await d.badge('agnt', 'wraps your AI coding tools · live browser + build output', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
-    await d.sleep(3200);
+    await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'top', holdMs: 3400, sfx: false});
+    await vo2;
+    const vo2b = d.say('n2b', {wait: false});
     await d.lane(LANE, {ms: 600});
     await show(d, {t: 'note', s: 'idle · nothing reported'});
     await d.term('agnt monitor --proxy ' + d.env.PROXY_ID, {height: TERM_H});
@@ -153,7 +163,7 @@ export default async function run(d) {
     if (!c0.length) throw new Error('no incident card on the page');
     console.log('  card:', JSON.stringify(c0));
     await camAll(d, CARD, {scale: 1.35, ms: 650});
-    await vo2;
+    await vo2b;
     await camReset(d, {ms: 500});
 
     // The push: a quiet session is told, then pulls.
@@ -175,7 +185,7 @@ export default async function run(d) {
     let body = {};
     try { body = JSON.parse(bodyJSON); } catch { /* raw */ }
     if (body.at !== 'api.mjs:4' || !/TypeError/.test(body.error || '')) throw new Error('narration says TypeError on line 4; incident says ' + bodyJSON);
-    await show(d, {t: 'call', s: 'get_incidents {mark_read: true}'},
+    await show(d, {t: 'call', s: 'read agnt’s alerts'},
       {t: 'err', s: head.replace(/^.*?(POST)/, '$1')},
       {t: 'out', s: body.error.replace('Cannot read properties of undefined', 'undefined')},
       {t: 'out', s: 'at ' + body.at});
@@ -212,13 +222,13 @@ export default async function run(d) {
     await d.clearLabels();
 
     // Reload over the proxy; the draft comes back; same click.
-    await show(d, {t: 'call', s: 'proxy exec location.reload()'});
+    await show(d, {t: 'call', s: 'reload the page'});
     d.beat('retry');
     const vo6 = d.say('n6', {wait: false});
     await d.agentExec('location.reload()');
     await d.sleep(500);
     await d.cf().waitForSelector('#f-submit', {timeout: 15000});
-    await d.cf().waitForFunction(() => window.__devtool_core && window.__devtool_core.isConnected() && document.getElementById('f-company').value === 'Northwind Traders', undefined, {timeout: 15000});
+    await d.cf().waitForFunction(() => window.__devtool_core && window.__devtool_core.isConnected() && document.getElementById('f-company').value === 'Marlowe House', undefined, {timeout: 15000});
     if ((await d.cf().inputValue('#f-website')) !== '') throw new Error('Website must still be blank on the retry');
     await d.frame(['#banner', '.actions'], {scale: 1.4, ms: 600});
     await d.sleep(300);
@@ -239,7 +249,7 @@ export default async function run(d) {
     d.beat('verified');
     const left = (await getIncidents(st, {mark_read: true, profile: 'changed'})).length;
     if (left) throw new Error('expected no new incidents after the fix; got ' + left);
-    await show(d, {t: 'call', s: "get_incidents {profile: 'changed'}"}, {t: 'ok', s: 'no new incidents'});
+    await show(d, {t: 'call', s: 'read the alerts again'}, {t: 'ok', s: 'no new incidents'});
     await d.sleep(500);
     await d.unterm();
     await d.unhud();
@@ -250,7 +260,10 @@ export default async function run(d) {
     // The tagline's first words land on the last shot; the cut to the card is
     // the pause before "assistant."
     const vo8 = d.say('n8a', {wait: false, breathMs: 0});
-    await camAll(d, CARD, {scale: 1.22, pad: 24, ms: 2400});
+    // The verified card folds itself away after 10 s, so the closing shot is
+    // the form and what the customer sees now.
+    await camReset(d, {ms: 500});
+    await d.focus('#customer-form', {scale: 1.15, ms: 1800, wait: false});
     await vo8;
     d.mark('tagline'); // endAt cuts here: a hesitation, not a pause
   } finally {

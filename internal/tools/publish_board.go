@@ -169,6 +169,9 @@ func boardArtifact(projectPath, slug string, walkthrough json.RawMessage) (json.
 		if err := json.Unmarshal(walkthrough, &art); err != nil {
 			return nil, "", fmt.Errorf("walkthrough is not a JSON object: %v", err)
 		}
+		if art == nil { // a null walkthrough is none
+			art = map[string]any{}
+		}
 	}
 	if _, ok := art["version"]; !ok {
 		art["version"] = string(publish.SchemaV1)

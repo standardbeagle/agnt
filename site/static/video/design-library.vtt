@@ -1,0 +1,146 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:01.772
+This is Larkfield, a seven-page
+
+00:00:01.772 --> 00:00:03.430
+music school site your coding
+
+00:00:03.430 --> 00:00:05.431
+assistant built one page at a time.
+
+00:00:05.431 --> 00:00:07.203
+It looks tidy, though there are
+
+00:00:07.503 --> 00:00:09.102
+fourteen spacing slips here.
+
+00:00:09.102 --> 00:00:10.073
+Can you spot one?
+
+00:00:10.612 --> 00:00:11.700
+You probably can't,
+
+00:00:11.700 --> 00:00:13.303
+and that's how they pile up.
+
+00:00:13.303 --> 00:00:15.135
+agnt wraps your AI coding tools,
+
+00:00:15.135 --> 00:00:16.967
+and gives them an augmented view
+
+00:00:16.967 --> 00:00:18.913
+of the browser. This is its design
+
+00:00:18.913 --> 00:00:20.230
+library, a Pro feature.
+
+00:00:21.476 --> 00:00:22.897
+Claude starts the library,
+
+00:00:22.897 --> 00:00:24.919
+and it opens every page in a browser.
+
+00:00:24.919 --> 00:00:26.723
+It reads the colors, text styles,
+
+00:00:26.723 --> 00:00:27.980
+spacing, and components
+
+00:00:27.980 --> 00:00:29.838
+as the browser actually drew them,
+
+00:00:29.838 --> 00:00:31.314
+then puts them on one page.
+
+00:00:31.872 --> 00:00:33.193
+In Spacing Differences,
+
+00:00:33.193 --> 00:00:35.434
+you can see the two cards side by side.
+
+00:00:35.434 --> 00:00:37.042
+The green shows the padding.
+
+00:00:37.042 --> 00:00:38.880
+It's usually twenty-four pixels,
+
+00:00:38.880 --> 00:00:40.259
+but the price cards have
+
+00:00:40.559 --> 00:00:42.541
+twenty. The library marks the line
+
+00:00:42.541 --> 00:00:44.464
+of CSS that makes them different.
+
+00:00:45.009 --> 00:00:46.764
+To see those cards on the site,
+
+00:00:46.764 --> 00:00:48.462
+click "Open on the live page".
+
+00:00:48.462 --> 00:00:50.443
+All three price cards are outlined.
+
+00:00:50.443 --> 00:00:52.538
+Click "Merged" to preview twenty-four
+
+00:00:52.538 --> 00:00:54.292
+pixels of padding on each card.
+
+00:00:54.292 --> 00:00:56.217
+Your code hasn't been touched yet.
+
+00:00:56.778 --> 00:00:58.631
+To put that padding in the code,
+
+00:00:58.631 --> 00:01:00.600
+Claude reads the same list through
+
+00:01:00.600 --> 00:01:02.337
+agnt and edits the marked line
+
+00:01:02.337 --> 00:01:04.422
+in the stylesheet. Now the page says
+
+00:01:04.722 --> 00:01:05.992
+"Merged in your code".
+
+00:01:06.687 --> 00:01:08.847
+Because the CSS lines are all marked,
+
+00:01:08.847 --> 00:01:10.540
+Claude goes through the other
+
+00:01:10.540 --> 00:01:11.883
+thirteen, fixing a gap,
+
+00:01:11.883 --> 00:01:13.518
+a heading, and a form field.
+
+00:01:14.968 --> 00:01:16.603
+To be sure, the library reads
+
+00:01:16.603 --> 00:01:18.126
+all seven pages over again.
+
+00:01:18.126 --> 00:01:19.648
+Where the count used to say
+
+00:01:19.648 --> 00:01:21.509
+fourteen differences, it now says
+
+00:01:21.809 --> 00:01:23.520
+zero. That feels good.
+
+00:01:24.069 --> 00:01:24.817
+agnt.
+
+00:01:25.067 --> 00:01:27.335
+Your AI sees what's four pixels...
+
+00:01:27.683 --> 00:01:28.280
+off.
+
