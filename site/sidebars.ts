@@ -4,12 +4,17 @@ const sidebars: SidebarsConfig = {
   docsSidebar: [
     'intro',
     'getting-started',
+    'live-demos',
     'scenarios',
     {
       type: 'category',
       label: 'Demos',
       link: {type: 'doc', id: 'demos/index'},
       items: [
+        'demos/intro',
+        'demos/vs-browser-access',
+        'demos/stop-being-the-messenger',
+        'demos/point-dont-describe',
         'demos/readme-hero',
         'demos/zero-config',
         'demos/agnt-init',
@@ -67,6 +72,10 @@ const sidebars: SidebarsConfig = {
             'demos/design-audit',
             'demos/design-steer',
             'demos/design-defaults',
+            'demos/redesign-component',
+            'demos/component-states',
+            'demos/design-library',
+            'demos/design-library-walk',
             'demos/direct-edit',
           ],
         },
@@ -86,7 +95,7 @@ const sidebars: SidebarsConfig = {
           type: 'category',
           label: 'Testing',
           collapsed: true,
-          items: ['demos/release-gate', 'demos/replay-testing'],
+          items: ['demos/release-gate', 'demos/replay-testing', 'demos/outbox-email'],
         },
         {
           type: 'category',
@@ -146,6 +155,7 @@ const sidebars: SidebarsConfig = {
       label: 'Compare',
       link: {type: 'doc', id: 'compare/index'},
       items: [
+        'compare/browser-access',
         'compare/wiremock-mockoon',
         'compare/stripe-cli-sandboxes',
         'compare/email-testing',

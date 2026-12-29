@@ -1,77 +1,194 @@
 WEBVTT
 
-00:00:00.400 --> 00:00:02.362
-Design a page right in your browser,
+00:00:00.400 --> 00:00:02.039
+This is where a small ferry line's
 
-00:00:02.362 --> 00:00:04.596
-and ask your AI coding assistant to help.
+00:00:02.039 --> 00:00:03.920
+going to sell its tickets. And nobody's
 
-00:00:06.149 --> 00:00:07.931
+00:00:03.920 --> 00:00:05.559
+written a line of code for it yet.
+
+00:00:06.260 --> 00:00:06.945
+It's a design.
+
+00:00:06.945 --> 00:00:08.316
+You made it in your browser,
+
+00:00:08.316 --> 00:00:09.589
+and you got Claude to help
+
+00:00:09.589 --> 00:00:10.911
+with the finishing touches.
+
+00:00:10.911 --> 00:00:12.429
+So here's how it came together.
+
+00:00:13.050 --> 00:00:14.735
 agnt wraps your AI coding tools,
 
-00:00:07.931 --> 00:00:10.326
-and gives them a live view of your browser.
+00:00:14.735 --> 00:00:16.158
+and gives them an augmented
 
-00:00:10.326 --> 00:00:11.718
-This is its design board.
+00:00:16.158 --> 00:00:17.211
+view of the browser.
 
-00:00:11.718 --> 00:00:13.500
-You open it from the tools menu,
+00:00:17.758 --> 00:00:19.562
+It's got a design board, where you can
 
-00:00:13.500 --> 00:00:16.173
-with a ferry timetable you saved as a wireframe.
+00:00:19.562 --> 00:00:21.223
+lay out pages that don't exist yet.
 
-00:00:16.728 --> 00:00:18.919
-You turn one crossing into a component.
+00:00:21.223 --> 00:00:22.315
+And you've already been
 
-00:00:18.919 --> 00:00:20.267
-Then you drop in copies,
+00:00:22.315 --> 00:00:23.739
+at it, because there's a rough
 
-00:00:20.267 --> 00:00:21.783
-and give each its own time.
+00:00:23.739 --> 00:00:25.448
+sketch on here of today's timetable.
 
-00:00:22.336 --> 00:00:24.952
-Link a card to the seats page, and press Play.
+00:00:25.994 --> 00:00:27.602
+A sketch is great for working
 
-00:00:24.952 --> 00:00:27.170
-It clicks through, like the real thing.
+00:00:27.602 --> 00:00:28.710
+out what goes where.
 
-00:00:28.730 --> 00:00:31.628
-Then switch from wireframe to the finished look.
+00:00:28.710 --> 00:00:30.318
+But it's hard to fall in love
 
-00:00:31.628 --> 00:00:33.077
-Same board, same layout.
+00:00:30.318 --> 00:00:32.535
+with one. So you switch it to hi-fi, and
 
-00:00:33.618 --> 00:00:35.740
-Save, and ask Claude to change the board:
+00:00:32.835 --> 00:00:34.995
+now it's got real type, real color,
 
-00:00:35.740 --> 00:00:37.137
-your navy, rounder corners,
+00:00:34.995 --> 00:00:37.031
+and a button you'd want to press.
 
-00:00:37.137 --> 00:00:38.638
-and a button that stands out.
+00:00:37.577 --> 00:00:38.853
+What it needs is a picture.
 
-00:00:41.907 --> 00:00:43.423
-Claude edits the board's file,
+00:00:38.853 --> 00:00:40.271
+So you upload one of your own,
 
-00:00:43.423 --> 00:00:45.696
-and agnt's board tool checks it for mistakes.
+00:00:40.271 --> 00:00:42.114
+and it goes straight in under the menu.
 
-00:00:47.173 --> 00:00:49.533
-Your open board picks up the change by itself.
+00:00:42.114 --> 00:00:43.674
+And it's already starting to look
 
-00:00:49.533 --> 00:00:51.636
-One edit, and all three crossings follow.
+00:00:43.674 --> 00:00:45.186
+like somewhere you'd want to go.
 
-00:00:52.575 --> 00:00:53.845
-And the links still work.
+00:00:45.740 --> 00:00:47.501
+There are three crossings today,
 
-00:00:54.877 --> 00:00:55.659
+00:00:47.501 --> 00:00:49.316
+and nobody wants to draw the same
+
+00:00:49.316 --> 00:00:50.912
+card three times. So you turn
+
+00:00:50.912 --> 00:00:52.617
+the first one into a component,
+
+00:00:52.617 --> 00:00:54.433
+which means that every copy stays
+
+00:00:54.433 --> 00:00:56.578
+in step with it. Then you add two more,
+
+00:00:56.578 --> 00:00:58.504
+and give each of them its own time.
+
+00:00:59.050 --> 00:01:00.870
+Next, you link the first crossing
+
+00:01:00.870 --> 00:01:02.469
+to the page where people pick
+
+00:01:02.469 --> 00:01:04.233
+their seats, and you press Play.
+
+00:01:04.233 --> 00:01:05.777
+And now you can click on it,
+
+00:01:06.077 --> 00:01:07.136
+and there are the seats,
+
+00:01:07.136 --> 00:01:08.902
+just like your customers would see them.
+
+00:01:09.446 --> 00:01:11.413
+So it works. But it could be anybody's
+
+00:01:11.413 --> 00:01:13.225
+ferry line. So you save it, and you
+
+00:01:13.225 --> 00:01:14.674
+ask Claude to make it yours.
+
+00:01:14.674 --> 00:01:16.382
+You want your own navy and coral,
+
+00:01:16.382 --> 00:01:18.039
+the title on top of the picture,
+
+00:01:18.039 --> 00:01:19.229
+and crossings that look
+
+00:01:19.229 --> 00:01:20.213
+like ferry tickets.
+
+00:01:20.742 --> 00:01:22.309
+Claude doesn't have to start all
+
+00:01:22.309 --> 00:01:23.828
+over again, because the board's
+
+00:01:23.828 --> 00:01:25.199
+just a file in your project.
+
+00:01:25.199 --> 00:01:26.816
+So it makes the changes in there,
+
+00:01:26.816 --> 00:01:27.795
+and then agnt checks
+
+00:01:27.795 --> 00:01:28.873
+the file for mistakes.
+
+00:01:30.336 --> 00:01:31.807
+And the board that you've got
+
+00:01:31.807 --> 00:01:33.379
+open picks it all up by itself.
+
+00:01:33.379 --> 00:01:34.951
+Claude changed the ticket once,
+
+00:01:34.951 --> 00:01:36.523
+and all three of them followed.
+
+00:01:36.523 --> 00:01:38.247
+They've even kept their own times.
+
+00:01:39.204 --> 00:01:40.741
+Now that's a page you'd book
+
+00:01:40.741 --> 00:01:42.662
+from. And when you pick a crossing,
+
+00:01:42.662 --> 00:01:44.363
+you still end up at your seats.
+
+00:01:44.920 --> 00:01:45.633
 agnt.
 
-00:00:55.909 --> 00:00:58.480
-Design it with your AI, in the
+00:01:46.133 --> 00:01:48.552
+Design it with your AI, in the...
 
-00:00:58.815 --> 00:00:59.679
+00:01:48.883 --> 00:01:49.596
 browser.
 

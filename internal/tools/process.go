@@ -202,8 +202,9 @@ type ProcOutput struct {
 	ProjectPath string      `json:"project_path,omitempty"`
 	SessionCode string      `json:"session_code,omitempty"`
 	Global      bool        `json:"global,omitempty"`
-	// For stop
-	Success bool `json:"success,omitempty"`
+	// Success is set by every action that has an outcome, so a failure arrives
+	// as false. Actions that only read leave it nil and it is left out.
+	Success *bool `json:"success,omitempty"`
 	// For cleanup_port
 	KilledPIDs []int  `json:"killed_pids,omitempty"`
 	Message    string `json:"message,omitempty"`

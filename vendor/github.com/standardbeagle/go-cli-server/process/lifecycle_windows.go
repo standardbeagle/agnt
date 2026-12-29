@@ -15,7 +15,6 @@ import (
 )
 
 var (
-	jobRegistry                  sync.Map
 	kernel32                     = windows.NewLazySystemDLL("kernel32.dll")
 	procGenerateConsoleCtrlEvent = kernel32.NewProc("GenerateConsoleCtrlEvent")
 )
@@ -135,8 +134,17 @@ func getProcessHandle(cmd *exec.Cmd) (uintptr, error) {
 	return uintptr(handle), nil
 }
 
-// SetupJobObject creates and assigns a job object for the given process.
-func SetupJobObject(cmd *exec.Cmd) error {
+// jobObject is the job that owns a managed process and everything it starts. It
+// belongs to the process and is not looked up by pid: Windows gives a pid out
+// again as soon as Wait has let go of the process, and a clean-up by pid would
+// then end the process that got it.
+type jobObject struct {
+	mu     sync.Mutex // a closed handle's number may name another object by now
+	handle windows.Handle
+}
+
+// assign creates the job and puts the started process in it.
+func (j *jobObject) assign(cmd *exec.Cmd) error {
 	if cmd.Process == nil {
 		return errors.New("process not started")
 	}
@@ -158,62 +166,88 @@ func SetupJobObject(cmd *exec.Cmd) error {
 		return err
 	}
 
-	jobRegistry.Store(cmd.Process.Pid, job)
-
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.handle = job
 	return nil
 }
 
-// CleanupJobObject removes and closes the job object for a process.
-func CleanupJobObject(pid int) {
-	if val, ok := jobRegistry.LoadAndDelete(pid); ok {
-		job := val.(windows.Handle)
-		windows.CloseHandle(job)
+// terminate ends every process in the job, and reports whether it did. Without
+// a job, or after close, it does not.
+func (j *jobObject) terminate() bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.handle != 0 && windows.TerminateJobObject(j.handle, 1) == nil
+}
+
+// close closes the job, which ends what is still in it.
+func (j *jobObject) close() {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.handle != 0 {
+		windows.CloseHandle(j.handle)
+		j.handle = 0
 	}
 }
 
-// cleanupProcessGroup terminates any surviving members of a process group.
-// On Windows, this uses the Job Object if available.
-func cleanupProcessGroup(pgid int) {
-	if val, ok := jobRegistry.Load(pgid); ok {
-		job := val.(windows.Handle)
-		_ = windows.TerminateJobObject(job, 1)
-	}
+// cleanupReapedProcessGroup ends what the process left running. UPSTREAM: the
+// job keeps its processes across Wait, so the guard against a recycled POSIX
+// PGID has no Windows analogue.
+func (pm *ProcessManager) cleanupReapedProcessGroup(proc *ManagedProcess) {
+	proc.job.terminate()
 }
 
-// UPSTREAM: Windows Job Objects retain kernel ownership across Wait, so the
-// recycled POSIX PGID guard has no Windows analogue.
-func cleanupReapedProcessGroup(pgid int, _ string) {
-	cleanupProcessGroup(pgid)
-}
-
-// signalProcessGroup sends a termination signal to the process group, honoring
-// the requested signal so Windows gets the same graceful-then-forceful contract
-// as Unix. Previously it ignored sig and always called TerminateJobObject, so a
-// SIGTERM (the graceful phase of StopProcess) was an instant hard kill and
-// GracefulTimeout meant nothing.
-func (pm *ProcessManager) signalProcessGroup(pid int, sig syscall.Signal) error {
+// signalProcess sends a termination signal to a process this manager started,
+// honoring the requested signal so Windows gets the same graceful-then-forceful
+// contract as Unix. Previously it ignored sig and always called
+// TerminateJobObject, so a SIGTERM (the graceful phase of StopProcess) was an
+// instant hard kill and GracefulTimeout meant nothing.
+func (pm *ProcessManager) signalProcess(proc *ManagedProcess, sig syscall.Signal) error {
 	if sig == syscall.SIGKILL {
 		// Force: terminate the whole job-object tree (children cascade), else kill
-		// the bare process.
-		if val, ok := jobRegistry.Load(pid); ok {
-			job := val.(windows.Handle)
-			if err := windows.TerminateJobObject(job, 1); err == nil {
-				return nil
-			}
+		// the bare process, through the handle os/exec holds: it never names
+		// another process. Wait releases it when the process has ended, and Kill
+		// answers EINVAL from then on.
+		if proc.job.terminate() {
+			return nil
 		}
-		proc, err := os.FindProcess(pid)
-		if err != nil {
-			return err
+		err := proc.cmd.Process.Kill()
+		if errors.Is(err, os.ErrProcessDone) || errors.Is(err, syscall.EINVAL) {
+			return nil
 		}
-		return proc.Kill()
+		return err
 	}
 
 	// Graceful (SIGTERM): deliver CTRL_BREAK to the child's process group so it can
 	// run its shutdown handler. Children are started with CREATE_NEW_PROCESS_GROUP,
 	// so their group id equals the PID. If no console is attached (a detached
 	// daemon) this fails — return the error WITHOUT hard-killing, so the caller's
-	// GracefulTimeout elapses and forceKill (SIGKILL) does the escalation.
+	// GracefulTimeout elapses and forceKill (SIGKILL) does the escalation. The
+	// same when another process has the pid: the kill goes by handle.
+	return pm.askByPID(proc.cmd.Process.Pid, proc.spawnIdentity())
+}
+
+// askByPID sends CTRL_BREAK to the group of a process that need not be a
+// managed one, such as the owner of a port. identity is what it had when it was
+// found; another process that has the pid by now gets nothing.
+func (pm *ProcessManager) askByPID(pid int, identity string) error {
+	if pm.heldByAnother(pid, identity) {
+		return os.ErrProcessDone
+	}
 	return signalTerm(pid)
+}
+
+// killByPID is the kill that follows askByPID: the job if the process is a
+// managed one, else the process alone.
+func (pm *ProcessManager) killByPID(pid int, identity string) {
+	if proc := pm.managedAs(pid, identity); proc != nil && proc.job.terminate() {
+		return
+	}
+	if identity == "" {
+		_ = signalKill(pid)
+		return
+	}
+	killOrphanProcess(pid, 0, identity)
 }
 
 // signalTerm attempts graceful termination on Windows.
@@ -230,13 +264,6 @@ func signalTerm(pid int) error {
 
 // signalKill forcefully terminates the process on Windows.
 func signalKill(pid int) error {
-	if val, ok := jobRegistry.Load(pid); ok {
-		job := val.(windows.Handle)
-		if err := windows.TerminateJobObject(job, 1); err == nil {
-			return nil
-		}
-	}
-
 	proc, err := os.FindProcess(pid)
 	if err != nil {
 		return err
@@ -297,22 +324,4 @@ func getProcessGroupID(pid int) int {
 // Job Object handles the escalation implicitly.
 func findAllDescendants(pid int) []int {
 	return nil
-}
-
-// cleanupProcessTree forcefully terminates a process and its job-object tree.
-// On Windows, signalProcessGroup already terminates the full job object, so this
-// is the SIGKILL escalation fallback for stragglers. Uses the job registry when
-// available; otherwise falls back to a direct process kill.
-func cleanupProcessTree(pid int) {
-	if val, ok := jobRegistry.Load(pid); ok {
-		job := val.(windows.Handle)
-		if err := windows.TerminateJobObject(job, 1); err == nil {
-			return
-		}
-	}
-	proc, err := os.FindProcess(pid)
-	if err != nil {
-		return
-	}
-	_ = proc.Kill()
 }

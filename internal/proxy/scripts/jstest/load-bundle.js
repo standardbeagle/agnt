@@ -20,12 +20,28 @@ export { wait } from './clock.js';
 export const SCRIPTS_DIR = process.env.AGNT_JSTEST_SCRIPTS_DIR ||
   join(dirname(fileURLToPath(import.meta.url)), '..');
 
-// The proxy serves some assets as a concatenation (embed.go,
-// styleEditorExtensions). Evaluate them the way a page receives them.
-const COMPOSED = { 'style-editor-ext-source.js': ['source-map.js'] };
+const read = (name) => readFileSync(join(SCRIPTS_DIR, name), 'utf8');
+
+// styleEditorParts returns the files that make the style editor, in the order
+// embed.go joins them. A tree from before the split (AGNT_JSTEST_SCRIPTS_DIR)
+// has no list: there style-editor.js is the whole editor.
+export function styleEditorParts() {
+  const list = read('embed.go').match(/^var styleEditorParts = \[\]string\{\n([\s\S]*?)^\}/m);
+  if (!list) return ['style-editor.js'];
+  const parts = [...list[1].matchAll(/^\t"([^"]+)",/gm)].map((m) => m[1]);
+  if (parts.at(-1) !== 'style-editor.js') throw new Error('styleEditorParts parse did not end at style-editor.js');
+  return parts;
+}
+
+// The proxy serves some assets as a concatenation (embed.go, styleEditorParts
+// and styleEditorExtensions). Evaluate them the way a page receives them.
+const COMPOSED = {
+  'style-editor-ext-source.js': () => ['source-map.js', 'style-editor-ext-source.js'],
+  'style-editor.js': styleEditorParts,
+};
 
 export function shipped(name) {
-  return (COMPOSED[name] || []).concat(name).map((part) => readFileSync(join(SCRIPTS_DIR, part), 'utf8')).join('\n');
+  return (COMPOSED[name] ? COMPOSED[name]() : [name]).map(read).join('\n');
 }
 
 // moduleOrder returns the module names in bundle order, parsed from embed.go.
@@ -160,7 +176,8 @@ export function loadModules(names, opts = {}) {
   // A module that reads the page through window.__devtool_page needs
   // page-dom loaded first, as the bundle's moduleOrder guarantees. A subset
   // that names such a module without page-dom gets it inserted before it.
-  names = withPageDom(names);
+  // The same holds for react-component, which the style editor needs.
+  names = withModule(withModule(names, 'page-dom', 'window.__devtool_page'), 'react-component', 'window.__devtool_react_component');
   function runScript(name) {
     const filename = name + '.js';
     if (!opts.scripts) return win.eval(shipped(filename));
@@ -193,11 +210,11 @@ export async function focusInspectRows(win, properties) {
   editor.extractComputedStyles = el => extract(el).filter(row => properties.includes(row.property));
 }
 
-function withPageDom(names) {
-  if (names.includes('page-dom') || !existsSync(join(SCRIPTS_DIR, 'page-dom.js'))) return names;
-  const i = names.findIndex((n) => shipped(`${n}.js`).includes('window.__devtool_page'));
+function withModule(names, module, global) {
+  if (names.includes(module) || !existsSync(join(SCRIPTS_DIR, `${module}.js`))) return names;
+  const i = names.findIndex((n) => shipped(`${n}.js`).includes(global));
   if (i === -1) return names;
-  return [...names.slice(0, i), 'page-dom', ...names.slice(i)];
+  return [...names.slice(0, i), module, ...names.slice(i)];
 }
 
 // loadBundle evaluates every module in the bundle, in bundle order.

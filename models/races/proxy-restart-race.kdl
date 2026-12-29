@@ -168,3 +168,72 @@ machine "Stop" {
 invariant "owner-follows-registry" "count(Restart, Resolved, Replaced) == 0 => ((owner is Present => reg in (Old, N1, N2)) and (reg in (Old, N1, N2) => owner is Present))"
 invariant "persisted-follows-registry" "count(Restart, Resolved, Replaced) == 0 => ((persist is Present => reg in (Old, N1, N2)) and (reg in (Old, N1, N2) => persist is Present))"
 invariant "one-live" "count(Server, Running) <= 1"
+
+variant "unprotected" expect="owner-follows-registry persisted-follows-registry" description="restartProxy and PROXY STOP as they were before the per-proxy gate. Each acts on the proxy it resolved; Replace's compare-and-swap still keeps a second server out, but nothing orders the bookkeeping" {
+    remove "Gate"
+    remove "Restart.Locked"
+    change "Restart.Resolved" {
+        observe "holds the proxy it resolved, parked at proxy.restart.replacing"
+    }
+    remove "Restart.Coalesced"
+    remove "Restart.NotFound"
+    remove "Restart.lock"
+    remove "Restart.findsOld"
+    remove "Restart.findsNewer"
+    remove "Restart.findsNone"
+    change "Restart.replace1" {
+        description #null
+    }
+    change "Restart.register" {
+        description #null
+    }
+    remove "Restart.register" "effect" instance="gate" from="Held"
+    add "Restart" {
+        state "Failed" terminal=#true observe="answered: stopped while being restarted"
+        action "resolve" environment=#true {
+            move from="Asked" to="Resolved"
+            roles "daemon"
+        }
+        action "replaceLoses" environment=#true description="old is already stopped (no error), so the owner is retired; the swap fails and the new server is stopped" {
+            move from="Resolved" to="Failed"
+            roles "daemon"
+            requires "reg in (N1, N2, Empty)" bound=#true
+            effect instance="owner" from="Present" to="Absent"
+        }
+    }
+    remove "Stop.Locked"
+    remove "Stop.lock"
+    change "Stop.stopOld" {
+        description "proxym.Stop(id) stops what the id holds now; the bookkeeping is retired"
+    }
+    remove "Stop.stopOld" "move" from="Locked"
+    remove "Stop.stopOld" "effect" instance="gate" from="Held"
+    add "Stop.stopOld" {
+        move from="Resolved" to="Done"
+    }
+    change "Stop.stopN1" {
+        description "proxym.Stop(id) stops what the id holds now; the bookkeeping is retired"
+    }
+    remove "Stop.stopN1" "move" from="Locked"
+    remove "Stop.stopN1" "effect" instance="gate" from="Held"
+    add "Stop.stopN1" {
+        move from="Resolved" to="Done"
+    }
+    change "Stop.stopN2" {
+        description "proxym.Stop(id) stops what the id holds now; the bookkeeping is retired"
+    }
+    remove "Stop.stopN2" "move" from="Locked"
+    remove "Stop.stopN2" "effect" instance="gate" from="Held"
+    add "Stop.stopN2" {
+        move from="Resolved" to="Done"
+    }
+    add "Stop" {
+        state "Resolved" observe="holds the proxy it resolved"
+        action "resolve" environment=#true {
+            move from="Asked" to="Resolved"
+            roles "daemon"
+        }
+    }
+    change "owner-follows-registry" from="count(Restart, Resolved, Replaced) == 0 => ((owner is Present => reg in (Old, N1, N2)) and (reg in (Old, N1, N2) => owner is Present))" to="count(Restart, Resolved, Replaced) + count(Stop, Resolved) == 0 => ((owner is Present => reg in (Old, N1, N2)) and (reg in (Old, N1, N2) => owner is Present))"
+    change "persisted-follows-registry" from="count(Restart, Resolved, Replaced) == 0 => ((persist is Present => reg in (Old, N1, N2)) and (reg in (Old, N1, N2) => persist is Present))" to="count(Restart, Resolved, Replaced) + count(Stop, Resolved) == 0 => ((persist is Present => reg in (Old, N1, N2)) and (reg in (Old, N1, N2) => persist is Present))"
+}

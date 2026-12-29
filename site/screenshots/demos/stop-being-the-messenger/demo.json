@@ -1,0 +1,121 @@
+{
+  "name": "stop-being-the-messenger",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
+  },
+  "env": {
+    "PROXY_ID": "demo-stop-being-the-messenger",
+    "PROXY_PORT": 18703,
+    "UPSTREAM_PORT": 8703
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8703/",
+    "proxy": {
+      "id": "demo-stop-being-the-messenger",
+      "target": "http://127.0.0.1:8703",
+      "port": 18703
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "film",
+      "type": "browser",
+      "script": "./segments/film.mjs",
+      "agentSession": true,
+      "endAt": "mark:tagline+0.08"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · open source",
+      "title": "Stop being the messenger.",
+      "sub": "Browser and build errors reach your AI by themselves.",
+      "chip": "Error sent · file and line",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "m0",
+        "text": "This map's supposed to tell you who's on call at each site. So you click on Harrow North, and... <#0.3#> nothing. The page just broke, and it didn't even tell you."
+      },
+      {
+        "id": "m1",
+        "text": "And you know what comes next, because you've done it a hundred times. You open dev tools. You copy the red text, switch windows, and paste it in. And then you have to explain what you clicked. <#0.2#> Congratulations, you're the messenger.",
+        "minimax": {
+          "emotion": "calm"
+        }
+      },
+      {
+        "id": "m2",
+        "text": "Here's the funny thing, though. While I was going on about all that, <#0.2#> Claude already had the error.",
+        "minimax": {
+          "emotion": "happy"
+        }
+      },
+      {
+        "id": "m3",
+        "text": "That's because agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "m3b",
+        "text": "So when the page broke, agnt sent the error straight to Claude, along with the file and the line it came from. It took less than a second, and you didn't have to do a thing."
+      },
+      {
+        "id": "m4",
+        "text": "And the bug itself? Harrow North doesn't have an open incident, so there was nobody to name, and the code fell over."
+      },
+      {
+        "id": "m4b",
+        "text": "Claude fixes that one line, you click Harrow North again, and <#0.2#> now it tells you there's no open incident.",
+        "minimax": {
+          "emotion": "happy"
+        }
+      },
+      {
+        "id": "m5",
+        "text": "You didn't get into this to carry red text from one window to another. So let agnt do it."
+      },
+      {
+        "id": "m6a",
+        "text": "agnt. <#0.15#> Give your AI"
+      },
+      {
+        "id": "m6",
+        "text": "eyes.",
+        "at": "card-outro+0.05",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
+}

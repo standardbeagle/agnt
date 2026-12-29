@@ -325,7 +325,8 @@ const acpHandshakeTimeout = 60 * time.Second
 
 // dialACPAgent spawns the agent subprocess, runs the ACP handshake
 // (initialize + new session), and returns the connection, client, session
-// id, and a cleanup func that kills the process and releases terminals. A
+// id, and a cleanup func that stops the process (SIGTERM,
+// the configured grace, SIGKILL) and releases terminals. A
 // "Connecting…" spinner runs during the handshake so a slow agent launch
 // does not look like a hang, and the handshake is bounded by
 // acpHandshakeTimeout so a dead agent fails loud.
@@ -334,24 +335,31 @@ func dialACPAgent(ctx context.Context, argv []string) (*acp.ClientSideConnection
 		return nil, nil, "", nil, fmt.Errorf("empty agent command")
 	}
 
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	agentCtx, stopAgent := context.WithCancel(ctx)
+	cmd := exec.CommandContext(agentCtx, argv[0], argv[1:]...)
+	grace := configuredStopGrace()
+	platform.StopOnCancel(cmd, grace)
 	cmd.Stderr = os.Stderr
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
+		stopAgent()
 		return nil, nil, "", nil, fmt.Errorf("stdin pipe: %w", err)
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		stopAgent()
 		return nil, nil, "", nil, fmt.Errorf("stdout pipe: %w", err)
 	}
 	if err := cmd.Start(); err != nil {
+		stopAgent()
 		return nil, nil, "", nil, fmt.Errorf("start agent %q: %w", argv[0], err)
 	}
 
 	client := newACPClient(!acpNoAutoApprove)
+	client.stopGrace = grace
 	cleanup := func() {
 		client.releaseAllTerminals()
-		_ = cmd.Process.Kill()
+		stopAgent()
 		_ = cmd.Wait()
 	}
 

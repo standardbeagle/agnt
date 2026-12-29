@@ -29,10 +29,10 @@ $('#pins').addEventListener('click', (e) => {
 `;
 const PIN_CARD_CSS = `
 /* site card under a clicked pin */
-#site-card { position: absolute; z-index: 3; transform: translate(-50%, 18px); background: #fff; border: 1px solid #2f6fde;
-  border-radius: 4px; padding: 8px 12px; box-shadow: 0 6px 16px rgba(0,0,0,.14); white-space: nowrap; pointer-events: none; }
-#site-card b { display: block; color: #1d2733; }
-#site-card span { color: #5b6573; font-size: 12px; text-transform: capitalize; }
+#site-card { position: absolute; z-index: 3; transform: translate(-50%, 18px); background: #ffb547; border: 1px solid #ffb547;
+  border-radius: 4px; padding: 8px 12px; box-shadow: 0 6px 16px rgba(0,0,0,.4); white-space: nowrap; pointer-events: none; }
+#site-card b { display: block; color: #06101a; }
+#site-card span { color: #2b2008; font-size: 14px; text-transform: capitalize; }
 `;
 
 export function resetWorkCopy() {

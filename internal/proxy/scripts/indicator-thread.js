@@ -310,11 +310,28 @@
   // Results: the page's answer to an agent exec (exec_done). When the agent
   // runs the same code again and both answers are small JSON objects, the
   // change is shown on the message. "Verified" only when a problem count
-  // (count, issues, errors, diff, …) went from non-zero to zero and none rose,
-  // or a pass flag (ok, pass, match, …) turned true.
+  // (count, issues, errors, diff, …) went from non-zero to zero or a pass flag
+  // (ok, pass, match, …) turned true, and the new answer has every count and
+  // flag of the old one with no problem left in any. "Still failing" only when
+  // the new answer itself holds a problem count or a failed flag. A change
+  // under names this cannot read is "could not compare", never either.
   // ---------------------------------------------------------------------
   var PROBLEM_KEY = /^(count|issues?|errors?|failures?|failed|failing|diff|delta|violations?|problems?|mismatch(es)?|overflows?|broken|missing)$/i;
+  // Longer names read by their words: overflowCount, totalIssues,
+  // contrast_failures, brokenImages. A bare "…Count" counts anything, and a
+  // limit or a number of fixes is no problem count.
+  var PROBLEM_WORD = /^(issues?|errors?|failures?|failed|failing|diffs?|deltas?|violations?|problems?|mismatch(es)?|overflows?|broken|missing)$/i;
+  var NOT_A_PROBLEM = /^(no|non|not|without|max|min|limit|threshold|allowed|expected|ignored|fixed|resolved|passed|ok|checked|rate|index|id)$/i;
   var PASS_KEY = /^(ok|pass|passed|passes|match|matches|fixed|valid)$/i;
+
+  // tells: the name says whether something is wrong (a problem count or flag).
+  function tells(key) { return isProblem(key) || PASS_KEY.test(key); }
+
+  function isProblem(key) {
+    if (PROBLEM_KEY.test(key)) return true;
+    var words = key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[^A-Za-z0-9]+/);
+    return words.some(function(w) { return PROBLEM_WORD.test(w); }) && !words.some(function(w) { return NOT_A_PROBLEM.test(w); });
+  }
 
   function scalars(text) {
     if (typeof text !== 'string' || !text || text.length > 4096) return null;
@@ -324,46 +341,70 @@
     if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
     var out = {};
     var n = 0;
-    Object.keys(v).forEach(function(k) {
-      if (n >= 12 || k.length > 32) return;
+    // Every problem count and flag is kept: one dropped here would let the
+    // rest read as Verified. The limits are for the other values.
+    var keys = Object.keys(v);
+    var telling = keys.filter(tells);
+    telling.concat(keys.filter(function(k) { return !tells(k); })).forEach(function(k) {
+      if (!tells(k) && (n >= 12 || k.length > 32)) return;
       var x = v[k];
-      if (typeof x === 'number' && isFinite(x)) { out[k] = Math.round(x * 100) / 100; n++; }
+      // A small count must not round to zero.
+      if (typeof x === 'number' && isFinite(x)) { out[k] = Math.round(x * 100) / 100 || x; n++; }
       else if (typeof x === 'boolean') { out[k] = x; n++; }
-      else if (Array.isArray(x) && PROBLEM_KEY.test(k)) { out[k] = x.length; n++; }
+      else if (Array.isArray(x) && isProblem(k)) { out[k] = x.length; n++; }
     });
     return n ? out : null;
   }
 
   function fmt(v) {
-    if (typeof v === 'number') return v.toLocaleString('en-US');
+    if (typeof v === 'number') return v.toLocaleString('en-US', v && Math.abs(v) < 0.01 ? { maximumSignificantDigits: 2 } : undefined);
     return String(v);
   }
 
   function compare(before, after) {
     var changes = [];
-    var verified = false;
+    var fixed = false;
+    var better = false;
     var worse = false;
     Object.keys(after).forEach(function(k) {
       if (!(k in before) || before[k] === after[k]) return;
       var b = before[k];
       var a = after[k];
-      var problem = PROBLEM_KEY.test(k) && typeof a === 'number';
+      var problem = isProblem(k) && typeof a === 'number';
       var pass = PASS_KEY.test(k) && typeof a === 'boolean';
-      if (problem && b !== 0 && a === 0) verified = true;
+      if (problem && b !== 0 && a === 0) fixed = true;
+      if (problem && Math.abs(a) < Math.abs(b)) better = true;
       if (problem && a !== 0 && Math.abs(a) >= Math.abs(b)) worse = true;
-      if (pass && a === true) verified = true;
+      if (pass && a === true) fixed = better = true;
       if (pass && a === false) worse = true;
       changes.push({ key: k, from: b, to: a, rank: problem || pass ? 0 : 1 });
     });
     changes.sort(function(x, y) { return x.rank - y.rank; });
-    var verdict = !changes.length ? 'unchanged' : (verified && !worse ? 'verified' : 'changed');
-    return { verdict: verdict, changes: changes.slice(0, 3).map(function(c) { return { key: c.key, from: c.from, to: c.to }; }) };
+    var sameKeys = Object.keys(before).length === Object.keys(after).length &&
+      Object.keys(before).every(function(k) { return k in after; });
+    var left = problemsLeft(after);
+    // A count or flag the new answer no longer has was not measured again.
+    var unmeasured = Object.keys(before).some(function(k) { return tells(k) && !(k in after); });
+    var verdict = fixed && !left.length && !unmeasured ? 'verified' :
+      !changes.length && sameKeys ? 'unchanged' : (left.length ? 'changed' : 'unknown');
+    var shown = changes.slice(0, 3).map(function(c) { return { key: c.key, from: c.from, to: c.to }; });
+    return { verdict: verdict, changes: shown, better: better && !worse, failing: left.length > 0,
+      // The problems the before → after values do not already show.
+      left: left.filter(function(k) { return !shown.some(function(c) { return c.key === k; }); })
+        .map(function(k) { return { key: k, value: after[k] }; }) };
   }
 
-  function stillFailing(sc) {
-    return Object.keys(sc).some(function(k) {
-      return (PROBLEM_KEY.test(k) && typeof sc[k] === 'number' && sc[k] !== 0) || (PASS_KEY.test(k) && sc[k] === false);
+  function problemsLeft(sc) {
+    return Object.keys(sc).filter(function(k) {
+      return (isProblem(k) && typeof sc[k] === 'number' && sc[k] !== 0) || (PASS_KEY.test(k) && sc[k] === false);
     });
+  }
+
+  // leftText names up to three remaining problems: "errors 2, ok false".
+  function leftText(r) {
+    var left = r.left || [];
+    return left.slice(0, 3).map(function(p) { return p.key + ' ' + fmt(p.value); }).join(', ') +
+      (left.length > 3 ? ' and ' + (left.length - 3) + ' more' : '');
   }
 
   function handleExecDone(frame) {
@@ -388,10 +429,12 @@
     if (sc && info.hash) {
       var checks = Object.assign({}, e.checks || {});
       var prev = checks[info.hash];
-      if (prev && !e.result) {
+      // A later run of the same check replaces what it said before: the fix
+      // may have come after a first failed re-check. Verified stays.
+      var old = e.result;
+      if (prev && (!old || old.verdict === 'unknown' || (old.verdict !== 'verified' && old.check === info.hash))) {
         var cmp = compare(prev.values, sc);
-        var verdict = cmp.verdict === 'unchanged' && stillFailing(sc) ? 'unchanged' : cmp.verdict;
-        patch.result = { verdict: verdict, changes: cmp.changes, path: info.path, selector: (step && step.selector) || prev.selector || '',
+        patch.result = { check: info.hash, verdict: cmp.verdict, failing: cmp.failing, better: cmp.better, left: cmp.left, changes: cmp.changes, path: info.path, selector: (step && step.selector) || prev.selector || '',
           what: step ? (PAST[step.verb] || 'Checked') + ' ' + step.target : 'Re-checked', ts: Date.now() };
       }
       checks[info.hash] = { values: sc, selector: (step && step.selector) || '' };
@@ -416,8 +459,8 @@
     if (r.verdict === 'verified') {
       if (bus) bus.publish('check.verified', { ref: e.id, measure: measureOf(r), detail: 'Re-checked on ' + (r.path || 'the page') });
       if (k && r.selector) k.spotlight.show({ selector: r.selector, label: 'Verified · ' + measureOf(r), tone: 'success', ttl: 6000 });
-    } else if (bus) {
-      bus.publish('check.failed', { ref: e.id, measure: measureOf(r), detail: r.verdict === 'unchanged' ? 'No change on re-check' : 'Still failing' });
+    } else if (bus && r.failing) {
+      bus.publish('check.failed', { ref: e.id, measure: measureOf(r), detail: r.verdict === 'unchanged' ? 'No change on re-check' : 'Still failing' + (leftText(r) ? ' · ' + leftText(r) : '') });
     }
   }
 
@@ -774,7 +817,8 @@
     if (k) head.appendChild(k.icon(r.verdict === 'verified' ? 'checkCircle' : 'alertCircle', 16));
     var title = document.createElement('span');
     title.textContent = r.verdict === 'verified' ? 'Verified on the page' :
-      r.verdict === 'unchanged' ? 'Re-checked · no change' : 'Re-checked · still failing';
+      r.verdict === 'unchanged' ? 'Re-checked · no change' :
+      r.verdict === 'unknown' ? 'Re-checked · could not compare' : 'Re-checked · still failing';
     head.appendChild(title);
     card.appendChild(head);
     var how = document.createElement('div');
@@ -784,7 +828,9 @@
     where.className = '__devtool-result-path';
     where.textContent = r.path || 'this page';
     how.appendChild(where);
-    how.appendChild(document.createTextNode(r.verdict === 'verified' ? '; the problem count is now zero.' : '.'));
+    how.appendChild(document.createTextNode(r.verdict === 'verified' ? '; it reports no problem now.' :
+      r.verdict === 'unknown' ? '. The answer changed, but agnt cannot tell from it whether the problem is gone.' :
+      '.' + (r.better ? ' Better than before.' : '') + (leftText(r) ? ' Left to fix: ' + leftText(r) + '.' : '')));
     card.appendChild(how);
     if (r.changes && r.changes.length) {
       var list = document.createElement('dl');
@@ -802,7 +848,7 @@
     if (r.selector && k) {
       var btn = k.button({ label: 'Show on page', icon: 'target', variant: 'ghost', size: 'sm', onClick: function(ev) {
         if (ev) ev.stopPropagation();
-        var found = revealOnPage(r.selector, (r.verdict === 'verified' ? 'Verified · ' : '') + measureOf(r), r.verdict === 'verified' ? 'success' : 'warning');
+        var found = revealOnPage(r.selector, (r.verdict === 'verified' ? 'Verified · ' : '') + measureOf(r), r.verdict === 'verified' ? 'success' : r.verdict === 'unknown' ? 'agent' : 'warning');
         if (!found) btn.querySelector('.agnt-btn-label').textContent = 'Not on this page now';
       } });
       btn.classList.add('__devtool-result-show');
@@ -895,12 +941,14 @@
       '.__devtool-result { margin: 0 2px; padding: 10px 12px; border-radius: 10px; display: flex; flex-direction: column; gap: 6px;',
       '  background: ' + (v.warningBg || 'transparent') + '; border: 1px solid ' + (v.warningBorder || hair) + '; animation: __devtool-bubble-in 360ms ' + ease + ' both; }',
       '.__devtool-result[data-verdict="verified"] { background: ' + (v.successBg || 'transparent') + '; border-color: ' + (v.successBorder || hair) + '; }',
+      '.__devtool-result[data-verdict="unknown"] { background: ' + (v.surfaceInset || c.surfaceAlt) + '; border-color: ' + hair + '; }',
       '.__devtool-result-head { display: flex; align-items: center; gap: 8px; ' + type('bodyStrong', 'font-size: 14px; font-weight: 600;') + ' color: ' + (v.warningFg || c.text) + '; }',
+      '.__devtool-result[data-verdict="unknown"] .__devtool-result-head { color: ' + (v.textStrong || c.text) + '; }',
       '.__devtool-result[data-verdict="verified"] .__devtool-result-head { color: ' + (v.successFg || c.success) + '; }',
-      '.__devtool-result-how { ' + type('meta', 'font-size: 13px;') + ' color: ' + (v.textSecondary || c.textMuted) + '; }',
+      '.__devtool-result-how { overflow-wrap: anywhere; ' + type('meta', 'font-size: 13px;') + ' color: ' + (v.textSecondary || c.textMuted) + '; }',
       '.__devtool-result-path { font-family: ' + mono + '; color: ' + (v.textStrong || c.text) + '; }',
-      '.__devtool-result-changes { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; }',
-      '.__devtool-result-changes dt { font-family: ' + mono + '; font-size: 13px; color: ' + (v.textSecondary || c.textMuted) + '; }',
+      '.__devtool-result-changes { display: grid; grid-template-columns: minmax(0, auto) 1fr; gap: 2px 12px; margin: 0; }',
+      '.__devtool-result-changes dt { overflow-wrap: anywhere; font-family: ' + mono + '; font-size: 13px; color: ' + (v.textSecondary || c.textMuted) + '; }',
       '.__devtool-result-changes dd { margin: 0; ' + type('display', 'font-size: 16px; font-weight: 600;') + ' color: ' + (v.textStrong || c.text) + '; }',
       '.__devtool-result-show { align-self: flex-start; }',
       '.__devtool-thread-working { align-self: flex-start; ' + type('meta', 'font-size: 13px;') + ' color: ' + c.textMuted + '; }',

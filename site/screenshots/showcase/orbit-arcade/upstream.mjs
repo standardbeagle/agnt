@@ -23,7 +23,7 @@ const TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': '
 
 const GAMES = [
   {id: 'halcyon', title: 'Halcyon Drift', genre: 'Anti-grav racing', players: '1-4', online: 1842, hue: 190,
-    blurb: 'Thread a ring of seven moons at 900 km/h. Drift too wide and gravity keeps you.', event: 'Moonrise Cup · live'},
+    blurb: 'Thread a ring of seven moons at 900 km/h. Drift too wide and gravity keeps you.', event: 'Moonrise Cup is live'},
   {id: 'moth', title: 'Moth & Lantern', genre: 'Co-op light puzzles', players: '2', online: 655, hue: 42,
     blurb: 'One of you carries the light, the other casts the shadows that open the way.'},
   {id: 'reef', title: 'Ricochet Reef', genre: 'Undersea pinball brawler', players: '2-8', online: 1210, hue: 320,

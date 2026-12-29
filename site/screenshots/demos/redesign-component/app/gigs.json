@@ -1,0 +1,8 @@
+[
+  {"id": "low-tide-choir", "date": "Fri 8 January", "band": "Low Tide Choir", "note": "Nine voices, no microphones", "price": 9, "left": 41, "stock": "sky"},
+  {"id": "moth-parade", "date": "Sat 9 January", "band": "Moth Parade", "note": "Loud, late and very bright", "price": 12, "left": 14, "stock": "goldenrod"},
+  {"id": "ada-marl", "date": "Thu 14 January", "band": "Ada Marl", "note": "Songs about digging, mostly", "price": 10, "left": 27, "stock": "salmon"},
+  {"id": "the-fuse-box", "date": "Fri 15 January", "band": "The Fuse Box", "note": "Five synths, one plug socket", "price": 11, "left": 33, "stock": "lime"},
+  {"id": "slow-ferry", "date": "Sat 23 January", "band": "Slow Ferry", "note": "Dub from the wrong side of the river", "price": 12, "left": 6, "stock": "mint"},
+  {"id": "understudies", "date": "Sat 30 January", "band": "Understudies", "note": "Big band, small stage", "price": 14, "left": 19, "stock": "lilac"}
+]

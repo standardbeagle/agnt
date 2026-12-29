@@ -3,7 +3,9 @@ package tools
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/flowhistory"
@@ -42,13 +44,37 @@ type FlowOutput struct {
 	Names      []string                `json:"names,omitempty"`
 }
 
-// flowGatedActions need the whole_site capability; list is free.
-var flowGatedActions = map[string]bool{"start": true, "stop": true, "status": true, "report": true, "compare": true}
+// flowGatedActions need the whole_site capability.
+var flowGatedActions = map[string]bool{"start": true, "status": true}
+
+// flowFreeActions need no license. stop is among them so that a recording
+// running when the license ends is still saved, and report and compare so that
+// what was recorded stays readable: only start begins Pro work.
+var flowFreeActions = map[string]bool{"stop": true, "list": true, "report": true, "compare": true}
 
 type flowHandler struct {
 	lic      *license.Manager
 	clientFn func() (flowClient, error)
+
+	// stopping is held by one stop at a time, from finding a kept recording to
+	// saving it: saving redacts the recording in place.
+	stopping sync.Mutex
+
+	mu sync.Mutex
+	// unsaved holds stopped recordings that could not be saved. The proxy has let
+	// go of them, so these are the only copies: the next stop saves them.
+	unsaved []unsavedFlow
 }
+
+type unsavedFlow struct {
+	// project and proxyID are what the recording belongs to. The id is the
+	// proxy's full one, whichever part of it the user typed.
+	project, proxyID string
+	saved            *flowhistory.Saved
+	stormErr         error
+}
+
+func (u unsavedFlow) name() string { return u.saved.Recording.Name }
 
 const flowToolDescription = `Record a whole multi-page flow through the proxy and find its API waste (Pro: whole_site).
 
@@ -70,10 +96,10 @@ flow again under a new name and compare: the counts must drop.
 
 Actions:
   start   {proxy_id, name}   begin recording
-  stop    {proxy_id}         end, analyse, save, report
+  stop    {proxy_id}         end, analyse, save, report (works without a license)
   status  {proxy_id}         is a recording running, how many calls so far
-  report  {name}             re-analyse a saved recording
-  compare {before, after}    before/after delta of two saved recordings
+  report  {name}             re-analyse a saved recording (free)
+  compare {before, after}    before/after delta of two saved recordings (free)
   list                       saved recording names (free)`
 
 // RegisterFlowTool registers the flow tool.
@@ -94,7 +120,7 @@ func (dt *DaemonTools) FlowClient() (flowClient, error) {
 }
 
 func (h *flowHandler) handle(_ context.Context, in FlowInput) (*mcp.CallToolResult, FlowOutput, error) {
-	if !flowGatedActions[in.Action] && in.Action != "list" {
+	if !flowGatedActions[in.Action] && !flowFreeActions[in.Action] {
 		return fail[FlowOutput]("unknown action: " + in.Action + " (start, stop, status, report, compare, list)")
 	}
 	if flowGatedActions[in.Action] {
@@ -158,14 +184,25 @@ func (h *flowHandler) handle(_ context.Context, in FlowInput) (*mcp.CallToolResu
 	if h.clientFn == nil {
 		return fail[FlowOutput]("flow recording needs daemon mode")
 	}
+	if in.Action == "stop" {
+		h.stopping.Lock()
+		defer h.stopping.Unlock()
+	}
+	unsaved, kept := h.unsavedFor(in.ProxyID)
 	client, err := h.clientFn()
 	if err != nil {
+		if in.Action == "stop" && kept {
+			return h.saveUnsaved(unsaved, dir, "", in.Raw) // needs no daemon
+		}
 		return fail[FlowOutput]("reach daemon: " + err.Error())
 	}
 	switch in.Action {
 	case "start":
-		if !flowhistory.ValidName(in.Name) {
-			return fail[FlowOutput]("start needs a name: letters, digits, dot, dash or underscore (max 64)")
+		if !flowhistory.ValidNewName(in.Name) {
+			return fail[FlowOutput]("start needs a name: letters, digits, dot, dash or underscore (max 59), not ending in .prev, which names the version a recording replaced")
+		}
+		if kept {
+			return fail[FlowOutput](unsaved.note())
 		}
 		if _, err := client.ProxyFlowStart(in.ProxyID, in.Name); err != nil {
 			return fail[FlowOutput]("start recording: " + err.Error())
@@ -176,29 +213,93 @@ func (h *flowHandler) handle(_ context.Context, in FlowInput) (*mcp.CallToolResu
 		if err != nil {
 			return fail[FlowOutput]("status: " + err.Error())
 		}
-		if rec, _ := st["recording"].(bool); !rec {
-			return nil, FlowOutput{Summary: "no flow recording running on " + in.ProxyID}, nil
+		summary := "no flow recording running on " + in.ProxyID
+		if rec, _ := st["recording"].(bool); rec {
+			m, _ := st["status"].(map[string]interface{})
+			summary = fmt.Sprintf("recording %v: %v call(s) so far", m["name"], m["calls"])
 		}
-		m, _ := st["status"].(map[string]interface{})
-		return nil, FlowOutput{Summary: fmt.Sprintf("recording %v: %v call(s) so far", m["name"], m["calls"])}, nil
+		if kept {
+			summary += "\n" + unsaved.note()
+		}
+		return nil, FlowOutput{Summary: summary}, nil
 	}
 
 	// stop
+	if kept {
+		// Another agent may be recording by now: this stop is not about that one.
+		running := ""
+		if st, err := client.ProxyFlowStatus(in.ProxyID); err == nil {
+			if m, _ := st["status"].(map[string]interface{}); m != nil && st["recording"] == true {
+				running = fmt.Sprint(m["name"])
+			}
+		}
+		return h.saveUnsaved(unsaved, dir, running, in.Raw)
+	}
 	rec, err := client.ProxyFlowStop(in.ProxyID)
 	if err != nil {
 		return fail[FlowOutput]("stop recording: " + err.Error())
 	}
-	storms, stormErr := flowStorms(client, in.ProxyID, rec.Start)
-	saved := &flowhistory.Saved{Recording: rec, Storms: storms}
-	path, err := flowhistory.Save(dir, saved)
+	u := unsavedFlow{project: getProjectPath(), proxyID: rec.ProxyID, saved: &flowhistory.Saved{Recording: rec}}
+	if u.proxyID == "" {
+		u.proxyID = in.ProxyID
+	}
+	u.saved.Storms, u.stormErr = flowStorms(client, in.ProxyID, rec.Start)
+	return h.save(u, dir, in.Raw)
+}
+
+// save writes a stopped recording, or keeps it for the next stop.
+func (h *flowHandler) save(u unsavedFlow, dir string, raw bool) (*mcp.CallToolResult, FlowOutput, error) {
+	path, replaced, err := flowhistory.Save(dir, u.saved)
+	h.mu.Lock()
+	h.unsaved = slices.DeleteFunc(h.unsaved, func(x unsavedFlow) bool { return x.saved == u.saved })
 	if err != nil {
-		return fail[FlowOutput]("save recording (the recording is lost): " + err.Error())
+		h.unsaved = append(h.unsaved, u)
 	}
-	rep := flowhistory.Analyze(rec, storms)
-	if stormErr != nil {
-		rep.Limits = append(rep.Limits, "React render storms not read: "+stormErr.Error())
+	h.mu.Unlock()
+	if err != nil {
+		return fail[FlowOutput]("save recording: " + err.Error() + ". The recording is kept until this agnt session ends: stop again to retry, with directory to save it elsewhere")
 	}
-	return h.reportOut(rep, path, in.Raw)
+	rep := flowhistory.Analyze(u.saved.Recording, u.saved.Storms)
+	if u.stormErr != nil {
+		rep.Limits = append(rep.Limits, "React render storms not read: "+u.stormErr.Error())
+	}
+	res, out, err := h.reportOut(rep, path, raw)
+	if replaced {
+		out.Summary = fmt.Sprintf("The recording %q saved before is kept as %q.\n", u.name(), u.name()+flowhistory.PrevSuffix) + out.Summary
+	}
+	return res, out, err
+}
+
+// saveUnsaved saves a recording an earlier stop could not, and says so. running
+// names a newer recording that is still going.
+func (h *flowHandler) saveUnsaved(u unsavedFlow, dir, running string, raw bool) (*mcp.CallToolResult, FlowOutput, error) {
+	res, out, err := h.save(u, dir, raw)
+	if res == nil || !res.IsError {
+		note := fmt.Sprintf("Saved the earlier recording %q, which an earlier stop could not save.", u.name())
+		if running != "" {
+			note += fmt.Sprintf(" The recording %q is still running: stop again to end it.", running)
+		}
+		out.Summary = note + "\n" + out.Summary
+	}
+	return res, out, err
+}
+
+func (u unsavedFlow) note() string {
+	return fmt.Sprintf("the last recording, %q, is not saved yet and is lost when this agnt session ends: stop saves it, with directory when it should go elsewhere", u.name())
+}
+
+// unsavedFor finds the kept recording of a proxy of this project. typed is the
+// proxy's id or a part of it, matched as the daemon matches it.
+func (h *flowHandler) unsavedFor(typed string) (unsavedFlow, bool) {
+	project := getProjectPath()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, u := range h.unsaved {
+		if u.project == project && (u.proxyID == typed || slices.Contains(strings.Split(u.proxyID, ":"), typed)) {
+			return u, true
+		}
+	}
+	return unsavedFlow{}, false
 }
 
 // flowStorms reads the render-storm reports the page logged since start.

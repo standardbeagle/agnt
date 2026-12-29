@@ -103,6 +103,16 @@ func TestStates_SealDispatch(t *testing.T) {
 	require.Contains(t, socket.sent[5], "BlockedByClient")
 	require.Contains(t, socket.sent[6], "Fetch.continueRequest")
 	g.rendering.Store(cdp.BrowserContextID("sealed"), new(renderStatus))
+	for _, pair := range [][2]string{{"webSocketCreated", "webSocketClosed"}, {"webTransportCreated", "webTransportClosed"}, {"requestWillBeSent", "loadingFinished"}, {"requestWillBeSent", "loadingFailed"}} {
+		params := []byte(`{"requestId":"1","type":"EventSource"}`)
+		if pair[0] == "webTransportCreated" {
+			params = []byte(`{"transportId":"2"}`)
+		}
+		for i, method := range pair {
+			g.observeConnection(guardEvent{Session: "s", Method: "Network." + method, Params: params})
+			require.Equal(t, i == 0, g.openConnection("sealed"))
+		}
+	}
 	g.detach("child")
 	g.sendGuard = func(session, method string, _ any, _ *target.Info, ack func() error) error {
 		require.Empty(t, session)
@@ -114,16 +124,6 @@ func TestStates_SealDispatch(t *testing.T) {
 	}
 	require.NoError(t, g.retire(t.Context(), "sealed"))
 	require.False(t, g.sealedRequest("s", "", "GET", network.ResourceTypeImage))
-	for _, pair := range [][2]string{{"webSocketCreated", "webSocketClosed"}, {"webTransportCreated", "webTransportClosed"}, {"requestWillBeSent", "loadingFinished"}, {"requestWillBeSent", "loadingFailed"}} {
-		params := []byte(`{"requestId":"1","type":"EventSource"}`)
-		if pair[0] == "webTransportCreated" {
-			params = []byte(`{"transportId":"2"}`)
-		}
-		for i, method := range pair {
-			g.observeConnection(guardEvent{Session: "s", Method: "Network." + method, Params: params})
-			require.Equal(t, i == 0, g.openConnection("sealed"))
-		}
-	}
 }
 
 func TestStates_SealChannelSignals(t *testing.T) {
@@ -915,6 +915,42 @@ func TestStates_RenderTaintedBase(t *testing.T) {
 	}
 }
 
+// A mismatch that does not say what differed cannot be traced afterwards.
+func TestStates_BaselineDifferencesNameEachPart(t *testing.T) {
+	sample := func(change func(*renderSample)) renderSample {
+		s := renderSample{sheetDigest: "sheet", baseDigest: "page", evidence: designlib.Evidence{
+			MatchedRules: []designlib.MatchedRule{{Source: "sheet.0", Selector: ".btn"}},
+			Longhands:    map[string]string{"color": "red", "width": "10px"},
+			PadRect:      designlib.Rect{W: 32, H: 32}, Subject: designlib.Rect{W: 2, H: 2},
+		}}
+		change(&s)
+		return s
+	}
+	base := sample(func(*renderSample) {})
+	require.Empty(t, base.differences(sample(func(*renderSample) {})))
+	for _, tc := range []struct {
+		want   string
+		change func(*renderSample)
+	}{
+		{"page styles", func(s *renderSample) { s.baseDigest = "other" }},
+		{"style sheets", func(s *renderSample) { s.sheetDigest = "other" }},
+		{"matched rules (1, now 0)", func(s *renderSample) { s.evidence.MatchedRules = nil }},
+		{`1 properties: color "red", now "blue"`, func(s *renderSample) { s.evidence.Longhands["color"] = "blue" }},
+		{`1 properties: width "10px", now ""`, func(s *renderSample) { delete(s.evidence.Longhands, "width") }},
+		{"captured area", func(s *renderSample) { s.evidence.PadRect.X = 1 }},
+		{"element box", func(s *renderSample) { s.evidence.Subject.X = 1 }},
+	} {
+		got := base.differences(sample(tc.change))
+		require.Len(t, got, 1, tc.want)
+		require.Contains(t, got[0], "not_rendered: baseline differs: "+tc.want)
+	}
+	// The store refuses evidence with a longer reason.
+	long := base.differences(sample(func(s *renderSample) { s.evidence.Longhands["color"] = strings.Repeat("x", 5000) }))
+	require.Len(t, long, 1)
+	require.LessOrEqual(t, len(long[0]), 214)
+	require.Equal(t, long[0], designlib.StateText(long[0], 214))
+}
+
 func TestStates_RenderRuleAttribution(t *testing.T) {
 	original := designlib.MatchedRule{RuleKey: "key", Source: "sheet.0", Selector: ".btn", SourceFile: "app.css", Line: 9, Declarations: []designlib.Declaration{{Value: strings.Repeat("x", designlib.MaxEvidenceBytes)}}}
 	e := designlib.Evidence{Render: "pure", MatchedRules: []designlib.MatchedRule{original}}
@@ -1202,4 +1238,29 @@ func TestStates_StablePaint(t *testing.T) {
 			require.True(t, bytes.Equal(tc.want, got))
 		})
 	}
+}
+
+// Chrome 148 can dispose of a context and never report that its service
+// worker detached. The confirmed disposal ends that context's sessions only.
+func TestStates_RetireEndsSessionsOfTheDisposedContext(t *testing.T) {
+	g := &renderSeals{sendGuard: func(_, _ string, _ any, _ *target.Info, done func() error) error { return done() }}
+	attach := func(session string, id cdp.BrowserContextID) *renderTarget {
+		g.rendering.Store(id, new(renderStatus))
+		return g.attachRenderTarget(session, "", &target.Info{BrowserContextID: id, TargetID: target.ID(session), Type: "service_worker"}, g.sendGuard)
+	}
+	gone, live := attach("w1", "disposed"), attach("w2", "live")
+	require.NoError(t, g.retire(t.Context(), "disposed"))
+	select {
+	case <-gone.detached:
+	default:
+		t.Fatal("the disposed context's worker is still attached")
+	}
+	require.Nil(t, g.session("w1"))
+	select {
+	case <-live.detached:
+		t.Fatal("another context's worker was dropped")
+	default:
+	}
+	require.Same(t, live, g.session("w2"))
+	g.detach("w1") // a late report of the same detach is harmless
 }

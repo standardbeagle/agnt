@@ -338,21 +338,59 @@
       color: 1, file: 1, image: 1
     };
 
-    // keyTargetKind classifies a keydown target for keystroke privacy:
-    //   'password' — a password field: nothing about the key is recorded.
-    //   'editable' — any other place the user types (inputs, textareas,
-    //                selects, contenteditable): typed characters are masked.
-    //   'none'     — everything else: the key is a shortcut, recorded as is.
-    function keyTargetKind(el) {
+    // recordPasswords reports the operator's record-passwords opt-in for this
+    // proxy (.agnt.kdl), which the proxy publishes as
+    // window.__devtool_record_passwords. Off, a password field's value and
+    // keys are withheld; on, they are sent like any other field's. Either way
+    // the event carries password: true, so the proxy can redact it for a
+    // connection it does not trust.
+    function recordPasswords() {
+      return window.__devtool_record_passwords === true;
+    }
+
+    // typedField is the element the user is really in. A field inside a web
+    // component's shadow root reaches this listener as the component itself.
+    // Only valid while event is being dispatched.
+    function typedField(event) {
       try {
+        var inner = event.composedPath && event.composedPath()[0];
+        if (inner && inner.nodeType === 1) return inner;
+      } catch (e) {
+        // composedPath failed - fall back to the target
+      }
+      return event.target;
+    }
+
+    // isPasswordField reports whether field, reported by the page as target,
+    // takes a password: an input that is or was type="password", or a web
+    // component that says it is one.
+    function isPasswordField(field, target) {
+      if (utils.isPasswordInput(field)) return true;
+      try {
+        return !!target && String(target.type).toLowerCase() === 'password';
+      } catch (e) {
+        return true; // unknown: withhold rather than risk recording the text
+      }
+    }
+
+    // keyTargetKind classifies a keydown target for keystroke privacy:
+    //   'password' — a password field: nothing about the key is recorded
+    //                (with record-passwords on it is 'editable' instead).
+    //   'editable' — any other place the user types (inputs, textareas,
+    //                selects, contenteditable, and a web component that
+    //                hides which part has the focus): typed characters are
+    //                masked.
+    //   'none'     — everything else: the key is a shortcut, recorded as is.
+    function keyTargetKind(el, target) {
+      try {
+        if (isPasswordField(el, target)) return recordPasswords() ? 'editable' : 'password';
         if (!el || el.nodeType !== 1) return 'none';
         var tag = el.tagName ? String(el.tagName).toLowerCase() : '';
         if (tag === 'input') {
           var type = String(el.type || el.getAttribute('type') || 'text').toLowerCase();
-          if (type === 'password') return 'password';
           return NON_TEXT_INPUT_TYPES[type] ? 'none' : 'editable';
         }
-        if (tag === 'textarea' || tag === 'select') return 'editable';
+        if (tag === 'textarea' || tag === 'select' || tag.indexOf('-') !== -1) return 'editable';
         if (el.isContentEditable === true) return 'editable';
         // isContentEditable is layout-free but not implemented everywhere;
         // the attribute walk is the fallback.
@@ -372,8 +410,8 @@
     // arrows). What a keylogger needs does not: a character typed into an
     // editable target is replaced by a masked marker, and a password field
     // records neither the key nor its modifiers.
-    function keyInfoFor(event, target) {
-      var kind = keyTargetKind(target);
+    function keyInfoFor(event, field) {
+      var kind = keyTargetKind(field, event.target);
       if (kind === 'password') {
         return { key: '', code: '', masked: true };
       }
@@ -395,7 +433,8 @@
     }
 
     // Safe interaction recording. opts.skipText is passed through to
-    // getTargetInfo for high-frequency events.
+    // getTargetInfo for high-frequency events; opts.field is the event's
+    // typedField when it is recorded after its dispatch.
     function recordInteraction(eventType, event, extra, opts) {
       if (!event || typeof eventType !== 'string') return;
 
@@ -425,6 +464,9 @@
           interaction.start_seq = start.seq;
         }
 
+        var field = (opts && opts.field) || typedField(event);
+        if (isPasswordField(field, target)) interaction.password = true;
+
         // Add position for mouse events
         try {
           if (event.clientX !== undefined) {
@@ -442,7 +484,7 @@
         // Add key info for keyboard events
         try {
           if (event.key !== undefined) {
-            interaction.key = keyInfoFor(event, target);
+            interaction.key = keyInfoFor(event, field);
           }
         } catch (e) {
           // Key info extraction failed
@@ -461,12 +503,16 @@
           }
         }
 
-        // Store locally (circular buffer)
+        // Store locally (circular buffer). A password goes to the proxy only,
+        // which decides whether to keep it: this page can outlive the moment
+        // a public URL is bound, and its history would still hold the text.
         try {
+          var kept = interaction;
+          if (interaction.password && interaction.value) kept = Object.assign({}, interaction, { value: '' });
           if (interactions.length < config.maxHistorySize) {
-            interactions.push(interaction);
+            interactions.push(kept);
           } else {
-            interactions[interactionIndex % config.maxHistorySize] = interaction;
+            interactions[interactionIndex % config.maxHistorySize] = kept;
           }
           interactionIndex++;
         } catch (e) {
@@ -610,7 +656,7 @@
         var prev = inputDebounce[key];
         var stamp = stampNow();
         var start = prev ? prev.start : (fieldStart && fieldStart.el === target ? fieldStart.stamp : stamp);
-        var pending = { event: e, target: target, stamp: stamp, start: start, timer: null };
+        var pending = { event: e, target: target, field: typedField(e), stamp: stamp, start: start, timer: null };
         inputDebounce[key] = pending;
         try {
           pending.timer = setTimeout(function() { emitInput(key, pending); }, config.debounceInput);
@@ -631,9 +677,9 @@
         delete inputDebounce[key];
         try { clearTimeout(pending.timer); } catch (err) { /* already fired */ }
         var value = '';
-        // Don't send password values
+        // A password field's value only with record-passwords on.
         try {
-          if (pending.target.type !== 'password' && pending.target.value) {
+          if (pending.target.value && (!isPasswordField(pending.field, pending.target) || recordPasswords())) {
             value = String(pending.target.value).substring(0, config.truncateText);
           }
         } catch (err) {
@@ -643,7 +689,7 @@
         // it by position (utils.replaySelector).
         // The next typing in this field starts afresh.
         if (fieldStart && fieldStart.el === pending.target) fieldStart = null;
-        recordInteraction('input', pending.event, { value: value }, { stamp: pending.stamp, start: pending.start, replay: true });
+        recordInteraction('input', pending.event, { value: value }, { stamp: pending.stamp, start: pending.start, replay: true, field: pending.field });
       } catch (err) {
         reportError('input_debounce_callback_failed', err);
       }

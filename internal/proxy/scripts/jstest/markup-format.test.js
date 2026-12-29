@@ -48,7 +48,7 @@ it('matches the Go markup and token lines in element and style attachments', asy
   let expected = '';
   for (const name of ['mapped','inferred','candidates','not-found','no-project','content','tokens',
     'partial','partial-total','partial-miss','partial-shared','theme-notes','theme-assumed','content-enclosing','tokens-variations','tokens-error','wordpress-plugin']) {
-    const base = 'cmd/agnt/testdata/style-edit/markup-' + name;
+    const base = 'internal/agentmsg/testdata/style-edit/markup-' + name;
     const data = JSON.parse(read(base + '.json'));
     expect(valid(data.markup), name).toBe(true);
     const lines = read(base + '.txt');
@@ -66,7 +66,7 @@ it('matches the Go markup and token lines in element and style attachments', asy
 
 it('includes markup when creating a rule', async () => {
   rt = await loadIndicator();
-  const base = 'cmd/agnt/testdata/style-edit/markup-new-rule';
+  const base = 'internal/agentmsg/testdata/style-edit/markup-new-rule';
   const data = JSON.parse(read(base + '.json'));
   expect(valid(data.markup)).toBe(true);
   const block = rt.ind.formatStyleNewRule(data);

@@ -38,7 +38,8 @@
       "contentFrame": "top",
       "url": "http://127.0.0.1:8171/",
       "script": "./segments/desk.mjs",
-      "endAt": "mark:tagline+0.3"
+      "keep": [["start", "mark:close-a"], ["mark:close-b", "mark:allow-a"], ["mark:allow-b", "mark:pull-a"], ["mark:pull-b", "end"]],
+      "endAt": "mark:tagline+0.08"
     },
     {
       "id": "card-outro",
@@ -46,7 +47,7 @@
       "dur": 3,
       "kicker": "agnt · open source",
       "title": "Safe by default.",
-      "chip": "agnt allow",
+      "chip": "Runs after · agnt allow",
       "sub": "agnt runs nothing from a new or changed .agnt.kdl until you review it and approve it yourself.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
@@ -66,49 +67,63 @@
     "segments": [
       {
         "id": "n0",
-        "text": "You just cloned a teammate's weather app. Its agnt config starts a dev server, runs a hook, and adds rules to your AI's safety checks."
+        "text": "So you've just cloned a weather app, from somebody on your team. And it comes with a settings file for agnt. That file wants to start a server, run a command of its own, and add to the safety rules for your AI. <#0.2#> That's quite a lot to ask, when you haven't even read it yet."
       },
       {
         "id": "n1",
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n1b",
         "beat": "run",
-        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output. Start it in this repo, and agnt runs nothing from that file."
+        "text": "So what happens if you start Claude in there anyway? Well, agnt's never seen this file before, so it doesn't run any of it."
       },
       {
         "id": "n2",
         "beat": "told",
-        "text": "Not the server, not the hook, not the rules. Your AI is told why, with the exact command that approves it."
+        "text": "There's no server, there's no command, and the rules haven't changed. And agnt tells Claude why, along with the exact command that you'd use to approve it."
       },
       {
         "id": "n3",
         "beat": "review",
-        "text": "You read the file first. Then you approve it yourself, with agnt allow."
+        "minimax": {
+          "emotion": "calm"
+        },
+        "text": "So you read the file first. And if you're happy with it, you approve it yourself, <#0.2#> with agnt allow."
       },
       {
         "id": "n4",
         "beat": "approved",
-        "text": "Now the dev server, its hook and the proxy start. The proxy listens on 127.0.0.1 only, like everything agnt opens, unless you open it wider."
+        "text": "Now the server's allowed to start, and so's everything else in there. And agnt's proxy only listens on this one computer. Nobody else can get to it, unless you, or Claude, open it up on purpose."
       },
       {
         "id": "n5",
         "beat": "pull",
-        "text": "Later, a pull changes the file. A new script would copy your environment out of the repo, and the rules now point the safety bypass at PATH, which is always set."
+        "text": "Then a week later, you pull the latest changes, and that file's different. And it's pretty nasty. There's a new script that would copy your environment out of the project, and that's where people keep their passwords. And one little line would switch agnt's safety checks off."
       },
       {
         "id": "n6",
         "beat": "refused",
-        "text": "agnt sees the file changed since you approved it, so nothing runs, until you review it again."
+        "minimax": {
+          "emotion": "calm"
+        },
+        "text": "But it was the old file that you approved, and not this one. agnt can see that it's changed. So nothing in it runs, <#0.2#> until you've read it, and said yes again."
+      },
+      {
+        "id": "n6b",
+        "text": "It's only keeping an eye on that one file, though. So do have a look at the scripts it points to, as well."
       },
       {
         "id": "n7a",
-        "text": "agnt. <#0.15#> Powerful by design. Safe by"
+        "text": "agnt. <#0.4#> Safe by"
       },
       {
         "id": "n7",
         "at": "card-outro+0.05",
-        "text": "default.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "default."
       }
     ]
   },

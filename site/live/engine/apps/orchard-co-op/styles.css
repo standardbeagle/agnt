@@ -1,0 +1,20 @@
+:root { --leaf: #20603d; --ink: #1c2a20; --paper: #f7f5ea; --apple: #c8372d; --line: #cfd2b8; --soft: #56634f; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 Optima, Candara, "Gill Sans", "Noto Sans", sans-serif; }
+header { display: flex; align-items: center; gap: 28px; padding: 16px 40px; background: var(--leaf); color: #fff; }
+header strong { font-size: 22px; }
+header a { color: #fff; }
+main { padding: 30px 40px 56px; max-width: 1080px; }
+h1 { font-size: 34px; line-height: 1.15; margin: 0 0 6px; }
+h2 { font-size: 22px; margin: 0 0 14px; }
+.lead { color: var(--soft); font-size: 18px; margin: 0 0 30px; }
+section { margin: 0 0 34px; }
+#shifts .todo { height: 250px; display: grid; place-items: center; border: 2px dashed var(--line); color: var(--soft); }
+#shifts .row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; min-height: 250px; }
+.shift { display: flex; flex-direction: column; background: #fff; border-top: 6px solid var(--leaf); padding: 18px 20px; }
+.shift h3 { font-size: 21px; margin: 0; }
+.shift p { margin: 4px 0; }
+.shift .left { margin-top: auto; font-weight: 700; color: var(--apple); }
+.shift button { font: inherit; font-weight: 700; margin-top: 10px; padding: 10px; border: 0; border-radius: 4px; background: var(--leaf); color: #fff; cursor: pointer; }
+ul { margin: 0; padding: 0; list-style: none; max-width: 620px; }
+li { display: flex; justify-content: space-between; gap: 20px; padding: 9px 0; border-top: 1px solid var(--line); }

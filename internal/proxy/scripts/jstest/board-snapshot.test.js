@@ -38,6 +38,19 @@ function sizes(element, width = 'auto', height = 'auto', insets = {}) {
   element.computedStyleMap = vi.fn(() => ({get:key => values[key]}));
 }
 
+it('keeps a unitless line-height, so larger text gets a taller line', async () => {
+  const {capture, card} = boot('<h2>Title</h2><p>Body</p><p>Fixed</p>',
+    'article {font-size:15px;line-height:21px} h2 {line-height:16.5px}');
+  const line = (el, value, unit) => sizes(el, 'auto', 'auto', {'line-height':{value, unit}});
+  line(card, 1.4, 'number');
+  line(card.children[0], 1.1, 'number');
+  line(card.children[1], 1.4, 'number');
+  line(card.children[2], 21, 'px');
+  const {root} = await capture();
+  expect(root.style.lineHeight).toBe('1.4');
+  expect(root.children.map(n => n.style.lineHeight)).toEqual(['1.1', undefined, '21px']);
+});
+
 it('lets text and padding grow without inventing size edits', async () => {
   const {B, capture, card} = boot('<h2>Title</h2><p>Body</p>',
     'article {width:280px;height:110px;padding:15px} h2,p {width:280px;height:24px} p {box-sizing:border-box}');
@@ -162,6 +175,29 @@ it('drops page offsets on an absolute root and distinguishes used from real oppo
   expect(redesign.provenance[root.id].computed).toMatchObject({position:'absolute',top:'8px'});
   expect(root.children[0].style).toMatchObject({position:'absolute',width:'120px',height:'20px'});
   expect(root.children[0].style.bottom).toBeUndefined();
+});
+
+it.each([
+  ['an image', '<img src="/a.png">'],
+  ['a placeholder', '<svg></svg>'],
+  ['a button', '<button>Buy</button>'],
+  ['a frame with an omitted child', '<div>Text<script></script></div>'],
+  ['a complete frame', '<div>Text</div>'],
+])('keeps %s pinned by the offsets the page gave it, not the used ones', async (_, html) => {
+  const {card,capture} = boot('<p>Body</p>' + html, `article{position:relative}
+    article > :last-child{position:absolute;left:200px;right:0px;top:90px;bottom:0px;width:40px;height:20px}`);
+  const pinned = card.lastChild;
+  sizes(card);
+  sizes(pinned,'40px','20px',{left:'auto',right:'0px',top:'auto',bottom:'0px'});
+  let {root,redesign} = await capture(), node = root.children.at(-1);
+  expect(node.style).toMatchObject({position:'absolute',right:'0px',bottom:'0px',width:'40px',height:'20px'});
+  expect(node.style.top).toBeUndefined();
+  expect(node.style.left).toBeUndefined();
+  expect(redesign.provenance[node.id].computed).toMatchObject({top:'90px',left:'200px'});
+  sizes(pinned,'40px','20px',{left:'20%',right:'auto',top:'50%',bottom:'auto'});
+  node = (await capture()).root.children.at(-1);
+  expect(node.style).toMatchObject({left:'20%',top:'50%'});
+  expect(node.style.bottom).toBeUndefined();
 });
 
 it('does not apply board minimums to captured frames or images', async () => {
@@ -532,7 +568,7 @@ it('rejects changed and ambiguous replacements and never hides a reused list slo
   const {B, main, card, capture, P} = boot();
   const doc = await capture();
   B.open({doc});
-  for (const html of ['<article id="card" class="card">Two</article>', '<div id="card" class="card">One</div>',
+  for (const html of ['<article id="card" class="card" data-record="two">One</article>', '<div id="card" class="card">One</div>',
     '<article id="card" class="other">One</article>', '<article id="card" class="card">One<b></b></article>']) {
     main.innerHTML = html;
     await tick();
@@ -569,7 +605,7 @@ it('checks node count, route, viewport and target again after mapping', async ()
   w.innerWidth++;
   await expect(result).rejects.toThrow(/width changed/);
   result = capture();
-  card.textContent = 'different';
+  card.className = 'different';
   await expect(result).rejects.toThrow(/uniquely/);
   result = capture();
   w.history.pushState({}, '', '/next');
@@ -607,10 +643,10 @@ it('releases the marker on eviction and when an existing node is repurposed', as
   const doc = await capture(), spot = P.spot(doc.target,{});
   try {
     expect(spot.start()).toBe('placed');
-    card.firstChild.nodeValue = 'other';
+    card.dataset.record = 'other';
     await tick();
     expect(card.hasAttribute('data-agnt-board-replace')).toBe(false);
-    card.textContent = 'One';
+    delete card.dataset.record;
     for (let i=0; i<22 && spot.state() !== 'evicted'; i++) {
       spot.host.remove();
       spot.start();
@@ -797,6 +833,75 @@ it('locks sized placeholders and skips hidden icons without reading their childr
   B.open({doc,full:true});
   B.select('s2');
   expect(card.ownerDocument.querySelector('[data-agnt-board]').shadowRoot.querySelector('.insp').textContent).toContain('Locked placeholder');
+});
+
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==';
+// jsdom draws nothing. Supply what the browser would read back.
+function pixels(w, read, data = [0,0,0,0, 9,200,80,128]) {
+  w.HTMLCanvasElement.prototype.toDataURL = vi.fn(read);
+  w.HTMLCanvasElement.prototype.getContext = vi.fn(() => ({drawImage() {},
+    getImageData: () => ({data:new Uint8ClampedArray(data)})}));
+}
+
+it('copies the pixels of a canvas as a locked picture and tells the AI to keep the canvas', async () => {
+  const {B,w,d,card,capture} = boot('<p>Load</p><canvas aria-label="CPU" width="2" height="1"></canvas>', 'canvas{width:80px;height:24px}');
+  pixels(w, () => PNG);
+  const doc = await capture(), n = doc.root.children[1], meta = doc.redesign;
+  expect(n).toMatchObject({kind:'image',text:'CPU',snapshotSrc:PNG,style:{width:'80px',height:'24px'}});
+  expect(meta.baseline.children[1].snapshotSrc).toBe(PNG);
+  // Asking the page's canvas for a context would create one.
+  expect(w.HTMLCanvasElement.prototype.getContext.mock.contexts).not.toContain(card.querySelector('canvas'));
+  expect(meta.unresolved).toEqual([{id:n.id,reason:'canvas, shown as its pixels at capture, kept in the original'}]);
+  expect(meta.summary).toContain('1 live canvas shown as a still picture of its pixels at capture.');
+  expect(meta.summary).not.toContain('placeholder');
+  const img = B.render(doc).ids[n.id];
+  expect(img.localName).toBe('img');
+  expect(img.src).toBe(PNG);
+  expect(B.redesignDiff(doc).changes).toEqual([]);
+  const request = B.buildRequest(doc,['a.html','a.json']);
+  expect(request).toContain('a live canvas');
+  expect(request).toContain(JSON.stringify(n.id));
+  expect(request).toContain('Do not replace a canvas with an image.');
+  expect(request).not.toContain('base64');
+  B.open({doc,full:true});
+  B.select(n.id);
+  const panel = d.querySelector('[data-agnt-board]').shadowRoot.querySelector('.insp');
+  expect(panel.textContent).toContain('Live canvas, shown as it was at capture');
+  expect(panel.textContent).not.toContain('Replace image');
+});
+
+it.each([
+  ['came from another site', w => { throw new w.DOMException('tainted','SecurityError'); }],
+  ['could not read the pixels', () => { throw Error('lost'); }],
+  ['could not read the pixels', () => 'https://other.test/file'],
+  ['could not read the pixels', () => 'data:image/png;base64,"><script>'],
+  ['canvas is blank', () => PNG, [0,0,0,0, 0,0,0,0]],
+  ['canvas is blank', () => PNG, [0,0,0,255, 0,0,0,255]],
+  ['drawing size is zero', () => 'data:,', undefined, 'width="0"'],
+  ['over 16 megapixels', () => PNG, undefined, 'width="5000" height="5000"'],
+  ['over 384 KiB', () => 'data:image/png;base64,' + 'A'.repeat(200 * 1024)]
+])('shows a sized, transparent placeholder when %s', async (why, read, data, size = '') => {
+  const {B,w,capture} = boot('<canvas ' + size + '></canvas>', 'canvas{width:80px;height:24px}');
+  pixels(w, () => read(w), data);
+  const doc = await capture(), n = doc.root.children[0];
+  expect(n.snapshotSrc).toBeUndefined();
+  expect(n.style).toMatchObject({width:'80px',height:'24px'});
+  expect(doc.redesign.summary).toContain('1 canvas shown as a placeholder because');
+  expect(doc.redesign.summary).toContain(why);
+  expect(doc.redesign.unresolved[0].reason).toContain(why);
+  const box = B.render(doc).ids[n.id];
+  expect(box.className).toContain('snapshot-canvas');
+  expect(box.textContent).toBe('Canvas');
+  expect(B.buildRequest(doc,['a.html','a.json'])).toContain('Do not replace a canvas with an image.');
+});
+
+it('copies the canvases that fit and says how many did not', async () => {
+  const {w,capture} = boot('<canvas></canvas><canvas></canvas><canvas></canvas>');
+  pixels(w, () => 'data:image/png;base64,' + 'A'.repeat(80 * 1024));
+  const doc = await capture();
+  expect(doc.root.children.map(n => !!n.snapshotSrc)).toEqual([true,true,false]);
+  expect(doc.redesign.summary).toContain('2 live canvases shown as still pictures of their pixels at capture.');
+  expect(doc.redesign.summary).toContain('1 canvas shown as a placeholder because the pictures would take the snapshot over 384 KiB.');
 });
 
 it('keeps a grid child as the subject only for CSS changes elsewhere in a state', async () => {
@@ -1038,6 +1143,40 @@ async function editingBoard(html = '<h2>Original</h2><img src="/old.png" alt="Or
   };
   return {...env, root, key, start, original:B.current()};
 }
+
+it('drags the element that holds the words, not the words', async () => {
+  const {w,d,B,capture} = boot('Loose<p>One</p><h2>Two <b>bold</b></h2><div>Three</div>');
+  const doc = await capture(), [,p,h2] = doc.root.children;
+  // Bold added in the board wraps the text without being an element of the page.
+  p.children = [{id:'w1',kind:'frame',tag:'strong',style:{},children:[{id:'w2',kind:'text',inline:true,text:'One',style:{}}]}];
+  B.open({doc,full:true});
+  const frame = () => d.querySelector('[data-agnt-board]').shadowRoot.querySelector('.frame');
+  const drag = (from, to) => {
+    const start = new w.Event('dragstart',{bubbles:true,cancelable:true});
+    start.dataTransfer = {setData() {}, setDragImage(el) { image = el.dataset.b; }};
+    frame().querySelector('[data-b="' + from + '"]').dispatchEvent(start);
+    const drop = new w.Event('drop',{bubbles:true,cancelable:true});
+    Object.assign(drop,{clientX:900,clientY:900,dataTransfer:{files:[]}});
+    frame().querySelector('[data-b="' + to + '"]').dispatchEvent(drop);
+  };
+  let image;
+  const order = () => B.current().root.children.map(n => n.tag || n.text);
+  const root = doc.root.id;
+  // Clicking the words selects them. Dragging them afterwards moves the same element.
+  frame().querySelector('[data-b="w2"]').dispatchEvent(new w.MouseEvent('click',{bubbles:true,cancelable:true}));
+  drag('w2',root);
+  expect(order()).toEqual(['Loose','h2','div','p']);
+  expect(image).toBe(p.id);
+  expect(B.current().root.children[3].children[0].children[0].text).toBe('One');
+  drag(h2.children[0].id,root);
+  expect(order()).toEqual(['Loose','div','p','h2']);
+  // The page's own <b> is an element, so its words move it.
+  drag(h2.children[1].children[0].id,root);
+  expect(order()).toEqual(['Loose','div','p','h2','b']);
+  // Nothing that can move holds the root's own words.
+  drag(doc.root.children[0].id,root);
+  expect(order()).toEqual(['div','p','h2','b','Loose']);
+});
 
 it('edits one board block, suspends shortcuts, drag and clipboard, cancels and undoes by session', async () => {
   const {w, d, B, root, key, start, original, card} = await editingBoard();
@@ -1422,18 +1561,22 @@ it('unhides a reused slot when its linked item or key changes', async () => {
   expect(P.fingerprint(copy)).toBe('');
 });
 
-it('refuses an equal-looking sibling at a different ordinal', () => {
-  const {P,card,main} = boot();
+it('refuses a sibling that takes its ordinal, and allows one with its own key', () => {
+  const {P,card,main} = boot('<a href="/one">One</a>');
   card.removeAttribute('id');
-  card.dataset.id = 'one';
-  const first = P.fingerprint(card);
-  const peer = card.cloneNode(true);
-  peer.dataset.id = 'two';
+  const plain = P.fingerprint(card), peer = card.cloneNode(true);
+  peer.querySelector('a').href = '/two';
   main.prepend(peer);
-  expect(P.fingerprint(card)).not.toBe(first);
-  const selector = 'article:last-child';
-  const target = {kind:'component',relation:'replace',path:'/',selector,fingerprint:P.fingerprint(card)};
+  expect(P.fingerprint(card)).not.toBe(plain);
+  peer.dataset.id = 'two';
+  card.dataset.id = 'one';
+  const target = {kind:'component',relation:'replace',path:'/',selector:'article:last-child',fingerprint:P.fingerprint(card)};
   expect(P.resolve(target)).toBe(card);
+  // Siblings that tick to the same text, or arrive in a live list, move nothing.
+  peer.textContent = card.textContent;
+  main.prepend(Object.assign(peer.cloneNode(true),{textContent:'New'}));
+  expect(P.resolve(target)).toBe(card);
+  peer.replaceChildren(...card.cloneNode(true).childNodes);
   peer.dataset.id = 'one';
   expect(P.resolve(target)).toBeNull();
 });
@@ -1460,7 +1603,46 @@ it('unhides immediately when a descendant data key changes and reports why', asy
   expect(card.hasAttribute('data-agnt-board-replace')).toBe(false);
   const reasons = [];
   expect(P.resolve(doc.target, reason => reasons.push(reason))).toBeNull();
-  expect(reasons).toEqual(['The component’s identity, content or position has changed.']);
+  expect(reasons).toEqual(['The component’s identity, structure or position has changed.']);
+});
+
+it('opens, edits and sends while the page keeps changing its text', async () => {
+  const {B,P,card,capture} = boot('<h2>Load</h2><p data-record="cpu">41%</p>');
+  const reading = card.querySelector('p');
+  const capturing = capture();
+  reading.textContent = '42%';
+  const doc = await capturing;
+  B.open({doc});
+  expect(B.where().state).toBe('placed');
+  for (const value of ['43%','','44%']) {
+    reading.textContent = value;
+    await tick();
+    expect(B.where().state).toBe('placed');
+    expect(card.hasAttribute('data-agnt-board-replace')).toBe(true);
+  }
+  // The board and its baseline hold one captured text, so nothing the page
+  // wrote since can look like an edit.
+  const edited = JSON.parse(JSON.stringify(B.current()));
+  expect(B.redesignDiff(edited).changes).toEqual([]);
+  edited.root.children[1].style.color = 'red';
+  expect(B.redesignDiff(edited).changes).toHaveLength(1);
+  const request = B.buildRequest(edited,['a.html','a.json']);
+  expect(request).toContain('color');
+  expect(request).not.toMatch(/4[1-4]%/);
+  edited.root.children[1].children[0].text = 'Busy';
+  const sent = B.buildRequest(edited,['a.html','a.json']);
+  expect(sent).toContain('Busy');
+  expect(sent).toContain('41%');
+  expect(sent).not.toMatch(/4[2-4]%/);
+  // Reopened later, the reading differs. A real structure change still refuses.
+  B.close({discard:true});
+  B.open({doc});
+  expect(B.where().state).toBe('placed');
+  reading.append(card.ownerDocument.createElement('b'));
+  await tick();
+  expect(B.where().state).toBe('missing');
+  expect(card.hasAttribute('data-agnt-board-replace')).toBe(false);
+  expect(P.resolve(doc.target)).toBeNull();
 });
 
 it('uses the full serialization without Web Crypto and refuses an unavailable local identity', async () => {
@@ -1469,7 +1651,7 @@ it('uses the full serialization without Web Crypto and refuses an unavailable lo
   const doc = await capture();
   expect(doc.target.fingerprint).toMatch(/^local:[0-9a-f]{32}$/);
   expect(P.fingerprint(card)).toContain('data-record');
-  expect(P.fingerprint(card)).toContain('Text');
+  expect(P.fingerprint(card)).not.toContain('Text');
   expect(P.resolve(doc.target)).toBe(card);
   doc.target.fingerprint = 'local:' + '0'.repeat(32);
   B.open({doc});
@@ -1488,22 +1670,22 @@ it('rechecks the live candidate after an asynchronous SHA-256 comparison', async
   const doc = await capture();
   expect(doc.target.fingerprint).toBe(expected);
   // Simulate opening a saved board whose digest has never been seen here.
-  card.textContent = 'Next';
+  card.dataset.record = 'next';
   doc.target.fingerprint = 'sha256:' + createHash('sha256').update(P.fingerprint(card)).digest('hex');
   digest.mockImplementationOnce((algorithm, bytes) => new Promise(resolve => {
     resume = () => resolve(webcrypto.subtle.digest(algorithm, bytes));
   }));
   B.open({doc});
   expect(card.hasAttribute('data-agnt-board-replace')).toBe(false);
-  card.textContent = 'Moved';
+  card.dataset.record = 'moved';
   resume();
   // The real digest settles off the main thread, at no fixed tick.
   const hashed = () => Promise.all(digest.mock.results.map(r => r.value));
   await hashed();
   await tick();
   expect(card.hasAttribute('data-agnt-board-replace')).toBe(false);
-  expect(w.document.querySelector('[data-agnt-board]').shadowRoot.textContent).toContain('identity, content or position has changed');
-  card.textContent = 'Next';
+  expect(w.document.querySelector('[data-agnt-board]').shadowRoot.textContent).toContain('identity, structure or position has changed');
+  card.dataset.record = 'next';
   await tick();
   await hashed();
   await tick();

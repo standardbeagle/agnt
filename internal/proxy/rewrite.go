@@ -237,7 +237,9 @@ func (ps *ProxyServer) modifyResponse(resp *http.Response) error {
 		!isContentFrameRequest(resp.Request) &&
 		isTopLevelNavigation(resp.Request) &&
 		isFullHTMLDocument(modifiedBody)
-	authCfgJS := ps.AuthBreakoutRules().clientConfigJS()
+	// Inline page config read by the bundle at eval time: the auth-breakout
+	// rules and the record-passwords opt-in.
+	authCfgJS := ps.AuthBreakoutRules().clientConfigJS() + ps.recordPasswordsJS(resp.Request)
 	// The verified driver operates on the top document. Wrapping it would
 	// hide the app from DOM and accessibility queries and replace a form
 	// POST response with an iframe GET, losing refusal evidence.

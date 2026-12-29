@@ -158,7 +158,9 @@ async function take(d) {
   const vo3 = d.say('n3', {wait: false});
   // Pick at camera 1, with the whole form in view.
   await d.unfocus({ms: 500});
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'top', holdMs: 2400, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'top', holdMs: 3400, sfx: false});
+  await vo3;
+  const vo3b = d.say('n3b', {wait: false});
   await d.page.evaluate(() => { window.__devtool.indicator.togglePanel(true); window.__devtool.indicator.switchTab && window.__devtool.indicator.switchTab('compose'); });
   await d.sleep(350);
   await chromeClick(d.page.locator('.__devtool-compose-bar .__devtool-tool-btn', {hasText: 'Element'}), {after: 250});
@@ -181,9 +183,11 @@ async function take(d) {
   }
   const chip = d.page.locator('.__devtool-chip').last();
   await panelZoom(d, 1.6);
-  await vo3;
+  await vo3b;
 
   // --- the breadcrumb on the chip ---------------------------------------------------
+  d.beat('crumb');
+  const vo4 = d.say('n4', {wait: false});
   await d.moveTo(chip, {ms: 500});
   await d.page.waitForFunction(() => {
     const c = document.getElementById('__devtool-root').shadowRoot.querySelector('.__devtool-preview-crumbs');
@@ -195,15 +199,14 @@ async function take(d) {
     return c ? c.textContent : '';
   });
   if (crumb !== att.breadcrumb) throw new Error('the chip should show the breadcrumb: ' + JSON.stringify(crumb));
-  d.beat('crumb');
-  const vo4 = d.say('n4', {wait: false});
   // The popup's text is small on video: its marked parent again, read from it.
   await d.sleep(1500);
   const marked = crumb.split(' › ').find((s) => /containing block/.test(s));
-  await d.badge(marked, 'from the breadcrumb on the chip · the parent that matters', {mode: 'stamp', at: 'top', holdMs: 4200, sfx: false});
-  await d.sleep(2600);
+  await d.badge(marked, 'from the breadcrumb on the chip · the parent that matters', {mode: 'stamp', at: 'top', holdMs: 6500, sfx: false});
+  await vo4;
 
   // --- send it --------------------------------------------------------------------
+  const vo4b = d.say('n4b', {wait: false});
   await d.click('#__devtool-message', {frame: 'chrome', ms: 400});
   for (const w of REPORT.split(/(?<= )/)) { await d.page.keyboard.insertText(w); await d.sleep(110); }
   await d.sleep(250);
@@ -211,7 +214,7 @@ async function take(d) {
   await panelZoom(d, 1, 300);
   await d.page.evaluate(() => window.__devtool.indicator.togglePanel(false));
   await d.hideCursor();
-  await vo4;
+  await vo4b;
   await d.lane(LANE, {fit: 'scale'});
   let msg = null;
   for (let i = 0; i < 40 && !msg; i++) {
@@ -221,7 +224,7 @@ async function take(d) {
   if (!msg) throw new Error('the message never reached the proxy log');
   console.log('  panel_message:\n' + msg);
   const lines = msg.split('\n');
-  const at = lines.findIndex((l) => /^- Element `/.test(l));
+  const at = lines.findIndex((l) => /^- Element: `/.test(l));
   const ctxLines = lines.slice(at, lines.findIndex((l, i) => i > at && !/^ {2}/.test(l)));
   const cbLine = ctxLines.find((l) => /^ {2}containing block: /.test(l)) || '';
   if (!/section\.panel `[^`]+` \(transform: matrix\(1, 0, 0, 1, 0, 0\)\) — a trap: not the viewport/.test(cbLine)) throw new Error('the message should name the panel transform as a trap: ' + cbLine);
@@ -229,7 +232,7 @@ async function take(d) {
   if (!/^ {4}section\.panel .*CONTAINING BLOCK of this element/.test(anc[2] || '')) throw new Error('the voice says the panel is three levels up: ' + JSON.stringify(anc));
   const isLine = ctxLines.find((l) => /^ {2}is: /.test(l)) || '';
   if (!/position: fixed/.test(isLine)) throw new Error('the message should say the tooltip is fixed: ' + isLine);
-  await show({t: 'call', s: 'proxylog  panel_message'}, {t: 'user', s: `"${REPORT}"`});
+  await show({t: 'call', s: 'read your message'}, {t: 'user', s: `"${REPORT}"`});
   await d.term('the message Claude receives · paths trimmed', {height: 700});
   let vo5 = null;
   for (const l of ctxLines.slice(0, 10)) {
@@ -240,6 +243,7 @@ async function take(d) {
     await d.sleep(500);
   }
   await vo5;
+  await d.say('n5b');
 
   // --- the cause, and the fix ----------------------------------------------------
   const vo6 = d.say('n6', {wait: false});
@@ -248,7 +252,8 @@ async function take(d) {
   if (!ln) throw new Error('the panel animation line is not in styles.css');
   await show({t: 'call', s: 'Grep styles.css  .panel · transform'}, {t: 'out', s: `styles.css:${ln}  animation: rise … both`},
     {t: 'note', s: 'holds translateY(0) forever: still a transform'});
-  await d.sleep(6800);
+  await vo6;
+  const vo6b = d.say('n6b', {wait: false});
   edit('styles.css', BAD, GOOD);
   await show({t: 'call', s: `Edit styles.css:${ln}`}, {t: 'ok', s: '+ animation: rise … backwards'});
   await d.sleep(800);
@@ -256,7 +261,7 @@ async function take(d) {
   const ctx = await exec("JSON.stringify((function(){var c=__devtool.elementContext('#retention-tip');return {cb:c.containingBlock.selector,cause:c.containingBlock.cause,trap:c.containingBlock.trap}})())");
   console.log('  containing block after:', JSON.stringify(ctx));
   if (ctx.cb !== 'viewport' || ctx.trap) throw new Error('the voice says the containing block is the screen now: ' + JSON.stringify(ctx));
-  await show({t: 'call', s: "reload · elementContext('#retention-tip')"}, {t: 'ok', s: `containing block: ${ctx.cause}`});
+  await show({t: 'call', s: 'reload, check the tooltip'}, {t: 'ok', s: `containing block: ${ctx.cause}`});
   d.sfx('chime');
   await d.sleep(1200);
 
@@ -264,14 +269,15 @@ async function take(d) {
   await d.lane(0, {ms: 500});
   await d.unhud();
   await d.focus('.fields', {scale: 1.25, ms: 600});
-  await vo6;
+  await vo6b;
+  const vo7 = d.say('n7', {wait: false});
   await d.click('#retention-help', {ms: 500, after: 400});
   const g1 = await gap(d);
   console.log('  tooltip offset after:', JSON.stringify(g1));
   if (!g1.open || Math.abs(g1.dx) > 1 || Math.abs(g1.dy) > 1) throw new Error('the voice says the tooltip sits beside its icon: ' + JSON.stringify(g1));
   await d.label('#retention-tip', 'beside its icon', {tone: 'good'});
   d.beat('fixed');
-  await d.say('n7');
+  await vo7;
 
   // --- the other direction: a row, and its children ---------------------------------
   await d.clearLabels();
@@ -285,7 +291,7 @@ async function take(d) {
   d.beat('spill');
   const voC1 = d.say('c1', {wait: false});
   await d.label('#invite .link', `${s1.pastCard}px past its card`, {tone: 'bad'});
-  await d.sleep(2100);
+  await d.sleep(4200);
   await d.clearLabels();
   await d.page.evaluate(() => { window.__devtool.indicator.togglePanel(true); window.__devtool.indicator.switchTab && window.__devtool.indicator.switchTab('compose'); });
   await d.sleep(450);
@@ -319,7 +325,7 @@ async function take(d) {
   if (!msg2) throw new Error('the second message never reached the proxy log');
   console.log('  panel_message 2:\n' + msg2);
   const l2 = msg2.split('\n');
-  const el2 = l2.find((l) => /^- Element `/.test(l)) || '';
+  const el2 = l2.find((l) => /^- Element: `/.test(l)) || '';
   const is2 = l2.find((l) => /^ {2}is: /.test(l)) || '';
   const k = l2.findIndex((l) => /^ {2}children: 3:$/.test(l));
   if (k < 0 || !/`#invite`/.test(el2)) throw new Error('the message should list the row\'s 3 children');
@@ -327,7 +333,7 @@ async function take(d) {
   const flagged = kids.filter((l) => /⚠/.test(l));
   if (!kids.every((l) => /^ {4}\S+ \d+×\d+ /.test(l))) throw new Error('the voice says each child has its size: ' + JSON.stringify(kids));
   if (flagged.length !== 1 || !/^ {4}code\.link .*⚠ overflows right$/.test(flagged[0])) throw new Error('the voice says one child, the link, is flagged as overflowing right: ' + JSON.stringify(kids));
-  await show({t: 'call', s: 'proxylog  panel_message'}, {t: 'user', s: `"${REPORT2}"`});
+  await show({t: 'call', s: 'read your message'}, {t: 'user', s: `"${REPORT2}"`});
   await d.term('from the message · the row and its children', {height: 560});
   const say2 = (l) => l.replace(/^ {2}/, '').replace(/`ctx_[^`]*`: /g, '').replace(/`/g, '');
   for (const l of [el2, is2, l2[k], ...kids.filter((x) => x !== flagged[0])]) { await d.termLine(say2(l), {tone: /^- Element/.test(l) ? 'prompt' : 'mut', keep: 14}); await d.sleep(140); }

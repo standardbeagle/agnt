@@ -24,7 +24,7 @@ var pageReaders = []string{
 	"audit-animations", "audit-design", "audit-quality",
 	"diagnostics", "layout", "inspection", "page-structure",
 	"responsive", "responsive-risk", "text-fragility",
-	"design", "palette",
+	"design", "palette", "design-lib", "design-lib-walk",
 }
 
 var directPageAccess = []*regexp.Regexp{

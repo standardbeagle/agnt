@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -20,11 +21,26 @@ func TestMain(m *testing.M) {
 	// Checked before the testing package parses flags: the fake is launched
 	// with Chrome's command line, which is not a set of test flags.
 	if os.Getenv(fakeBrowserEnv) == "1" {
+		if code, err := strconv.Atoi(os.Getenv(fakeBrowserExit)); err == nil {
+			os.Stderr.WriteString(os.Getenv(fakeBrowserStderr) + "\n")
+			os.Exit(code)
+		}
+		saveOnSIGTERM(os.Getenv(fakeBrowserSaves))
 		time.Sleep(10 * time.Minute) // far beyond any test; killed long before
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
 }
+
+// fakeBrowserExit makes the fake browser end on its own at once with that exit
+// code, after writing fakeBrowserStderr's value to stderr.
+const (
+	fakeBrowserExit   = "AGNT_TEST_FAKE_BROWSER_EXIT"
+	fakeBrowserStderr = "AGNT_TEST_FAKE_BROWSER_STDERR"
+)
+
+// fakeBrowserSaves names a file the fake browser writes on SIGTERM.
+const fakeBrowserSaves = "AGNT_TEST_FAKE_BROWSER_SAVES"
 
 // liveness ceiling for "eventually happens" waits; generous on purpose.
 const lifecycleCeiling = 60 * time.Second

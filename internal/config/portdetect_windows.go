@@ -4,6 +4,7 @@ package config
 
 import (
 	"context"
+	"fmt"
 	"os/exec"
 	"path/filepath"
 
@@ -77,15 +78,24 @@ func ProcessNamesByPIDs(ctx context.Context, pids []int) map[int]string {
 // Windows-side by definition — so the linux slice is always nil and every
 // PID is returned in the windows slice.
 func FindPIDsByPortTagged(ctx context.Context, port int) (linuxPIDs, windowsPIDs []int) {
-	return nil, FindPIDsByPort(ctx, port)
+	linuxPIDs, windowsPIDs, _ = ScanPortListeners(ctx, port)
+	return linuxPIDs, windowsPIDs
+}
+
+// ScanPortListeners is FindPIDsByPortTagged for callers that must tell "no
+// listener" from "the scan failed": a non-nil error means nothing is known
+// about the port.
+func ScanPortListeners(ctx context.Context, port int) (linuxPIDs, windowsPIDs []int, err error) {
+	output, err := netstatOutput(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("netstat -ano: %w", err)
+	}
+	return nil, parseNetstatExePIDs(output, port), nil
 }
 
 // FindPIDsByPort returns PIDs of processes listening on the given TCP port.
 // Uses netstat -ano on Windows; see parseNetstatExePIDs for the row rules.
 func FindPIDsByPort(ctx context.Context, port int) []int {
-	output, err := netstatOutput(ctx)
-	if err != nil {
-		return nil
-	}
-	return parseNetstatExePIDs(output, port)
+	_, pids := FindPIDsByPortTagged(ctx, port)
+	return pids
 }

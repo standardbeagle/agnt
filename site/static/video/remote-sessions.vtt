@@ -1,74 +1,137 @@
 WEBVTT
 
-00:00:02.167 --> 00:00:05.196
-Your coding assistant is about to migrate a shop's
+00:00:02.200 --> 00:00:04.276
+Your AI coding assistant's got a big job
 
-00:00:05.196 --> 00:00:08.104
-checkout tests, on a dev box you reach over SSH.
+00:00:04.276 --> 00:00:06.195
+to do. It has to move all of a shop's
 
-00:00:08.638 --> 00:00:10.553
+00:00:06.195 --> 00:00:07.960
+checkout tests over to a new cart.
+
+00:00:07.960 --> 00:00:09.879
+And it'll be doing that on a dev box,
+
+00:00:09.879 --> 00:00:11.436
+which is just another computer
+
+00:00:11.436 --> 00:00:13.304
+that you log in to over the network.
+
+00:00:13.668 --> 00:00:15.565
+So there's a lot riding on your Wi-Fi.
+
+00:00:16.124 --> 00:00:17.809
 agnt wraps your AI coding tools,
 
-00:00:10.553 --> 00:00:12.588
-and gives them a supercharged view
+00:00:17.809 --> 00:00:19.232
+and gives them an augmented
 
-00:00:12.588 --> 00:00:15.162
-of your live browser and your build output.
+00:00:19.232 --> 00:00:20.285
+view of the browser.
 
-00:00:15.162 --> 00:00:17.616
-agnt ssh opens your terminal on a session
+00:00:20.831 --> 00:00:22.935
+That's why you connect with agnt ssh.
 
-00:00:17.616 --> 00:00:20.369
-that the dev box's agnt owns. Not your laptop.
+00:00:22.935 --> 00:00:24.868
+You get a terminal on the dev box,
 
-00:00:20.919 --> 00:00:22.630
-Then the Wi-Fi drops.
+00:00:24.868 --> 00:00:26.914
+just like you would with normal SSH.
 
-00:00:23.178 --> 00:00:26.259
-Your terminal lost the link. The session didn't:
+00:00:26.914 --> 00:00:28.734
+But the session belongs to agnt,
 
-00:00:26.259 --> 00:00:28.312
-it keeps running on the dev box,
+00:00:28.734 --> 00:00:30.382
+over there, and your laptop's
 
-00:00:28.312 --> 00:00:31.008
-and agnt ssh keeps retrying, with backoff.
+00:00:30.382 --> 00:00:31.633
+only looking in on it.
 
-00:00:31.561 --> 00:00:32.481
-The link is back.
+00:00:33.239 --> 00:00:34.021
+And then,
 
-00:00:32.481 --> 00:00:34.485
-agnt ssh reattached the same session,
+00:00:34.321 --> 00:00:35.510
+there goes the Wi-Fi.
 
-00:00:34.485 --> 00:00:35.730
-and Claude kept working
+00:00:36.039 --> 00:00:37.743
+Normally, that could be the end
 
-00:00:35.730 --> 00:00:37.463
-the whole time you were offline.
+00:00:37.743 --> 00:00:39.943
+of it. The connection dies, and it takes
 
-00:00:38.001 --> 00:00:41.233
-Now close the terminal. Or close the laptop.
+00:00:39.943 --> 00:00:42.087
+Claude down with it. But here, Claude's
 
-00:00:41.772 --> 00:00:43.767
-Open a new terminal, run the same command,
+00:00:42.087 --> 00:00:43.957
+still working away on the dev box.
 
-00:00:43.767 --> 00:00:45.477
-and you're back in the same session,
+00:00:43.957 --> 00:00:45.826
+It's only your terminal that can't
 
-00:00:45.477 --> 00:00:47.709
-with everything it printed while you were gone.
+00:00:45.826 --> 00:00:47.366
+see it any more. So agnt ssh
 
-00:00:48.552 --> 00:00:50.609
-The migration finished on the dev box.
+00:00:47.366 --> 00:00:49.070
+keeps on trying to get back in.
 
-00:00:50.609 --> 00:00:51.529
-Nothing was lost.
+00:00:49.611 --> 00:00:51.550
+And there it is. It's the same session,
 
-00:00:52.070 --> 00:00:52.783
+00:00:51.550 --> 00:00:53.041
+and Claude's got through a few
+
+00:00:53.041 --> 00:00:54.731
+more files while you were offline.
+
+00:00:54.731 --> 00:00:56.222
+I don't think it even noticed.
+
+00:00:56.773 --> 00:00:57.874
+So let's do something
+
+00:00:57.874 --> 00:00:58.869
+a bit more drastic,
+
+00:00:58.869 --> 00:01:00.652
+and close the terminal altogether.
+
+00:01:00.652 --> 00:01:02.119
+It'd be the same if you shut
+
+00:01:02.119 --> 00:01:03.639
+the laptop and went to lunch.
+
+00:01:04.182 --> 00:01:05.776
+When you're back, you open a new
+
+00:01:05.776 --> 00:01:07.270
+one, and run the same command.
+
+00:01:07.270 --> 00:01:09.163
+And you're right back in that session,
+
+00:01:09.163 --> 00:01:10.458
+with everything it printed
+
+00:01:10.458 --> 00:01:11.454
+while you were gone.
+
+00:01:11.994 --> 00:01:13.342
+And there goes the last file.
+
+00:01:13.342 --> 00:01:15.062
+That's all twelve of them moved over,
+
+00:01:15.062 --> 00:01:16.457
+and nobody had to start again.
+
+00:01:16.990 --> 00:01:17.668
 agnt.
 
-00:00:53.033 --> 00:00:55.115
-Close the laptop. Your AI keeps
+00:01:18.168 --> 00:01:20.216
+Close the laptop. The work keeps
 
-00:00:55.682 --> 00:00:56.395
-working.
+00:01:20.550 --> 00:01:21.147
+going.
 

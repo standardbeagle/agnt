@@ -175,3 +175,23 @@ func touchAfter(t *testing.T, earlier, later string) {
 		t.Fatal(err)
 	}
 }
+
+// An upgrade on Windows moves the running daemon's copy aside; the next
+// provisioning deletes it, and nothing else in the folder.
+func TestRemoveReplacedBinaries(t *testing.T) {
+	dir := t.TempDir()
+	daemon := filepath.Join(dir, "agnt-daemon.exe")
+	replaced := daemon + ".old-123"
+	for _, p := range []string{daemon, replaced} {
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	removeReplacedBinaries(daemon)
+	if _, err := os.Stat(replaced); !os.IsNotExist(err) {
+		t.Errorf("the replaced copy is still there (stat: %v)", err)
+	}
+	if _, err := os.Stat(daemon); err != nil {
+		t.Errorf("the daemon copy is gone: %v", err)
+	}
+}

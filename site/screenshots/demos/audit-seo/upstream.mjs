@@ -16,7 +16,7 @@ export function resetWorkCopy() {
   fs.rmSync(WORK, {recursive: true, force: true});
   fs.cpSync(path.join(here, 'app'), WORK, {recursive: true});
 }
-const TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml'};
+const TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2'};
 
 function preview() {
   const html = fs.readFileSync(path.join(WORK, 'index.html'), 'utf8');
@@ -26,14 +26,18 @@ function preview() {
   const ogTitle = one(/<meta property="og:title" content="(.*?)">/);
   const ogImage = one(/<meta property="og:image" content="(.*?)">/);
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Link preview</title><link rel="icon" href="data:,"><style>
-*{box-sizing:border-box}body{margin:0;background:#f3f4f8;color:#1c2033;font:18px/1.5 "Noto Sans",system-ui,sans-serif;padding:34px 60px;min-height:100vh}
-h1{font-size:17px;color:#596080;font-weight:600;margin:0 0 22px}main{display:grid;grid-template-columns:1.35fr 1fr;gap:34px;align-items:start}
-h2{font-size:15px;color:#596080;margin:0 0 10px;font-weight:600}.box{background:#fff;border-radius:16px;padding:24px 28px;box-shadow:0 2px 12px #1c203314}
-.url{font-size:15px;color:#4a5170}.t{font-size:26px;line-height:1.25;color:#1a3fb0;margin:4px 0 6px}.none{color:#8a3030;font-style:italic}
-.share{padding:0;overflow:hidden}.share img,.share .blank{width:100%;height:200px;display:grid;place-items:center;object-fit:cover;background:#e3e5ee}.share div.in{padding:16px 20px}.share .t{font-size:20px;color:#1c2033;font-weight:700}
+@font-face{font-family:Figtree;src:url(/figtree.woff2) format("woff2");font-weight:300 900;font-display:block}
+*{box-sizing:border-box}body{margin:0;background:#fff;color:#1f2126;font:19px/1.45 Figtree,sans-serif;min-height:100vh;display:grid;grid-template-rows:auto 1fr}
+h1{font-size:17px;color:#5b606b;font-weight:600;margin:0;padding:18px 56px}main{display:grid;grid-template-columns:1.3fr 1fr}
+section{padding:26px 56px 40px}section:first-child{border-top:1px solid #d9dce2}section+section{background:#dbe7d3;padding-inline:44px}
+h2{font-size:17px;color:#464b55;margin:0 0 16px;font-weight:700}
+.ask{display:flex;align-items:center;gap:12px;margin:0 0 34px;padding:13px 20px;border:2px solid #aab0bc;border-radius:99px;font-size:20px}.ask svg{flex:none}
+.url{font-size:16px;color:#4c515c}.t{font-size:28px;line-height:1.22;font-weight:600;color:#1746b8;margin:4px 0 8px;text-wrap:pretty}.none{color:#a3241c;font-weight:600}
+.said{width:fit-content;margin:0 0 10px;padding:9px 16px;border-radius:14px 14px 14px 3px;background:#fff}
+.share{max-width:430px;background:#fff;border-radius:3px 14px 14px 14px;overflow:hidden}.share img,.share .blank{display:grid;place-items:center;width:100%;height:234px;object-fit:cover;background:#eef0f3}.share .in{padding:14px 18px 16px}.share .t{margin-bottom:0;font-size:21px;color:#1f2126;font-weight:700}
 </style></head><body data-ready="1"><h1>Illustration, drawn from the page's own tags</h1><main>
-<section><h2>In a search result</h2><div class="box" id="search"><div class="url">northlight.example</div><div class="t">${title}</div><div>${desc || '<span class="none">no description given</span>'}</div></div></section>
-<section><h2>Shared in a chat</h2><div class="box share" id="share">${ogImage ? `<img src="/${path.basename(ogImage).replace(/\.png$/, '.svg')}" alt="">` : '<div class="blank none">no picture given</div>'}<div class="in"><div class="url">northlight.example</div><div class="t">${ogTitle || '<span class="none">no title given</span>'}</div></div></div></section>
+<section><h2>In a search result</h2><p class="ask"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="#4c515c" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="6.5"/><path d="M14 14l6 6"/></svg>see saturn open night</p><div class="box" id="search"><div class="url">northlight.example</div><div class="t">${title}</div><div>${desc || '<span class="none">no description given</span>'}</div></div></section>
+<section><h2>Shared in a chat</h2><p class="said">Shall we take the kids?</p><div class="box share" id="share">${ogImage ? `<img src="/${path.basename(ogImage).replace(/\.png$/, '.svg')}" alt="">` : '<div class="blank none">no picture given</div>'}<div class="in"><div class="url">northlight.example</div><div class="t">${ogTitle || '<span class="none">no title given</span>'}</div></div></div></section>
 </main></body></html>`;
 }
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -87,6 +88,38 @@ func TestKillPortBlockers_NativeWindowsRefusesSelf(t *testing.T) {
 	}
 	if !strings.Contains(results[0].Error, "kill skipped") {
 		t.Fatalf("refusal must be reported, got error %q", results[0].Error)
+	}
+}
+
+// A conflict can wait minutes for the user's answer. By then its holder may have
+// exited and its PID may be another process's, which must not be killed.
+func TestKillPortBlockers_NativeWindowsLeavesAProcessThatNoLongerHoldsThePort(t *testing.T) {
+	// No t.Parallel(): starts a real process and swaps a package variable.
+	forceWindowsPIDsLocal(t, true)
+	command, args := stayAliveExec()
+	bystander := exec.Command(command, args...)
+	if err := bystander.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = bystander.Process.Kill(); _ = bystander.Wait() })
+	pid := bystander.Process.Pid
+	born, ok := platform.ProcessBirthID(pid)
+	if !ok {
+		t.Fatalf("cannot identify the bystander (pid %d)", pid)
+	}
+
+	pm := goprocess.NewProcessManager(goprocess.DefaultManagerConfig())
+	defer pm.Shutdown(context.Background())
+	results := killPortBlockers(context.Background(), pm, nil, []PortConflict{{
+		ScriptName: "api", Port: ephemeralPort(t), PIDs: []int{pid}, WindowsPIDs: []int{pid},
+	}})
+
+	if now, ok := platform.ProcessBirthID(pid); !ok || now != born {
+		t.Fatalf("pid %d was killed though it does not hold the port", pid)
+	}
+	// Outside Windows a kill by that PID cannot work and shows up here instead.
+	if len(results) != 1 || !results[0].Killed || results[0].Error != "" {
+		t.Fatalf("a port nobody holds any more must count as cleared, got %+v", results)
 	}
 }
 
@@ -210,7 +243,7 @@ func TestKillPortHolders_KillsOnlyListeners(t *testing.T) {
 	const self, listener, browser = 100, 300, 400
 	var signalled []int
 	ops := portKillOps{
-		listeners:   func(context.Context, int) ([]int, []int) { return []int{listener, listener}, nil },
+		listeners:   func(context.Context, int) ([]int, []int, error) { return []int{listener, listener}, nil, nil },
 		self:        self,
 		isProtected: func(int) bool { return false },
 		killPID: func(pid int) error {
@@ -251,7 +284,7 @@ func TestKillPortHolders_HonoursRefusals(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			fired := false
 			ops := portKillOps{
-				listeners:   func(context.Context, int) ([]int, []int) { return holders, nil },
+				listeners:   func(context.Context, int) ([]int, []int, error) { return holders, nil, nil },
 				self:        self,
 				isProtected: func(pid int) bool { return pid == managedChild },
 				killPID:     func(int) error { fired = true; return nil },
@@ -275,7 +308,7 @@ func TestKillPortHolders_HonoursRefusals(t *testing.T) {
 func TestKillPortHolders_ReportsPerPIDFailure(t *testing.T) {
 	forceWindowsPIDsLocal(t, false)
 	ops := portKillOps{
-		listeners:   func(context.Context, int) ([]int, []int) { return []int{300, 301}, nil },
+		listeners:   func(context.Context, int) ([]int, []int, error) { return []int{300, 301}, nil, nil },
 		self:        100,
 		isProtected: func(int) bool { return false },
 		killPID: func(pid int) error {

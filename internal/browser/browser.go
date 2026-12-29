@@ -9,7 +9,15 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/browserexit"
+	"github.com/standardbeagle/agnt/internal/platform"
 )
+
+// stopGrace is how long a browser has to close after SIGTERM before it is
+// killed. It also bounds the wait for the stderr pipe once the browser itself
+// has exited: its helper processes inherit the pipe and can hold it longer.
+const stopGrace = 3 * time.Second
 
 // State represents the browser state.
 type State uint32
@@ -52,6 +60,11 @@ type Config struct {
 	Path       string // Project path for session scoping
 	WindowSize string // Window size (default: "1920,1080")
 
+	// Owner identifies who started the browser (the daemon puts the agnt
+	// session code here). Opaque to this package; carried so an unexpected
+	// exit can be reported to the owner.
+	Owner string
+
 	// UserDataDir is the Chrome profile directory. Empty (the default) gives
 	// every launch its own fresh temporary profile, removed when the browser
 	// exits. A caller that sets it owns the directory: it is used as given
@@ -82,6 +95,12 @@ type Browser struct {
 	afterSpawn func()
 
 	startedAt atomic.Pointer[time.Time]
+
+	// exit is how the process ended when nobody asked it to; nil while it
+	// runs and after a requested stop.
+	exit atomic.Pointer[browserexit.Record]
+	// stderr keeps the end of the browser's stderr for the exit record.
+	stderr *browserexit.Tail
 }
 
 // Info contains information about a browser instance.
@@ -96,6 +115,8 @@ type Info struct {
 	Path       string `json:"path,omitempty"`
 	StartedAt  string `json:"started_at,omitempty"`
 	Error      string `json:"error,omitempty"`
+	// Exit is set when the browser ended without a requested stop.
+	Exit *browserexit.Record `json:"exit,omitempty"`
 }
 
 // New creates a new browser instance with the given configuration.
@@ -106,6 +127,7 @@ func New(config Config) *Browser {
 	return &Browser{
 		config: config,
 		done:   make(chan struct{}),
+		stderr: browserexit.NewTail(browserexit.DefaultTailBytes),
 	}
 }
 
@@ -148,6 +170,8 @@ func (b *Browser) Start(ctx context.Context) error {
 	b.cancel = cancel
 
 	b.cmd = exec.CommandContext(ctx, binaryPath, args...)
+	platform.StopOnCancel(b.cmd, stopGrace)
+	b.cmd.Stderr = b.stderr
 
 	if err := b.cmd.Start(); err != nil {
 		cancel()
@@ -176,7 +200,6 @@ func (b *Browser) Start(ctx context.Context) error {
 		// Stop won the race during startup — Start owns teardown on this
 		// path, because Stop never touches cancel or cmd from Starting.
 		cancel()
-		_ = b.cmd.Process.Kill()
 		_ = b.cmd.Wait()
 		b.removeProfileDir()
 		b.setState(StateStopped)
@@ -184,21 +207,33 @@ func (b *Browser) Start(ctx context.Context) error {
 		return fmt.Errorf("browser stopped during startup")
 	}
 
-	// Monitor process in goroutine
-	go func() {
-		defer close(b.done)
-		err := b.cmd.Wait()
-		b.removeProfileDir()
-		if err != nil && ctx.Err() == nil {
-			// Process exited with error (not cancelled)
-			b.setError(fmt.Errorf("chrome exited: %w", err))
-			b.setState(StateFailed)
-		} else {
-			b.setState(StateStopped)
-		}
-	}()
+	go b.reap(ctx)
 
 	return nil
+}
+
+// reap waits for the process and records how it ended. A requested stop (Stop,
+// or the end of the context Start was given, as on daemon shutdown) leaves the
+// browser Stopped with no exit record. Anything else is the browser ending on
+// its own: its exit status and stderr tail are kept, and a crash leaves it
+// Failed.
+//
+// Stop claims Running→Stopping before it ends the process, and reap makes the
+// same claim here, so exactly one of them decides which of the two it was.
+func (b *Browser) reap(ctx context.Context) {
+	defer close(b.done)
+	err := b.cmd.Wait()
+	end := StateStopped
+	if ctx.Err() == nil && b.compareAndSwapState(StateRunning, StateStopping) {
+		rec := browserexit.FromProcessState(b.cmd.ProcessState, err, time.Now(), b.stderr.String())
+		if rec.Crashed {
+			end = StateFailed
+		}
+		b.setError(fmt.Errorf("chrome %s", rec.Describe()))
+		b.exit.Store(&rec)
+	}
+	b.removeProfileDir()
+	b.setState(end)
 }
 
 // prepareProfileDir creates the temporary profile for this launch unless the
@@ -318,9 +353,9 @@ func (b *Browser) Stop(ctx context.Context) error {
 		// The Running CAS pairs with Start's Starting→Running CAS, so cancel
 		// and cmd are guaranteed visible (and non-nil) here.
 		//
-		// Cancelling is the kill: the command was built with
-		// exec.CommandContext, whose watcher kills the process as soon as
-		// the context is done. A second, explicit Kill here raced that
+		// Cancelling is the whole stop: StopOnCancel's watcher sends SIGTERM
+		// as soon as the context is done, so Chrome writes its profile, and
+		// kills it after stopGrace. A second, explicit Kill here raced that
 		// watcher and the reaper, and reported "failed to kill browser" for
 		// a browser that was in fact already dead.
 		b.cancel()
@@ -363,6 +398,16 @@ func (b *Browser) Path() string {
 	return b.config.Path
 }
 
+// Owner returns Config.Owner.
+func (b *Browser) Owner() string {
+	return b.config.Owner
+}
+
+// Exit returns how the browser ended when nobody asked it to, or nil.
+func (b *Browser) Exit() *browserexit.Record {
+	return b.exit.Load()
+}
+
 // Error returns the last error if any.
 func (b *Browser) Error() error {
 	b.errMu.RLock()
@@ -397,6 +442,11 @@ func (b *Browser) Info() Info {
 		info.Error = b.err.Error()
 	}
 	b.errMu.RUnlock()
+
+	if rec := b.exit.Load(); rec != nil {
+		info.State = rec.StateName()
+		info.Exit = rec
+	}
 
 	return info
 }

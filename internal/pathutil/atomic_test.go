@@ -36,3 +36,24 @@ func TestReplaceFileCleansUpOnRenameFailure(t *testing.T) {
 		t.Fatalf("want only the original directory, got %v, %v", entries, err)
 	}
 }
+
+func TestReplaceFileKeeping(t *testing.T) {
+	dir := t.TempDir()
+	path, prev := filepath.Join(dir, "a"), filepath.Join(dir, "a.prev")
+	for i, want := range []string{"", "one", "two"} {
+		next := []string{"one", "two", "three"}[i]
+		kept, err := ReplaceFileKeeping(path, prev, ".tmp-*", []byte(next), 0o600, NoSync)
+		if err != nil || kept != (want != "") {
+			t.Fatalf("%s: kept %v, %v", next, kept, err)
+		}
+		if got, _ := os.ReadFile(path); string(got) != next {
+			t.Fatalf("path holds %q, want %q", got, next)
+		}
+		if got, _ := os.ReadFile(prev); string(got) != want {
+			t.Fatalf("prev holds %q, want %q", got, want)
+		}
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, ".tmp-*")); len(left) != 0 {
+		t.Fatalf("temporary files left: %v", left)
+	}
+}

@@ -16,7 +16,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {BEATS} from '../../../showcase/pulse-ops/beats.mjs';
 import {resetWorkCopy} from '../upstream.mjs';
-import {applyEdits, cards, clearCards, execJSON, incidentsRead, lines, proxylog, reload, swallowDetect, waitFor} from './agnt.mjs';
+import {applyEdits, cards, clearCards, execJSON, hideButton, incidentsRead, lines, proxylog, reload, swallowDetect, waitFor} from './agnt.mjs';
 
 const demoDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const WORK = path.join(demoDir, 'out', '.work', 'app');
@@ -86,30 +86,34 @@ export default async function run(d) {
     // ── HOOK: context first (this video is often seen alone), on a drift
     // across the dashboard, then the push toward Incidents and the click ──
     const vo0 = d.say('n0', {wait: false});
-    await d.push('.top-right', {scale: 1.18, ms: 3000}); // slow drift: never a still frame
+    await d.push('.top-right', {scale: 1.24, ms: 7200}); // slow drift: never a still frame
     await vo0;
     const vo1 = d.say('n1', {wait: false});
-    await d.push('.top-right', {scale: 1.55, ms: 1700}); // keeps moving through "It looks finished."
+    await d.push('.top-right', {scale: 1.55, ms: 2200}); // keeps moving through "it looks finished"
     await d.click('#open-incidents', {ms: 380, after: 250});
     await vo1;
 
     // ── What the viewer is looking at, and what should have happened ──
     const vo1b = d.say('n1b', {wait: false});
     await d.unfocus({ms: 650});
-    await d.label('#drawer', 'opens mid-page, under the charts', {tone: 'bad'});
-    await d.sleep(1600);
-    await d.label('#drawer', 'should be: a panel at the right edge', {tone: 'warn', only: true});
+    await d.label('#drawer', 'should be: a panel at the right edge', {tone: 'warn'});
+    await d.sleep(2600);
+    await d.label('#drawer', 'opens mid-page, under the charts', {tone: 'bad', only: true});
     await vo1b;
     await d.clearLabels();
 
     // ── BEAT 1: layout diagnostics ──
     const vo2 = d.say('n2', {wait: false});
     // Name the product on screen as the voice does, for viewers with no context.
-    await d.badge('agnt', 'wraps your AI coding tools · live browser + build output', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
-    await d.sleep(2600);
+    await d.sleep(3600);
+    await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
+    await d.push('.charts', {scale: 1.1, ms: 5200}); // the page keeps moving under the badge
+    await vo2;
+    await d.unfocus({ms: 500, wait: false});
+    const vo2b = d.say('n2b', {wait: false});
     await d.lane(LANE, {ms: 750});
     await fresh({t: 'user', s: 'the Incidents drawer is broken'},
-      call('proxy {action:"exec", code:'), {t: 'out', s: '  "__devtool.diagnoseLayoutIssues()"}'});
+      call('diagnose the layout'));
     const L0 = await diagnose(d);
     if (!(L0.count > 0)) throw new Error('layout diagnostics found nothing on the meh page');
     const G0 = groups(L0.findings);
@@ -120,7 +124,7 @@ export default async function run(d) {
       await d.sleep(260);
     }
     await d.score('Layout issues  {n}', L0.count, {tone: 'bad'});
-    await vo2;
+    await vo2b;
 
     const vo3 = d.say('n3', {wait: false});
     const trap = G0.find((g) => g.check === 'containing-block-trap');
@@ -128,9 +132,11 @@ export default async function run(d) {
     if (!trap || !eaten) throw new Error('narration names the drawer trap and the eaten clicks; findings: ' + G0.map((g) => g.check).join(','));
     await d.frame(['#drawer', '#map'], {pad: 28, ms: 700});
     await d.label('#drawer', 'trapped by main { transform }', {tone: 'bad'});
-    await d.sleep(1700);
-    await d.label('#map', `${eaten.n} clicks eaten by ${eaten.cause}`, {tone: 'bad'});
-    await d.sleep(1900);
+    await vo3;
+    const vo3b = d.say('n3b', {wait: false});
+    await d.label('#map', `${eaten.n} clicks eaten by ${eaten.cause}`, {tone: 'bad', only: true});
+    await vo3b;
+    const vo3c = d.say('n3c', {wait: false});
     // The film's zoom makes the content column ~620px: the tiles and charts
     // are wider and spill under the event feed. agnt's content-spill check
     // names it; the narration says so only when it does.
@@ -139,7 +145,7 @@ export default async function run(d) {
     await d.clearLabels();
     await d.frame(['.tiles', '.feed'], {pad: 24, ms: 700});
     await d.label('.tiles', 'too wide for its column · spills under the feed', {tone: 'bad'});
-    await vo3;
+    await vo3c;
 
     const vo4 = d.say('n4', {wait: false});
     await d.clearLabels();
@@ -152,7 +158,7 @@ export default async function run(d) {
     await reload(d, appReady);
     const L1 = await diagnose(d);
     if (L1.count !== 0) throw new Error(`narration says zero issues; diagnoseLayoutIssues found ${L1.count}: ` + JSON.stringify(L1.findings.slice(0, 3)));
-    await show(call('reload · diagnoseLayoutIssues()'), {t: 'ok', s: `${L0.count} → 0 findings`});
+    await show(call('check the layout again'), {t: 'ok', s: `${L0.count} → 0 findings`});
     await d.score('Layout issues  {n}', 0, {tone: 'good'});
     await d.click('#open-incidents', {ms: 450, after: 600});
     const open = await cf.evaluate(() => { const r = document.querySelector('#drawer').getBoundingClientRect(); return r.top >= 0 && r.right <= innerWidth + 1 && r.width > 100; });
@@ -164,8 +170,12 @@ export default async function run(d) {
 
     // ── BEAT 2: chaos, swallowed error, verified ──
     const vo5 = d.say('n5', {wait: false});
-    await fresh(call('proxy {action:"chaos", chaos_operation:'), {t: 'out', s: '  "add_rule", type:"http_error",'},
-      {t: 'out', s: '  url_pattern:"/api/telemetry", error_codes:[500]}'});
+    await d.push('.charts', {scale: 1.12, ms: 6000}); // the healthy page, still live
+    await vo5;
+    const vo5b = d.say('n5b', {wait: false});
+    await d.sleep(2200);
+    await fresh(call('break the telemetry on purpose'), {t: 'out', s: 'every call fails: 500'},
+      {t: 'out', s: 'on /api/telemetry'});
     await chaos('ADD-RULE', {chaos_rule: {id: 'fail-telemetry', type: 'http_error', enabled: true, url_pattern: '/api/telemetry',
       error_codes: [500], error_message: 'chaos: injected failure', probability: 1.0}});
     await chaos('ENABLE');
@@ -173,7 +183,7 @@ export default async function run(d) {
     await d.frame(['#live', '.charts'], {pad: 30, ms: 800});
     await d.sleep(800);
     await d.label('#live', 'still says LIVE', {tone: 'bad'});
-    await vo5;
+    await vo5b;
 
     const vo6 = d.say('n6', {wait: false});
     const swal = await waitFor(async () => (await cards(d)).find((c) => /swallow/i.test(c.kind + ' ' + c.title)), 9000);
@@ -184,11 +194,13 @@ export default async function run(d) {
       return got.length;
     }, 6000, 500);
     if (!got.length) throw new Error('no chaos_swallowed_error in the inbox');
-    await d.clearLabels();
-    await show(call('get_incidents {}'), {t: 'err', s: 'chaos_swallowed_error'},
-      {t: 'note', s: '  ' + got[0].summary.split('\n')[0].replace(/^chaos injected /, 'injected ').slice(0, 96)});
-    await d.score('Swallowed errors  {n}', got.length, {tone: 'bad'});
     await vo6;
+    const vo6b = d.say('n6b', {wait: false});
+    await d.clearLabels();
+    await show(call('read agnt’s alerts'), {t: 'err', s: 'the page hid the error'},
+      {t: 'note', s: '  ' + got[0].summary.split('\n')[0].replace(/^chaos injected /, 'injected ').replace(/ — possible.*$/, '')});
+    await d.score('Swallowed errors  {n}', got.length, {tone: 'bad'});
+    await vo6b;
 
     const vo7 = d.say('n7', {wait: false});
     applyEdits(WORK, beat('02-resilience').edits);
@@ -196,8 +208,10 @@ export default async function run(d) {
       {t: 'err', s: '- // transient — the next poll will catch up'},
       {t: 'ok', s: '+ console.error(…); setLink("stale")'}, {t: 'ok', s: '+ retry with backoff 1 · 2 · 4 · 8 s'});
     await reload(d);
+    const showButton = await hideButton(d); // the framing moves it onto a chart title
     const tR = Date.now();
     await cf.waitForFunction(() => /RECONNECTING/.test(document.querySelector('#live').textContent), undefined, {timeout: 8000});
+    await d.frame(['#live', '.charts'], {pad: 30, ms: 500}); // the badge has grown past the last framing
     await d.label('#live', 'RECONNECTING · tells the truth', {tone: 'good'});
     await show({t: 'note', s: 'same chaos · watching the page'});
     // Failures from before the reload can still close a 2s swallow window:
@@ -212,12 +226,13 @@ export default async function run(d) {
     const vo7b = d.say('n7b', {wait: false});
     const again = (await incidentsRead(sess.code)).filter((x) => x.source === 'chaos_swallowed_error').length;
     if (again) throw new Error(`narration says the page stopped swallowing; ${again} new swallowed error(s)`);
-    await show(call('get_incidents {}'), {t: 'ok', s: 'no new swallowed errors'});
+    await show(call('read agnt’s alerts'), {t: 'ok', s: 'no new swallowed errors'});
     await d.score('Swallowed errors  {n}', 0, {tone: 'good'});
     await vo7b;
     await chaos('CLEAR');
     await d.clearLabels();
     await d.unfocus({ms: 500});
+    await showButton();
 
     // ── BEAT 3: responsive mode at phone width ──
     await clearCards(d);            // the chaos receipts have had their moment
@@ -235,7 +250,7 @@ export default async function run(d) {
     await d.click('button:has-text("Send to AI")', {frame: 'chrome', ms: 600, after: 300});
     await d.hideCursor();
     await d.lane(LANE, {ms: 700, reflow: false, side: 'right'});
-    await fresh(call('proxylog {types:["responsive_request"]}'));
+    await fresh(call('read your request'));
     const req = await waitFor(async () => (await proxylog(d, {types: ['responsive_request'], limit: 1}))[0], 6000, 300);
     if (!req) throw new Error('responsive_request never reached the proxy log');
     const rq = req.responsive_request || {};
@@ -268,7 +283,7 @@ export default async function run(d) {
     await d.sleep(500);
     const vo11 = d.say('n11', {wait: false});
     await d.lane(LANE, {ms: 700});
-    await fresh(call('proxy {action:"exec", code:'), {t: 'out', s: '  "__devtool.audit.auditDesign()"}'});
+    await fresh(call('audit the design'));
     const A0 = await designAudit(d);
     if (A0.grade !== 'C') throw new Error(`narration says the design audit grades the look a C; got ${A0.grade} ${A0.score}`);
     await show({t: 'err', s: `grade ${A0.grade} · ${A0.score}/100 · ${A0.n} findings`},
@@ -278,6 +293,7 @@ export default async function run(d) {
 
     const vo12 = d.say('n12', {wait: false});
     const amazing = path.join(WORK, 'amazing');
+    await hideButton(d);
     for (const f of ['styles.css', 'app.js', 'index.html']) fs.copyFileSync(path.join(amazing, f), path.join(WORK, f));
     await show({t: 'note', s: ''}, call(`Write styles.css · ${lines(path.join(WORK, 'styles.css'))} lines`), {t: 'ok', s: '+ dark tokens, glow, type scale'},
       call(`Write app.js · ${lines(path.join(WORK, 'app.js'))} lines`), {t: 'ok', s: '+ streaming canvas, power-flow map'},
@@ -288,7 +304,7 @@ export default async function run(d) {
     if (!(A1.score >= A0.score + 15) || A1.grade !== 'A') throw new Error(`narration says the grade climbs to an A; audit ${A0.grade} ${A0.score} → ${A1.grade} ${A1.score} · ${A1.n} findings left: ${JSON.stringify(A1.detail || A1.types)}`);
     const L2 = await diagnose(d);
     if (L2.count !== 0) throw new Error(`the amazing page has ${L2.count} layout findings`);
-    await show(call('reload · auditDesign()'), {t: 'ok', s: `grade ${A0.grade} → ${A1.grade} · ${A0.score} → ${A1.score}/100`},
+    await show(call('audit the design again'), {t: 'ok', s: `grade ${A0.grade} → ${A1.grade} · ${A0.score} → ${A1.score}/100`},
       {t: 'ok', s: 'layout issues still 0'});
     await d.score('Design  {n}/100', A1.score, {tone: 'good'});
     await vo12;
@@ -300,7 +316,7 @@ export default async function run(d) {
     await d.lane(0, {ms: 700});
     await d.sleep(500);
     const vo13 = d.say('n13', {wait: false});
-    await d.wipe(d.prep.before, {labels: [`BEFORE · ${L0.count} layout bugs · design ${A0.grade}`, `AFTER · 0 · design ${A1.grade} · verified`],
+    await d.wipe(d.prep.before, {labels: [`BEFORE · ${L0.count} layout bugs · design grade ${A0.grade}`, `AFTER · 0 · design grade ${A1.grade} · verified`],
       ms: 2200, to: 0.5, assert: true});
     await d.sleep(1500);
     await d.wipe(null, {ms: 1300, from: 0.5, to: 1});

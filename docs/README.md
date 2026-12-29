@@ -11,6 +11,7 @@ Current, maintained references for specific subsystems:
 
 | Doc | Topic |
 |-----|-------|
+| [glossary.md](glossary.md) | What agnt's own words mean, one word per concept, and the words to avoid |
 | [send-to-figma.md](send-to-figma.md) | User guide: send one component to Figma as editable layers |
 | [mcp-tools.md](mcp-tools.md) | MCP tool catalog, per-tool params, output formats, `__devtool` API, `agnt monitor` |
 | [configuration.md](configuration.md) | `.agnt.kdl` config: port-conflict, autostart ordering, alert push, incident keys, URL tracking, public feedback + `AGNT_PUBLIC_ADDR` |

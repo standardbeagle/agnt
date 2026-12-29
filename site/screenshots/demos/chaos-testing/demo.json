@@ -32,15 +32,16 @@
     {
       "id": "chaos",
       "type": "browser",
-      "script": "./segments/chaos.mjs"
+      "script": "./segments/chaos.mjs",
+      "endAt": "mark:tagline+0.08"
     },
     {
       "id": "card-outro",
       "type": "card",
       "dur": 3,
-      "kicker": "agnt \u00b7 open source",
+      "kicker": "agnt · open source",
       "title": "Does your app say LIVE on a 500?",
-      "chip": "LIVE \u2192 RECONNECTING",
+      "chip": "On a 500 · LIVE → RECONNECTING",
       "sub": "Chaos at the proxy. Swallowed errors caught, sent to your AI, verified on the page.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
@@ -60,46 +61,61 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your AI coding assistant built this power-grid console."
+        "text": "Your AI coding assistant built this console, for keeping an eye on a power grid. And on a good day, it's perfect."
       },
       {
         "id": "n1",
-        "text": "agnt wraps your AI coding tools, and gives them your live browser. Its chaos mode simulates the hard cases: an overloaded network, mid-emergency."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. And it can also show you the bad days."
+      },
+      {
+        "id": "n1b",
+        "text": "It's called chaos mode. Every request this page makes goes through agnt, so agnt can make any of them fail. Right now, it's failing every request for live data, as if the servers were overloaded in the middle of an emergency."
       },
       {
         "id": "n1c",
-        "beat": "lie",
-        "text": "Every telemetry request fails. The data froze, but it still says live."
+        "text": "So the numbers have frozen. <#0.2#> But look up here. It still says live."
+      },
+      {
+        "id": "n1d",
+        "text": "What it ought to say is, reconnecting."
       },
       {
         "id": "n2",
-        "beat": "card",
-        "text": "Operators would trust stale data. agnt flags it as a swallowed error."
+        "minimax": {
+          "emotion": "calm"
+        },
+        "text": "The people running this grid would be trusting old numbers, and that's the scary part. The page hit an error, and it kept quiet about it. That's called a swallowed error, and agnt flags it."
       },
       {
         "id": "n3",
-        "beat": "pushed",
-        "text": "Claude pulls it from agnt's incident inbox, and finds an empty catch."
+        "text": "The error goes into Claude's incident inbox, and Claude tracks it down to an empty catch. That's code that catches an error, and then does nothing at all with it."
       },
       {
         "id": "n4",
-        "beat": "fix",
-        "text": "It checks the status, shows the outage, retries with backoff, and reloads."
+        "text": "So now the code checks every response. It shows you when it's lost the connection, and it keeps trying, waiting a little longer each time."
+      },
+      {
+        "id": "n4b",
+        "text": "Then Claude reloads the page, with the chaos still running."
       },
       {
         "id": "n5",
-        "beat": "honest",
-        "text": "Same chaos. Now it says reconnecting, and agnt's card turns green."
+        "text": "It's the same chaos, but now the page is honest about it. It says it's reconnecting. And agnt's card turns green, because the page isn't hiding the problem any more."
       },
       {
         "id": "n6",
-        "beat": "compare",
-        "text": "Same failures, before and after. Then, chaos off."
+        "text": "Here they are side by side, with exactly the same failures. Before, it said it was live, and it wasn't. Now, it tells you the truth."
+      },
+      {
+        "id": "n6b",
+        "text": "So let's switch the chaos off, and leave the page alone for a moment. Nobody's going to reload it. It just keeps trying, all by itself, until something answers."
       },
       {
         "id": "n7",
-        "beat": "recovered",
-        "text": "It retried, and recovered on its own."
+        "minimax": {
+          "emotion": "happy"
+        },
+        "text": "And there it is. It got through, and it recovered on its own."
       },
       {
         "id": "n8a",
@@ -108,10 +124,10 @@
       {
         "id": "n8",
         "at": "card-outro+0.05",
-        "text": "do.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "do."
       }
     ]
   },

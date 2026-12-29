@@ -22,7 +22,7 @@ func handleExecSearch(input ProxyInput) (*mcp.CallToolResult, ProxyOutput, bool)
 		return errorResult("cannot combine 'search' with 'code'; run search first, then exec with the resolved function"), ProxyOutput{}, true
 	}
 	result := SearchAPIFunctions(input.Search, input.Category)
-	return nil, ProxyOutput{Success: true, SearchResult: &result}, true
+	return nil, ProxyOutput{Success: new(true), SearchResult: &result}, true
 }
 
 // resolveExecTarget maps the high-level Target/frame_id selector onto the wire
@@ -222,8 +222,9 @@ type ProxyOutput struct {
 	// on the next proxy result after the reconnect that found them.
 	LostProxies []string `json:"lost_proxies,omitempty"`
 
-	// For stop/exec
-	Success     bool   `json:"success,omitempty"`
+	// Success is set by every action that has an outcome, so a failure arrives
+	// as false. Actions that only read leave it nil and it is left out.
+	Success     *bool  `json:"success,omitempty"`
 	Message     string `json:"message,omitempty"`
 	ExecutionID string `json:"execution_id,omitempty"` // For exec action
 

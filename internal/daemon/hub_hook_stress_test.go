@@ -634,16 +634,16 @@ func TestHookRing_NotificationToastFanOut(t *testing.T) {
 
 	// StreamSink is best-effort: drops are allowed under burst, but we
 	// must never see more events than were pushed (no duplication).
+	// At least 10% must arrive: the sink's channel holds 256 entries, so even a
+	// reader that starts after the whole burst finds more than that. Wait for
+	// the reader; on a loaded machine it may not have run yet.
+	wait.Until(t, "StreamSink reader to receive over 10% of events", func() bool {
+		return drainer.got.Load() > events/10
+	}, wait.Within(5*time.Second))
 	streamGot := drainer.got.Load()
 	assert.LessOrEqual(t, streamGot, int64(events),
 		"StreamSink must never deliver more events than were pushed (got %d, pushed %d)",
 		streamGot, events)
-	// And at least some events should have reached the StreamSink — if it
-	// were zero, the fan-out wiring would be completely broken. A generous
-	// lower bound (10% of events) tolerates aggressive channel drops
-	// without being so loose that a wholly-broken path slips through.
-	assert.Greater(t, streamGot, int64(events/10),
-		"StreamSink should receive at least 10%% of events under load (got %d)", streamGot)
 
 	stopStressDrain(t, cancel, done)
 	<-done

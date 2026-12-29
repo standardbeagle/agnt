@@ -12,7 +12,7 @@
 // seams. A missing take is a loud per-segment message, never a crash.
 import fs from 'node:fs';
 import path from 'node:path';
-import {ff, probeDur, readJSON} from './util.mjs';
+import {ff, probeDur, readJSON, BAND_COLOR} from './util.mjs';
 
 // Thumbnail width for each contact-sheet cell; height keeps the take's aspect.
 export const THUMB_W = 320;
@@ -88,7 +88,7 @@ export const buildInspectArgs = (take, outPng, takeDur, marks, view, opts = {}) 
     `scale=${tileW}:${tileH}`,
     `tile=${grid.cols}x${grid.rows}`,
     // strip canvas beneath the tiles
-    `pad=iw:ih+${stripH}:0:0:color=#0f1117`,
+    `pad=iw:ih+${stripH}:0:0:color=${BAND_COLOR}`,
     // ruler baseline across the full strip width
     `drawbox=x=0:y=${stripTop + 1}:w=${sheetW}:h=2:color=#4f8cff@0.6:t=fill`,
   ];

@@ -2,18 +2,19 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Undertow · Sleep sounds</title>
+<title>Undertow sleep sounds</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
 <header><b>Undertow</b><nav><a>Tonight</a><a>Library</a><a>Timer</a></nav></header>
 <main id="player">
-  <div id="cover"><div id="glow"></div><svg viewBox="24 0 252 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><circle cx="196" cy="94" r="34" fill="#ffe2b8"/><path d="M0 190Q40 168 80 190T160 190T240 190T320 190V300H0Z" fill="#1b5f74"/><path d="M-20 216Q20 196 60 216T140 216T220 216T300 216V300H-20Z" fill="#134a5d"/><path d="M0 244Q40 226 80 244T160 244T240 244T320 244V300H0Z" fill="#0d3545"/></svg></div>
+  <div id="cover"><div id="glow"></div><img src="/cover.svg" alt=""></div>
   <section id="panel">
     <p class="kind">Now resting</p>
     <h1>Harbour at low tide</h1>
     <p class="by">Recorded at night, 42 minutes</p>
+    <div id="wave" aria-hidden="true"></div>
     <div id="bar"><i id="fill"></i></div>
     <div class="time"><span>12:08</span><span>42:00</span></div>
     <div class="ctl"><button id="play" type="button">Play</button><span id="state">Paused</span><span id="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></div>

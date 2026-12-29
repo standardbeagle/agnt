@@ -36,9 +36,10 @@
       "id": "hook",
       "type": "coldopen",
       "from": "audit",
-      "at": "mark:beat:wipe+0.2",
+      "at": "mark:beat:wipe+1.5",
       "dur": 2.2,
       "text": "F to A, on the live page.",
+      "textAt": "top",
       "push": 1.05
     },
     {
@@ -53,7 +54,7 @@
       "dur": 3,
       "kicker": "agnt · design audit",
       "title": "Give your AI eyes.",
-      "chip": "F → A",
+      "chip": "Design grade · F → A",
       "sub": "Design and performance audits on your real, rendered page. Every finding names its element.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
@@ -73,44 +74,54 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your AI coding assistant built this launch page. Watch it load: the banner lands late, and the whole page jumps. It should load in place."
+        "text": "Your AI coding assistant built this page, to launch a new desk lamp. Now watch what it does when it loads. The banner turns up late, and <#0.15#> everything under it gets shoved down. So if you were just about to click on something, you've missed."
       },
       {
         "id": "n2",
-        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser. Claude runs agnt's design audit on the rendered page. It fails."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n2b",
+        "text": "And you might've noticed that the jump isn't the only thing wrong with it. So Claude runs agnt's design audit, which looks at the page a bit like a fussy designer would. And it gets <#0.2#> an F."
       },
       {
         "id": "n3",
-        "text": "Gradient headline. Purple-to-pink buttons. Grey text on grey. Icon tiles. Every finding names its element."
+        "text": "The headline's got a gradient on it, and so do the buttons. There's gray text, which is hard to read. And there's a little icon sitting on top of every card. You've seen this page before, haven't you? And agnt points at every one of them, so Claude knows exactly what to fix."
       },
       {
         "id": "n4",
-        "text": "So Claude edits the source and runs the same audit again. Fewer tells, still failing."
+        "text": "So it starts with the easy ones. The gradient on the headline goes, and so do the icons. Then it runs the same audit again, and there's less to complain about, but it's <#0.2#> still an F."
       },
       {
         "id": "n5",
-        "text": "Then one stylesheet: four neutrals, one brass accent, one type scale. An A."
+        "minimax": {
+          "emotion": "happy"
+        },
+        "text": "What this page really needs is a look of its own. So Claude gives it one stylesheet, with four neutral colors, a brass accent, and one set of type sizes. And now it actually looks like it's selling a nice lamp. <#0.2#> That's an A."
       },
       {
         "id": "n6",
-        "text": "Last, the jump. agnt's performance audit measures that layout shift: too quick to see, but enough to cause misclicks. Image sizes, and the banner in the markup. Nothing moves."
+        "text": "Then there's that jump. agnt's performance audit can put a number on it. It happens because nobody told the page how big the picture's going to be, and the banner only gets added later on. So Claude puts both of those in from the start, and now <#0.2#> nothing moves."
       },
       {
         "id": "n7",
         "beat": "wipe",
-        "text": "Same live page, same checks. F to A, and it holds still."
+        "minimax": {
+          "emotion": "happy"
+        },
+        "text": "So this is the same page, with the same checks. It's gone from an F to an A, and it stays put while you're reading it."
       },
       {
         "id": "n8a",
-        "text": "agnt. <#0.15#> Give your AI"
+        "text": "agnt. <#0.4#> Give your AI"
       },
       {
         "id": "n8",
         "at": "card-outro+0.05",
-        "text": "eyes.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "eyes."
       }
     ]
   }

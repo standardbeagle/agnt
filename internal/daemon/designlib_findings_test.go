@@ -418,7 +418,7 @@ func TestFinding_ContextInventory(t *testing.T) {
 }
 
 func TestFinding_ContextNext(t *testing.T) {
-	require.Equal(t, "Is .card .btn--link:hover meant to apply? If so, render a link inside a .card in a test page or story, then crawl this component again with that page as `start`. If not, correct or remove the selector.", contextNext(designlib.Variant{Role: "link", Tag: "div"}, ".card .btn--link:hover", "ancestor", ".card"))
-	require.Equal(t, "Is .toggle + .btn meant to apply? If so, render a button next to a .toggle in a test page or story, then crawl this component again with that page as `start`. If not, correct or remove the selector.", contextNext(designlib.Variant{Tag: "button"}, ".toggle + .btn", "sibling", ".toggle"))
-	require.Equal(t, "Is this selector meant to apply? If so, render a control in a panel container in a test page or story, then crawl this component again with that page as `start`. If not, correct or remove the selector.", contextNext(designlib.Variant{}, "", "container", "panel"))
+	require.Equal(t, "Is .card .btn--link:hover meant to apply? If so, render a link inside a .card in a test page or story, then crawl this component again with start set to that page. If not, correct or remove the selector.", contextNext(designlib.Variant{Role: "link", Tag: "div"}, ".card .btn--link:hover", "ancestor", ".card"))
+	require.Equal(t, "Is .toggle + .btn meant to apply? If so, render a button next to a .toggle in a test page or story, then crawl this component again with start set to that page. If not, correct or remove the selector.", contextNext(designlib.Variant{Tag: "button"}, ".toggle + .btn", "sibling", ".toggle"))
+	require.Equal(t, "Is this selector meant to apply? If so, render a control in a panel container in a test page or story, then crawl this component again with start set to that page. If not, correct or remove the selector.", contextNext(designlib.Variant{}, "", "container", "panel"))
 }

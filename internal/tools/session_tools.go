@@ -62,8 +62,9 @@ type SessionOutput struct {
 	// For tasks
 	Tasks []TaskEntry `json:"tasks,omitempty"`
 
-	// For send/schedule
-	Success bool   `json:"success,omitempty"`
+	// Success is set by every action that has an outcome, so a failure arrives
+	// as false. Actions that only read leave it nil and it is left out.
+	Success *bool  `json:"success,omitempty"`
 	Message string `json:"message,omitempty"`
 	TaskID  string `json:"task_id,omitempty"`
 
@@ -271,7 +272,7 @@ func (dt *DaemonTools) handleSessionSend(input SessionInput) (*mcp.CallToolResul
 	}
 
 	return nil, SessionOutput{
-		Success: getBool(result, "success"),
+		Success: new(getBool(result, "success")),
 		Message: getString(result, "message"),
 	}, nil
 }
@@ -293,7 +294,7 @@ func (dt *DaemonTools) handleSessionSchedule(input SessionInput) (*mcp.CallToolR
 	}
 
 	output := SessionOutput{
-		Success: getBool(result, "success"),
+		Success: new(getBool(result, "success")),
 		Message: getString(result, "message"),
 		TaskID:  getString(result, "task_id"),
 	}
@@ -363,7 +364,7 @@ func (dt *DaemonTools) handleSessionCancel(input SessionInput) (*mcp.CallToolRes
 	}
 
 	return nil, SessionOutput{
-		Success: true,
+		Success: new(true),
 		Message: fmt.Sprintf("Task %s cancelled", input.TaskID),
 	}, nil
 }

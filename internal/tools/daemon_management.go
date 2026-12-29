@@ -36,8 +36,9 @@ type DaemonOutput struct {
 	ProcessesFailed  int `json:"processes_failed,omitempty"`
 	ProxiesFailed    int `json:"proxies_failed,omitempty"`
 
-	// For all actions
-	Success bool   `json:"success,omitempty"`
+	// Success is set by every action that has an outcome, so a failure arrives
+	// as false. Actions that only read leave it nil and it is left out.
+	Success *bool  `json:"success,omitempty"`
 	Message string `json:"message,omitempty"`
 }
 
@@ -101,9 +102,9 @@ func makeDaemonHandler(dt *DaemonTools) func(context.Context, *mcp.CallToolReque
 		case "start":
 			return handleDaemonStart(dt)
 		case "stop":
-			return handleDaemonStop(dt)
+			return handleDaemonStop(ctx, dt)
 		case "restart":
-			return handleDaemonRestart(dt)
+			return handleDaemonRestart(ctx, dt)
 		case "stop_all":
 			return handleDaemonStopAll(dt, input.Global)
 		case "restart_all":
@@ -174,7 +175,7 @@ func handleDaemonStart(dt *DaemonTools) (*mcp.CallToolResult, DaemonOutput, erro
 		return nil, DaemonOutput{
 			Running:    true,
 			SocketPath: socketPath,
-			Success:    true,
+			Success:    new(true),
 			Message:    "Daemon is already running",
 		}, nil
 	}
@@ -187,12 +188,12 @@ func handleDaemonStart(dt *DaemonTools) (*mcp.CallToolResult, DaemonOutput, erro
 	return nil, DaemonOutput{
 		Running:    true,
 		SocketPath: socketPath,
-		Success:    true,
+		Success:    new(true),
 		Message:    "Daemon started successfully",
 	}, nil
 }
 
-func handleDaemonStop(dt *DaemonTools) (*mcp.CallToolResult, DaemonOutput, error) {
+func handleDaemonStop(ctx context.Context, dt *DaemonTools) (*mcp.CallToolResult, DaemonOutput, error) {
 	socketPath := dt.config.SocketPath
 	if socketPath == "" {
 		socketPath = daemonclient.DefaultSocketPath()
@@ -203,28 +204,47 @@ func handleDaemonStop(dt *DaemonTools) (*mcp.CallToolResult, DaemonOutput, error
 		return nil, DaemonOutput{
 			Running:    false,
 			SocketPath: socketPath,
-			Success:    true,
+			Success:    new(true),
 			Message:    "Daemon is not running",
 		}, nil
 	}
 
-	// Stop the daemon
-	if err := daemonclient.StopDaemon(socketPath); err != nil {
+	if err := dt.stopDaemon(ctx, socketPath); err != nil {
 		return fail[DaemonOutput](fmt.Sprintf("failed to stop daemon: %v", err))
 	}
 
-	// Close our connection
-	dt.resetClient()
-
-	return nil, DaemonOutput{
-		Running:    false,
+	out := DaemonOutput{
 		SocketPath: socketPath,
-		Success:    true,
+		Success:    new(true),
 		Message:    "Daemon stopped successfully",
-	}, nil
+	}
+	if daemonclient.IsDaemonRunning(socketPath) {
+		out.Running = true
+		out.Message = "Daemon stopped; another agnt client has already started a new one"
+	}
+	return nil, out, nil
 }
 
-func handleDaemonRestart(dt *DaemonTools) (*mcp.CallToolResult, DaemonOutput, error) {
+// waitForDaemonExit is a variable so a test can see the wait begin.
+var waitForDaemonExit = daemonclient.WaitForDaemonExit
+
+// stopDaemon asks the daemon to stop and waits for its process to exit,
+// or for ctx to end. It holds clientMu throughout, so a tool call that begins
+// meanwhile waits in ensureConnected instead of starting a new daemon, which
+// would kill the old one mid-stop. That protection ends with ctx.
+func (dt *DaemonTools) stopDaemon(ctx context.Context, socketPath string) error {
+	dt.clientMu.Lock()
+	defer dt.clientMu.Unlock()
+
+	pid := daemonclient.DaemonPID(socketPath)
+	if err := daemonclient.StopDaemon(socketPath); err != nil {
+		return err
+	}
+	dt.resetClientLocked()
+	return waitForDaemonExit(ctx, socketPath, pid, daemonclient.DaemonStopBound())
+}
+
+func handleDaemonRestart(ctx context.Context, dt *DaemonTools) (*mcp.CallToolResult, DaemonOutput, error) {
 	socketPath := dt.config.SocketPath
 	if socketPath == "" {
 		socketPath = daemonclient.DefaultSocketPath()
@@ -232,12 +252,16 @@ func handleDaemonRestart(dt *DaemonTools) (*mcp.CallToolResult, DaemonOutput, er
 
 	// Stop if running
 	if daemonclient.IsDaemonRunning(socketPath) {
-		if err := daemonclient.StopDaemon(socketPath); err != nil {
-			return fail[DaemonOutput](fmt.Sprintf("failed to stop daemon: %v", err))
+		if err := dt.stopDaemon(ctx, socketPath); err != nil {
+			return fail[DaemonOutput](fmt.Sprintf("failed to stop daemon, not starting a new one: %v", err))
 		}
-
-		// Close our connection
-		dt.resetClient()
+	} else {
+		dt.clientMu.Lock() // as in stopDaemon
+		daemonclient.WaitForStoppingDaemon(ctx, socketPath, daemonclient.DaemonStopBound())
+		dt.clientMu.Unlock()
+		if err := ctx.Err(); err != nil {
+			return fail[DaemonOutput](fmt.Sprintf("restart cancelled, no daemon started: %v", err))
+		}
 	}
 
 	// Start again
@@ -248,7 +272,7 @@ func handleDaemonRestart(dt *DaemonTools) (*mcp.CallToolResult, DaemonOutput, er
 	return nil, DaemonOutput{
 		Running:    true,
 		SocketPath: socketPath,
-		Success:    true,
+		Success:    new(true),
 		Message:    "Daemon restarted successfully",
 	}, nil
 }
@@ -272,13 +296,16 @@ func handleDaemonStopAll(dt *DaemonTools, global *bool) (*mcp.CallToolResult, Da
 
 	processesStopped := getInt(result, "processes_stopped")
 	proxiesStopped := getInt(result, "proxies_stopped")
+	processesFailed := getInt(result, "processes_failed")
+	message, _ := result["message"].(string)
 
 	return nil, DaemonOutput{
 		Running:          true,
 		ProcessesStopped: processesStopped,
 		ProxiesStopped:   proxiesStopped,
-		Success:          true,
-		Message:          fmt.Sprintf("Stopped %d processes and %d proxies", processesStopped, proxiesStopped),
+		ProcessesFailed:  processesFailed,
+		Success:          new(processesFailed == 0),
+		Message:          message,
 	}, nil
 }
 
@@ -303,7 +330,7 @@ func handleDaemonRestartAll(dt *DaemonTools, global *bool) (*mcp.CallToolResult,
 		ProxiesStarted:   proxiesRestarted,
 		ProcessesFailed:  processesFailed,
 		ProxiesFailed:    proxiesFailed,
-		Success:          processesFailed == 0 && proxiesFailed == 0,
+		Success:          new(processesFailed == 0 && proxiesFailed == 0),
 		Message:          fmt.Sprintf("Restarted %d processes, %d proxies", processesRestarted, proxiesRestarted),
 	}, nil
 }
@@ -351,7 +378,7 @@ func handleDaemonDoctor(dt *DaemonTools) (*mcp.CallToolResult, DaemonOutput, err
 
 	return &mcp.CallToolResult{
 		Content: []mcp.Content{&mcp.TextContent{Text: text}},
-	}, DaemonOutput{Success: status != "error", Message: text}, nil
+	}, DaemonOutput{Success: new(status != "error"), Message: text}, nil
 }
 
 func handleDaemonStartupLog(dt *DaemonTools, global *bool) (*mcp.CallToolResult, DaemonOutput, error) {
@@ -410,5 +437,5 @@ func handleDaemonStartupLog(dt *DaemonTools, global *bool) (*mcp.CallToolResult,
 
 	return &mcp.CallToolResult{
 		Content: []mcp.Content{&mcp.TextContent{Text: text}},
-	}, DaemonOutput{Success: true, Message: text}, nil
+	}, DaemonOutput{Success: new(true), Message: text}, nil
 }

@@ -116,7 +116,10 @@
     isChrome: function() { return role === 'chrome'; },
     isContent: function() { return role === 'content'; },
     isPassive: function() { return role === 'passive'; },
+    // The shell is the app's outermost page even when something frames it, as
+    // the docs site's live demos do: the proxy never wraps a framed request.
     isTopLevel: function() {
+      if (role === 'chrome') { return true; }
       try { return window.top === window.self; } catch (e) { return false; }
     },
     shell: function() {

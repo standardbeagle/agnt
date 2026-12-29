@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"testing"
@@ -58,6 +59,15 @@ func runHelperAgent(mode string, args []string) int {
 			return 2
 		}
 		time.Sleep(time.Duration(secs) * time.Second)
+	case "leave-child": // print the first arg and exit, leaving a child that holds stdout
+		child := exec.Command(os.Args[0], "20")
+		child.Env = append(os.Environ(), helperModeEnv+"=sleep")
+		child.Stdout = os.Stdout
+		if err := child.Start(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		fmt.Fprint(os.Stdout, args[0])
 	case "emit": // a script that prints fixed output and ignores its args
 		fmt.Fprint(os.Stdout, os.Getenv(helperOutputEnv))
 	case "argv": // record argv exactly as received, one JSON array, to a file

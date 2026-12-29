@@ -1,0 +1,171 @@
+{
+  "name": "component-states",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "capture": {
+    "scale": 2,
+    "slow": 1.6
+  },
+  "output": {
+    "width": 2560,
+    "height": 1440
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "env": {
+    "PROXY_ID": "kiln",
+    "PROXY_URL": "http://127.0.0.1:18231/",
+    "UPSTREAM_PORT": 8394
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8394/",
+    "agntConfig": true,
+    "reconcileMs": 60000
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "app",
+      "type": "browser",
+      "script": "./segments/app.mjs",
+      "endAt": "mark:app-end"
+    },
+    {
+      "id": "library",
+      "type": "browser",
+      "raw": true,
+      "contentFrame": "top",
+      "url": "http://127.0.0.1:18231/__agnt/design-library/",
+      "script": "./segments/library.mjs",
+      "endAt": "mark:tagline+0.08",
+      "keep": [
+        [
+          "mark:lib-start",
+          "mark:fix-a+0.8"
+        ],
+        [
+          "mark:fix-b-0.2",
+          "end"
+        ]
+      ]
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "dissolve": false,
+      "title": "Give your AI eyes.",
+      "chip": "Every state · from your CSS",
+      "sub": "Ask Claude: “Check every state of our components.”",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      },
+      "drift": true,
+      "large": true
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n1",
+        "text": "Your AI coding assistant built all of these buttons and badges in an afternoon, for a pottery studio's app. And they look great. <#0.2#> But watch what happens to Export, when you point at it."
+      },
+      {
+        "id": "n2",
+        "text": "It's gone. <#0.3#> And you can see how that gets missed, because nobody goes around checking every hover, every keyboard focus, and every disabled button. You don't, and your AI doesn't either. It wrote the styles, but it never saw them running."
+      },
+      {
+        "id": "n3",
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n3a",
+        "text": "So Claude gets agnt to go through all of it, state by state. It reads your styles to find out what each component can do, and then it draws every one of those, to see how it looks."
+      },
+      {
+        "id": "n3b",
+        "text": "That's three pages, and a hundred and thirty-seven different states. And it's come back with three findings, <#0.2#> for a library that looked finished."
+      },
+      {
+        "id": "n4",
+        "text": "Here's the style for that hover. And this is what agnt got, when it drew it in a browser of its own, well away from your page."
+      },
+      {
+        "id": "n5",
+        "text": "And this is just the button. There are seven versions of it going down, and there are six states going across, and every one of these is a real picture of a real button."
+      },
+      {
+        "id": "n6a",
+        "text": "So there's the hover that you saw, and it turns out that Filter does it too. The contrast is only 1.8 to 1, and the minimum's 4.5. So it wasn't just your eyes."
+      },
+      {
+        "id": "n6b",
+        "text": "The second one's worse, if you ask me. When you move around a page with the keyboard, there's supposed to be an outline, to show you where you are. And there isn't one, on any of the seven. So you'd be lost."
+      },
+      {
+        "id": "n6c",
+        "minimax": {
+          "emotion": "calm"
+        },
+        "text": "The third one isn't really a bug. It's more of a question. This style is for a link button inside a card, and agnt didn't find one of those on any page. So is it left over from something, or is there a page that it hasn't seen? <#0.2#> That one's up to you."
+      },
+      {
+        "id": "n7a",
+        "text": "Every finding comes with the file and the line that it came from, so Claude can go straight there. It makes the hover text darker, and then it gives the keyboard focus a proper outline."
+      },
+      {
+        "id": "n7b",
+        "text": "And then it gets agnt to look at just those two again."
+      },
+      {
+        "id": "n8a",
+        "minimax": {
+          "emotion": "happy"
+        },
+        "text": "A few seconds later, they're both resolved. And your question's still there, waiting for you."
+      },
+      {
+        "id": "n8",
+        "minimax": {
+          "emotion": "happy"
+        },
+        "text": "The hover's gone from 1.8 to 14.3, so now you can actually read it. And the keyboard focus has finally got its outline."
+      },
+      {
+        "id": "n9a",
+        "text": "agnt. <#0.4#> Give your AI..."
+      },
+      {
+        "id": "n9",
+        "at": "card-outro+0.05",
+        "minimax": {
+          "vol": 1.4
+        },
+        "text": "eyes."
+      }
+    ]
+  },
+  "lint": {
+    "strict": true,
+    "maxOutro": 5
+  }
+}

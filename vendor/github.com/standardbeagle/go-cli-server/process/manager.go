@@ -5,7 +5,6 @@ import (
 	"errors"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/standardbeagle/go-cli-server/script"
@@ -20,6 +19,8 @@ var (
 	ErrProcessAmbiguous = errors.New("process ID is ambiguous across project paths")
 	// ErrInvalidState is returned when an operation is invalid for the current state.
 	ErrInvalidState = errors.New("invalid process state for operation")
+	// ErrStillRunning is returned when a process did not end after it was killed.
+	ErrStillRunning = errors.New("still running after it was killed")
 	// ErrShuttingDown is returned when the manager is shutting down.
 	ErrShuttingDown = errors.New("process manager is shutting down")
 	// ErrStdinNotEnabled is returned when trying to write to stdin that's not enabled.
@@ -100,6 +101,11 @@ type ProcessManager struct {
 	// Script registry for automatic lifecycle integration
 	scriptRegistry *script.Registry
 
+	// recorded names, for each process key, the process the PID tracker and the
+	// script entry describe: the last one that started. See recordExit.
+	recordMu sync.Mutex
+	recorded map[string]*ManagedProcess
+
 	// Shutdown coordination
 	shutdownOnce sync.Once
 	shutdownChan chan struct{}
@@ -127,6 +133,24 @@ type ProcessManager struct {
 	// that window to prove the child cannot run inside it.
 	postSpawnHook     func()
 	shutdownGuardHook func()
+	// reapedHook runs when a process has ended and does not show as ended yet.
+	reapedHook func(*ManagedProcess)
+	// exitGuardHook runs when a process shows as ended but its end is not
+	// recorded yet. Nil in production; a test starts the replacement there.
+	exitGuardHook func(*ManagedProcess)
+	// stopRetryHook runs in a stop that found the process not running, before it
+	// looks at the state again. Nil in production.
+	stopRetryHook func()
+	// groupAskedHook runs in a graceful stop on Unix, when the process group has
+	// got the signal and its descendants outside the group have not.
+	groupAskedHook func()
+	// identity is processIdentity. A test cannot make the system give a pid out
+	// again, so it replaces this to stand for that.
+	identity func(pid int) string
+	// released and after are hasReleasedResources and time.After. A test has no
+	// process that survives a kill, so it replaces them to stand for one.
+	released func(pid int) bool
+	after    func(time.Duration) <-chan time.Time
 }
 
 // DefaultScanInterval is the default interval for descendant tree scanning.
@@ -138,6 +162,9 @@ func NewProcessManager(config ManagerConfig) *ProcessManager {
 		config:       config,
 		pidTracker:   config.PIDTracker,
 		shutdownChan: make(chan struct{}),
+		identity:     processIdentity,
+		released:     hasReleasedResources,
+		after:        time.After,
 	}
 
 	if config.HealthCheckPeriod > 0 {
@@ -237,6 +264,13 @@ func (pm *ProcessManager) RemoveByPath(id, projectPath string) bool {
 	return false
 }
 
+// remove drops proc itself, never another process that has its key by now.
+func (pm *ProcessManager) remove(proc *ManagedProcess) {
+	if pm.processes.CompareAndDelete(processKey(proc.ID, proc.ProjectPath), proc) {
+		pm.activeCount.Add(-1)
+	}
+}
+
 // List returns all managed processes.
 func (pm *ProcessManager) List() []*ManagedProcess {
 	var result []*ManagedProcess
@@ -274,15 +308,32 @@ func (pm *ProcessManager) GetByPID(pid int) *ManagedProcess {
 	return found
 }
 
-// lookupByPID returns the managed process with the given OS PID regardless of
-// its current state. Used internally by the stop/kill path to recover the
-// ManagedProcess after it has transitioned to Stopping/Stopped/Failed so we
-// can still consult cached descendants.
-func (pm *ProcessManager) lookupByPID(pid int) *ManagedProcess {
+// pidReused reports whether another process has proc's pid by now. The system
+// may give it out again once exec.Cmd.Wait has reaped the process, and that can
+// be seconds before proc shows as ended: Wait then waits for its output.
+func (pm *ProcessManager) pidReused(proc *ManagedProcess) bool {
+	return proc.cmd != nil && proc.cmd.Process != nil &&
+		pm.heldByAnother(proc.cmd.Process.Pid, proc.spawnIdentity())
+}
+
+// heldByAnother reports whether pid belongs to a process other than the one
+// identity was captured from. A free pid belongs to none, and without an
+// identity nothing can be told: the answer is no for both.
+func (pm *ProcessManager) heldByAnother(pid int, identity string) bool {
+	if identity == "" {
+		return false
+	}
+	now := pm.identity(pid)
+	return now != "" && !sameStart(now, identity)
+}
+
+// managedAs returns the managed process that pid and identity name, in any
+// state, or nil. The pid alone could also be that of one that has ended.
+func (pm *ProcessManager) managedAs(pid int, identity string) *ManagedProcess {
 	var found *ManagedProcess
 	pm.processes.Range(func(key, value any) bool {
 		proc := value.(*ManagedProcess)
-		if proc.PID() == pid {
+		if proc.PID() == pid && sameStart(proc.spawnIdentity(), identity) {
 			found = proc
 			return false
 		}
@@ -420,7 +471,7 @@ func (pm *ProcessManager) Shutdown(ctx context.Context) error {
 			pm.processes.Range(func(key, value any) bool {
 				proc := value.(*ManagedProcess)
 				if proc.IsRunning() {
-					_ = pm.forceKill(proc)
+					_ = pm.kill(proc) // ctx is over: no time left to wait
 				}
 				return true
 			})
@@ -461,122 +512,53 @@ func waitForProcessManagerGroup(ctx context.Context, wg *sync.WaitGroup) error {
 	}
 }
 
-// StopByProjectPath stops all running processes for a specific project path.
+// StopByProjectPath stops all processes of a project path and returns the IDs of
+// those that are gone. One that survives its kill stays registered, and one that
+// is still being started is left alone.
 func (pm *ProcessManager) StopByProjectPath(ctx context.Context, projectPath string) ([]string, error) {
-	var stopWg sync.WaitGroup
-	var errMu sync.Mutex
-	var errs []error
-	var stoppedIDs []string
+	return pm.stopMatching(ctx, func(proc *ManagedProcess) bool { return proc.ProjectPath == projectPath })
+}
 
+// StopAll stops all processes and removes those that are gone from the registry.
+// One that is still being started is left alone.
+func (pm *ProcessManager) StopAll(ctx context.Context) error {
+	_, err := pm.stopMatching(ctx, func(*ManagedProcess) bool { return true })
+	return err
+}
+
+// stopMatching stops the processes that match, removes those that are gone and
+// returns their IDs.
+func (pm *ProcessManager) stopMatching(ctx context.Context, match func(*ManagedProcess) bool) ([]string, error) {
 	var toStop []*ManagedProcess
-	pm.processes.Range(func(key, value any) bool {
-		proc := value.(*ManagedProcess)
-		if proc.ProjectPath == projectPath {
+	pm.processes.Range(func(_, value any) bool {
+		if proc := value.(*ManagedProcess); match(proc) {
 			toStop = append(toStop, proc)
 		}
 		return true
 	})
 
-	for _, proc := range toStop {
-		if proc.IsRunning() {
-			stopWg.Add(1)
-			go func(p *ManagedProcess) {
-				defer stopWg.Done()
-				if err := pm.StopProcess(ctx, p); err != nil {
-					errMu.Lock()
-					errs = append(errs, err)
-					errMu.Unlock()
-				}
-			}(proc)
-		}
-		stoppedIDs = append(stoppedIDs, proc.ID)
-	}
-
-	done := make(chan struct{})
-	go func() {
-		stopWg.Wait()
-		close(done)
-	}()
-
-	select {
-	case <-done:
-	case <-ctx.Done():
-		for _, proc := range toStop {
-			if proc.IsRunning() {
-				_ = pm.forceKill(proc)
-			}
-		}
-		<-done
-	}
-
-	for _, proc := range toStop {
-		pm.RemoveByPath(proc.ID, proc.ProjectPath)
-	}
-
-	errMu.Lock()
-	joinedErr := errors.Join(errs...)
-	errMu.Unlock()
-	if joinedErr != nil {
-		return stoppedIDs, joinedErr
-	}
-	return stoppedIDs, nil
-}
-
-// StopAll stops all running processes and removes them from the registry.
-func (pm *ProcessManager) StopAll(ctx context.Context) error {
 	var stopWg sync.WaitGroup
-	var errMu sync.Mutex
-	var errs []error
-
-	var toStop []*ManagedProcess
-	pm.processes.Range(func(key, value any) bool {
-		proc := value.(*ManagedProcess)
-		toStop = append(toStop, proc)
-		return true
-	})
-
-	for _, proc := range toStop {
-		if proc.IsRunning() {
+	errs := make([]error, len(toStop))
+	for i, proc := range toStop {
+		if state := proc.State(); state == StateRunning || state == StateStopping {
 			stopWg.Add(1)
-			go func(p *ManagedProcess) {
+			go func() {
 				defer stopWg.Done()
-				if err := pm.StopProcess(ctx, p); err != nil {
-					errMu.Lock()
-					errs = append(errs, err)
-					errMu.Unlock()
-				}
-			}(proc)
+				errs[i] = pm.StopProcess(ctx, proc)
+			}()
 		}
 	}
 
-	done := make(chan struct{})
-	go func() {
-		stopWg.Wait()
-		close(done)
-	}()
+	stopWg.Wait() // once ctx is over, a stop begun here goes straight to the kill
 
-	select {
-	case <-done:
-	case <-ctx.Done():
-		for _, proc := range toStop {
-			if proc.IsRunning() {
-				_ = pm.forceKill(proc)
-			}
-		}
-		<-done
-	}
-
+	var gone []string
 	for _, proc := range toStop {
-		pm.RemoveByPath(proc.ID, proc.ProjectPath)
+		if pm.isGone(proc) {
+			pm.remove(proc)
+			gone = append(gone, proc.ID)
+		}
 	}
-
-	errMu.Lock()
-	joinedErr := errors.Join(errs...)
-	errMu.Unlock()
-	if joinedErr != nil {
-		return joinedErr
-	}
-	return nil
+	return gone, errors.Join(errs...)
 }
 
 // WriteStdin writes data to a process's stdin by ID.
@@ -671,13 +653,13 @@ func (pm *ProcessManager) killProcesses(ctx context.Context, pids []int) []int {
 	// during the grace window.
 	identities := make(map[int]string, len(pids))
 	for _, pid := range pids {
-		identities[pid] = processIdentity(pid)
+		identities[pid] = pm.identity(pid)
 	}
 
 	// Phase 1: SIGTERM to process group + descendants. Only report a PID as
 	// killed if the signal was actually delivered (process still present).
 	for _, pid := range pids {
-		if err := pm.signalProcessGroup(pid, syscall.SIGTERM); err == nil {
+		if err := pm.askByPID(pid, identities[pid]); err == nil {
 			killedPids = append(killedPids, pid)
 		}
 	}
@@ -707,7 +689,7 @@ func (pm *ProcessManager) killProcesses(ctx context.Context, pids []int) []int {
 		if id := identities[pid]; id != "" && processIdentity(pid) != id {
 			continue // recycled PID — not our target
 		}
-		cleanupProcessTree(pid)
+		pm.killByPID(pid, identities[pid])
 	}
 
 	// Phase 4: wait for the survivors to actually die. SIGKILL is delivered

@@ -1,0 +1,48 @@
+{
+  "name": "design-library-walk",
+  "viewport": {"width": 1920, "height": 1080},
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "env": {"PROXY_ID": "demo-library-walk", "PROXY_PORT": 18901, "UPSTREAM_PORT": 18900},
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:18900/",
+    "proxy": {"id": "demo-library-walk", "target": "http://127.0.0.1:18900", "port": 18901, "path": "./out/.work/project"}
+  },
+  "brand": {"image": "../../assets/sb-logo-light.png", "position": "band", "width": 150, "opacity": 0.6},
+  "segments": [
+    {"id": "walk", "type": "browser", "script": "./segments/walk.mjs", "endAt": "mark:tagline+0.08"},
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · Pro: design library",
+      "title": "Every font. Every button.",
+      "chip": "Button styles · 7 → 2",
+      "sub": "Walk your app and get a library of what it really draws, linked to the components and files that draw it.",
+      "cta": {"cmd": "npx @standardbeagle/agnt", "url": "github.com/standardbeagle/agnt"}
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {"model": "speech-2.8-hd", "speed": 1.15, "pitch": -1, "timbre": -10},
+    "segments": [
+      {"id": "n0", "text": "Your AI coding assistant built this room booking app, one page at a time. And it looks consistent, doesn't it? <#0.2#> Let's find out."},
+      {"id": "n1", "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. This is its design library, which is a Pro feature. It collects the styles your app really draws."},
+      {"id": "n2", "beat": "walk", "text": "Nothing is read until you press Start. Then you just walk through your app, and agnt reads every page as you open it: the rooms, one of them, the team page, and billing."},
+      {"id": "n3", "beat": "report", "text": "When you press Stop, it saves all of that as one library."},
+      {"id": "n4", "beat": "buttons", "text": "So here are the buttons, and there are <#0.15#> seven different styles, in an app with only four pages. Take these two. You'd swear they were the same, but one of them has tighter corners, and a little more padding."},
+      {"id": "n5", "beat": "fonts", "text": "Then there are the fonts. There should be one, and there are two. And the billing page asks for the brand font, but never loads it, so the browser quietly draws another one."},
+      {"id": "n6", "beat": "trace", "text": "Every style tells you which component drew it, and in which file. Press Show on the live page, and agnt opens your app and outlines that exact button."},
+      {"id": "n7", "beat": "fix", "text": "Claude can read the same library. Seven components each draw their own button, <#0.15#> so that's how you end up with seven. Claude gives them one shared button, and loads the brand font on the billing page."},
+      {"id": "n8", "beat": "rerun", "text": "Then we take exactly the same walk again, through the same four pages, so it's a fair comparison."},
+      {"id": "n9", "beat": "compare", "text": "And the seven button styles are down to <#0.15#> two, one for the main action, and one for everything else. And every page is back to one font.", "minimax": {"emotion": "happy"}},
+      {"id": "n10a", "text": "agnt. <#0.15#> Your AI sees every"},
+      {"id": "n10", "at": "card-outro+0.05", "text": "style.", "minimax": {"vol": 1.4}}
+    ]
+  },
+  "lint": {"strict": true}
+}

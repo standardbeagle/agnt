@@ -1,0 +1,91 @@
+// A config reload that restarts a changed script (stopReconcileScript, internal/daemon/reconcile_apply.go)
+// against the proxy event loop (handleProxyEvents, proxy_events.go), which still has an event of the old
+// process to handle: the URL it printed just before the reload.
+//
+// The loop ignores a URL whose process has ended. If it checked that only before it creates the proxy, the
+// replacement could start between the two: the proxy points at the port the script no longer uses, and nothing
+// removes it, because the exit event of the old process finds the script running and keeps its proxies.
+//
+// There are two protections. The loop checks again once the proxy is linked, and stops the proxy when the
+// process has ended by then (createURLProxies). The other is the event queue itself. The reload removes the script's proxies by an event of its own
+// and waits until the loop has handled it, so everything the old process queued was handled before. The
+// replacement starts after that. The model leaves out that the wait is bounded (5s): after that the reload
+// reports an error and starts the replacement anyway.
+//
+// Steps (each a pause point in the `statewalk` build): the stop, which ends with the cleanup queued
+// (-> reconcile.proxies.queued); the loop handling the URL event (proxy.events.url.current ->
+// proxy.events.url.handled); the cleanup, which ends stopReconcileScript; the start of the replacement.
+model "reload-proxy-race"
+fixture "dev-running-url-event-taken"
+
+actor "daemon" role="daemon"
+
+machine "Reload" {
+    state "Asked" initial=#true observe="has not stopped dev yet"
+    state "Queued" observe="its cleanup event is queued, parked at reconcile.proxies.queued"
+    state "Cleaned" observe="stopReconcileScript returned"
+    state "Done" terminal=#true observe="the replacement was started"
+    instance "rl"
+
+    action "stop" environment=#true description="stops dev and removes it from the process manager" {
+        move from="Asked" to="Queued"
+        roles "daemon"
+        effect instance="dev" from="Old" to="Gone"
+    }
+    action "clean" environment=#true description="the loop handles the cleanup event, after every event before it" {
+        move from="Queued" to="Cleaned"
+        roles "daemon"
+        requires "url is Handled" bound=#true
+        effect instance="web" from="OldPort" to="Absent"
+    }
+    action "start" environment=#true {
+        move from="Cleaned" to="Done"
+        roles "daemon"
+        effect instance="dev" from="Gone" to="New"
+    }
+}
+
+machine "Event" {
+    state "Taken" initial=#true observe="the loop is handling it and found the old process registered, parked at proxy.events.url.current"
+    state "Handled" terminal=#true observe="handleURLDetected returned"
+    instance "url"
+
+    action "handle" environment=#true description="creates the proxy for the URL the old process printed" {
+        move from="Taken" to="Handled"
+        roles "daemon"
+        requires "dev is Old" bound=#true
+        effect instance="web" from="Absent" to="OldPort"
+    }
+    action "handleEnded" environment=#true description="leaves no proxy for the URL: the process that printed it has ended" {
+        move from="Taken" to="Handled"
+        roles "daemon"
+        requires "dev in (Gone, New)" bound=#true
+    }
+}
+
+machine "Script" {
+    state "Old" initial=#true observe="the process manager holds the old process"
+    state "Gone" observe="the process manager holds nothing under dev"
+    state "New" terminal=#true observe="the process manager holds the replacement"
+    instance "dev"
+}
+
+machine "Proxy" {
+    state "Absent" initial=#true terminal=#true observe="no proxy of the project runs"
+    state "OldPort" terminal=#true observe="a proxy to the old process's URL runs"
+    instance "web"
+}
+
+invariant "no-old-proxy-beside-the-replacement" "dev is New => web is Absent"
+
+variant "unprotected" expect="no-old-proxy-beside-the-replacement" description="the reload removes the script's proxies directly, not through the event queue, and the loop does not check the process again" {
+    change "Reload.Queued" {
+        observe "dev is stopped, its proxies are not removed yet"
+    }
+    change "Reload.clean" {
+        description "stops the proxies linked to dev at this moment"
+    }
+    remove "Reload.clean" "requires" from="url is Handled"
+    remove "Event.handle" "requires" from="dev is Old"
+    remove "Event.handleEnded"
+}

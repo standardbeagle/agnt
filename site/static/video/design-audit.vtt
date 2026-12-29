@@ -1,74 +1,167 @@
 WEBVTT
 
-00:00:02.167 --> 00:00:04.835
-Your AI coding assistant built this launch page.
+00:00:02.200 --> 00:00:03.958
+Your AI coding assistant built
 
-00:00:04.835 --> 00:00:06.892
-Watch it load: the banner lands late,
+00:00:03.958 --> 00:00:06.127
+this page, to launch a new desk lamp.
 
-00:00:06.892 --> 00:00:09.672
-and the whole page jumps. It should load in place.
+00:00:06.127 --> 00:00:08.295
+Now watch what it does when it loads.
 
-00:00:11.008 --> 00:00:13.029
+00:00:08.295 --> 00:00:09.995
+The banner turns up late, and
+
+00:00:10.245 --> 00:00:12.078
+everything under it gets shoved down.
+
+00:00:12.078 --> 00:00:13.762
+So if you were just about to click
+
+00:00:13.762 --> 00:00:15.149
+on something, you've missed.
+
+00:00:16.467 --> 00:00:18.289
 agnt wraps your AI coding tools,
 
-00:00:13.029 --> 00:00:15.746
-and gives them a live view of your browser.
+00:00:18.289 --> 00:00:19.826
+and gives them an augmented
 
-00:00:15.746 --> 00:00:17.704
-Claude runs agnt's design audit
+00:00:19.826 --> 00:00:20.965
+view of the browser.
 
-00:00:17.704 --> 00:00:19.662
-on the rendered page. It fails.
+00:00:21.498 --> 00:00:23.251
+And you might've noticed that the jump
 
-00:00:20.219 --> 00:00:23.217
-Gradient headline. Purple-to-pink buttons.
+00:00:23.251 --> 00:00:24.866
+isn't the only thing wrong with it.
 
-00:00:23.217 --> 00:00:25.358
-Grey text on grey. Icon tiles.
+00:00:24.866 --> 00:00:26.481
+So Claude runs agnt's design audit,
 
-00:00:25.358 --> 00:00:27.642
-Every finding names its element.
+00:00:26.481 --> 00:00:28.049
+which looks at the page a bit like
 
-00:00:28.171 --> 00:00:29.813
-So Claude edits the source
+00:00:28.049 --> 00:00:29.664
+a fussy designer would. And it gets
 
-00:00:29.813 --> 00:00:31.707
-and runs the same audit again.
+00:00:29.964 --> 00:00:30.747
+an F.
 
-00:00:31.707 --> 00:00:33.412
-Fewer tells, still failing.
+00:00:31.985 --> 00:00:33.466
+The headline's got a gradient
 
-00:00:33.960 --> 00:00:36.614
-Then one stylesheet: four neutrals,
+00:00:33.466 --> 00:00:34.947
+on it, and so do the buttons.
 
-00:00:36.614 --> 00:00:39.572
-one brass accent, one type scale. An A.
+00:00:34.947 --> 00:00:35.866
+There's gray text,
 
-00:00:40.108 --> 00:00:42.482
-Last, the jump. agnt's performance audit
+00:00:35.866 --> 00:00:36.990
+which is hard to read.
 
-00:00:42.482 --> 00:00:45.154
-measures that layout shift: too quick to see,
+00:00:36.990 --> 00:00:38.675
+And there's a little icon sitting
 
-00:00:45.154 --> 00:00:47.706
-but enough to cause misclicks. Image sizes,
+00:00:38.675 --> 00:00:40.361
+on top of every card. You've seen
 
-00:00:47.706 --> 00:00:50.318
-and the banner in the markup. Nothing moves.
+00:00:40.361 --> 00:00:41.893
+this page before, haven't you?
 
-00:00:53.630 --> 00:00:55.748
-Same live page, same checks.
+00:00:42.029 --> 00:00:44.156
+And agnt points at every one of them,
 
-00:00:55.748 --> 00:00:57.791
-F to A, and it holds still.
+00:00:44.156 --> 00:00:46.225
+so Claude knows exactly what to fix.
 
-00:00:58.338 --> 00:00:59.051
+00:00:46.781 --> 00:00:48.671
+So it starts with the easy ones.
+
+00:00:48.671 --> 00:00:50.679
+The gradient on the headline goes,
+
+00:00:50.679 --> 00:00:52.629
+and so do the icons. Then it runs
+
+00:00:52.629 --> 00:00:54.578
+the same audit again, and there's
+
+00:00:54.578 --> 00:00:56.468
+less to complain about, but it's
+
+00:00:56.768 --> 00:00:58.143
+still an F.
+
+00:00:59.172 --> 00:01:00.329
+What this page really
+
+00:01:00.329 --> 00:01:01.817
+needs is a look of its own.
+
+00:01:01.817 --> 00:01:03.691
+So Claude gives it one stylesheet,
+
+00:01:03.691 --> 00:01:05.510
+with four neutral colors, a brass
+
+00:01:05.510 --> 00:01:07.384
+accent, and one set of type sizes.
+
+00:01:07.384 --> 00:01:08.762
+And now it actually looks
+
+00:01:08.762 --> 00:01:10.415
+like it's selling a nice lamp.
+
+00:01:10.715 --> 00:01:11.532
+That's an A.
+
+00:01:12.088 --> 00:01:13.254
+Then there's that jump.
+
+00:01:13.254 --> 00:01:14.675
+agnt's performance audit can
+
+00:01:14.675 --> 00:01:16.196
+put a number on it. It happens
+
+00:01:16.196 --> 00:01:17.819
+because nobody told the page how
+
+00:01:17.819 --> 00:01:19.340
+big the picture's going to be,
+
+00:01:19.340 --> 00:01:21.369
+and the banner only gets added later on.
+
+00:01:21.520 --> 00:01:23.045
+So Claude puts both of those
+
+00:01:23.045 --> 00:01:24.462
+in from the start, and now
+
+00:01:24.762 --> 00:01:25.695
+nothing moves.
+
+00:01:27.445 --> 00:01:28.857
+So this is the same page,
+
+00:01:28.857 --> 00:01:30.607
+with the same checks. It's gone
+
+00:01:30.607 --> 00:01:32.358
+from an F to an A, and it stays
+
+00:01:32.358 --> 00:01:33.939
+put while you're reading it.
+
+00:01:34.494 --> 00:01:35.207
 agnt.
 
-00:00:59.301 --> 00:01:00.571
+00:01:35.707 --> 00:01:36.640
 Give your AI
 
-00:01:00.916 --> 00:01:01.629
+00:01:37.083 --> 00:01:37.796
 eyes.
 

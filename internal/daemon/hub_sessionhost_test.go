@@ -15,6 +15,7 @@ import (
 
 	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/standardbeagle/agnt/internal/sessionhost"
+	"github.com/standardbeagle/agnt/internal/shims"
 	"github.com/standardbeagle/agnt/internal/testutil/sockdir"
 	hubproto "github.com/standardbeagle/go-cli-server/protocol"
 	"github.com/stretchr/testify/require"
@@ -165,12 +166,74 @@ func TestSessionHostKill_ReapsAndRemovesFromBothRegistries(t *testing.T) {
 		Args:        []string{"-c", "cat"},
 	}).JSONInto(&created))
 
+	_, err := d.scheduler.Schedule(created.SessionID, time.Hour, "for this session only", t.TempDir())
+	require.NoError(t, err)
+
 	require.NoError(t, c.Request("SESSION-HOST", "KILL", created.SessionID).OK())
 
+	require.Empty(t, d.scheduler.ListTasks("", true), "a later session under the id must not get the message")
 	_, ok := d.sessionHosts.Get(created.SessionID)
 	require.False(t, ok, "session-host registry should no longer have the killed session")
 	_, ok = d.sessionRegistry.Get(created.SessionID)
 	require.False(t, ok, "shared session registry should no longer have the killed session")
+}
+
+// classicWithSessionHostID runs a session-host session and a classic one with
+// the same id in one project, with shims installed. The two number their ids
+// separately, so this happens.
+func classicWithSessionHostID(t *testing.T) (d *Daemon, c *Conn, classic *Session, binDir string) {
+	t.Helper()
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	d, sockPath := newSessionHostTestDaemon(t)
+	project := shimTestProject(t, "scripts {}\n")
+	c = NewConn(sockPath)
+	t.Cleanup(func() { _ = c.Close() })
+	var created protocol.SessionHostCreateResult
+	require.NoError(t, c.Request("SESSION-HOST", "CREATE").WithJSON(protocol.SessionHostCreateConfig{
+		ProjectPath: project, Command: "sh", Args: []string{"-c", "cat"},
+	}).JSONInto(&created))
+	id := created.SessionID
+
+	// What is left when the classic session registered first: CREATE then
+	// succeeds without a registry entry of its own.
+	host, ok := d.sessionRegistry.Get(id)
+	require.True(t, ok)
+	require.True(t, d.sessionRegistry.UnregisterExact(id, host))
+	classic = activeSession(t, d.sessionRegistry, id, project, "")
+	binDir, err := shims.Ensure(project)
+	require.NoError(t, err)
+	require.NoError(t, shims.RecordInstall(project, binDir, id))
+	return d, c, classic, binDir
+}
+
+// The end of a classic session removed the shims a session-host session with
+// the same id was using.
+func TestSessionEnd_LeavesTheShimsOfASessionHostWithTheSameID(t *testing.T) {
+	// No t.Parallel(): spawns a real `sh` PTY child reaped via killpg.
+	d, c, classic, binDir := classicWithSessionHostID(t)
+	d.doCleanupExact(classic.Code, classic, nil)
+	require.DirExists(t, binDir, "the session-host session lost its shims")
+
+	require.NoError(t, c.Request("SESSION-HOST", "KILL", classic.Code).OK())
+	require.NoDirExists(t, binDir, "nothing uses the shims any more")
+}
+
+// Killing the session-host session must leave the classic one registered, with
+// its messages and the shims it uses.
+func TestSessionHostKill_LeavesAClassicSessionWithTheSameID(t *testing.T) {
+	// No t.Parallel(): spawns a real `sh` PTY child reaped via killpg.
+	d, c, classic, binDir := classicWithSessionHostID(t)
+	id := classic.Code
+	_, err := d.scheduler.Schedule(id, time.Hour, "for the classic session", classic.ProjectPath)
+	require.NoError(t, err)
+
+	require.NoError(t, c.Request("SESSION-HOST", "KILL", id).OK())
+
+	current, ok := d.sessionRegistry.Get(id)
+	require.True(t, ok, "the classic session was unregistered")
+	require.Same(t, classic, current)
+	require.Len(t, d.scheduler.ListTasks("", true), 1, "the classic session lost its message")
+	require.DirExists(t, binDir, "the classic session lost its shims")
 }
 
 func TestSessionHostKill_RegistryRemovalGatedByLifecycle(t *testing.T) {

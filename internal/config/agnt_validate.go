@@ -212,6 +212,9 @@ func inspectAgntDocument(data string) (warnings []string, err error) {
 				if err := checkIntNodes(proxy.Children, proxyIntRules, where); err != nil {
 					return nil, err
 				}
+				if err := checkBoolNode(proxy, "record-passwords", where); err != nil {
+					return nil, err
+				}
 				if hasChild(proxy, "websocket") {
 					warnings = append(warnings, where+".websocket has no effect: WebSocket upgrades are always proxied")
 				}
@@ -332,6 +335,37 @@ func checkTypedIntNodes(children []*document.Node, rules map[string]intRule, whe
 		}
 	}
 	return checkIntNodes(children, rules, where)
+}
+
+// checkBoolNode requires the named setting, when present, to be a bare
+// true/false, written as a child node or as a property. kdl-go guesses at
+// strings and numbers ("yes", "Yikes" and 1 are true), which is no way to
+// switch on an opt-in.
+func checkBoolNode(n *document.Node, name, where string) error {
+	check := func(v interface{}) error {
+		if _, ok := v.(bool); !ok {
+			return fmt.Errorf("%s.%s must be true or false (got %v)", where, name, v)
+		}
+		return nil
+	}
+	for key, v := range n.Properties.Unordered() {
+		if strings.EqualFold(key, name) {
+			if err := check(v.Value); err != nil {
+				return err
+			}
+		}
+	}
+	for _, c := range n.Children {
+		if !strings.EqualFold(nodeName(c), name) {
+			continue
+		}
+		for _, arg := range c.Arguments {
+			if err := check(arg.Value); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // checkIntValue accepts a whole number inside the rule's range. Non-numeric

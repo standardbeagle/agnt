@@ -56,7 +56,7 @@
   // Truncate HTML to max length
   function truncateHtml(el, maxLength) {
     if (!el) return '';
-    var html = el.outerHTML || '';
+    var html = utils.passwordSafeOuterHTML(el);
     maxLength = maxLength || 100;
     if (html.length <= maxLength) return html;
     return html.substring(0, maxLength) + '...';
@@ -999,6 +999,12 @@
     return fixes[ruleId] || 'Review and fix this accessibility issue';
   }
 
+  // axeNodeHtml is a failing node's markup, read from the element: axe's own
+  // node.html is raw outerHTML, a password field's value included.
+  function axeNodeHtml(node, max) {
+    return node.element ? utils.passwordSafeOuterHTML(node.element).substring(0, max) : '';
+  }
+
   // Run axe-core audit with configurable options
   // Overhauled to match action-oriented output schema
   // Options:
@@ -1022,7 +1028,8 @@
       runOnly: {
         type: 'tag',
         values: runOnly
-      }
+      },
+      elementRef: true // for axeNodeHtml
     };
 
     // axe-core is third-party and walks the document itself, so it gets an
@@ -1078,7 +1085,7 @@
             examples: violation.nodes.slice(0, maxExamples).map(function(node) {
               return {
                 selector: node.target.join(', '),
-                html: (node.html || '').substring(0, 80)
+                html: axeNodeHtml(node, 80)
               };
             })
           };
@@ -1143,7 +1150,7 @@
             severity: severity,
             impact: impactScore,
             selector: axeSel,
-            element: (node.html || '').substring(0, 100),
+            element: axeNodeHtml(node, 100),
             message: axeMsg,
             fix: getFixInstruction(violation.id, node),
             wcag: wcagReferences[violation.id] || '',

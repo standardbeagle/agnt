@@ -232,9 +232,150 @@ describe('activity capsule keeps off the page', { timeout: 30_000 }, () => {
     expect(pill.getAttribute('data-spot')).toBe('folded');
     expect(ind.state.bug.getAttribute('title')).toContain('Your AI has it');
   });
+
+  it('goes with the bug when the window changes size', async () => {
+    let covered = (x, y) => x >= 70 && y > 700;
+    const { ind, pill } = await receipt((x, y) => covered(x, y));
+    expect(pill.getAttribute('data-spot'), 'premise: stacked above the bug').toBe('stack-2');
+
+    covered = () => false;
+    rt.win.dispatchEvent(new rt.win.Event('resize'));
+    await wait(350);
+    expect(pill.getAttribute('data-spot')).toBe('side');
+    expect(pill.style.bottom).toBe('20px');
+
+    covered = (x) => x >= 70;
+    rt.win.dispatchEvent(new rt.win.Event('resize'));
+    await wait(350);
+    expect(pill.style.opacity, 'the page now fills every spot').toBe('0');
+    expect(ind.state.bug.getAttribute('title')).toContain('Your AI has it');
+  });
+
+  it('goes with the bug when the host page moves its home', async () => {
+    const { ind, pill } = await receipt(() => false);
+    const before = pill.style.left;
+    expect(ind.setHome(300, 200)).toBe(true);
+    expect(pill.style.left, 'premise: the bug moved').not.toBe(before);
+    expect(pill.style.left).toBe('320px');
+    expect(pill.style.bottom).toBe('200px');
+  });
+
+  it('makes way for the sketch compare bar that opens in its row', async () => {
+    const { pill } = await receipt(() => false);
+    expect(pill.getAttribute('data-spot'), 'premise: beside the bug').toBe('side');
+    const { win, root } = rt;
+    const bar = win.document.createElement('div');
+    bar.id = '__devtool-sketch-compare';
+    // The 768px viewport's bottom row, where the side capsule spans 708..748.
+    bar.getBoundingClientRect = () => ({ left: 100, right: 900, top: 712, bottom: 752, width: 800, height: 40 });
+    root.appendChild(bar);
+    win.document.dispatchEvent(new win.CustomEvent('devtool:sketch-compare', { detail: { shown: true } }));
+    expect(pill.getAttribute('data-spot')).toBe('stack-2');
+    expect(pill.style.opacity).toBe('1');
+  });
+
+  it('moves the bug off a compare bar that reaches it, and home when the bar goes', async () => {
+    const { ind } = await receipt(() => false);
+    const { win, root } = rt;
+    const bar = win.document.createElement('div');
+    bar.id = '__devtool-sketch-compare';
+    bar.getBoundingClientRect = () => ({ left: 16, right: 900, top: 712, bottom: 752, width: 884, height: 40 });
+    const announce = () => win.document.dispatchEvent(new win.CustomEvent('devtool:sketch-compare', { detail: {} }));
+    root.appendChild(bar);
+    announce();
+    await wait(300);
+    expect(ind.state.position.x).toBe(20);
+    expect(ind.state.position.y, 'the bug sits above the bar').toBeGreaterThanOrEqual(768 - 712);
+    bar.remove();
+    announce();
+    await wait(300);
+    expect(ind.state.position).toEqual({ x: 20, y: 20 });
+  });
+
+  it('keeps the bug and the capsule off the failure injection bar', async () => {
+    const { ind, pill } = await receipt(() => false);
+    const { win, root } = rt;
+    const bar = win.document.createElement('div');
+    bar.id = '__devtool-chaos-hud';
+    let left = 100;
+    bar.getBoundingClientRect = () => ({ left, right: 900, top: 712, bottom: 752, width: 900 - left, height: 40 });
+    const announce = () => win.document.dispatchEvent(new win.CustomEvent('devtool:chaos-hud'));
+    root.appendChild(bar);
+    announce();
+    expect(pill.getAttribute('data-spot'), 'the capsule clears the bar').toBe('stack-2');
+    left = 16;
+    announce();
+    await wait(300);
+    expect(ind.state.position.x).toBe(20);
+    expect(ind.state.position.y, 'the bug sits above the bar').toBeGreaterThanOrEqual(768 - 712);
+    bar.remove();
+    announce();
+    await wait(300);
+    expect(ind.state.position).toEqual({ x: 20, y: 20 });
+  });
+
+  it('still makes way after the content frame loads another page', async () => {
+    const { pill } = await receipt(() => false);
+    const { win } = rt;
+    // jsdom gives a navigated frame a new window; a browser keeps the object
+    // and swaps the page behind it. Two frames behind one proxy stand in.
+    const pages = [0, 1].map(() => win.document.body.appendChild(win.document.createElement('iframe')));
+    // jsdom has no hit testing, without which the capsule takes its first spot.
+    pages.forEach((f) => { f.contentDocument.elementFromPoint = () => f.contentDocument.body; });
+    const frame = pages[0];
+    let page = frame.contentWindow;
+    const contentWin = new Proxy({}, {
+      get: (_, key) => {
+        if (key === 'frameElement') return frame;
+        const v = page[key];
+        return typeof v === 'function' && /^(add|remove)EventListener$/.test(key) ? v.bind(page) : v;
+      },
+    });
+    const ctx = win.__devtool_context;
+    ctx.isChrome = () => true;
+    ctx.activeContent = () => ({ win: contentWin, frameId: 'f1' });
+    await wait(2100); // the backstop notices the new active frame
+
+    page = pages[1].contentWindow;
+    frame.dispatchEvent(new win.Event('load'));
+    expect(pill.getAttribute('data-spot'), 'premise: beside the bug').toBe('side');
+
+    const bar = page.document.createElement('div');
+    bar.id = '__devtool-sketch-compare';
+    bar.getBoundingClientRect = () => ({ left: 100, right: 900, top: 712, bottom: 752, width: 800, height: 40 });
+    page.document.body.appendChild(bar);
+    page.document.dispatchEvent(new page.CustomEvent('devtool:sketch-compare', { detail: { shown: true } }));
+    expect(pill.getAttribute('data-spot')).toBe('stack-2');
+  });
 });
 
 describe('edge-aware bug', { timeout: 30_000 }, () => {
+  it('looks under itself in a content frame that is shifted and scaled', async () => {
+    rt = await loadIndicator({ role: 'chrome' });
+    const { win, ind } = rt;
+    const frame = win.document.body.appendChild(win.document.createElement('iframe'));
+    const page = frame.contentWindow;
+    const doc = frame.contentDocument;
+    // Drawn at half size, 400px from the left: the page's 1536px are 768 here.
+    page.innerWidth = 1200;
+    page.innerHeight = 1536;
+    frame.getBoundingClientRect = () => ({ left: 400, top: 0, right: 1000, bottom: 768, width: 600, height: 768 });
+    const btn = doc.body.appendChild(doc.createElement('button'));
+    const asked = [];
+    // Controls across the page's last 136px, which is 68px on screen.
+    doc.elementFromPoint = (x, y) => { asked.push([x, y]); return y > 1400 ? btn : doc.body; };
+    const ctx = win.__devtool_context;
+    ctx.isChrome = () => true;
+    ctx.activeContent = () => ({ win: page, frameId: 'f1' });
+    ind.setHome(420, 20);
+    win.dispatchEvent(new win.Event('resize'));
+    await wait(400);
+    // The bug's centre, 440,728 on screen, is 80,1456 in the page.
+    expect(asked).toContainEqual([80, 1456]);
+    // 20 + 16k until its foot, 768 - y, is at 700 or less.
+    expect(ind.state.position).toEqual({ x: 420, y: 68 });
+  });
+
   it('slides up its edge off page content, never saving the nudge as its position', async () => {
     rt = await loadIndicator({
       before: (win) => {
@@ -250,10 +391,10 @@ describe('edge-aware bug', { timeout: 30_000 }, () => {
     const { win, ind } = rt;
     expect(ind.state.position).toEqual({ x: 20, y: 20 });
     await wait(1200);
-    // Bottom 20 + 16k until the bug's lowest sample point (top + 44) is
-    // at or above y=600: 768 - y - 52 + 44 <= 600 → y >= 160 → 164.
-    expect(ind.state.position).toEqual({ x: 20, y: 164 });
-    expect(ind.state.bug.style.bottom).toBe('164px');
+    // Bottom 20 + 16k until its rim is clear of the footer at y=600, not only
+    // its middle: 768 - y <= 600 → y >= 168 → 180.
+    expect(ind.state.position).toEqual({ x: 20, y: 180 });
+    expect(ind.state.bug.style.bottom).toBe('180px');
     expect(ind.state.bug.getAttribute('data-placed')).toBe('moved');
     ind.hide();
     expect(JSON.parse(win.localStorage.getItem('__devtool_prefs')).position).toEqual({ x: 20, y: 20 });
@@ -269,6 +410,29 @@ describe('edge-aware bug', { timeout: 30_000 }, () => {
     });
     await wait(1200);
     expect(rt.ind.state.position).toEqual({ x: 20, y: 20 });
+  });
+
+  it('never slides left of the minX the host page gave setHome', async () => {
+    rt = await loadIndicator({
+      before: (win) => {
+        // Content everywhere from x=400 on; nothing left of it, as under a lane.
+        win.document.addEventListener('DOMContentLoaded', () => {
+          const btn = win.document.createElement('button');
+          win.document.body.appendChild(btn);
+          win.document.elementFromPoint = (x) => (x >= 400 ? btn : null);
+        });
+      },
+    });
+    const { win, ind } = rt;
+    await wait(1200);
+    ind.setHome(416, 20);
+    win.dispatchEvent(new win.Event('resize'));
+    await wait(700);
+    expect(ind.state.position.x, 'premise: without minX it goes left').toBeLessThan(400);
+    ind.setHome(416, 20, 408);
+    win.dispatchEvent(new win.Event('resize'));
+    await wait(700);
+    expect(ind.state.position).toEqual({ x: 416, y: 20 });
   });
 
   // The demo engine's lane covers the left of the viewport: setHome moves the
