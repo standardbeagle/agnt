@@ -1,0 +1,87 @@
+// `agnt daemon stop` (and restart and upgrade, which stop the daemon the same way): the hub's handling of the
+// SHUTDOWN command against the daemon's own Stop.
+//
+// The hub answers SHUTDOWN, calls the daemon's callback, and stops itself on the connection's goroutine. The
+// callback wakes the main goroutine, which runs Daemon.Stop, and that stops the hub too. hub.Stop is first come,
+// first served: the second caller is answered at once, while the first is still stopping the managed processes.
+// When the second was Daemon.Stop, the daemon ran through the rest of its stop and exited within milliseconds,
+// often before a script had been sent SIGTERM. The script, in its own process group, ran on with nothing
+// tracking it.
+//
+// The protection: after hub.Stop, Daemon.Stop waits for the process manager's shutdown
+// (Daemon.awaitProcessesStopped). That shutdown runs once, and a second caller waits for the one run. The wait
+// is bounded by the daemon's stop budget, as the shutdown itself is; that bound is not modelled.
+//
+// Checked by statewalk and TLC only, never driven: the first caller's steps are in vendored go-cli-server, where
+// no pause point can go. internal/daemon's TestStop_WaitsForProcessesTheHubIsStopping forces the order.
+//
+// Safety: the daemon never exits while a managed process runs (`no-orphaned-work`).
+model "daemon-stop-race"
+fixture "daemon-running-with-work"
+
+actor "daemon" role="daemon"
+
+machine "Hub" {
+    state "Serving" initial=#true observe="answers on the socket"
+    state "Stopping" terminal=#true observe="one caller is stopping the managed processes"
+    state "Stopped" terminal=#true observe="the managed processes have been stopped"
+    instance "h"
+
+    action "command" environment=#true description="the SHUTDOWN command's own hub.Stop comes first" {
+        move from="Serving" to="Stopping"
+        roles "daemon"
+    }
+    action "finish" environment=#true description="the caller that came first has stopped the managed processes" {
+        move from="Stopping" to="Stopped"
+        roles "daemon"
+        requires "m in (Running, First, Second)" bound=#true
+        effect instance="w" from="Running" to="Stopped"
+    }
+}
+
+machine "Main" {
+    state "Running" initial=#true observe="Daemon.Stop has not reached the hub"
+    state "First" observe="Daemon.Stop's hub.Stop came first: it is stopping the managed processes itself"
+    state "Second" observe="Daemon.Stop's hub.Stop came second and was answered at once"
+    state "Exited" terminal=#true observe="the daemon's process is gone"
+    instance "m"
+
+    action "stopFirst" environment=#true description="Daemon.Stop calls hub.Stop before the command does" {
+        move from="Running" to="First"
+        roles "daemon"
+        effect instance="h" from="Serving" to="Stopping"
+        requires "h is Serving" bound=#true
+    }
+    action "stopSecond" environment=#true description="Daemon.Stop calls hub.Stop after the command did" {
+        move from="Running" to="Second"
+        roles "daemon"
+        requires "h in (Stopping, Stopped)" bound=#true
+    }
+    action "exitAfterOwnStop" environment=#true description="its own hub.Stop has returned; the daemon ends the rest and exits" {
+        move from="First" to="Exited"
+        roles "daemon"
+        requires "h is Stopped" bound=#true
+    }
+    action "exit" environment=#true description="the process manager's shutdown has ended; the daemon ends the rest and exits" {
+        move from="Second" to="Exited"
+        roles "daemon"
+        requires "h is Stopped" bound=#true
+        effect instance="w" from="Running" to="Orphaned"
+    }
+}
+
+machine "Work" {
+    state "Running" initial=#true observe="a managed process runs"
+    state "Stopped" terminal=#true observe="stopped by the daemon"
+    state "Orphaned" terminal=#true observe="runs with no daemon tracking it"
+    instance "w"
+}
+
+invariant "no-orphaned-work" "count(Work, Orphaned) == 0"
+
+variant "unprotected" expect="no-orphaned-work" description="Daemon.Stop goes on as soon as hub.Stop answers, also while another caller is still stopping the processes" {
+    change "Main.exit" {
+        description "hub.Stop was answered at once; the daemon ends the rest and exits"
+    }
+    change "Main.exit" "requires" from="h is Stopped" to="h in (Stopping, Stopped)"
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -771,7 +772,7 @@ func (c *daemonConnector) Connect() error {
 	// First clean up any zombie daemons, but not a daemon that is still
 	// stopping: one that closed its socket and whose process is alive is
 	// waited for (up to DaemonStopBound) before anything is killed.
-	daemonclient.CleanupZombieDaemonsAfterStop(socketPath, daemonclient.DaemonStopBound)
+	daemonclient.CleanupZombieDaemonsAfterStop(socketPath, daemonclient.DaemonStopBound())
 
 	// Use auto-start client to ensure daemon is running
 	config := daemonclient.AutoStartConfig{
@@ -942,14 +943,9 @@ func runCommand(cmd *cobra.Command, args []string) {
 
 	// Parse our own flags from args.
 	overlaySocketPath = "" // will use default
-	commandArgs, err := parseRunCommandArgs(args)
+	commandArgs, err := wrappedCommand(args, setupOnlyMode)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		os.Exit(1)
-	}
-
-	if len(commandArgs) == 0 {
-		fmt.Fprintln(os.Stderr, "Error: command is required")
 		os.Exit(1)
 	}
 
@@ -988,7 +984,7 @@ func runHelpRequested(args []string) bool {
 		switch args[i] {
 		case "-h", "--help", "help":
 			return true
-		case "--overlay-socket", "--session", "--debug-log", "--config":
+		case "--overlay-socket", "--session", "--debug-log", "--config", "--socket":
 			if i+1 >= len(args) {
 				return false
 			}
@@ -996,6 +992,9 @@ func runHelpRequested(args []string) bool {
 		case "--no-indicator", "--no-overlay", "--no-autostart", "--debug", "-d":
 			// Keep scanning leading agnt-run/global flags.
 		default:
+			if strings.HasPrefix(args[i], "--socket=") {
+				continue
+			}
 			// The first non-agnt flag is the wrapped command. From this point
 			// onward, arguments belong to that command.
 			return false
@@ -1004,9 +1003,28 @@ func runHelpRequested(args []string) bool {
 	return false
 }
 
+// wrappedCommand is the command line `agnt run` / `agnt init` launches: args
+// with agnt's own flags removed. `agnt init` defaults to claude when only agnt
+// flags were given; `agnt run` requires a command.
+func wrappedCommand(args []string, setupOnly bool) ([]string, error) {
+	commandArgs, err := parseRunCommandArgs(args)
+	if err != nil {
+		return nil, err
+	}
+	if len(commandArgs) == 0 {
+		if !setupOnly {
+			return nil, errors.New("command is required")
+		}
+		commandArgs = []string{"claude"}
+	}
+	return commandArgs, nil
+}
+
 func parseRunCommandArgs(args []string) ([]string, error) {
 	commandArgs := make([]string, 0, len(args))
+	runOwnArgs = nil
 	for i := 0; i < len(args); i++ {
+		first := i
 		switch args[i] {
 		case "--":
 			// End of agnt's own flags: everything after the first `--` belongs
@@ -1021,6 +1039,18 @@ func parseRunCommandArgs(args []string) ([]string, error) {
 				return nil, fmt.Errorf("%s requires a value", args[i])
 			}
 			overlaySocketPath = args[i+1]
+			i++
+		case "--socket":
+			// The root persistent flag (`agnt --socket X run ...`): cobra hands
+			// it to us unparsed because run disables flag parsing. It selects the
+			// daemon through AGNT_SOCKET, so the wrapped agent's own `agnt mcp`
+			// reaches the same daemon.
+			if i+1 >= len(args) {
+				return nil, fmt.Errorf("%s requires a value", args[i])
+			}
+			if err := os.Setenv("AGNT_SOCKET", args[i+1]); err != nil {
+				return nil, fmt.Errorf("--socket: %w", err)
+			}
 			i++
 		case "--session":
 			if i+1 >= len(args) {
@@ -1059,8 +1089,16 @@ func parseRunCommandArgs(args []string) ([]string, error) {
 			}
 			i++
 		default:
+			if p, ok := strings.CutPrefix(args[i], "--socket="); ok {
+				if err := os.Setenv("AGNT_SOCKET", p); err != nil {
+					return nil, fmt.Errorf("--socket: %w", err)
+				}
+				continue
+			}
 			commandArgs = append(commandArgs, args[i])
+			continue
 		}
+		runOwnArgs = append(runOwnArgs, args[first:i+1]...)
 	}
 	return commandArgs, nil
 }
@@ -1261,6 +1299,14 @@ type agentLaunch struct {
 	// Env are KEY=value entries agnt adds to the child's environment (the
 	// opencode session MCP server).
 	Env []string
+	// Cleanup deletes what the launch left on disk; nil when there is nothing.
+	Cleanup func()
+}
+
+func (l agentLaunch) cleanup() {
+	if l.Cleanup != nil {
+		l.Cleanup()
+	}
 }
 
 // CommandLine renders the launch for display, e.g. `kimi --agent-file /tmp/x`.
@@ -1341,7 +1387,7 @@ func phaseCmdArgsAndPrompt(adapter agentadapter.Adapter, command string, cmdArgs
 			notifyUser(overlay.LevelInfo, "%s", msg)
 		}
 	}
-	built := adapter.BuildArgs(cmdArgs, prompt)
+	built, removePrompt := promptThroughFile(adapter, command, prompt, adapter.BuildArgs(cmdArgs, prompt))
 	injected := injectedArgs(cmdArgs, built)
 	var mcp sessionMCP
 	if !setupPhase {
@@ -1361,6 +1407,7 @@ func phaseCmdArgsAndPrompt(adapter agentadapter.Adapter, command string, cmdArgs
 		Injected: injected,
 		Adapter:  adapter.Name(),
 		Env:      mcp.Env,
+		Cleanup:  removePrompt,
 	}, prompt, injectInitialPrompt
 }
 
@@ -1594,6 +1641,10 @@ type ptyHandle struct {
 	// SessionJobHandle is the Windows Job Object handle as a uint64
 	// (zero on Unix). See daemonSessionConfig.SessionJobHandle.
 	SessionJobHandle uint64
+
+	// Resume relays the child's resume reports; nil where agnt has no terminal
+	// to report to, and on Windows.
+	Resume *resumeRelay
 
 	// Resize is invoked by the resize watcher (SIGWINCH on Unix,
 	// polling on Windows) when the host terminal changes size. childRows
@@ -1951,7 +2002,14 @@ func runOverlayPipeline(
 		if rt.netOverlay != nil {
 			rt.netOverlay.SetInputProbe(activityMonitor.CursorRowsContain)
 		}
-		_, _ = io.Copy(io.MultiWriter(newActivityPulse(outputPulse), activityMonitor), handle.Backend)
+		// Past the gate: it holds output back while a menu is open, and drops it
+		// when the menu closes.
+		emit := func(b []byte) { _, _ = os.Stdout.Write(b) }
+		if gate := rt.outputGate; gate != nil {
+			emit = func(b []byte) { _, _ = gate.WriteDirect(b) }
+		}
+		childOutput := handle.Resume.wrap(io.MultiWriter(newActivityPulse(outputPulse), activityMonitor), emit, rt.done)
+		_, _ = io.Copy(childOutput, handle.Backend)
 		close(rt.done)
 	}()
 

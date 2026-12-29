@@ -174,10 +174,16 @@ func (d *Daemon) RunAutostartAsync(
 	// the debug file.
 	d.surfaceConfigWarnings(projectPath, agntConfig.Warnings)
 
-	d.applyProjectRuntimeConfig(projectPath, agntConfig)
+	d.applyProjectRuntimeConfigCtx(ctx, projectPath, agntConfig)
 	// Before any script starts: the scripts are given its addresses.
-	d.applyOutbox(projectPath, agntConfig)
+	d.applyOutboxCtx(ctx, projectPath, agntConfig)
 	d.applyMocksCtx(ctx, projectPath, agntConfig)
+	if err := ctx.Err(); err != nil {
+		// The project's last session left: registering its scripts would put
+		// back the entries its cleanup removed.
+		result.Errors = append(result.Errors, err.Error())
+		return result
+	}
 
 	// Honor this project's session.orphan-pgid-scan setting the first time
 	// we see a concrete projectPath and its .agnt.kdl. The daemon's only
@@ -288,7 +294,19 @@ func (d *Daemon) RunAutostartAsync(
 // caller of this logic, so a reconcile with no script/proxy delta used to
 // skip calling RunAutostart entirely and these settings never applied).
 func (d *Daemon) applyProjectRuntimeConfig(projectPath string, cfg *config.AgntConfig) {
+	d.applyProjectRuntimeConfigCtx(context.Background(), projectPath, cfg)
+}
+
+// applyProjectRuntimeConfigCtx is applyProjectRuntimeConfig for an autostart
+// that can be called off. The check is made under the lock that
+// retireProjectRuntimeConfig takes, as in applyMocksCtx.
+func (d *Daemon) applyProjectRuntimeConfigCtx(ctx context.Context, projectPath string, cfg *config.AgntConfig) {
 	if cfg == nil {
+		return
+	}
+	d.runtimeConfigMu.Lock()
+	defer d.runtimeConfigMu.Unlock()
+	if ctx.Err() != nil {
 		return
 	}
 	d.ApplyAlertsConfig(projectPath, cfg.Alerts)
@@ -297,6 +315,19 @@ func (d *Daemon) applyProjectRuntimeConfig(projectPath string, cfg *config.AgntC
 		// the daemon-wide ceiling is the largest quota any connected project
 		// declares. Cleared when the project's last session leaves.
 		d.sessionm.SetProjectMaxSessions(projectPath, cfg.Automation.MaxSessionsOrDefault())
+	}
+}
+
+// retireProjectRuntimeConfig undoes applyProjectRuntimeConfig when the
+// project's last session leaves; the next session's connect applies it again.
+// The project's autostart must be cancelled first, or it could still apply
+// the config afterwards, for a project that has no session.
+func (d *Daemon) retireProjectRuntimeConfig(projectPath string) {
+	d.runtimeConfigMu.Lock()
+	defer d.runtimeConfigMu.Unlock()
+	d.retireProjectAlertsConfig(projectPath)
+	if d.sessionm != nil {
+		d.sessionm.ClearProjectMaxSessions(projectPath)
 	}
 }
 
@@ -409,29 +440,7 @@ func (d *Daemon) registerAndStartScripts(ctx context.Context, cfg *config.AgntCo
 	// This handles the case where scripts were removed from .agnt.kdl between sessions.
 	for _, entry := range d.scriptRegistry.List(projectPath) {
 		if _, inConfig := cfg.Scripts[entry.Name]; !inConfig {
-			// A process started by the RUN verb is in the registry by design
-			// and in no config. Autostart runs asynchronously after SESSION
-			// REGISTER, so an agent's first `run` can land before this prune;
-			// removing its entry would leave a live process the registry no
-			// longer tracks (no cleanup, no state). Config reconcile skips
-			// these for the same reason (reconcile_apply.go).
-			if d.isAdHocLaunch(entry.ProcessID) {
-				continue
-			}
-			// A failed reconcile stop leaves the process registered.
-			if p, err := d.hub.ProcessManager().Get(entry.ProcessID); err == nil && !p.IsDone() {
-				continue
-			}
-			d.scriptRegistry.Remove(entry.Name, projectPath)
-			d.scriptConfigs.Delete(entry.ProcessID)
-			d.portKillDeclined.Delete(entry.ProcessID)
-			d.launchEnv.Delete(entry.ProcessID)
-			d.runLaunches.Delete(entry.ProcessID)
-			if d.autoRestarter != nil {
-				d.autoRestarter.Unregister(entry.ProcessID)
-			}
-			log.Info(entry.Name, "pruned_stale_script",
-				fmt.Sprintf("removed script %q (no longer in config)", entry.Name))
+			d.pruneStaleScript(entry, projectPath)
 		}
 	}
 
@@ -442,10 +451,11 @@ func (d *Daemon) registerAndStartScripts(ctx context.Context, cfg *config.AgntCo
 		processID := makeProcessID(projectPath, name)
 		if existing, err := d.hub.ProcessManager().Get(processID); err == nil {
 			state := existing.State()
-			if state != process.StateRunning && state != process.StateStarting {
+			// Not one that is still stopping: the start waits for that.
+			if state != process.StateRunning && state != process.StateStarting && state != process.StateStopping {
 				log.Info(name, "stale_cleanup",
 					fmt.Sprintf("removing stale process (state=%s)", state))
-				d.hub.ProcessManager().RemoveByPath(processID, projectPath)
+				d.removeStopped(processID, projectPath)
 			}
 		}
 	}
@@ -456,6 +466,54 @@ func (d *Daemon) registerAndStartScripts(ctx context.Context, cfg *config.AgntCo
 		return
 	}
 	d.startAutostartProxies(ctx, cfg, projectPath, failedScripts, result)
+}
+
+// pruneStaleScript removes a script the config no longer has from the registry,
+// unless its process runs or is being started, restarted or stopped.
+//
+// It decides under the process's operation gate. Auto-restart holds the gate
+// from removing the exited process to starting the new one, when the process
+// registry has none; without the gate the prune took such a script for stale,
+// and the new process then ran with no script entry and no auto-restart. See
+// models/races/autorestart-prune-race.kdl.
+//
+// It never waits for the gate: a start can hold it until a monitor slot is
+// free (ProcessAutoRestarter.Register), and the other scripts would wait too.
+func (d *Daemon) pruneStaleScript(entry *script.Entry, projectPath string) {
+	unlock, free := d.resourceOps.tryLock(procGateKey(entry.ProcessID, projectPath))
+	if !free {
+		return
+	}
+	defer unlock()
+
+	// A process started by the RUN verb is in the registry by design
+	// and in no config. Autostart runs asynchronously after SESSION
+	// REGISTER, so an agent's first `run` can land before this prune;
+	// removing its entry would leave a live process the registry no
+	// longer tracks (no cleanup, no state). Config reconcile skips
+	// these for the same reason (reconcile_apply.go).
+	if d.isAdHocLaunch(entry.ProcessID) {
+		return
+	}
+	// A failed reconcile stop leaves the process registered.
+	pm := d.hub.ProcessManager()
+	if p, err := pm.GetByPath(entry.ProcessID, projectPath); err == nil {
+		if !p.IsDone() {
+			return
+		}
+		pm.RemoveByPath(entry.ProcessID, projectPath)
+	}
+
+	d.scriptRegistry.Remove(entry.Name, projectPath)
+	d.scriptConfigs.Delete(entry.ProcessID)
+	d.portKillDeclined.Delete(entry.ProcessID)
+	d.launchEnv.Delete(entry.ProcessID)
+	d.runLaunches.Delete(entry.ProcessID)
+	if d.autoRestarter != nil {
+		d.autoRestarter.Unregister(entry.ProcessID)
+	}
+	d.startupLog(projectPath).Info(entry.Name, "pruned_stale_script",
+		fmt.Sprintf("removed script %q (no longer in config)", entry.Name))
 }
 
 // resumeAutostart continues a paused autostart after port conflict resolution.

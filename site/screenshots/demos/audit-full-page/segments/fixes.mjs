@@ -1,30 +1,30 @@
 // The scripted AI's source edits on the working copy, one group per audit
 // area: [file, old, new]. Old text must match exactly once.
-const T = 'Fernhill Bike Hire | Day bikes from the station yard';
-const D = 'Hire a bike for the day in Fernhill. Trail, gravel, electric and kids bikes, ready at the station yard from nine. Pick a day and a time, then ride the valley.';
+const T = 'Wendle Bike Hire | Day bikes from the station yard';
+const D = 'Hire a bike for the day in Wendle. Trail, gravel, electric and kids bikes, ready at the station yard from nine. Pick a day and a time, then ride the valley.';
 const H = 'index.html';
 const og = (p, v) => `<meta property="og:${p}" content="${v}">`;
 const tw = (p, v) => `<meta name="twitter:${p}" content="${v}">`;
 
 export const FIXES = {
   accessibility: [
-    ['styles.css', '--muted: #a9b5a4;', '--muted: #4d5f4b;'],
+    ['styles.css', '--muted: #b9b1aa;', '--muted: #5e5450;'],
     [H, '<html>', '<html lang="en">'],
     [H, '<input name="day" value="Saturday 20 June">', '<label>Day <input name="day" value="Saturday 20 June"></label>'],
     [H, '<input name="time" value="09:30">', '<label>Time <input name="time" value="09:30"></label>'],
     [H, '<button type="button" class="map">', '<button type="button" class="map" aria-label="Show the station yard on a map">'],
-    [H, '<img class="photo" src="/valley.svg">', '<img class="photo" src="/valley.svg" alt="A bike on the path through the Fernhill valley">'],
+    [H, '<img class="photo" src="/valley.svg">', '<img class="photo" src="/valley.svg" alt="A bike on the path through the Wendle valley">'],
   ],
   security: [
-    [H, "const API_KEY = 'fernhill-demo-not-a-real-key';\n", ''],
+    [H, "const API_KEY = 'wendle-demo-not-a-real-key';\n", ''],
     [H, "'/api/weather?key=' + API_KEY", "'/api/weather'"],
     [H, '<form class="book" method="post" action="/book">', '<form class="book" method="post" action="/book">\n        <input type="hidden" name="csrf_token" value="set-by-the-server">'],
     [H, 'target="_blank">', 'target="_blank" rel="noopener">'],
   ],
   seo: [
-    [H, '<title>Home</title>', [`<title>${T}</title>`, `<meta name="description" content="${D}">`, '<link rel="canonical" href="https://fernhill.example/">',
-      og('title', T), og('description', D), og('image', 'https://fernhill.example/valley.png'), og('url', 'https://fernhill.example/'), og('type', 'website'),
-      tw('card', 'summary_large_image'), tw('title', T), tw('description', D), tw('image', 'https://fernhill.example/valley.png')].join('\n')],
+    [H, '<title>Home</title>', [`<title>${T}</title>`, `<meta name="description" content="${D}">`, '<link rel="canonical" href="https://wendle.example/">',
+      og('title', T), og('description', D), og('image', 'https://wendle.example/valley.png'), og('url', 'https://wendle.example/'), og('type', 'website'),
+      tw('card', 'summary_large_image'), tw('title', T), tw('description', D), tw('image', 'https://wendle.example/valley.png')].join('\n')],
     [H, '<h2>Ride the valley today</h2>', '<h1>Ride the valley today</h1>'],
     [H, '<h3>Ready to ride</h3>', '<h2>Ready to ride</h2>'],
     [H, '<h3>On the trail</h3>', '<h2>On the trail</h2>'],
@@ -57,7 +57,7 @@ async function load() {
   document.body.dataset.ready = '1';
 }
 load();`],
-    ['styles.css', '.bike strong {', '.card { box-shadow: 0 2px 6px #0001; border-top: 4px solid var(--leaf); }\n.bike strong {']],
+    ['styles.css', '.bike strong {', '.card { box-shadow: 0 5px 0 #7e2416; border-top: 6px solid var(--ink); }\n.bike strong {']],
   performance: [
     [H, '<script src="/dates.js">', '<script src="/dates.js" defer>'],
     ['valley.svg', 'width="1680" height="840"', 'width="560" height="280"'],

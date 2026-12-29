@@ -28,7 +28,7 @@ import (
 // Only runs when this daemon owns the default path — an explicit AGNT_SOCKET or
 // --socket means the caller is managing socket layout themselves.
 func (d *Daemon) migrateLegacySocket() {
-	if d.config.SocketPath != protocol.DefaultSocketPath() {
+	if d.config.SocketPath != protocol.PlatformSocketPath() {
 		return
 	}
 	d.migrateLegacySocketFrom(protocol.LegacySocketPath())

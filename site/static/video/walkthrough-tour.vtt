@@ -1,86 +1,185 @@
 WEBVTT
 
-00:00:00.001 --> 00:00:01.927
-Your AI coding assistant just built
+00:00:00.000 --> 00:00:01.884
+Your AI coding assistant's just built
 
-00:00:01.927 --> 00:00:03.578
-order-ahead for a coffee shop.
+00:00:01.884 --> 00:00:03.513
+something new for a coffee shop.
 
-00:00:03.578 --> 00:00:04.954
-Before you read the code,
+00:00:03.513 --> 00:00:04.888
+People can order ahead now,
 
-00:00:04.954 --> 00:00:06.275
-you want to see it work.
+00:00:04.888 --> 00:00:06.568
+and pick it up on their way past.
 
-00:00:06.834 --> 00:00:08.512
+00:00:06.568 --> 00:00:08.503
+You could go and read all of the code.
+
+00:00:08.803 --> 00:00:11.037
+But you'd much rather just see it work.
+
+00:00:11.585 --> 00:00:13.285
 agnt wraps your AI coding tools,
 
-00:00:08.512 --> 00:00:10.296
-and gives them a supercharged view
+00:00:13.285 --> 00:00:14.719
+and gives them an augmented
 
-00:00:10.296 --> 00:00:12.551
-of your live browser and your build output.
+00:00:14.719 --> 00:00:15.781
+view of the browser.
 
-00:00:13.090 --> 00:00:15.824
-So Claude gives you a tour. agnt's walkthrough
+00:00:16.330 --> 00:00:17.910
+So Claude gives you a tour.
 
-00:00:15.824 --> 00:00:18.143
-tool puts a live step list in the page,
+00:00:17.910 --> 00:00:19.667
+agnt's got a walkthrough tool,
 
-00:00:18.143 --> 00:00:20.699
-and highlights each part as it explains it.
+00:00:19.667 --> 00:00:21.189
+which puts a list of steps
 
-00:00:21.387 --> 00:00:23.919
-A gesture shows you what to do, with a label.
+00:00:21.189 --> 00:00:22.593
+right there in the page,
 
-00:00:23.919 --> 00:00:25.664
-This step waits for your click.
+00:00:22.593 --> 00:00:24.584
+and lights up each part as it gets
 
-00:00:26.201 --> 00:00:27.945
-This one waits on the app itself,
+00:00:24.584 --> 00:00:26.691
+to it. So first up, that's the menu.
 
-00:00:27.945 --> 00:00:29.688
-and moves on when checkout opens.
+00:00:28.151 --> 00:00:29.324
+And now it's your turn.
 
-00:00:30.224 --> 00:00:32.423
-The rest run on a timer, hands-free.
+00:00:29.324 --> 00:00:31.006
+There's a label to show you where
 
-00:00:34.951 --> 00:00:35.952
-When the tour ends,
+00:00:31.006 --> 00:00:32.587
+to click, and this step's going
 
-00:00:35.952 --> 00:00:37.742
-a replay button stays in the page.
+00:00:32.587 --> 00:00:34.320
+to wait until you do. So let's add
 
-00:00:38.960 --> 00:00:41.071
-To show someone outside your dev setup,
+00:00:34.520 --> 00:00:35.639
+a flat white.
 
-00:00:41.071 --> 00:00:42.911
-agnt's publish tool turns the tour
+00:00:36.244 --> 00:00:37.981
+The next one's a bit cleverer.
 
-00:00:42.911 --> 00:00:45.454
-into a share link, over a snapshot of the page.
+00:00:37.981 --> 00:00:40.066
+It isn't really waiting for a click,
 
-00:00:46.134 --> 00:00:47.574
-Anyone with the link takes
+00:00:40.066 --> 00:00:41.514
+it's waiting for the app.
 
-00:00:47.574 --> 00:00:49.401
-the same tour, with no dev setup.
+00:00:41.514 --> 00:00:43.078
+So once the checkout opens,
 
-00:00:51.594 --> 00:00:53.897
-They can leave feedback, right on the page.
+00:00:43.078 --> 00:00:44.120
+the tour moves on.
 
-00:00:56.597 --> 00:00:58.213
-Claude reads that feedback back
+00:00:44.660 --> 00:00:47.006
+And the last two just run on a timer,
 
-00:00:58.213 --> 00:00:59.829
-through agnt, and gets to work.
+00:00:47.006 --> 00:00:48.274
+so you can sit back.
 
-00:01:00.369 --> 00:01:01.082
+00:00:48.274 --> 00:00:50.493
+There's your order, with the total,
+
+00:00:50.793 --> 00:00:51.526
+and then there's when
+
+00:00:51.526 --> 00:00:52.399
+you'd like to pick it up.
+
+00:00:54.909 --> 00:00:55.606
+When it's over,
+
+00:00:55.606 --> 00:00:57.187
+there's a button left on the page,
+
+00:00:57.187 --> 00:00:58.954
+so you can play the whole thing again.
+
+00:00:59.515 --> 00:01:00.841
+But what about the person
+
+00:01:00.841 --> 00:01:02.167
+who owns the coffee shop?
+
+00:01:02.167 --> 00:01:03.863
+They haven't got your dev setup.
+
+00:01:03.863 --> 00:01:05.720
+So Claude uses agnt's publish tool.
+
+00:01:05.720 --> 00:01:07.417
+It takes a snapshot of the page,
+
+00:01:07.417 --> 00:01:09.007
+and turns the tour into a link
+
+00:01:09.007 --> 00:01:10.015
+that you can share.
+
+00:01:10.557 --> 00:01:12.237
+The server behind those links is off
+
+00:01:12.237 --> 00:01:13.870
+until you switch it on, by the way.
+
+00:01:14.070 --> 00:01:15.340
+So that part's up to you.
+
+00:01:16.001 --> 00:01:17.604
+So here's what the owner gets.
+
+00:01:17.604 --> 00:01:18.673
+It's a shorter tour,
+
+00:01:18.673 --> 00:01:20.116
+because this is a snapshot,
+
+00:01:20.116 --> 00:01:21.239
+and not the real app.
+
+00:01:21.239 --> 00:01:22.896
+But it still shows them around,
+
+00:01:22.896 --> 00:01:24.980
+and they still get to press the button.
+
+00:01:26.849 --> 00:01:28.554
+And if they've got something to say,
+
+00:01:28.554 --> 00:01:30.448
+they can say it right there on the page.
+
+00:01:30.448 --> 00:01:31.822
+They love it, and they'd like
+
+00:01:31.822 --> 00:01:33.053
+to save their usual order.
+
+00:01:34.484 --> 00:01:36.385
+Then Claude reads that, through agnt,
+
+00:01:36.385 --> 00:01:37.926
+and it can even see which step
+
+00:01:37.926 --> 00:01:39.365
+they were on when they wrote
+
+00:01:39.365 --> 00:01:41.060
+it. So you've got a happy client,
+
+00:01:41.310 --> 00:01:43.207
+and Claude knows what to build next.
+
+00:01:43.764 --> 00:01:44.477
 agnt.
 
-00:01:01.332 --> 00:01:02.567
-Your AI shows its
+00:01:44.977 --> 00:01:46.653
+Let your AI show you what
 
-00:01:03.149 --> 00:01:03.780
-work.
+00:01:47.016 --> 00:01:47.694
+it built.
 

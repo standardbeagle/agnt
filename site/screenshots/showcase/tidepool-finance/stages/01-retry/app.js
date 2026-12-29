@@ -2,7 +2,7 @@
 const $ = (s) => document.querySelector(s);
 const money = (n) => (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
-const COLORS = ['#e74c3c', '#3498db', '#9b59b6', '#f1c40f', '#1abc9c', '#e67e22'];
+const COLORS = ['#2f8f9d', '#5aa88f', '#3f6f96', '#d9c08a', '#e58a6d', '#9a7fa8'];
 
 // Retry a failed response with backoff, then fail loudly: never parse an error body as data.
 async function getJSON(url, {retries = 2} = {}) {
@@ -63,8 +63,8 @@ function drawBars(canvas, months) {
   months.forEach((m, i) => {
     const x = pad + i * step;
     const hi = (m.income / max) * (h - 40), hs = (m.spending / max) * (h - 40);
-    ctx.fillStyle = '#3498db'; ctx.fillRect(x + 4, h - 20 - hi, step / 2 - 5, hi);
-    ctx.fillStyle = '#e67e22'; ctx.fillRect(x + step / 2, h - 20 - hs, step / 2 - 5, hs);
+    ctx.fillStyle = '#2f8f9d'; ctx.fillRect(x + 4, h - 20 - hi, step / 2 - 5, hi);
+    ctx.fillStyle = '#e58a6d'; ctx.fillRect(x + step / 2, h - 20 - hs, step / 2 - 5, hs);
     ctx.fillStyle = '#888'; ctx.fillText(m.month, x + 6, h - 6);
   });
 }

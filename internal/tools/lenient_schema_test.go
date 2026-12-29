@@ -181,6 +181,13 @@ func registerAllTools(t *testing.T) *mcp.Server {
 	RegisterReplaytestTool(server, license.NewManager(), dt.ReplaytestLogClient)
 	RegisterChannelReplyTool(server, dt)
 	RegisterWalkthroughTool(server, dt)
+	RegisterSecurityAuditTool(server, dt)
+	RegisterCrawlTool(server, license.NewManager(), dt)
+	RegisterDesignLibraryTool(server, license.NewManager(), dt)
+	RegisterFlowTool(server, license.NewManager(), dt.FlowClient)
+	RegisterSnapshotTools(server, nil, dt)
+	RegisterBoardTool(server, dt)
+	RegisterFigmaExportTool(server)
 
 	return server
 }

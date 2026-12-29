@@ -1,0 +1,17 @@
+// component-states demo: Kiln's dev server behind one proxy, and Kiln's
+// design-library settings (render states; the button styles, sizes and badge
+// statuses that never apply together). The design library is stored in this
+// directory's .agnt/ (gitignored).
+proxies {
+    kiln {
+        url "http://127.0.0.1:8394"
+        listen-port 18231
+        autostart true
+    }
+}
+design-library {
+    render-states true
+    exclusive "btn--ghost" "btn--danger" "btn--link"
+    exclusive "btn--sm" "btn--lg"
+    exclusive "badge--ok" "badge--warn"
+}

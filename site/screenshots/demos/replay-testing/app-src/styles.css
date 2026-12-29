@@ -1,32 +1,81 @@
-:root { color-scheme: light; --ink:#1d2b22; --muted:#6b7a70; --line:#e3e8e3; --leaf:#2f7a4b; --bg:#f6f4ee; }
+/* Fernway: the order stands on a potting-shed shelf, with nursery tags for the shipping. */
+@font-face { font-family: "Gabarito"; src: url(/gabarito.woff2) format("woff2"); font-weight: 400 900; font-display: block; }
+:root { color-scheme: light; --leaf: #0b4a34; --deep: #07382a; --wall: #ff9d42; --tag: #ffe14d; --side: 470px; }
 * { box-sizing: border-box; }
-body { margin:0; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
-.top { display:flex; align-items:center; gap:14px; padding:14px 28px; background:#fff; border-bottom:1px solid var(--line); }
-.logo { font-weight:800; font-size:20px; color:var(--leaf); letter-spacing:.01em; }
-.crumb { color:var(--muted); }
-main { max-width:720px; margin:0 auto; padding:18px 24px 40px; }
-h1 { font-size:28px; margin:6px 0 14px; }
-h2 { font-size:15px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 10px; }
-.card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px 18px; margin:0 0 12px; }
-.lines { list-style:none; margin:0; padding:0; }
-.lines li { display:flex; gap:10px; padding:6px 0; border-bottom:1px solid var(--line); }
-.lines li:last-child { border-bottom:0; }
-.qty { color:var(--muted); width:2.2em; }
-.name { flex:1; }
-.rates { display:flex; gap:10px; }
-.rate { flex:1; display:grid; grid-template-columns:auto 1fr auto; grid-template-rows:auto auto; column-gap:10px; align-items:center;
-  border:1.5px solid var(--line); border-radius:10px; padding:10px 12px; cursor:pointer; }
-.rate input { grid-row:1 / span 2; accent-color:var(--leaf); width:18px; height:18px; }
-.rate .label { font-weight:700; }
-.rate .days { grid-column:2; color:var(--muted); font-size:14px; }
-.rate .price { grid-row:1 / span 2; grid-column:3; font-weight:700; }
-.rate:has(input:checked) { border-color:var(--leaf); background:#eef6f0; }
-.totals dl { display:grid; grid-template-columns:1fr auto; margin:0 0 12px; row-gap:4px; }
-.totals dd { margin:0; text-align:right; }
-.grand { font-weight:800; font-size:18px; }
-button { width:100%; padding:12px; border:0; border-radius:10px; background:var(--leaf); color:#fff; font:700 16px system-ui, sans-serif; cursor:pointer; }
-button:disabled { background:#a9c3b1; cursor:default; }
-.banner { background:#fdecea; color:#8a1f12; border:1px solid #f3b8ae; border-radius:10px; padding:10px 14px; font-weight:600; }
-.muted { color:var(--muted); margin:0; }
-.eta { font-weight:700; color:var(--leaf); margin:0 0 8px; }
-.paid { margin:10px 0 0; }
+body { margin: 0; min-height: 100vh; font: 18px/1.3 "Gabarito", sans-serif; color: var(--deep); background: linear-gradient(90deg, var(--wall) calc(100% - var(--side)), var(--leaf) 0); }
+.top { display: flex; align-items: baseline; gap: 16px; padding: 18px 36px 0; margin-right: var(--side); }
+.logo { font-weight: 800; font-size: 26px; letter-spacing: -.02em; }
+.crumb { font-weight: 600; }
+h1 { margin: 0; padding: 0 36px; margin-right: var(--side); font-size: 76px; line-height: 1.02; font-weight: 800; letter-spacing: -.045em; }
+h2 { margin: 0 0 12px; font-size: 24px; font-weight: 700; letter-spacing: -.01em; }
+#order { display: grid; grid-template-columns: 1fr var(--side); grid-template-rows: auto 1fr; align-items: start; }
+#order .shelf { grid-row: 1 / 3; }
+.shelf h2 { padding: 4px 36px 0; margin: 0; }
+.lines { display: grid; grid-template-columns: repeat(3, 1fr); list-style: none; margin: 0; padding: 0; }
+/* each plant stands on the plank; its label hangs under it */
+.lines:not(:empty) { background: linear-gradient(var(--deep), var(--deep)) 0 300px / 100% 22px no-repeat; }
+.lines li { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-content: start; font-size: 19px; font-weight: 600; line-height: 1.15; }
+.lines svg { grid-column: 1 / 3; display: block; width: 100%; height: 300px; padding: 0 6px; margin-bottom: 30px; }
+.lines .name { grid-column: 1 / 3; padding: 4px 8px 6px 0; }
+.lines li > span { margin-left: 24px; }
+.lines li:first-child > span { margin-left: 36px; }
+.lines .price { margin-left: 0 !important; font-weight: 800; }
+.ship, .totals { color: #fff; padding: 0 36px; }
+.ship { margin-top: -92px; }
+.rates { display: grid; gap: 12px; min-height: 164px; align-content: start; }
+/* a nursery tag: pointed end, hole punched at the other */
+.rate { display: grid; grid-template-columns: 26px 1fr auto; column-gap: 14px; align-items: center; height: 76px; padding: 0 48px 0 18px; background: #fff; color: var(--deep); cursor: pointer; clip-path: polygon(0 0, calc(100% - 34px) 0, 100% 50%, calc(100% - 34px) 100%, 0 100%); }
+.rate input { grid-row: 1 / 3; width: 26px; height: 26px; margin: 0; accent-color: var(--leaf); }
+.rate .label { align-self: end; font-size: 23px; font-weight: 800; line-height: 1.1; }
+.rate .days { grid-column: 2; align-self: start; font-weight: 600; font-size: 17px; }
+.rate .price { grid-row: 1 / 3; grid-column: 3; font-size: 23px; font-weight: 800; }
+.rate:hover { background: #fff6c4; }
+.rate:has(input:checked) { background: var(--tag); }
+.totals { padding-top: 26px; }
+.totals dl { display: grid; grid-template-columns: 1fr auto; align-items: baseline; row-gap: 6px; margin: 0 0 20px; font-size: 21px; font-weight: 600; }
+.totals dd { margin: 0; text-align: right; }
+.totals .grand { font-size: 28px; font-weight: 800; }
+.totals dd.grand { font-size: 64px; line-height: 1; letter-spacing: -.04em; }
+button { width: 100%; height: 72px; border: 0; background: var(--tag); color: var(--deep); font: 800 26px "Gabarito", sans-serif; letter-spacing: -.01em; cursor: pointer; }
+button:hover:enabled { background: #fff; }
+button:disabled { background: #2c6b52; color: #fff; cursor: default; }
+:focus-visible { outline: 4px solid var(--deep); outline-offset: 2px; }
+button:focus-visible { outline-color: #fff; outline-offset: 4px; }
+.banner { margin: 10px calc(var(--side) + 36px) 6px 36px; padding: 14px 18px; background: #a3160f; color: #fff; font-size: 20px; font-weight: 700; }
+.muted { margin: 0; font-size: 19px; font-weight: 600; }
+#receipt .eta, #receipt .muted { margin: 0; padding: 6px 36px 0; font-size: 24px; font-weight: 700; }
+#receipt .lines { margin-right: var(--side); }
+/* The paper receipt, torn off along its foot. */
+.slip { --t: 11px; position: absolute; top: 44px; right: 40px; width: calc(var(--side) - 80px); padding: 26px 28px 44px; background: #fff; color: var(--deep);
+  mask: linear-gradient(#000 0 0) top / 100% calc(100% - var(--t) + 1px) no-repeat, conic-gradient(from -45deg at 50% 100%, #000 90deg, #0000 0) bottom left / calc(2 * var(--t)) var(--t) repeat-x; }
+#receipt .slip h2 { padding: 0; margin: 0 0 8px; font-size: 30px; font-weight: 800; letter-spacing: -.03em; }
+.slip dl { display: grid; grid-template-columns: 1fr auto; column-gap: 16px; align-items: baseline; margin: 0; font-size: 18px; font-weight: 600; line-height: 1.2; }
+.slip dt, .slip dd { margin: 0; padding: 9px 0; }
+.slip dd { text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; }
+.slip .grand { display: flex; justify-content: space-between; align-items: baseline; margin: 8px 0 0; padding-top: 12px; border-top: 4px solid var(--deep); font-size: 26px; font-weight: 800; }
+.slip .grand b { font-size: 56px; line-height: 1; letter-spacing: -.045em; }
+.slip .due { margin: 12px 0 0; padding: 12px 16px 14px; background: var(--tag); font-weight: 600; }
+.slip .due b { display: block; font-size: 26px; line-height: 1.15; font-weight: 800; letter-spacing: -.02em; }
+@media (max-width: 1000px) {
+  :root { --side: 316px; }
+  .top, .shelf h2 { padding-left: 20px; }
+  .crumb { display: none; }
+  h1 { padding: 0 20px; font-size: 58px; }
+  .ship, .totals { padding-left: 20px; padding-right: 20px; }
+  .ship { margin-top: -76px; }
+  .lines li { font-size: 17px; }
+  .lines li > span { margin-left: 14px; }
+  .lines li:first-child > span { margin-left: 20px; }
+  .lines:not(:empty) { background-position: 0 230px; }
+  .lines svg { height: 230px; }
+  .lines .name { min-height: 50px; }
+  .rate { padding: 0 38px 0 12px; column-gap: 10px; }
+  .rate .label, .rate .price { font-size: 20px; }
+  .rate .days { font-size: 16px; }
+  .banner { margin-left: 20px; margin-right: calc(var(--side) + 20px); }
+  #receipt .eta, #receipt .muted { padding-left: 20px; }
+  .slip { top: 32px; right: 14px; width: calc(var(--side) - 28px); padding: 20px 18px 36px; }
+  .slip dl { font-size: 17px; }
+  .slip .grand b { font-size: 48px; }
+  .slip .due b { font-size: 21px; }
+}

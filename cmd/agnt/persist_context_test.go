@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -125,11 +126,81 @@ func TestWritePersistentContextIgnoresProcessCwd(t *testing.T) {
 	dir := t.TempDir()
 	require.True(t, writePersistentContext("gemini", dir, "some prompt"))
 	assert.FileExists(t, filepath.Join(dir, "GEMINI.md"))
-	_, err = os.Stat(filepath.Join(dir, "GEMINI.md.agnt.tmp"))
-	assert.True(t, os.IsNotExist(err), "atomic rename must leave no temp file behind")
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	assert.Len(t, entries, 1, "atomic rename must leave no temp file behind")
 
 	// Claude never gets a context file (it uses --append-system-prompt).
 	assert.False(t, writePersistentContext("claude", dir, "some prompt"))
 	_, err = os.Stat(filepath.Join(dir, "CLAUDE.md"))
 	assert.True(t, os.IsNotExist(err), "claude must not get a persisted context file")
+}
+
+// Two `agnt run` starts in one project write the context file at the same time.
+// The second one has opened its temp file and not written yet when the first
+// writes and renames. With one fixed temp name they shared the file: the first
+// renamed it onto AGENTS.md and the second then wrote into AGENTS.md itself. A
+// kill there, or a third start reading it then, lost the user's own text.
+func TestWritePersistentContextIsNotSharedWithAConcurrentStart(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "AGENTS.md")
+	const own = "# My project\n\nMy own instructions.\n"
+	require.NoError(t, os.WriteFile(path, []byte(own), 0o644))
+
+	// The second start, stopped between the open and the write of its
+	// os.WriteFile on the name every start used.
+	second, err := os.OpenFile(path+".agnt.tmp", os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	require.NoError(t, err)
+	defer second.Close()
+
+	require.True(t, writePersistentContext("codex", dir, "some prompt"))
+	_, err = second.WriteString("half a wri")
+	require.NoError(t, err)
+
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, upsertManagedBlock(own, "some prompt"), string(got),
+		"another start's unfinished write reached the user's AGENTS.md")
+}
+
+// Any read error used to count as "no file yet", so an AGENTS.md agnt could not
+// read was replaced by agnt's block alone.
+func TestWritePersistentContextLeavesAnUnreadableFileAlone(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a file its owner cannot read")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "AGENTS.md")
+	const own = "My own instructions.\n"
+	require.NoError(t, os.WriteFile(path, []byte(own), 0o200))
+
+	assert.False(t, writePersistentContext("codex", dir, "some prompt"))
+
+	require.NoError(t, os.Chmod(path, 0o600))
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, own, string(got))
+}
+
+func TestWritePersistentContextKeepsTheFilesModeAndLink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix modes and links")
+	}
+	dir := t.TempDir()
+	shared := filepath.Join(dir, "shared.md")
+	require.NoError(t, os.WriteFile(shared, []byte("Shared.\n"), 0o600))
+	link := filepath.Join(dir, "AGENTS.md")
+	require.NoError(t, os.Symlink("shared.md", link))
+
+	require.True(t, writePersistentContext("codex", dir, "some prompt"))
+
+	info, err := os.Lstat(link)
+	require.NoError(t, err)
+	assert.NotZero(t, info.Mode()&os.ModeSymlink, "AGENTS.md is no longer a link")
+	got, err := os.ReadFile(shared)
+	require.NoError(t, err)
+	assert.Equal(t, upsertManagedBlock("Shared.\n", "some prompt"), string(got))
+	info, err = os.Stat(shared)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 }

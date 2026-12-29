@@ -263,6 +263,9 @@ var wsMessageHandlers = map[string]func(c *wsConnState, msg *wsMessage){
 	"mocks_request":           (*wsConnState).handleMocksRequestMsg,
 	"voice_start":             (*wsConnState).handleVoiceStart,
 	"voice_stop":              (*wsConnState).handleVoiceStop,
+	"design_walk_reading":     (*wsConnState).handleDesignWalkReading,
+	"design_walk_skipped":     (*wsConnState).handleDesignWalkSkipped,
+	"design_library_request":  (*wsConnState).handleDesignLibraryRequestMsg,
 }
 
 // pngSignature is the 8-byte magic every PNG file starts with.
@@ -703,6 +706,9 @@ func (c *wsConnState) handleInteractions(msg *wsMessage) {
 		if em, ok := eventData.(map[string]interface{}); ok {
 			interaction := parseInteractionEvent(em, c.id, c.timestamp, msg.URL)
 			interaction.Untrusted = !c.trusted
+			if !c.keepPasswordValues() {
+				interaction.redactPasswordValues()
+			}
 			c.record(LogEntry{Type: LogTypeInteraction, FrameID: msg.FrameID, Interaction: &interaction})
 			c.ps.pageTracker.TrackInteraction(interaction, msg.SessionID, msg.FrameID)
 		}

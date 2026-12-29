@@ -778,7 +778,7 @@ func TestFromRecordingFlowPathsAreRedacted(t *testing.T) {
 		{Seq: 2, Kind: "call", Method: "GET", URL: "/api/share/" + jwt[:len(jwt)-2] + "xx", Status: 200, ContentType: "application/json", Body: `{"n":2}`},
 		{Seq: 3, Kind: "call", Method: "GET", URL: "/api/note", Status: 200, ContentType: "application/json", Body: `{"text":"line\nalice@corp.test"}`},
 	}}
-	if _, err := flowhistory.Save(dir, &flowhistory.Saved{Recording: rec}); err != nil {
+	if _, _, err := flowhistory.Save(dir, &flowhistory.Saved{Recording: rec}); err != nil {
 		t.Fatal(err)
 	}
 	res, err := FromRecording(FromRecordingInput{Dir: dir, Flow: "f", Name: "share"})
@@ -802,7 +802,7 @@ func TestFromRecordingLongPathTokensNeverDecide(t *testing.T) {
 		{Seq: 1, Kind: "call", Method: "GET", URL: "/api/files/" + tok1, Status: 200, ContentType: "application/json", Body: `{"n":1}`},
 		{Seq: 2, Kind: "call", Method: "GET", URL: "/api/files/" + tok2, Status: 200, ContentType: "application/json", Body: `{"n":2}`},
 	}}
-	if _, err := flowhistory.Save(dir, &flowhistory.Saved{Recording: rec}); err != nil {
+	if _, _, err := flowhistory.Save(dir, &flowhistory.Saved{Recording: rec}); err != nil {
 		t.Fatal(err)
 	}
 	res, err := FromRecording(FromRecordingInput{Dir: dir, Flow: "f", Name: "files"})

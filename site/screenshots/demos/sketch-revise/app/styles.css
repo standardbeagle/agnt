@@ -1,14 +1,40 @@
-:root { --bg: #1a1524; --panel: #272034; --line: #40365a; --text: #f1ecfa; --soft: #b9aed0; --amber: #ffb454; --rose: #ff7a90; }
+/* Fernhill: a glasshouse under its grow lights. Each pane is a day's reading. */
+@font-face { font-family: "Barlow Condensed"; font-weight: 400; font-display: block; src: url(barlow-condensed-400.woff2) format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: block; src: url(barlow-condensed-700.woff2) format("woff2"); }
+:root { --bg: #3a0638; --panel: #5c0f57; --line: #a8349b; --text: #fff; --soft: #f7bdec; --lamp: #c79bd3; --hot: #ff4fc3; --pane: #f1e6f4; --water: #7ee2ff; --warn: #ffd84a; }
 * { box-sizing: border-box; }
-body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); font: 17px/1.5 "Noto Sans", system-ui, sans-serif; }
-.bar { display: flex; align-items: center; gap: 36px; height: 60px; padding: 0 56px; border-bottom: 1px solid var(--line); }
-.bar strong { color: var(--amber); font-size: 20px; }
-.bar nav { display: flex; gap: 24px; flex: 1; }
+body { display: grid; grid-template-rows: 52px 1fr auto; margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); font: 21px/1.3 "Barlow Condensed", sans-serif; }
+.bar { display: flex; align-items: center; gap: 40px; height: 52px; padding: 0 56px; }
+.bar strong { font-size: 30px; line-height: 1; }
+.bar nav { display: flex; gap: 28px; flex: 1; }
 .bar a { color: var(--soft); text-decoration: none; }
-.bar a.on { color: var(--text); }
-.clock { color: var(--soft); }
-main { padding: 24px 56px; }
-h1 { margin: 0 0 14px; font-size: 34px; line-height: 1.2; }
-.stats { display: flex; gap: 40px; }
-.stat { color: var(--soft); }
-.stat b { color: var(--text); font-size: 24px; margin-right: 6px; }
+.bar a:hover { color: var(--text); }
+.bar a.on { color: var(--text); font-weight: 700; }
+.clock { font-size: 26px; font-weight: 700; }
+main { padding: 0 56px 24px; }
+/* the glazing: one full-width light of four panes */
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 0 -56px; height: 163px; background: var(--bg); border-block: 6px solid var(--bg); }
+h1 { margin: 0; padding: 12px 10px 0 56px; background: var(--hot); color: var(--bg); font-size: 72px; line-height: .95; letter-spacing: -.02em; }
+h1 span { display: block; margin-top: 10px; font-size: 21px; line-height: 1.3; font-weight: 400; letter-spacing: 0; }
+.stat { position: relative; overflow: hidden; display: flex; align-items: flex-start; gap: 10px; padding: 0 16px; background: var(--pane); color: var(--bg); font-size: 24px; line-height: 1.1; }
+.stat svg { position: absolute; left: 0; bottom: 0; width: 100%; height: 96px; }
+.stat .area { fill: #dccbe2; }
+/* the target range, and hot pink for the hour the reading left it */
+.stat .target { fill: #a77cb459; }
+.stat .off { fill: var(--hot); }
+.stat .tick { fill: none; stroke: #3a063859; stroke-width: 2; stroke-dasharray: 3 5; vector-effect: non-scaling-stroke; }
+.stat .line { fill: none; stroke: var(--bg); stroke-width: 3; vector-effect: non-scaling-stroke; }
+.stat b { position: relative; font-size: 64px; line-height: 1; letter-spacing: -.02em; }
+.stat span { position: relative; padding-top: 9px; }
+.stat small { display: block; font-size: 18px; }
+.stat i { position: absolute; bottom: 1px; left: calc(41.9% + 5px); font-size: 17px; font-style: normal; }
+.stat i + i { left: calc(83.75% + 5px); }
+/* the day's lights and vents along the foot of the page */
+.day { position: relative; height: 80px; padding: 6px 56px 0 82px; background: linear-gradient(90deg, #0000 calc(212px + (100% - 268px) * .5972), var(--text) 0 calc(215px + (100% - 268px) * .5972), #0000 0), #2a0429; }
+.day ul { position: relative; height: 22px; margin: 0 0 0 130px; padding: 0; list-style: none; font-size: 17px; color: var(--soft); }
+.day li { position: absolute; }
+.day div { display: flex; align-items: center; height: 24px; }
+.day b { width: 130px; font-size: 19px; font-weight: 400; }
+.day span { position: relative; flex: 1; height: 14px; background: #4d1249; }
+.day i { position: absolute; inset: 0 auto 0 0; background: var(--lamp); }
+@media (prefers-reduced-motion: no-preference) { .bar a { transition: color .15s; } }

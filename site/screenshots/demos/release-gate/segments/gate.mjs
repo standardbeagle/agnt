@@ -15,6 +15,7 @@ import {spawn} from 'node:child_process';
 import {PROJECT, resetWorkCopy} from '../upstream.mjs';
 import {FIX1, FIX2, applyEdits} from '../edits.mjs';
 import {startMCP} from '../../replay-testing/segments/mcp.mjs';
+import {hideButton} from '../../hero-pulse-ops/segments/agnt.mjs';
 
 const LANE = 640;
 const PHONE = 375;
@@ -55,6 +56,7 @@ const reload = async (d) => {
   await d.agentExec('setTimeout(function(){location.reload()},30); "reloading"');
   await d.sleep(450);
   await d.cf().waitForFunction(ready, undefined, {timeout: 15000});
+  await hideButton(d); // the reload brought it back
   await d.sleep(300);
 };
 
@@ -106,17 +108,21 @@ async function film(d, st) {
 
   // ── Context on motion: the finished page, at desktop width.
   const vo0 = d.say('n0', {wait: false});
-  await d.push('#classes', {scale: 1.05, ms: 3200});
+  await d.push('#classes', {scale: 1.03, ms: 11000});
   await vo0;
 
   // ── agnt, in plain words; the release gate's one broad check.
   await d.unfocus({ms: 500, wait: false});
-  await d.lane(LANE, {fit: 'scale'});
-  d.beat('gate');
   const vo1 = d.say('n1', {wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
-  await d.sleep(2400);
-  await show({t: 'user', s: 'ship the new schedule page'}, call('release_qa  audit: responsive'));
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3800, sfx: false});
+  await vo1;
+  d.beat('gate');
+  const vo1b = d.say('n1b', {wait: false});
+  await d.lane(LANE, {fit: 'scale'});
+  await show({t: 'user', s: 'ship the new schedule page'});
+  await d.sleep(2600);
+  await show(call('release_qa  audit: responsive'));
+  await vo1b;
   const rq1 = await tool('release_qa', RQ, 'rq1');
   const f1 = rq1.s.findings || [];
   if (rq1.s.status !== 'FAIL') throw new Error('first gate should fail: ' + rq1.s.header);
@@ -129,17 +135,18 @@ async function film(d, st) {
   const knock = f1.filter((f) => f !== promo && f !== cover);
   if (knock.some((f) => f.type !== 'overflow' || f.severity !== 'info')) throw new Error('unexpected extra findings: ' + JSON.stringify(knock));
   const drilled = (rq1.s.drill_down || []).map((x) => x.target);
+  d.beat('found');
+  const vo2 = d.say('n2', {wait: false});
   await show({t: 'err', s: `release_qa: FAIL · ${f1.length} findings`},
     {t: 'err', s: `  overflow  #promo  ${promo.severity}`},
     {t: 'err', s: `  layout    ${short(cover.selector)}`},
     {t: 'out', s: `  + ${knock.length} more from the same overflow`},
     {t: 'out', s: `drill-down: ${drilled.length} areas, diagnose layout`});
-  await vo1;
 
   // ── The two problems, shown at a phone's width in responsive mode.
-  d.beat('found');
-  const vo2 = d.say('n2', {wait: false});
+  await d.sleep(1300);
   await d.page.evaluate((w) => { window.__devtool_responsive.open(); window.__devtool_responsive.setWidth(w); }, PHONE);
+  await hideButton(d); // it would sit on the phone's edge, over the banner and the labels
   await d.sleep(1200);
   await d.cf().waitForFunction(ready, undefined, {timeout: 15000});
   const m0 = await measure(d);
@@ -147,9 +154,9 @@ async function film(d, st) {
   if (m0.vw !== PHONE) throw new Error(`responsive mode should frame the page at ${PHONE}px, got ${m0.vw}`);
   if (!(m0.promoOver > 0)) throw new Error('the banner should run off a phone screen: ' + JSON.stringify(m0));
   if (!(m0.consentPct >= 27 && m0.consentPct <= 40)) throw new Error(`narration says the notice covers a third of the screen; measured ${m0.consentPct}%`);
-  await d.badge('responsive mode', `the page at ${PHONE} px`, {mode: 'stamp', at: 'bottom', holdMs: 2400, sfx: false});
+  await d.badge('responsive mode', `the page at ${PHONE} px`, {mode: 'stamp', at: 'bottom', holdMs: 1900, sfx: false});
   await label(d, '#promo', `runs ${m0.promoOver} px off the screen`, {tone: 'bad'});
-  await d.sleep(900);
+  await d.sleep(3300);
   await label(d, '#consent', `covers ${m0.consentPct}% of the screen`, {tone: 'bad'});
   await vo2;
 
@@ -168,7 +175,9 @@ async function film(d, st) {
   if (m1.promoOver > 0) throw new Error('fix 1 should keep the banner on screen: ' + JSON.stringify(m1));
   if (!(m1.consentPct < 25)) throw new Error('fix 1 should shrink the notice under a quarter: ' + JSON.stringify(m1));
   if (!(m1.msgOver > 0)) throw new Error('the slim bar\'s one-line message should run off a phone screen: ' + JSON.stringify(m1));
+  await d.sleep(500);
   await show({t: 'note', s: ''}, call('verify_change'));
+  await vo3;
   const vc = await tool('verify_change', {}, 'vc');
   const counts = /(\d+) resolved, (\d+) persist, (\d+) new/.exec(vc.text);
   if (!counts) throw new Error('verify_change header unreadable: ' + vc.text.split('\n')[0]);
@@ -176,11 +185,13 @@ async function film(d, st) {
   if (!/^verify_change: PASS/.test(vc.text) || resolved !== f1.length || persist || fresh) {
     throw new Error(`verify_change should resolve all ${f1.length} recorded findings: ` + vc.text.split('\n')[0]);
   }
+  d.beat('verified');
+  const vo3b = d.say('n3b', {wait: false});
   await show({t: 'ok', s: `verify_change: PASS · ${resolved} resolved`},
     {t: 'out', s: `  rechecked only the recorded findings`});
   await label(d, '#promo', 'fits the screen', {tone: 'good'});
   await label(d, '#consent', `${m1.consentPct}% of the screen`, {tone: 'good'});
-  await vo3;
+  await vo3b;
 
   // ── The gate again: one broad pass finds what the narrow check could not.
   await d.clearLabels();
@@ -198,12 +209,14 @@ async function film(d, st) {
   const vo4 = d.say('n4', {wait: false});
   await show({t: 'err', s: `release_qa: FAIL · new: ${msgSel[0]}`},
     {t: 'err', s: `  overflow  ${f2[0].severity}  · ${f2.length} finding${f2.length > 1 ? 's' : ''}`});
+  await d.sleep(8000); // the label comes with its words
   await label(d, '.consent-msg', `runs ${m1.msgOver} px off the screen`, {tone: 'bad'});
   await vo4;
+  await d.say('n4b');
 
   // ── One more edit, and a clean gate.
   await d.clearLabels();
-  d.beat('clean');
+  d.beat('wrap');
   const vo5 = d.say('n5', {wait: false});
   applyEdits(FIX2);
   await show({t: 'note', s: ''}, call('Edit harborlight/styles.css'),
@@ -214,13 +227,16 @@ async function film(d, st) {
   console.log('  phone, after fix 2:', JSON.stringify(m2));
   if (m2.msgOver > 0 || m2.promoOver > 0 || !(m2.consentPct < 25)) throw new Error('fix 2 should leave nothing off screen: ' + JSON.stringify(m2));
   await show(call('release_qa  audit: responsive'));
+  await vo5;
   const rq3 = await tool('release_qa', RQ, 'rq3');
   if (rq3.s.status !== 'PASS' || (rq3.s.findings || []).length) throw new Error('the last gate should pass clean: ' + rq3.text);
+  d.beat('clean');
+  const vo5b = d.say('n5b', {wait: false});
   await show({t: 'ok', s: 'release_qa: PASS · 0 findings'},
     {t: 'ok', s: '  phone, tablet, desktop'});
   await label(d, '#consent', 'wraps · fits the screen', {tone: 'good'});
-  await d.badge('release_qa · PASS', 'one broad pass · nothing left', {tone: 'good', mode: 'stamp', at: 'bottom', holdMs: 2400});
-  await vo5;
+  await d.badge('release_qa · PASS', 'one broad pass · nothing left', {tone: 'good', mode: 'stamp', at: 'bottom', holdMs: 3000});
+  await vo5b;
 
   // ── Tagline on the finished page.
   await d.clearLabels();
@@ -231,7 +247,8 @@ async function film(d, st) {
   await d.lane(0, {ms: 600});
   await d.sleep(300);
   const vo6 = d.say('n6a', {wait: false, breathMs: 0});
-  await d.push('#classes', {scale: 1.04, ms: 2200});
+  // Slight: any closer and the cookie bar, which spans the page, is cut.
+  await d.push('#classes', {scale: 1.02, ms: 2200});
   await vo6;
   d.mark('tagline');
   await d.sleep(700);

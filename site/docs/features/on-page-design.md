@@ -4,6 +4,8 @@ title: On-page design
 description: Change type, colour, spacing, layout and size on your running app, for hover, focus and screen widths too, and send each change to your AI coding assistant with rule details when available.
 ---
 
+import LiveDemo from '@site/src/components/LiveDemo';
+
 # On-page design
 
 **Design on the real page.** agnt puts design tools on your
@@ -12,6 +14,12 @@ size, and see it live. When it looks right, send it. Your AI coding assistant
 gets the element and the old and new values. Inspect includes the stylesheet
 rule when it can read and identify it, and the original file and line when
 it can verify the mapping. Your assistant writes the changes into your source.
+
+<LiveDemo demo="point-and-tell" title="Try it on a sample page">
+
+Change something on a launch page and see the message your AI would get.
+
+</LiveDemo>
 
 Inspect previews quick style changes on the live page. For grid design, effects, motion, content or rearranging, work on a copy in [Redesign](#redesign-a-component). Your source changes only when you or your AI edit it.
 
@@ -88,9 +96,9 @@ Changes you have not sent yet are attached to the message and appear in the copy
 
 The copy holds text, formatting, supported images and styles at one window width, at rest. Boxes that size themselves on the page still do on the board, so a card grows with larger text. Images, placeholders and boxes with missing content keep their captured size. A browser that cannot report automatic sizes saves fixed pixels, and the capture notes say so.
 
-Form state, shadow content, iframe documents, canvas pixels and video are left out. Inline SVGs, canvases, iframes, videos and custom elements keep their space as locked placeholders, and the message asks the AI to keep the originals. Scripts do not run. **Capture notes** lists what was skipped.
+Form state, shadow content, iframe documents and video are left out. A canvas appears as a still picture of its pixels at capture. If the pixels cannot be read, a transparent box marked **Canvas** keeps the space. The message asks the AI to keep the live canvas and not to replace it with an image. Inline SVGs, iframes, videos and custom elements keep their space as locked placeholders, and the message asks the AI to keep the originals. Scripts do not run. **Capture notes** lists what was skipped.
 
-Inspect needs a unique ID, item key, link or image source to recognize the original. If the page redraws it and the match is no longer certain, the board leaves the page visible and explains why. Choose another place or continue in full screen. Without Web Crypto, Inspect keeps the original's identity in page memory only, so capture the component again after a reload.
+Inspect needs a unique ID, item key, link or image source to recognize the original. Text that keeps changing on the page, such as a live reading, is fine: the board keeps the text it copied, and only your own edits are sent. If the page redraws the component and the match is no longer certain, the board leaves the page visible and explains why. Choose another place or continue in full screen. Without Web Crypto, Inspect keeps the original's identity in page memory only, so capture the component again after a reload.
 
 ### States and widths
 
@@ -507,6 +515,8 @@ why. Your AI gets the same explanation with the edit.
 
 ## Watch it
 
+- [Design one card. Change them all.](../demos/redesign-component.md):
+  Redesign, from one card to all six
 - [Direct edit](../demos/direct-edit.md): the style editor and resize handles,
   with the change written into the source.
 - [Drag to resize](../demos/drag-resize.md) and

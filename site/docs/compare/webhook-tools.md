@@ -45,7 +45,8 @@ and did not find it, not that it cannot be done.*
 - **Real events.** They show exactly what the provider sent, including fields
   and event types agnt's mocks do not produce.
 - **Production.** Hookdeck is built to receive webhooks in production, with
-  queueing, rate control, retries and replay. agnt is a development tool only.
+  queueing, rate control, retries and replay. agnt leaves this out on purpose:
+  it is a development tool, not a production gateway.
 - **Sharing a URL.** webhook.site and Svix Play give you a URL in one click,
   with no install.
 - **ngrok's replay of modified requests** lets you edit a captured webhook and

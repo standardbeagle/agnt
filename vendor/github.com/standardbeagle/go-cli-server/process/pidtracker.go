@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -17,11 +18,10 @@ type TrackedProcess struct {
 	PGID        int    `json:"pgid"`
 	ProjectPath string `json:"project_path"`
 	// Identity is an opaque token capturing the OS-level identity of the
-	// process at Add time (on Linux: "<starttime>:<uid>" from /proc). It is
+	// process at Add time: its start time, and on Unix its owner. It is
 	// re-checked before any orphan kill so that a PID which the kernel has
-	// since recycled into an unrelated process is NOT killed. Empty on
-	// platforms where identity cannot be captured (falls back to a liveness
-	// check only).
+	// since recycled into an unrelated process is NOT killed. Empty when it
+	// could not be captured; such an entry is never killed.
 	Identity       string    `json:"identity,omitempty"`
 	StartedAt      time.Time `json:"started_at"`
 	DescendantPIDs []int     `json:"descendants,omitempty"`
@@ -222,28 +222,25 @@ func (pt *FilePIDTracker) saveLocked(tracking PIDTracking) error {
 	return nil
 }
 
-// identityMatches reports whether the live process at proc.PID is still the
-// same one we tracked. If we captured an identity at Add time it must match the
-// current /proc identity exactly; a mismatch means the PID was recycled and the
-// process must NOT be killed. When no identity was captured (empty — e.g. an
-// older tracking file, or a platform that can't read it) we conservatively
-// allow the kill, preserving the prior liveness-only behavior.
-func identityMatches(proc TrackedProcess) bool {
-	if proc.Identity == "" {
-		return true
-	}
-	return processIdentity(proc.PID) == proc.Identity
+// isSameProcess reports whether pid is still the process identity was captured
+// from. Without an identity (an older tracking file, a system that has none)
+// nothing proves that, and the answer is no: an orphan left running is a
+// smaller fault than killing somebody else's process.
+func isSameProcess(pid int, identity string) bool {
+	return identity != "" && processIdentity(pid) == identity
+}
+
+// sameStart reports whether two identities of one pid have the same start time,
+// and so are of one process. Unlike the whole identity, it does not change when
+// the process gets another owner by starting a program that has privileges.
+func sameStart(a, b string) bool {
+	startA, _, _ := strings.Cut(a, ":")
+	startB, _, _ := strings.Cut(b, ":")
+	return startA == startB
 }
 
 func descendantIdentityMatches(proc TrackedProcess, pid int) bool {
-	if proc.DescendantIdentities == nil {
-		return false
-	}
-	identity := proc.DescendantIdentities[pid]
-	if identity == "" {
-		return false
-	}
-	return processIdentity(pid) == identity
+	return isSameProcess(pid, proc.DescendantIdentities[pid])
 }
 
 // CleanupOrphans checks for orphaned processes from a previous daemon crash
@@ -267,10 +264,8 @@ func (pt *FilePIDTracker) CleanupOrphans(currentDaemonPID int) (killedCount int,
 	// unrelated process the kernel has since recycled the PID into.
 	for _, proc := range tracking.Processes {
 		// Only act when the tracked parent is verifiably still OUR process (alive
-		// AND identity match). Stored descendant PIDs carry no identity token, so
-		// chasing them after the parent is gone would SIGKILL whatever unrelated
-		// process the kernel has since recycled those hours-old PIDs into.
-		if !(isProcessAlive(proc.PID) && identityMatches(proc)) {
+		// AND identity match). Descendants whose parent is gone are left alone.
+		if !isProcessAlive(proc.PID) || !isSameProcess(proc.PID, proc.Identity) {
 			continue
 		}
 
@@ -279,14 +274,14 @@ func (pt *FilePIDTracker) CleanupOrphans(currentDaemonPID int) (killedCount int,
 		// so pass 0 as pgid — killOrphanProcess only signals the group when
 		// pid == pgid.
 		for _, dpid := range proc.DescendantPIDs {
-			if isProcessAlive(dpid) && descendantIdentityMatches(proc, dpid) {
-				killOrphanProcess(dpid, 0)
+			if killOrphanProcess(dpid, 0, proc.DescendantIdentities[dpid]) {
 				killedCount++
 			}
 		}
 
-		killOrphanProcess(proc.PID, proc.PGID)
-		killedCount++
+		if killOrphanProcess(proc.PID, proc.PGID, proc.Identity) {
+			killedCount++
+		}
 		time.Sleep(10 * time.Millisecond)
 	}
 
@@ -456,6 +451,9 @@ func (pt *FilePIDTracker) scanDescendants() {
 		pid := tracking.Processes[i].PID
 		if !isProcessAlive(pid) {
 			continue
+		}
+		if identity := tracking.Processes[i].Identity; identity != "" && !sameStart(processIdentity(pid), identity) {
+			continue // another process has the pid by now: its children are not ours
 		}
 		descendants := scanDescendantPIDs(pid)
 		tracking.Processes[i].DescendantPIDs = descendants

@@ -161,6 +161,13 @@ func TestDaemonTools_HandlerAfterResetFailsWithoutPanic(t *testing.T) {
 	assert.True(t, dt.currentClient().IsConnected())
 }
 
+// resetClient is what the daemon stop/restart tools do to the client.
+func (dt *DaemonTools) resetClient() {
+	dt.clientMu.Lock()
+	defer dt.clientMu.Unlock()
+	dt.resetClientLocked()
+}
+
 // resetClient racing handler calls: every call returns (result or error
 // result), none panics, and the wrapper ends usable. This asserts behaviour;
 // it cannot prove the data race is gone without -race, which needs cgo and is

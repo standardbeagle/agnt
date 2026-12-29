@@ -4,12 +4,20 @@ title: Outbox
 description: Catch the email and notifications your app sends in development, read them in agnt's panel, mark what is wrong, and let your AI fix the template.
 ---
 
+import LiveDemo from '@site/src/components/LiveDemo';
+
 # Outbox
 
 Your app sends email you rarely look at: the order confirmation, the password
 reset, the invitation. The outbox catches them while you develop, so nobody
 receives a test email, and shows them where you are already working: in agnt's
 panel, over your app.
+
+<LiveDemo demo="email-catcher" title="Try it on a sample shop">
+
+Place an order, open the email it sent, and mark the three mistakes in it.
+
+</LiveDemo>
 
 ## Turn it on
 

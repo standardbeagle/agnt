@@ -42,7 +42,7 @@ func resultText(res *mcp.CallToolResult) string {
 }
 
 func TestReplaytestGate(t *testing.T) {
-	gated := []string{"record", "stop", "refine", "replay", "explore"}
+	gated := []string{"record", "refine", "replay", "explore", "compare", "edit"}
 	free := []string{"list", "show"}
 
 	missing := newReplaytestHandler(license.NewManager(), nil) // unloaded => capability NOT granted
@@ -61,6 +61,13 @@ func TestReplaytestGate(t *testing.T) {
 		// prompt (a missing-name validation error is fine — it is not the
 		// license block being asserted here).
 		assert.NotContains(t, resultText(res), "activate", "action %s should not be license-blocked", a)
+	}
+
+	// stop and cancel reach their own work: with nothing recording they say so.
+	for _, a := range []string{"stop", "cancel"} {
+		res, _, err := missing.handle(context.Background(), ReplaytestInput{Action: a, Name: "x"})
+		require.NoError(t, err)
+		assert.Contains(t, resultText(res), "no active recording for x", a)
 	}
 
 	res, _, err := missing.handle(context.Background(), ReplaytestInput{Action: "bogus"})

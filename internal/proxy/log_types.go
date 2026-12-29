@@ -298,9 +298,14 @@ type InteractionEvent struct {
 	Target    InteractionTarget      `json:"target"`
 	Position  *InteractionPosition   `json:"position,omitempty"` // For mouse events
 	Key       *KeyboardInfo          `json:"key,omitempty"`      // For keyboard events
-	Value     string                 `json:"value,omitempty"`    // For input events (sanitized, no passwords)
+	Value     string                 `json:"value,omitempty"`    // For input events; a password field's only with record-passwords
 	URL       string                 `json:"url"`
 	Data      map[string]interface{} `json:"data,omitempty"` // Extra data (scroll_position, etc.)
+	// Password marks an event on a password field, by the page's word or
+	// the target's recorded type attribute. The proxy redacts Value
+	// and Key of a marked event unless record-passwords is in effect for a
+	// trusted connection (redactPasswordValues).
+	Password bool `json:"password,omitempty"`
 	// Untrusted mirrors LogEntry.Untrusted (see FrontendError.Untrusted).
 	Untrusted bool `json:"untrusted,omitempty"`
 	// PageTime and Seq stamp the event when it happened in the page:

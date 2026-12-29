@@ -15,6 +15,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnGroup} from '../../../engine/lib/procs.mjs';
 import {INNER} from '../upstream.mjs';
+import {fitWords} from '../../../engine/lib/util.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SCREENSHOTS = path.resolve(here, '../../..');
@@ -68,31 +69,36 @@ export default async function run(d) {
 
   // 0s: context first, on motion. The feature itself, used once.
   const vo0 = d.say('n0', {wait: false});
-  const moving = d.push('#list', {scale: 1.06, ms: 2800});
-  await d.sleep(1300);
+  const moving = d.push('main', {scale: 1.03, ms: 9500});
+  await d.sleep(3600);
   await d.click('[data-team="platform"]');
-  await moving;
   await vo0;
+  await moving;
 
   // The spec, written for real. The line starts as the lane opens: no gap.
-  d.beat('spec');
   const vo1 = d.say('n1', {wait: false});
-  await d.lane(LANE, {ms: 600});
-  await d.badge('agnt', 'gives your AI a live browser · and a scripted demo engine', {mode: 'stamp', at: 'bottom', holdMs: 3000, sfx: false});
+  await d.unfocus({ms: 600, wait: false}); // the page whole beside the lane
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3800, sfx: false});
+  await vo1;
+  d.beat('spec');
+  const vo1b = d.say('n1b', {wait: false});
   fs.mkdirSync(INNER, {recursive: true});
   fs.writeFileSync(path.join(INNER, 'demo.json'), JSON.stringify(DRAFT, null, 2) + '\n');
   fs.copyFileSync(path.join(here, 'release-filter-tour.mjs'), path.join(INNER, 'tour.mjs'));
   const card = DRAFT.segments.find((s) => s.type === 'card');
   const tour = DRAFT.segments.find((s) => s.type === 'browser');
-  await d.sleep(1200);
-  await show(d, {t: 'call', s: 'Write release-filter/demo.json'},
-    {t: 'out', s: `${tour.id} · browser · drives this page`},
-    {t: 'out', s: `narration · ${DRAFT.narration.segments.length} lines · captions on marks`},
-    {t: 'out', s: `${card.id} · card · ${card.dur} s`},
+  // Each part of the plan shows as the voice names it.
+  await d.sleep(4500);
+  await d.lane(LANE, {ms: 600}); // not before there is something in it
+  await show(d, {t: 'call', s: 'Write release-filter/demo.json'});
+  await d.sleep(1300);
+  await show(d, {t: 'out', s: `${tour.id} · browser · drives this page`});
+  await d.sleep(2300);
+  await show(d, {t: 'out', s: `narration · ${DRAFT.narration.segments.length} lines · captions on marks`});
+  await d.sleep(1700);
+  await show(d, {t: 'out', s: `${card.id} · card · ${card.dur} s`},
     {t: 'out', s: `lint · strict: ${DRAFT.lint.strict}`});
-  await d.sleep(900);
-  await show(d, {t: 'call', s: 'Write release-filter/tour.mjs'});
-  await vo1;
+  await vo1b;
 
   // Record: the engine's own output in the lane terminal.
   d.beat('record');
@@ -106,7 +112,7 @@ export default async function run(d) {
     for (const l of run.lines) {
       if (shown.has(l) || !re.test(l)) continue;
       shown.add(l);
-      await d.termLine(plain(l).slice(0, 90), {tone: /FAIL|failed/.test(l) ? 'bad' : /clean|assembled/.test(l) ? 'good' : 'mut', keep: 6,
+      await d.termLine(fitWords(plain(l), 90), {tone: /FAIL|failed/.test(l) ? 'bad' : /clean|assembled/.test(l) ? 'good' : 'mut', keep: 6,
         id: /FAIL/.test(l) ? 'vb-fail' : /lint: clean/.test(l) ? 'vb-clean' : undefined});
     }
   };
@@ -133,6 +139,7 @@ export default async function run(d) {
   d.beat('lint');
   const vo3 = d.say('n3', {wait: false});
   await pump(rec, LIVE);
+  await d.sleep(3600); // the finding lands as the voice names the card
   await pump(rec, /^\s*FAIL /);
   await d.termMark('vb-fail', 'strict lint · render stopped', {tone: 'bad'});
   const codes = [...new Set(fails.map((l) => l.trim().split(/\s+/)[1]))];
@@ -149,7 +156,7 @@ export default async function run(d) {
   fs.writeFileSync(path.join(INNER, 'demo.json'), JSON.stringify(fixed, null, 2) + '\n');
   await d.unterm();
   await show(d, {t: 'call', s: 'Edit release-filter/demo.json'}, {t: 'err', s: `- "dur": ${was}`}, {t: 'ok', s: `+ "dur": ${c.dur}`});
-  await d.sleep(700);
+  await d.sleep(2400);
   await show(d, {t: 'call', s: 'demo assemble · release-filter'});
   await d.term('demo engine · release-filter', {height: 460});
   await d.termLine('$ node engine/demo.mjs release-filter --assemble-only', {tone: 'prompt', keep: 6});

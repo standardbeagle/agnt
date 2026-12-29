@@ -42,15 +42,16 @@
     {
       "id": "sweep",
       "type": "browser",
-      "script": "./segments/sweep.mjs"
+      "script": "./segments/sweep.mjs",
+      "endAt": "mark:tagline+0.08"
     },
     {
       "id": "card-outro",
       "type": "card",
       "dur": 3,
-      "kicker": "agnt \u00b7 responsive mode",
+      "kicker": "agnt · responsive mode",
       "title": "Every width, measured live.",
-      "chip": "5 of 6 \u2192 10 of 10",
+      "chip": "5 of 6 broke · all 10 fit",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt"
@@ -70,55 +71,62 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your AI coding assistant says this game lobby is responsive."
+        "text": "Your AI coding assistant says that this game lobby's responsive. Which means that it ought to fit any screen that you open it on. <#0.2#> Let's see about that."
       },
       {
         "id": "n1",
-        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser. Its responsive mode checks every width, in one click."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n1b",
+        "text": "Now, you could sit there, dragging your browser window in and out. Or agnt's responsive mode can do it for you, and check all of the usual screen sizes in one go."
       },
       {
         "id": "n2",
         "beat": "sweep",
-        "text": "Five of six widths scroll sideways. Only the desktop fits."
+        "text": "So it's tried six widths, and five of them have to scroll sideways. The only one that fits is the desktop. <#0.2#> So that's not all that responsive, then."
       },
       {
         "id": "n3",
         "beat": "phone",
-        "text": "Open the phone width, and agnt names the components behind it."
+        "text": "But at least you can find out why. You open up the phone width, and agnt tells you which parts of the page are to blame."
       },
       {
         "id": "n4",
         "beat": "cause-1",
-        "text": "The party rail sits beside the lobby and never wraps."
+        "text": "The first one's the party list, which sits next to the lobby. There's no room for that on a phone, but nobody ever told it that it could move down."
       },
       {
         "id": "n5",
         "beat": "cause-2",
-        "text": "The game grid keeps three fixed columns."
+        "text": "Then there's the grid of games. That always wants three columns, however small the screen is."
       },
       {
         "id": "n6",
         "beat": "cause-3",
-        "text": "The leaderboard won't shrink below 720 pixels."
+        "text": "And then there's the leaderboard, which won't go any narrower than seven hundred and twenty pixels. And your phone's only got three hundred and seventy-five."
       },
       {
         "id": "n7",
         "beat": "previews",
-        "text": "Previewing all three removes most of the spill, not all of it."
+        "text": "Each time, you can switch on agnt's suggestion, just to see what it does. And with all three of them on, most of the problem's gone, <#0.15#> but not all of it."
       },
       {
         "id": "n8",
         "beat": "send",
-        "text": "So send it. Claude gets each component, its selector, and the fix."
+        "text": "So that's when you hand it over. Claude gets every part that's causing trouble, and exactly where it is in the page, and what agnt would try."
       },
       {
         "id": "n9",
-        "text": "It fixes each one, with breakpoints at 900 and 600."
+        "text": "And it fixes them properly. On a narrow screen, the party list goes underneath, the games wrap onto new rows, and the leaderboard's allowed to shrink."
       },
       {
         "id": "n10",
         "beat": "resweep",
-        "text": "Check every width again. Ten now: both sides of each new breakpoint, where layouts quietly break. All fit."
+        "minimax": {
+          "emotion": "happy"
+        },
+        "text": "So let's check them all again. And this time it's ten widths. Claude's added two new breakpoints, where the layout changes, and agnt checks both sides of each one, because that's where things like to go wrong. <#0.2#> And all ten of them fit."
       },
       {
         "id": "n11a",
@@ -127,10 +135,10 @@
       {
         "id": "n11",
         "at": "card-outro+0.05",
-        "text": "live.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "live."
       }
     ]
   }

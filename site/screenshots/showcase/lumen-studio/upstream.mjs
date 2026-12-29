@@ -15,7 +15,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 8062;
 const APP = path.resolve(here, process.env.APP_DIR || 'app');
 const HERO_DELAY_MS = Number(process.env.HERO_DELAY_MS ?? 700);
-const MIME = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.svg': 'image/svg+xml', '.json': 'application/json'};
+const MIME = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.svg': 'image/svg+xml', '.json': 'application/json', '.woff2': 'font/woff2', '.webp': 'image/webp'};
 
 const CATALOG = {
   product: 'Fold One',

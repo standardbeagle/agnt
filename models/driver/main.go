@@ -96,21 +96,26 @@ func main() {
 	)
 	// The world is closed on every way out: bye, end of input, or statewalk stopping the driver.
 	var closeMu sync.Mutex
-	closeWorld := func() {
+	closeWorld := func() error {
 		closeMu.Lock()
 		defer closeMu.Unlock()
-		if w != nil {
-			w.close()
-			w = nil
+		if w == nil {
+			return nil
 		}
+		err := w.close()
+		w = nil
+		if err != nil {
+			logf("driver: closing the world: %v", err)
+		}
+		return err
 	}
-	defer closeWorld()
+	defer func() { _ = closeWorld() }()
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	go func() {
 		s := <-sig
 		logf("driver: %v: closing the world", s)
-		closeWorld()
+		_ = closeWorld()
 		os.Exit(3)
 	}()
 	for in.Scan() {
@@ -140,7 +145,10 @@ func main() {
 				rep = reply{Result: "ok", Driver: "agnt-statewalk-driver", Adapters: []string{"api"}}
 			}
 		case "reset":
-			closeWorld()
+			if err := closeWorld(); err != nil {
+				rep = fault("the previous scenario's world: %v", err)
+				break
+			}
 			nw, err := newWorld(ctx)
 			closeMu.Lock()
 			w = nw
@@ -159,6 +167,9 @@ func main() {
 			rep = b.observe(ctx, r.Machine, r.Instance)
 		case "bye":
 			rep = reply{Result: "ok"}
+			if err := closeWorld(); err != nil {
+				rep = fault("the last scenario's world: %v", err)
+			}
 		default:
 			rep = fault("unknown op %q", r.Op)
 		}

@@ -35,7 +35,7 @@ const build = () => (queue = queue.catch(() => {}).then(() => new Promise((done,
 })));
 await build();
 
-const TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json'};
+const TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2'};
 http.createServer(async (req, res) => {
   const p = new URL(req.url, 'http://x').pathname;
   if (p === '/favicon.ico') { res.writeHead(204); res.end(); return; }

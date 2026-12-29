@@ -260,8 +260,7 @@ tunnel {action: "list"}
 
 Use agnt tunnels with [BrowserStack's MCP server](https://github.com/browserstack/mcp-server) for automated mobile testing:
 
-```json
-// claude_desktop_config.json
+```json title=".mcp.json"
 {
   "mcpServers": {
     "agnt": {
@@ -270,7 +269,7 @@ Use agnt tunnels with [BrowserStack's MCP server](https://github.com/browserstac
     },
     "browserstack": {
       "command": "npx",
-      "args": ["@anthropic-ai/browserstack-mcp"],
+      "args": ["-y", "@browserstack/mcp-server@latest"],
       "env": {
         "BROWSERSTACK_USERNAME": "your_username",
         "BROWSERSTACK_ACCESS_KEY": "your_key"

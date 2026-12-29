@@ -40,6 +40,7 @@ type matrixView struct {
 	Counts                                *StateCounts
 	NotRendered                           int
 	Gaps                                  []string
+	Fonts                                 []Font // on the pages that show the component
 	Horizontal, Vertical, CompareExamples []matrixLink
 	Filters                               [4][]matrixLink
 	CompareSelected                       string
@@ -137,6 +138,7 @@ func RenderLibraryViewAt(store *Store, name, nonce string, query url.Values, now
 				matrix.Components = summary.Components
 				matrix.CrawlComplete = summary.Complete
 				matrix.Gaps = summary.Gaps
+				matrix.Fonts = fontsOn(summary, component)
 				matrix.age(store.StateGraph(), summary, now, store.free)
 
 				return renderLibrary(summary, name, nonce, matrix)
@@ -144,6 +146,19 @@ func RenderLibraryViewAt(store *Store, name, nonce string, query url.Values, now
 		}
 	}
 	return RenderView(summary, name, nonce)
+}
+
+// fontsOn lists the fonts of the pages that show the component.
+func fontsOn(s *Summary, c Component) []Font {
+	routes := map[string]bool{}
+	for _, v := range c.Variants {
+		for _, r := range v.Routes {
+			routes[r] = true
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(s.Fonts), func(f Font) bool {
+		return !slices.ContainsFunc(f.Routes, func(r string) bool { return routes[r] })
+	})
 }
 
 // age fills the header line from the published graph.

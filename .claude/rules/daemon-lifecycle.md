@@ -18,6 +18,8 @@ paths:
 
 **Never kill an active process.** Output is activity, even error output — `dotnet watch` printing compile errors is working; the code is broken. Error output resets the stall timer. Stall detection is off during shutdown. Stall threshold target is 120s default, per-script configurable (not yet an `.agnt.kdl` key).
 
+**Only stop processes agnt started.** Before new code stops a process, it must establish that agnt started it (a managed process, or a matching `AGNT_LAUNCHED_BY` marker). Otherwise it stops nothing and says who holds the port or resource, so the user can decide. agnt's own leftovers are cleared without asking. The exceptions are the user's: an explicit `cleanup_port`, or an approved `port-conflict "auto-kill"`. Details: `daemon-architecture.md` § Port-Kill Guard.
+
 Transitions use `CompareAndSwapState()`; on CAS failure re-read and decide again, never force.
 
 ## Proxy Creation

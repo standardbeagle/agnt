@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/standardbeagle/agnt/internal/pathutil"
 	"github.com/standardbeagle/agnt/internal/proxy"
 	"github.com/standardbeagle/agnt/internal/replaytest"
 )
@@ -33,17 +34,28 @@ func ValidName(name string) bool {
 // Dir is the recordings directory under a project.
 func Dir(project string) string { return filepath.Join(project, ".agnt", "flows") }
 
-// Save writes s under project/.agnt/flows/<name>.json and returns the path.
-func Save(project string, s *Saved) (string, error) {
+// PrevSuffix ends the name of the recording a newer one of the same name
+// replaced. It is listed and read like any other.
+const PrevSuffix = ".prev"
+
+// ValidNewName reports whether a recording can be started under name: its
+// replaced version needs a valid name too, and that name is not for others.
+func ValidNewName(name string) bool {
+	return ValidName(name+PrevSuffix) && !strings.HasSuffix(name, PrevSuffix)
+}
+
+// Save writes s under project/.agnt/flows/<name>.json and returns the path. A
+// recording already there is kept as <name>.prev, and replaced says so.
+func Save(project string, s *Saved) (path string, replaced bool, err error) {
 	if project == "" {
-		return "", errors.New("no project directory")
+		return "", false, errors.New("no project directory")
 	}
 	if s.Recording == nil || !ValidName(s.Recording.Name) {
-		return "", fmt.Errorf("invalid recording name")
+		return "", false, fmt.Errorf("invalid recording name")
 	}
 	dir := Dir(project)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
+		return "", false, err
 	}
 	// Redact the whole recording together so repeated values across calls
 	// are covered. Location and Referer use replaytest's URL rules.
@@ -70,19 +82,12 @@ func Save(project string, s *Saved) (string, error) {
 	}
 	data, err := json.Marshal(s)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	path := filepath.Join(dir, s.Recording.Name+".json")
-	tmp, err := os.CreateTemp(dir, ".tmp-*")
-	if err != nil {
-		return "", err
-	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.Write(data)
-	if err := errors.Join(err, tmp.Close()); err != nil {
-		return "", err
-	}
-	return path, os.Rename(tmp.Name(), path)
+	path = filepath.Join(dir, s.Recording.Name+".json")
+	prev := filepath.Join(dir, s.Recording.Name+PrevSuffix+".json")
+	replaced, err = pathutil.ReplaceFileKeeping(path, prev, ".tmp-*", data, 0o600, pathutil.NoSync)
+	return path, replaced, err
 }
 
 // Load reads a saved recording.

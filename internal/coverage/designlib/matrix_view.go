@@ -162,6 +162,7 @@ const matrixHTML = `
 <div class="mx-pair"><figure><figcaption><a href="{{.Before.Href}}" title="{{.Before.Label}} · #{{.Before.ID}}">Start</a></figcaption>{{template "preview" .Before}}</figure>
 <figure><figcaption><a href="{{.After.Href}}" title="{{.After.Label}} · #{{.After.ID}}">End</a></figcaption>{{template "preview" .After}}</figure></div></article>{{end}}
 {{else}}No comparable measured pairs. Check the render reasons above.{{end}}</section>
+{{with .Fonts}}<section id="fonts"><p class="dim">On the pages that show this component:</p>{{template "fonts" .}}</section>{{end}}
 </main>{{end}}`
 
 const matrixCSS = `

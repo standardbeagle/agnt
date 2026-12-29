@@ -1,5 +1,6 @@
 ---
 title: Move an element
+description: "Drag an element to a new offset on the live page, or reorder the items in a container on a design board, and send the result to your AI."
 ---
 
 # Move an element

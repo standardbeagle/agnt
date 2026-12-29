@@ -70,6 +70,11 @@ jobs:
     permissions:
       id-token: write
     steps:
+      - name: Only on GitHub's machines
+        if: runner.environment != 'github-hosted'
+        run: |
+          echo "::error::A job that can publish runs on GitHub's machines only."
+          exit 1
       - name: Download agnt artifacts
         uses: actions/download-artifact@v8
         with:
@@ -88,6 +93,11 @@ jobs:
     permissions:
       id-token: write
     steps:
+      - name: Only on GitHub's machines
+        if: runner.environment != 'github-hosted'
+        run: |
+          echo "::error::A job that can publish runs on GitHub's machines only."
+          exit 1
       - name: Download devtool-mcp artifacts
         uses: actions/download-artifact@v8
         with:

@@ -657,6 +657,17 @@ describe('compare with sketch', () => {
     sketch.compare(false);
     const g = root.querySelector('#__devtool-sketch-ghost');
     expect(!g || g.hasAttribute('data-leaving')).toBe(true);
+
+    // Dismissed with the sketch already hidden: said once the bar is gone, so
+    // agnt's own button comes back to its place.
+    const seen = [];
+    win.document.addEventListener('devtool:sketch-compare', (e) => {
+      seen.push({ shown: e.detail.shown, bar: !!root.querySelector('#__devtool-sketch-compare') });
+    });
+    sketch.hideCompare();
+    expect(seen).toEqual([{ shown: false, bar: false }]);
+    sketch.hideCompare();
+    expect(seen, 'nothing left to dismiss').toHaveLength(1);
   });
 
   it('holds back a box drawn inside a menu that is closed now, and says where it is', async () => {

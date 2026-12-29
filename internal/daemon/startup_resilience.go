@@ -3,10 +3,12 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -421,35 +423,62 @@ func (d *Daemon) preflightPortCleanup(ctx context.Context, projectPath, processI
 	if len(killedPIDs) > 0 {
 		debug.Info("daemon", "Pre-flight cleanup: killed %d process(es) on port %d: %v", len(killedPIDs), port, killedPIDs)
 		// Poll until the port is actually free (up to 5 seconds)
-		d.waitForPortFree(port, 5*time.Second)
+		d.waitForPortFree(ctx, port, 5*time.Second)
 	}
 
 	return killedPIDs, nil
 }
 
-// waitForPortFree polls until the given port is free or timeout expires.
-// Checks both IPv4 and IPv6 loopback since the process may bind on either.
-func (d *Daemon) waitForPortFree(port int, timeout time.Duration) {
-	deadline := time.Now().Add(timeout)
-	addrs := []string{
-		fmt.Sprintf("127.0.0.1:%d", port),
-		fmt.Sprintf("[::1]:%d", port),
-	}
-	for time.Now().Before(deadline) {
-		allFree := true
-		for _, addr := range addrs {
-			conn, err := net.DialTimeout("tcp", addr, 100*time.Millisecond)
-			if err == nil {
-				conn.Close()
-				allFree = false
-				break
-			}
+// dialPort opens the probe connection. A variable so a slow answer can be
+// injected.
+var dialPort = net.DialTimeout
+
+// portAnswers reports whether something listens on port on the IPv4 or IPv6
+// loopback address. A free port refuses at once, so a connection that times out
+// is a listener too busy to answer. Windows retries a refused connection for
+// longer than the timeout, so there a timeout counts only if the address cannot
+// be opened either.
+func portAnswers(port int) bool {
+	for _, host := range []string{"127.0.0.1", "::1"} {
+		addr := net.JoinHostPort(host, strconv.Itoa(port))
+		conn, err := dialPort("tcp", addr, 100*time.Millisecond)
+		if err == nil {
+			_ = conn.Close()
+			return true
 		}
-		if allFree {
+		var netErr net.Error
+		if errors.As(err, &netErr) && netErr.Timeout() &&
+			(runtime.GOOS != "windows" || !canListen(addr)) {
+			return true
+		}
+	}
+	return false
+}
+
+func canListen(addr string) bool {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return false
+	}
+	_ = ln.Close()
+	return true
+}
+
+// waitForPortFree polls until the given port is free, timeout expires or ctx
+// ends.
+// Checks both IPv4 and IPv6 loopback since the process may bind on either.
+func (d *Daemon) waitForPortFree(ctx context.Context, port int, timeout time.Duration) {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if !portAnswers(port) {
 			debug.Log("daemon", "Port %d is free", port)
 			return
 		}
-		time.Sleep(200 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(200 * time.Millisecond):
+		}
 	}
 	debug.Warn("daemon", "Port %d still in use after %v", port, timeout)
 	d.daemonStartupLogPort("warning", "port_cleanup_timeout",
@@ -606,11 +635,17 @@ func (d *Daemon) startScriptWithRetry(
 		scriptEntry.AddRestartMarker()
 	}
 
-	// Stop the failed process. Best-effort: the process already failed to bind
-	// (EADDRINUSE) and is being torn down anyway, so a StopProcess error (e.g.
-	// already exited) is non-fatal — but log it so a stuck teardown is visible.
-	if err := d.hub.ProcessManager().StopProcess(ctx, proc); err != nil {
+	// Stop the failed process. One that did not end keeps its registration: a
+	// second copy beside it would leave the first with nothing tracking it.
+	if err := d.stopManaged(context.WithoutCancel(ctx), proc); err != nil {
 		debug.Log("startup-resilience", "stop of EADDRINUSE process %s failed during recovery: %v", processID, err)
+		if !proc.IsDone() {
+			d.recordStartupEntry(processID, stripProcessPrefix(processID), "warning", "stop_failed",
+				fmt.Sprintf("EADDRINUSE recovery ended: %v", err), startupErr.Port)
+			d.watchProcessExit(proc)
+			startupErr.Message = fmt.Sprintf("%s; not started again: %v", startupErr.Message, err)
+			return nil, startupErr
+		}
 	}
 	// The retry reuses outputCB, which captured this owner's pointer, and
 	// stampIncidentOwner accepts an event only while the registry holds that
@@ -635,6 +670,12 @@ func (d *Daemon) startScriptWithRetry(
 			startupErr.Message = d.recordPortDecline(processID, portToClean)
 			return nil, startupErr
 		}
+		if errors.Is(err, errPortHolderUnknown) {
+			// Nothing to kill, but the port may still free itself below.
+			d.recordStartupEntry(processID, stripProcessPrefix(processID), "warning", "port_cleanup_failed",
+				fmt.Sprintf("EADDRINUSE recovery: %v", err), portToClean)
+			err = nil
+		}
 		if err != nil {
 			return nil, &StartupError{
 				ProcessID: processID,
@@ -648,11 +689,22 @@ func (d *Daemon) startScriptWithRetry(
 			// No process found — port may be in TIME_WAIT or held by the kernel.
 			// Wait for it to free naturally before retrying.
 			debug.Log("daemon", "Port %d in use but no process found — waiting for release", portToClean)
-			d.waitForPortFree(portToClean, 10*time.Second)
+			d.waitForPortFree(ctx, portToClean, 10*time.Second)
 		}
 		debug.Info("daemon", "Killed %d process(es) on port %d, retrying startup", len(killedPIDs), portToClean)
 		d.recordStartupEntry(processID, "", "info", "eaddrinuse_killed",
 			fmt.Sprintf("killed %d process(es) on port %d for EADDRINUSE recovery", len(killedPIDs), portToClean), portToClean)
+	}
+
+	// The cleanup above can take seconds. A launch cancelled meanwhile must not
+	// start a process: whoever cancelled it may have stopped waiting for one.
+	if err := ctx.Err(); err != nil {
+		return nil, &StartupError{
+			ProcessID: processID,
+			Port:      portToClean,
+			ErrorType: "retry_failed",
+			Message:   fmt.Sprintf("retry after EADDRINUSE cancelled: %v", err),
+		}
 	}
 
 	// Retry: Start the process again, with the same output callback as the
@@ -695,10 +747,11 @@ func (d *Daemon) startScriptWithRetry(
 		// leaves it running and registered under this id, cut off from every
 		// owner. Stop it the way the first attempt's recovery does.
 		if proc.State() == process.StateRunning || proc.State() == process.StateStarting {
-			if err := d.hub.ProcessManager().StopProcess(ctx, proc); err != nil {
+			if err := d.stopManaged(context.WithoutCancel(ctx), proc); err != nil {
 				debug.Log("startup-resilience", "stop of failed EADDRINUSE retry %s failed: %v", processID, err)
 				d.recordStartupEntry(processID, stripProcessPrefix(processID), "warning", "stop_failed",
 					fmt.Sprintf("EADDRINUSE retry failed and the process could not be stopped: %v", err), retryErr.Port)
+				retryErr.Message = fmt.Sprintf("%s; it could not be stopped: %v", retryErr.Message, err)
 			}
 		}
 		// Mirror the first attempt: the exit watcher records this death, and
