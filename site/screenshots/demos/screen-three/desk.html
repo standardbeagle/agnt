@@ -27,7 +27,7 @@
   .grid .cap { opacity: 1; }
   .cap em { font-style: normal; font-weight: 800; color: #ff9d8a; visibility: hidden; }
   .cap.dead em { visibility: visible; }
-  .hand { position: absolute; z-index: 2; width: 84px; height: 84px; left: 0; top: 0; pointer-events: none; opacity: 0; transition: transform .1s linear; }
+  .hand { position: absolute; z-index: 2; width: 84px; height: 84px; left: 0; top: 0; pointer-events: none; opacity: 0; transition: transform .1s linear, opacity .1s .7s; }
   .grid .hand { opacity: 1; }
   .hit { position: absolute; z-index: 1; width: 120px; height: 120px; margin: -60px; border-radius: 50%; border: 14px solid #ff5c1a; pointer-events: none; animation: hit .25s forwards; }
   @keyframes hit { from { opacity: 1; scale: .3; } to { opacity: 0; scale: 1; } }
