@@ -388,3 +388,15 @@ func TestGradientKeepsNoAddress(t *testing.T) {
 	assert.Empty(t, cleanGradient(`linear-gradient(red, blue), url("/a.png?sig=x")`))
 	assert.Equal(t, "linear-gradient(red, blue)", cleanGradient("linear-gradient(red, blue)"))
 }
+
+func TestExampleIsAPageThatOpens(t *testing.T) {
+	at := func(path, sel string) WalkReading {
+		return walked(t, path, 1280, func(o *PageObs) {
+			c := walkButton("aaaa0001", "buy", 1, nil)
+			c.Sel = sel
+			o.Components = []PageComponent{c}
+		})
+	}
+	sum := saveWalk(t, t.TempDir(), "one", at("/orders/17", "body > p > button"), at("/cart", "body > button"), at("/later", "main > button")).Summary()
+	assert.Equal(t, Example{Route: "/cart", Path: "/cart", Sel: "body > button"}, sum.Components[0].Variants[0].Example)
+}

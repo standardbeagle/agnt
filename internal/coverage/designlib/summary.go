@@ -748,6 +748,8 @@ func components(pages []Page, shots map[string]bool) []Component {
 					va.v.Height = c.Rect.H
 				}
 				vs[c.FP] = va
+			} else if !Openable(va.v.Example.Path) && Openable(p.Path) {
+				va.v.Example = Example{Route: p.Route, Path: p.Path, Sel: c.Sel}
 			}
 			va.v.Uses += c.N
 			va.v.Owners = mergeOwners(va.v.Owners, c.Owners, func(a, b int) int { return a + b })
