@@ -30,9 +30,9 @@
 
 ### Fixed
 - **A held port is no longer taken for a free one on a busy machine.** When
-  agnt could not name the program on a port, it asked once whether the port
-  answers and waited 100 ms. It now also checks that the port can be opened, and
-  says `port_cleanup_failed` when it cannot.
+  agnt could not name the program on a port, it tried a connection for 100 ms
+  and took a timeout for a free port. A free port refuses at once, so a timeout
+  now counts as held, and agnt says `port_cleanup_failed`.
 - **On Windows, agnt no longer kills a process that only got the PID of one it
   meant.** Windows gives a dead process's PID to a new one quickly, and agnt
   killed by PID alone. When you answered a port-conflict question after the

@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -428,17 +429,39 @@ func (d *Daemon) preflightPortCleanup(ctx context.Context, projectPath, processI
 	return killedPIDs, nil
 }
 
-// portAnswers reports whether something accepts connections on port on the
-// IPv4 or IPv6 loopback address.
+// dialPort opens the probe connection. A variable so a slow answer can be
+// injected.
+var dialPort = net.DialTimeout
+
+// portAnswers reports whether something listens on port on the IPv4 or IPv6
+// loopback address. A free port refuses at once, so a connection that times out
+// is a listener too busy to answer. Windows retries a refused connection for
+// longer than the timeout, so there a timeout counts only if the address cannot
+// be opened either.
 func portAnswers(port int) bool {
 	for _, host := range []string{"127.0.0.1", "::1"} {
-		conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(port)), 100*time.Millisecond)
+		addr := net.JoinHostPort(host, strconv.Itoa(port))
+		conn, err := dialPort("tcp", addr, 100*time.Millisecond)
 		if err == nil {
 			_ = conn.Close()
 			return true
 		}
+		var netErr net.Error
+		if errors.As(err, &netErr) && netErr.Timeout() &&
+			(runtime.GOOS != "windows" || !canListen(addr)) {
+			return true
+		}
 	}
 	return false
+}
+
+func canListen(addr string) bool {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return false
+	}
+	_ = ln.Close()
+	return true
 }
 
 // waitForPortFree polls until the given port is free, timeout expires or ctx

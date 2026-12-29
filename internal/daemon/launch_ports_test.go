@@ -174,20 +174,35 @@ func TestLaunchPortScanMiss(t *testing.T) {
 	}
 }
 
-// A port that is held but does not answer in time is not a free port.
-func TestFindPortListenersHeldPortThatDoesNotAnswer(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	defer ln.Close()
-	// The near end of a connection holds its port and refuses callers.
-	conn, err := net.Dial("tcp", ln.Addr().String())
-	require.NoError(t, err)
-	defer conn.Close()
-	port := conn.LocalAddr().(*net.TCPAddr).Port
-	require.False(t, portAnswers(port))
-	injectPortScan(t, port, -1, nil)
-	_, _, err = findPortListeners(t.Context(), port)
-	require.ErrorIs(t, err, errPortHolderUnknown)
+// A listener too busy to answer in time still holds its port.
+func TestFindPortListenersSlowAnswer(t *testing.T) {
+	for _, host := range []string{"127.0.0.1", "::1"} {
+		t.Run(host, func(t *testing.T) {
+			ln, err := net.Listen("tcp", net.JoinHostPort(host, "0"))
+			if err != nil && host == "::1" {
+				t.Skipf("no IPv6 loopback: %v", err)
+			}
+			require.NoError(t, err)
+			defer ln.Close()
+			port := ln.Addr().(*net.TCPAddr).Port
+			real := dialPort
+			dialPort = func(network, addr string, timeout time.Duration) (net.Conn, error) {
+				if addr == ln.Addr().String() {
+					return nil, &net.OpError{Op: "dial", Net: network, Err: os.ErrDeadlineExceeded}
+				}
+				return real(network, addr, timeout)
+			}
+			t.Cleanup(func() { dialPort = real })
+			injectPortScan(t, port, -1, nil)
+			_, _, err = findPortListeners(t.Context(), port)
+			require.ErrorIs(t, err, errPortHolderUnknown)
+
+			require.NoError(t, ln.Close())
+			dialPort = real
+			_, _, err = findPortListeners(t.Context(), port)
+			require.NoError(t, err)
+		})
+	}
 }
 
 // With no holder to kill, bind recovery waits for the port and tries again.
