@@ -61,6 +61,23 @@ func TestBuildAgntSystemPrompt_OmitsCheatSheetWhenDisabled(t *testing.T) {
 	}
 }
 
+// A WinForms or WPF project is told how to drive its window; no other is.
+func TestBuildAgntSystemPrompt_DesktopApp(t *testing.T) {
+	dir := t.TempDir()
+	chdir(t, dir)
+	const header = "## Windows desktop app"
+	if prompt := buildAgntSystemPrompt(filepath.Join(dir, "no-such-socket")); strings.Contains(prompt, header) {
+		t.Errorf("desktop guidance outside a desktop project:\n%s", prompt)
+	}
+	file := `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>WinExe</OutputType><UseWindowsForms>true</UseWindowsForms></PropertyGroup></Project>`
+	if err := os.WriteFile(filepath.Join(dir, "Entry.csproj"), []byte(file), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if prompt := buildAgntSystemPrompt(filepath.Join(dir, "no-such-socket")); !strings.Contains(prompt, header) || !strings.Contains(prompt, "WinForms app") {
+		t.Errorf("no desktop guidance in the prompt:\n%s", prompt)
+	}
+}
+
 // TestPromptDelivery_CheatSheetViaFlagAndContextFile verifies prompt assembly
 // stays single-source (buildAgntSystemPrompt) while normal coding sessions do
 // NOT dump guidance into the conversation: Claude gets it via the
