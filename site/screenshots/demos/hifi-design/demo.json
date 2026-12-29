@@ -36,7 +36,7 @@
       "push": 1.06,
       "at": "mark:restyled-0.4",
       "dur": 5,
-      "text": "One change. Every card."
+      "text": "Designed in the browser."
     },
     {
       "id": "earlier",
@@ -66,8 +66,7 @@
       },
       "kicker": "agnt · design board",
       "title": "Design it with your AI, in the browser.",
-      "footer": "One board, from wireframe to finished look. Saved in your project.",
-      "sub": "Components, colours and clickable pages. You make them; your AI helps when you ask."
+      "sub": "Components, colors and clickable pages. You make them; your AI helps when you ask."
     }
   ],
   "narration": {
@@ -83,52 +82,70 @@
       {
         "id": "n1",
         "at": "hook",
-        "text": "Design a page right in your browser, and ask your AI coding assistant to help."
+        "text": "This is where a small ferry line's going to sell its tickets. And nobody's written a line of code for it yet."
+      },
+      {
+        "id": "n1b",
+        "text": "It's a design. You made it in your browser, and you got Claude to help with the finishing touches. So here's how it came together."
       },
       {
         "id": "n2",
-        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser. This is its design board. You open it from the tools menu, with a ferry timetable you saved as a wireframe."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n2b",
+        "text": "It's got a design board, where you can lay out pages that don't exist yet. And you've already been at it, because there's a rough sketch on here of today's timetable."
       },
       {
         "id": "n3",
-        "text": "You turn one crossing into a component. Then you drop in copies, and give each its own time."
+        "text": "A sketch is great for working out what goes where. But it's hard to fall in love with one. So you switch it to hi-fi, and <#0.2#> now it's got real type, real color, and a button you'd want to press."
       },
       {
         "id": "n4",
-        "text": "Link a card to the seats page, and press Play. It clicks through, like the real thing."
+        "text": "What it needs is a picture. So you upload one of your own, and it goes straight in under the menu. And it's already starting to look like somewhere you'd want to go."
       },
       {
         "id": "n5",
-        "text": "Then switch from wireframe to the finished look. Same board, same layout."
+        "text": "There are three crossings today, and nobody wants to draw the same card three times. So you turn the first one into a component, which means that every copy stays in step with it. Then you add two more, and give each of them its own time."
       },
       {
         "id": "n6",
-        "text": "Save, and ask Claude to change the board: your navy, rounder corners, and a button that stands out."
+        "text": "Next, you link the first crossing to the page where people pick their seats, and you press Play. And now you can click on it, <#0.2#> and there are the seats, just like your customers would see them."
       },
       {
         "id": "n7",
-        "text": "Claude edits the board's file, and agnt's board tool checks it for mistakes."
+        "text": "So it works. But it could be anybody's ferry line. So you save it, and you ask Claude to make it yours. You want your own navy and coral, the title on top of the picture, and crossings that look like ferry tickets."
       },
       {
         "id": "n8",
-        "beat": "restyled",
-        "text": "Your open board picks up the change by itself. One edit, and all three crossings follow."
+        "text": "Claude doesn't have to start all over again, because the board's just a file in your project. So it makes the changes in there, and then agnt checks the file for mistakes."
       },
       {
         "id": "n9",
-        "text": "And the links still work."
-      },
-      {
-        "id": "n10a",
-        "text": "agnt. <#0.15#> Design it with your AI, in the..."
+        "beat": "restyled",
+        "minimax": {
+          "emotion": "happy"
+        },
+        "text": "And the board that you've got open picks it all up by itself. Claude changed the ticket once, and all three of them followed. They've even kept their own times."
       },
       {
         "id": "n10",
+        "minimax": {
+          "emotion": "happy"
+        },
+        "text": "Now that's a page you'd book from. And when you pick a crossing, you still end up at your seats."
+      },
+      {
+        "id": "n11a",
+        "text": "agnt. <#0.4#> Design it with your AI, in the..."
+      },
+      {
+        "id": "n11",
         "at": "card-outro+0.05",
-        "text": "browser.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "browser."
       }
     ]
   },

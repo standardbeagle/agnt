@@ -1,5 +1,6 @@
 ---
 title: Edit at a width
+description: "Edit a style for one screen width, container size, hover or keyboard focus state, and preview it on the live page before you send it to your AI."
 ---
 
 # Edit at a width

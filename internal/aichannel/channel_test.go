@@ -309,6 +309,16 @@ func TestSend_Timeout(t *testing.T) {
 	}
 }
 
+// An answer is complete once the agent has exited, whoever else holds its output.
+func TestSend_AgentLeavesAChildOnItsOutput(t *testing.T) {
+	command, env := helperAgent(t, "leave-child")
+	ch := NewWithConfig(Config{Agent: AgentCustom, Command: command, Env: env, Timeout: 30 * time.Second})
+	got, err := ch.Send(context.Background(), "answer", "")
+	if err != nil || got != "answer" {
+		t.Fatalf("Send() = %q, %v", got, err)
+	}
+}
+
 func TestBuildArgs_Claude(t *testing.T) {
 	ch := NewWithConfig(Config{Agent: AgentClaude})
 	args := ch.buildArgs("test prompt")

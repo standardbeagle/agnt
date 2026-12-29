@@ -1,68 +1,152 @@
 WEBVTT
 
-00:00:02.366 --> 00:00:05.107
-Your AI coding assistant built this billing app.
+00:00:02.402 --> 00:00:03.607
+Your AI coding assistant
 
-00:00:05.107 --> 00:00:07.676
-A customer says their invoice total is wrong.
+00:00:03.607 --> 00:00:04.761
+built this billing app,
 
-00:00:08.226 --> 00:00:09.949
+00:00:04.761 --> 00:00:06.668
+and a customer's just written in. They
+
+00:00:06.668 --> 00:00:08.676
+say the total on their invoice is wrong.
+
+00:00:08.976 --> 00:00:10.908
+Those emails are never fun.
+
+00:00:11.465 --> 00:00:13.240
 agnt wraps your AI coding tools,
 
-00:00:09.949 --> 00:00:12.642
-and gives them your live browser and build output.
+00:00:13.240 --> 00:00:14.737
+and gives them an augmented
 
-00:00:13.186 --> 00:00:15.489
-Tell Claude on the page, in agnt's panel.
+00:00:14.737 --> 00:00:15.846
+view of the browser.
 
-00:00:17.810 --> 00:00:19.017
-Claude drives the app
+00:00:16.389 --> 00:00:17.637
+So you don't have to go
 
-00:00:19.017 --> 00:00:20.110
-to the one invoice,
+00:00:17.637 --> 00:00:19.265
+hunting for this one yourself.
 
-00:00:20.110 --> 00:00:20.972
-two pages deep.
+00:00:19.265 --> 00:00:20.458
+You open agnt's panel,
 
-00:00:21.511 --> 00:00:22.409
-Invoices.
+00:00:20.458 --> 00:00:21.761
+right there on the page,
 
-00:00:22.942 --> 00:00:24.061
-Ten forty-two.
+00:00:21.761 --> 00:00:23.117
+tell Claude which invoice
 
-00:00:24.589 --> 00:00:26.992
-The line items add up to sixteen fifty.
+00:00:23.117 --> 00:00:24.962
+it is, and ask it to find out why.
 
-00:00:26.992 --> 00:00:29.087
-The total says twenty-one hundred.
+00:00:26.091 --> 00:00:27.777
+Claude gets your message, and it can
 
-00:00:29.620 --> 00:00:31.461
-Did the page add it wrong?
+00:00:27.777 --> 00:00:29.368
+drive the app just like you would.
 
-00:00:31.461 --> 00:00:33.443
-No. agnt's traffic log shows
+00:00:29.368 --> 00:00:31.241
+So it goes looking for that one invoice,
 
-00:00:33.443 --> 00:00:35.708
-the API sent twenty-one hundred.
+00:00:31.241 --> 00:00:32.365
+which is two pages deep.
 
-00:00:36.235 --> 00:00:38.689
-In billing, the overage is counted twice.
+00:00:32.923 --> 00:00:35.237
+First, it opens the list of invoices,
 
-00:00:39.214 --> 00:00:42.597
-One line. Reload. Same check: the total matches.
+00:00:35.237 --> 00:00:36.863
+and there's ten forty-two.
 
-00:00:43.129 --> 00:00:44.636
-And on the customer's list,
+00:00:37.414 --> 00:00:39.346
+Then it opens the invoice itself.
 
-00:00:44.636 --> 00:00:45.920
-ten forty-two is right.
+00:00:39.890 --> 00:00:41.958
+Now, if you add up the line items,
 
-00:00:46.470 --> 00:00:47.183
+00:00:41.958 --> 00:00:43.965
+you get sixteen hundred and fifty
+
+00:00:43.965 --> 00:00:45.607
+dollars. But the total says
+
+00:00:45.907 --> 00:00:47.060
+twenty-one hundred.
+
+00:00:47.584 --> 00:00:48.739
+So that's four hundred
+
+00:00:48.739 --> 00:00:50.157
+and fifty dollars too much.
+
+00:00:50.157 --> 00:00:51.522
+And look, there's a charge
+
+00:00:51.522 --> 00:00:53.150
+on here for exactly four fifty.
+
+00:00:53.695 --> 00:00:55.605
+So did the page add it up wrong?
+
+00:00:55.605 --> 00:00:57.933
+Well, agnt keeps a log of every request
+
+00:00:57.933 --> 00:00:59.664
+the app makes, and the server
+
+00:00:59.664 --> 00:01:01.633
+sent twenty-one hundred. The page
+
+00:01:01.633 --> 00:01:03.603
+is only showing what it was told.
+
+00:01:04.128 --> 00:01:06.274
+So Claude goes and looks in the billing
+
+00:01:06.274 --> 00:01:08.146
+code, and there it is. The overage
+
+00:01:08.146 --> 00:01:09.962
+is already one of the line items,
+
+00:01:09.962 --> 00:01:11.888
+and then the code adds it on again.
+
+00:01:12.439 --> 00:01:14.232
+So Claude takes out the second
+
+00:01:14.232 --> 00:01:15.547
+one, reloads the page,
+
+00:01:15.547 --> 00:01:17.460
+and runs exactly the same check.
+
+00:01:17.460 --> 00:01:18.297
+And this time,
+
+00:01:18.297 --> 00:01:20.269
+the total matches the line items.
+
+00:01:20.820 --> 00:01:21.987
+And back on the list,
+
+00:01:21.987 --> 00:01:23.820
+ten forty-two says sixteen fifty.
+
+00:01:23.820 --> 00:01:25.320
+So now you've got some good
+
+00:01:25.320 --> 00:01:26.653
+news to write back with.
+
+00:01:27.183 --> 00:01:27.896
 agnt.
 
-00:00:47.683 --> 00:00:49.104
+00:01:28.396 --> 00:01:29.817
 Tell your AI where it
 
-00:00:49.749 --> 00:00:50.346
+00:01:30.483 --> 00:01:31.080
 hurts.
 

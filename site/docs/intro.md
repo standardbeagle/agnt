@@ -3,15 +3,16 @@ sidebar_position: 1
 slug: /
 title: Your AI sees the live browser
 sidebar_label: Introduction
-description: agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output. It finds the defects that only show up in a real browser, and verifies the fix on the real page.
+description: agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. It finds the defects that only show up in a real browser, and verifies the fix on the real page.
 ---
 
-import DemoVideo from '@site/src/components/DemoVideo';
+import HomeVideo from '@site/src/components/HomeVideo';
 import Link from '@docusaurus/Link';
+import {PastePrompt, InstallPrompt, RunPrompt} from '@site/src/components/AskYourAI';
 
 # agnt
 
-**agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output.**
+**agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output.**
 
 Your AI coding assistant writes code it cannot see run. It says "Fixed" when
 the button still ignores clicks. It ships a dashboard that spills sideways on a
@@ -25,18 +26,54 @@ and your AI. It watches the live page and the build output, finds those
 defects with named checks, hands your AI the evidence, and checks the fix on
 the real page.
 
-<DemoVideo
+<HomeVideo
+  loop="/video/hero-pulse-ops-loop.webm"
+  loopPoster="/img/hero-pulse-ops-loop-poster.webp"
   src="/video/hero-pulse-ops.webm"
-  poster="/img/hero-pulse-ops-poster.webp"
+  length="2:53"
   label="Demo: an ops console looks finished; agnt's layout diagnostics find a trapped drawer, an overlay that eats clicks and tiles that spill under the event feed; chaos simulates an overloaded network and agnt catches the page hiding the failure; responsive mode finds a sideways spill at 390px; the design audit grades the look a C and, after the restyle, an A. Every fix is verified on the live page." />
 
 *[From admin template to command centre](/demos/hero-pulse-ops): one take, four
-defects, every fix verified live. 2:02, narrated.*
+defects, every fix verified live. 2:53, narrated.*
 
 <div style={{display: 'flex', gap: '0.75rem', flexWrap: 'wrap', margin: '1.5rem 0'}}>
   <Link className="button button--primary button--lg" to="/getting-started">Get started</Link>
   <Link className="button button--secondary button--lg" to="/scenarios">What agnt catches</Link>
 </div>
+
+## Ask your AI if agnt would help
+
+Find out before you install anything. Paste this into the AI coding tool you
+already have open:
+
+<PastePrompt />
+
+Or ask from a terminal, in your project directory:
+
+<RunPrompt />
+
+Both follow [review.md](https://github.com/standardbeagle/agnt/blob/main/review.md),
+which tells your AI to read your code and change nothing. If you like the
+answer, have it set agnt up from
+[install.md](https://github.com/standardbeagle/agnt/blob/main/install.md):
+
+<InstallPrompt />
+
+## Start it yourself
+
+In your project directory:
+
+```bash
+npx @standardbeagle/agnt
+```
+
+agnt finds the AI coding tools on your PATH (Claude Code, Codex,
+opencode, Cursor Agent, Aider and others), asks which one to use if there are several,
+and starts it inside agnt's wrapper. When it recognises your project it writes
+a starter `.agnt.kdl` and starts your dev server and the proxy; otherwise it
+walks you through setup. Open your app through the proxy, and your AI sees
+what you see. [Getting started](/getting-started) covers installing
+it permanently and registering the MCP server by hand.
 
 ## The loop
 
@@ -67,22 +104,6 @@ The demos are real recordings through the real agnt daemon and proxy. The
 numbers on screen are live measurements, and a take fails if a claimed proof
 does not hold. [What agnt catches](/scenarios) lists every scenario, the check
 that finds it and how the fix is verified.
-
-## Try it in one command
-
-In your project directory:
-
-```bash
-npx @standardbeagle/agnt
-```
-
-agnt finds the AI coding tools on your PATH (Claude Code, Codex,
-opencode, Cursor Agent, Aider and others), asks which one to use if there are several,
-and starts it inside agnt's wrapper. When it recognises your project it writes
-a starter `.agnt.kdl` and starts your dev server and the proxy; otherwise it
-walks you through setup. Open your app through the proxy, and your AI sees
-what you see. [Getting started](/getting-started) covers installing
-it permanently and registering the MCP server by hand.
 
 ## Everything agnt Does
 

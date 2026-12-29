@@ -5,9 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/pathutil"
 )
 
 // A component crawl re-reads only the pages that hold one family, renders
@@ -21,7 +25,7 @@ type Refresh struct {
 	StartPath           string    `json:"start_path,omitempty"`
 	Routes              int       `json:"routes"`
 	RoutesWithComponent int       `json:"routes_with_component"`
-	// CheckedRoutes are the routes this crawl read; ComponentRoutes are the
+	// CheckedRoutes are the routes whose CSS this crawl read; ComponentRoutes are the
 	// known routes that show the family. Older libraries have neither.
 	CheckedRoutes   []string `json:"checked_routes,omitempty"`
 	ComponentRoutes []string `json:"component_routes,omitempty"`
@@ -179,9 +183,68 @@ func (s *Store) ReplaceComponent(old, fresh *StateGraph, family string, pages []
 	return s.applyComponent(old, fresh, family, pages, info, true)
 }
 
+// PublishComponent is ApplyComponent (ReplaceComponent with replace) together
+// with the family's variant screenshots, saved to disk, all or nothing: when
+// the save fails, the library is again what it was, as it still is on disk. A
+// screenshot over the budgets is left out.
+func (s *Store) PublishComponent(old, fresh *StateGraph, family string, pages []Page, info Refresh, shots map[string][]byte, replace bool) (err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// Saving edits these in place. Pages and graphs are replaced, never edited.
+	before, pinned := s.data, s.pinned
+	before.Pages = maps.Clone(s.data.Pages)
+	before.Shots, before.ShotGen, before.ShotSize = maps.Clone(s.data.Shots), maps.Clone(s.data.ShotGen), maps.Clone(s.data.ShotSize)
+	before.EvictedRoutes = slices.Clone(s.data.EvictedRoutes)
+	if s.data.Crawl != nil {
+		c := *s.data.Crawl
+		c.Skipped = maps.Clone(c.Skipped)
+		before.Crawl = &c
+	}
+	// Pinned screenshots keep their files until a save succeeds.
+	s.pinned = maps.Clone(s.data.Shots)
+	if s.pinned == nil {
+		s.pinned = map[string]int{}
+	}
+	maps.Copy(s.pinned, pinned)
+	file := func(fp string) string { return filepath.Join(s.dir, "shots", fp+".png") }
+	written := map[string][]byte{} // fp -> the file it replaced, nil for none
+	defer func() {
+		if err == nil {
+			return
+		}
+		s.data, s.pinned = before, pinned
+		s.rev++
+		for fp, raw := range written {
+			if raw == nil {
+				_ = os.Remove(file(fp))
+			} else if werr := pathutil.ReplaceFile(file(fp), ".shot-*", raw, 0o600, pathutil.NoSync); werr != nil {
+				err = errors.Join(err, fmt.Errorf("restoring screenshot %s: %w", fp, werr))
+			}
+		}
+	}()
+	if err := s.applyComponentLocked(old, fresh, family, pages, info, replace); err != nil {
+		return err
+	}
+	s.gcShotsLocked()
+	for _, fp := range slices.Sorted(maps.Keys(shots)) {
+		prev, rerr := os.ReadFile(file(fp))
+		if rerr != nil {
+			prev = nil
+		}
+		if s.putShotLocked(fp, shots[fp]) == nil {
+			written[fp] = prev
+		}
+	}
+	return s.saveLocked(saveWhole)
+}
+
 func (s *Store) applyComponent(old, fresh *StateGraph, family string, pages []Page, info Refresh, replace bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.applyComponentLocked(old, fresh, family, pages, info, replace)
+}
+
+func (s *Store) applyComponentLocked(old, fresh *StateGraph, family string, pages []Page, info Refresh, replace bool) error {
 	if s.data.StateGraph != old {
 		return errors.New("library changed during the component crawl, run it again")
 	}
@@ -227,11 +290,12 @@ func (s *Store) applyComponent(old, fresh *StateGraph, family string, pages []Pa
 	slices.Sort(withFamily)
 	info.RoutesWithComponent = len(withFamily)
 	// Record which routes were read only when the caller says (a crawl
-	// always does); without pages the counts it gave stand.
+	// always does); without pages the counts it gave stand. A route whose CSS
+	// could not be read was not checked.
 	if len(pages) > 0 {
 		read := map[string]bool{}
 		for _, p := range pages {
-			if p.Route != "" {
+			if p.Route != "" && p.States != nil && p.States.Failure == "" {
 				read[p.Route] = true
 			}
 		}
@@ -420,6 +484,8 @@ func mergeComponentPages(stored map[string]*Page, fresh []Page, family string, g
 			page.Obs.Tokens, page.Obs.Vars, page.Obs.VarsTotal, page.Obs.Links = map[string]map[string]TokenUse{}, nil, 0, nil
 			if p.States != nil && p.States.Failure == "" {
 				page.States = familyStatesOnly(p.States, family)
+			} else if p.States != nil {
+				page.States = &StatesPage{Version: StatesVersion, Failure: p.States.Failure}
 			}
 			out[p.Route] = &page
 			continue
@@ -439,6 +505,14 @@ func mergeComponentPages(stored map[string]*Page, fresh []Page, family string, g
 				}
 				next.States = states
 			}
+		} else if prev.Only == family {
+			if p.States != nil {
+				next.States = &StatesPage{Version: StatesVersion, Failure: p.States.Failure}
+			} else {
+				next.States = nil
+			}
+		} else if prev.States != nil {
+			next.States = stripFamilyStates(prev.States, family)
 		}
 		out[p.Route] = &next
 	}
@@ -451,6 +525,50 @@ func mergeComponentPages(stored map[string]*Page, fresh []Page, family string, g
 func familyStatesOnly(p *StatesPage, family string) *StatesPage {
 	next := *p
 	next.Variants = slices.DeleteFunc(slices.Clone(p.Variants), func(v VariantStates) bool { return v.Family != family })
+	return &next
+}
+
+func stripFamilyStates(p *StatesPage, family string) *StatesPage {
+	next := *p
+	next.Variants = slices.DeleteFunc(slices.Clone(p.Variants), func(v VariantStates) bool { return v.Family == family })
+	if len(p.RuleKeys) == 0 {
+		return &next
+	}
+	var keys []string
+	index := map[string]int{}
+	remap := func(rule int) int {
+		if rule < 0 || rule >= len(p.RuleKeys) {
+			return rule
+		}
+		key := p.RuleKeys[rule]
+		if i, ok := index[key]; ok {
+			return i
+		}
+		i := len(keys)
+		index[key] = i
+		keys = append(keys, key)
+		return i
+	}
+	next.GlobalWitnesses = slices.Clone(p.GlobalWitnesses)
+	for i := range next.GlobalWitnesses {
+		next.GlobalWitnesses[i].Rule = remap(next.GlobalWitnesses[i].Rule)
+	}
+	for i := range next.Variants {
+		v := &next.Variants[i]
+		v.Records = slices.Clone(v.Records)
+		for j := range v.Records {
+			v.Records[j].Rule = remap(v.Records[j].Rule)
+		}
+		v.Witnesses = slices.Clone(v.Witnesses)
+		for j := range v.Witnesses {
+			v.Witnesses[j].Rule = remap(v.Witnesses[j].Rule)
+		}
+	}
+	next.RuleKeys = keys
+	if n, ok := p.Counts["rules"]; ok {
+		next.Counts = maps.Clone(p.Counts)
+		next.Counts["rules"] = n - (len(p.RuleKeys) - len(keys))
+	}
 	return &next
 }
 

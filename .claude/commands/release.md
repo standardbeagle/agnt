@@ -36,6 +36,16 @@ gh run list --limit 5
 
 **If any of these fail, STOP and report the error. Do not proceed.**
 
+**Social cards first.** The docs site deploys from the release tag, and its build fails when a page has no card. It does
+not notice a card that shows an old title, description or poster. So before the version bump, on a fleet runner, in `site/`:
+
+```bash
+node scripts/social-cards.mjs --only <doc ids>   # pages added, or whose title, description or poster changed since the last tag
+node scripts/social-cards.mjs --check            # no page without a card
+```
+
+Commit the new cards to `main` before you go on; a card added after the tag is not in that release's site.
+
 ### 2. Determine Version Bump
 
 Ask the user what type of release this is (if not specified):

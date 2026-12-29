@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/standardbeagle/agnt/internal/brand"
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/debug"
 
@@ -91,7 +92,7 @@ Available tools:
 - outbox: Read the email and notifications the app sent (caught by agnt, not delivered)
 - mocks: Stand-ins for Stripe, PayPal, email and SMS services, and failure playbooks (running a playbook is Pro)
 - crawl: Check crawl safety for free or verify mock wiring with GET canaries (Pro)
-- design_library: Crawl the app into a design library of its colours, text styles, spacing and components, find off-system values, export DESIGN.md (Pro)
+- design_library: Every font, colour, spacing and component the app really uses: crawl it or record a walk (Pro), find off-system values, compare two states, export DESIGN.md
 - currentpage: Inspect the current page (framework triage, layout diagnosis, sessions)
 - get_incidents: The error/incident surface across processes and proxies — pull this when pinged
 - error_queue: Queue an external (CI/deploy) failure so it appears in get_incidents
@@ -124,6 +125,7 @@ Available tools:
 		&mcp.Implementation{
 			Name:    appName,
 			Version: appVersion,
+			Icons:   []mcp.Icon{{Source: brand.FaviconDataURI, MIMEType: "image/svg+xml", Sizes: []string{"any"}}},
 		},
 		tools.ChannelServerOptions(serverOpts, channel),
 	)

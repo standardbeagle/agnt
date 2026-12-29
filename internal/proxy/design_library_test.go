@@ -88,6 +88,7 @@ func TestDesignLibrary_ProGateIsLive(t *testing.T) {
 	assert.Equal(t, http.StatusPaymentRequired, w.Code)
 	assert.Contains(t, w.Body.String(), "component_extract")
 	assert.Contains(t, w.Body.String(), designlib.FreeOption)
+	assert.Contains(t, w.Body.String(), `design_library {action: "summary"}`)
 	assert.Equal(t, http.StatusNotFound, serveLib(ps, designlib.ShotsPath+"0123abcd.png", "127.0.0.1:50000", host).Code,
 		"without the licence the library's screenshots are not served")
 }
@@ -226,6 +227,14 @@ func TestDesignLibrary_CrawlPageFollowsItsRun(t *testing.T) {
 	require.Contains(t, get("crawl=abcdef12&run=run1").Body.String(), "3 of 64")
 	require.Contains(t, get("crawl=abcdef12").Body.String(), "3 of 64", "a run started elsewhere shows too")
 
+	// The license ended while the crawl ran: only running and Stop are left.
+	own := h.status
+	h.status = &designlib.CrawlProgress{RunID: "run1", Running: true, Phase: "running"}
+	for _, q := range []string{"crawl=abcdef12", "crawl=abcdef12&run=run1"} {
+		require.Contains(t, get(q).Body.String(), `value="stop"`, q)
+	}
+	h.status = own
+
 	h.status.Running = false
 	w := get("crawl=abcdef12&run=run1")
 	require.Equal(t, http.StatusSeeOther, w.Code)
@@ -282,4 +291,48 @@ func TestDesignLibrary_SelectorScopePreservedWithFamily(t *testing.T) {
 	body := serveLib(ps, designlib.ViewPath+"?crawl=abcdef12&selector=.btn&path=/route1", "127.0.0.1:50000", localHost(t, ps)).Body.String()
 	require.NotContains(t, body, "20 states on 2 pages")
 	require.Contains(t, body, `value="plan"`)
+}
+
+// A saved copy is app markup and the live page has a script: neither is for a
+// tunnel visitor or an unlicensed caller, and a copy never runs script.
+func TestDesignLibrary_SpacingDifferences(t *testing.T) {
+	allowed := true
+	ps, st := designLibProxy(t, &allowed)
+	host := localHost(t, ps)
+	values := func(p string) []string { return []string{p, p, p, p, "0px", "0px", "0px", "0px", "-", "-"} }
+	for url, b := range map[string]designlib.Box{
+		"/a": {Keys: []string{".card"}, Values: values("24px"), N: 6, Sel: "#a"},
+		"/b": {Keys: []string{".card"}, Values: values("20px"), N: 2, Sel: "#b"},
+	} {
+		o := designlib.PageObs{V: 1, URL: url, Boxes: []designlib.Box{b}}
+		require.NoError(t, o.Validate())
+		st.Add(o, time.Now())
+	}
+	fp := st.Summary().Differences[0].Versions[0].FP
+	_, err := st.ReplaceSnapshots(map[string]designlib.Snapshot{fp: {HTML: "<div data-agnt-snap><script>alert(1)</script></div>", Tag: "<div>", W: 10, H: 10}})
+	require.NoError(t, err)
+
+	page := serveLib(ps, designlib.ViewPath, "127.0.0.1:50000", host)
+	require.Contains(t, page.Body.String(), designlib.SnapPath+fp)
+	require.Contains(t, page.Body.String(), designlib.LivePath+fp)
+	require.NotContains(t, page.Body.String(), "<script")
+
+	snap := serveLib(ps, designlib.SnapPath+fp, "127.0.0.1:50000", host)
+	require.Equal(t, http.StatusOK, snap.Code)
+	require.Equal(t, "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https: data:; font-src 'self' https: data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-same-origin",
+		snap.Header().Get("Content-Security-Policy"))
+
+	live := serveLib(ps, designlib.LivePath+fp, "127.0.0.1:50000", host)
+	require.Equal(t, http.StatusOK, live.Code)
+	require.Contains(t, live.Body.String(), `src="/b?__devtool_frame=`)
+	require.Contains(t, live.Header().Get("Content-Security-Policy"), "script-src 'nonce-")
+
+	for _, path := range []string{designlib.SnapPath + fp, designlib.LivePath + fp} {
+		require.Equal(t, http.StatusForbidden, serveLib(ps, path, "203.0.113.9:4000", "demo.example.com").Code, path)
+		require.Equal(t, http.StatusNotFound, serveLib(ps, path[:len(path)-8]+"ffffffff", "127.0.0.1:50000", host).Code, path)
+	}
+	allowed = false
+	for _, path := range []string{designlib.SnapPath + fp, designlib.LivePath + fp} {
+		require.Equal(t, http.StatusPaymentRequired, serveLib(ps, path, "127.0.0.1:50000", host).Code, path)
+	}
 }

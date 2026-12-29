@@ -273,34 +273,37 @@ func (d *Daemon) hubHandleScriptRestart(ctx context.Context, conn *hubpkg.Connec
 		return conn.WriteErr(hubproto.ErrNotFound, fmt.Sprintf("script %q not found in %s", name, projectPath))
 	}
 
-	// Stop existing process if running
-	if proc, err := d.hub.ProcessManager().Get(entry.ProcessID); err == nil && proc.IsRunning() {
-		if d.autoRestarter != nil {
-			d.autoRestarter.Unregister(entry.ProcessID)
-		}
-		// Mark this stop as daemon-initiated so the health.OutageClassifier
-		// treats the upcoming outage as a Rebuild rather than a Crash.
-		d.healthTracker.MarkDaemonInitiatedStop(entry.ProcessID)
-		if stopErr := d.hub.ProcessManager().Stop(ctx, entry.ProcessID); stopErr != nil {
-			return conn.WriteErr(hubproto.ErrInternal, fmt.Sprintf("failed to stop process: %v", stopErr))
-		}
-		d.retireIncidentProcessOwner(entry.ProcessID)
-		// Remove the stopped process so StartScript creates a fresh one
-		d.hub.ProcessManager().RemoveByPath(entry.ProcessID, entry.ProjectPath)
-	}
-
-	// Look up agnt-specific config stored during initial autostart
+	// Look up agnt-specific config stored during initial autostart. Without it
+	// the script cannot be started again, so do not stop it either.
 	cfgVal, ok := d.scriptConfigs.Load(entry.ProcessID)
 	if !ok {
 		return conn.WriteErr(hubproto.ErrNotFound, fmt.Sprintf("no config found for script %q", name))
 	}
 	scriptCfg := cfgVal.(*config.ScriptConfig)
 
+	// Mark a running process's stop as daemon-initiated so the
+	// health.OutageClassifier treats the upcoming outage as a Rebuild rather
+	// than a Crash.
+	if proc, err := d.hub.ProcessManager().GetByPath(entry.ProcessID, entry.ProjectPath); err == nil && proc.IsRunning() {
+		d.healthTracker.MarkDaemonInitiatedStop(entry.ProcessID)
+	}
+	defer d.expectRestart(entry.ProcessID, entry.ProjectPath)()
+	// An exited process goes through the stop too: its auto-restart may be
+	// about to relaunch it with the old settings.
+	stopped, err := d.stopProcess(ctx, entry.ProcessID, entry.ProjectPath, stopGraceful)
+	if err != nil {
+		return conn.WriteErr(hubproto.ErrInternal, fmt.Sprintf("failed to stop process: %v", err))
+	}
+	if stopped.wasRunning {
+		// Remove the stopped process so StartScript creates a fresh one
+		d.removeStopped(entry.ProcessID, entry.ProjectPath)
+	}
+
 	// Wait for declared ports to be free before restarting
 	expectedPorts := d.getExpectedPortsForScript(name, scriptCfg, nil,
 		resolveWorkingDir(entry.ProjectPath, scriptCfg.Cwd), "", nil)
 	for _, port := range expectedPorts {
-		d.waitForPortFree(port, 5*time.Second)
+		d.waitForPortFree(ctx, port, 5*time.Second)
 	}
 
 	// Restart via autostartScript which handles resolution and StartScript
@@ -340,39 +343,25 @@ func (d *Daemon) hubHandleScriptStop(ctx context.Context, conn *hubpkg.Connectio
 		return conn.WriteErr(hubproto.ErrNotFound, fmt.Sprintf("script %q not found in %s", name, projectPath))
 	}
 
-	proc, err := d.hub.ProcessManager().Get(entry.ProcessID)
-	if err != nil || !proc.IsRunning() {
-		d.retireIncidentProcessOwner(entry.ProcessID)
-		entry.SetState(script.StateStopped)
-		resp := map[string]interface{}{
-			"name":       name,
-			"process_id": entry.ProcessID,
-			"state":      entry.State().String(),
-			"success":    true,
-			"message":    fmt.Sprintf("script %q already stopped", name),
-		}
-		data, _ := json.Marshal(resp)
-		return conn.WriteJSON(data)
+	stopped, err := d.stopProcess(ctx, entry.ProcessID, entry.ProjectPath, stopGraceful)
+	if err != nil {
+		return conn.WriteErr(hubproto.ErrInternal, err.Error())
 	}
-
-	// Unregister from auto-restart before stopping
-	if d.autoRestarter != nil {
-		d.autoRestarter.Unregister(entry.ProcessID)
-	}
-
-	if stopErr := d.hub.ProcessManager().Stop(ctx, entry.ProcessID); stopErr != nil {
-		return conn.WriteErr(hubproto.ErrInternal, fmt.Sprintf("failed to stop: %v", stopErr))
-	}
-	d.retireIncidentProcessOwner(entry.ProcessID)
-
 	entry.SetState(script.StateStopped)
 
+	message := fmt.Sprintf("script %q stopped", name)
+	if !stopped.wasRunning {
+		message = fmt.Sprintf("script %q already stopped", name)
+		if stopped.cancelledRestart {
+			message += "; auto-restart cancelled"
+		}
+	}
 	resp := map[string]interface{}{
 		"name":       name,
 		"process_id": entry.ProcessID,
 		"state":      "stopped",
 		"success":    true,
-		"message":    fmt.Sprintf("script %q stopped", name),
+		"message":    message,
 	}
 	data, _ := json.Marshal(resp)
 	return conn.WriteJSON(data)

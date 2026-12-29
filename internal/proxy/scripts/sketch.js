@@ -4586,8 +4586,11 @@
     hideGhost(false);
     clearTimeout(ghostState.pillTimer);
     var pill = ghostState.pill;
-    if (pill && pill.parentNode) pill.parentNode.removeChild(pill);
+    if (!pill) return;
+    if (pill.parentNode) pill.parentNode.removeChild(pill);
     ghostState.pill = null;
+    // Said once the bar is gone, so what made way for it can come back.
+    announce(false, ghostState.info || null);
   }
 
   function announce(shown, info) {

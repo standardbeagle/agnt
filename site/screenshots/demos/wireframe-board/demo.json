@@ -35,7 +35,7 @@
       "from": "take",
       "push": 1.05,
       "at": "mark:planned",
-      "dur": 2.5,
+      "dur": 4.6,
       "text": "Wireframe in."
     },
     {
@@ -44,7 +44,7 @@
       "from": "take",
       "push": 1.05,
       "at": "mark:built+0.1",
-      "dur": 2.9,
+      "dur": 3.6,
       "text": "Page out."
     },
     {
@@ -60,7 +60,7 @@
       "endAt": "mark:tagline+0.08",
       "keep": [
         [
-          "mark:say:n2-0.05",
+          "mark:say:n2-0.3",
           "end"
         ]
       ]
@@ -75,7 +75,6 @@
       },
       "kicker": "agnt · design board",
       "title": "Draw the plan. Get the page.",
-      "footer": "Saved in your project as .agnt/designs, next to the code.",
       "sub": "For a page that doesn't exist yet: you lay it out, and your coding assistant builds it."
     }
   ],
@@ -92,56 +91,67 @@
       {
         "id": "n1",
         "at": "hook",
-        "text": "You planned this landing page as a wireframe, in your browser. Then your AI coding assistant built it."
+        "text": "This is the plan for a bike shop's new home page. You drew it in your browser. <#0.2#> And this is the page that your AI coding assistant built from it."
       },
       {
         "id": "n2",
-        "text": "This bike shop has no website yet, so there is no page to draw on."
+        "text": "Here's what the shop had when you started. It's a blank page, so there's nothing on here to point at, and nothing to draw on."
       },
       {
         "id": "n3",
-        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser. It also has a design board: a full screen to plan a page that doesn't exist yet."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser."
+      },
+      {
+        "id": "n3b",
+        "text": "It comes with a design board, too. That's a whole screen for planning a page that doesn't exist yet."
       },
       {
         "id": "n4",
-        "text": "Start from the landing page template, and write your own headline."
+        "text": "You don't have to start from nothing. There's a template for a landing page, so you pick that, you give it a name, and you write your own headline."
       },
       {
         "id": "n5",
-        "text": "Every block is real page layout. Add a map, then drag it up under the picture."
+        "text": "And this isn't just a drawing of a page. Every block on here behaves the way it would on a real one. So when you add a map, and drag it up under the picture, everything below it moves down to make room."
       },
       {
         "id": "n6",
-        "text": "See it as a phone, a tablet and a desktop. On the phone, everything stacks. On wider screens, the picture sits beside the words, and the cards line up in a row."
+        "text": "Then you check it at every size, because plenty of people are going to open this on a phone. There, it all stacks up in one column. And on a desktop, the picture sits beside the words, and the three cards line up in a row."
       },
       {
         "id": "n7",
-        "text": "Send to AI saves the board in your project, and writes the request for you."
+        "text": "When you're happy with it, you press Send to AI. That saves the board in your project, and it writes the request for you, so there's nothing left to type."
       },
       {
         "id": "n8",
-        "text": "Claude reads the board as a file: every block, its order, and the width where the layout changes."
+        "text": "Now Claude doesn't have to guess what you meant. It can read every block off the board, and the order they go in, and the widths where the layout's allowed to change."
+      },
+      {
+        "id": "n8b",
+        "text": "So it writes the page to match."
       },
       {
         "id": "n9",
         "beat": "built",
-        "text": "And it builds the page, with your headline and the shop's own details."
+        "minimax": {
+          "emotion": "happy"
+        },
+        "text": "And here it is. It's your layout, with your headline at the top. Claude's filled in the rest from the shop's own details, right down to how many bikes are free at each stand."
       },
       {
         "id": "n10",
-        "text": "Make the window narrower, and the page stacks the way the board did. agnt checks all three widths."
+        "text": "When you make the window narrower, the picture drops under the words, just like it did on the board. And agnt measures the page at all three widths, so you know that the columns match your plan."
       },
       {
         "id": "n11a",
-        "text": "agnt. <#0.15#> Draw the plan."
+        "text": "agnt. <#0.4#> Draw the plan. Get"
       },
       {
         "id": "n11",
         "at": "card-outro+0.05",
-        "text": "Get the page.",
         "minimax": {
           "vol": 1.4
-        }
+        },
+        "text": "the page."
       }
     ]
   },

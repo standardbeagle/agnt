@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/standardbeagle/agnt/internal/config"
+	goprocess "github.com/standardbeagle/go-cli-server/process"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -37,4 +38,33 @@ func TestAutostartPrune_KeepsRunStartedEntries(t *testing.T) {
 
 	_, stale := d.scriptRegistry.Get("removed-from-config", dir)
 	assert.False(t, stale, "an entry that is neither in config nor RUN-started is still pruned")
+}
+
+func TestAutostartPrune_RemovesExitedProcess(t *testing.T) {
+	d, client, _ := newBootedDaemonWithClient(t)
+	dir := normalizePath(t.TempDir())
+	id := makeProcessID(dir, "dev")
+	cmd, args := stayAliveExec()
+	ctx := context.Background()
+	started, err := d.StartScript(ctx, StartScriptConfig{
+		ProcessID: id, ProjectPath: dir, WorkingDir: dir, Command: cmd, Args: args,
+	})
+	require.NoError(t, err)
+	pm := d.hub.ProcessManager()
+	require.NoError(t, pm.StopProcess(ctx, started.Process))
+	require.True(t, started.Process.IsDone())
+	_, ok := d.scriptRegistry.Get("dev", dir)
+	require.True(t, ok)
+
+	d.registerAndStartScripts(ctx, &config.AgntConfig{}, dir, &AutostartResult{}, nil)
+
+	_, ok = d.scriptRegistry.Get("dev", dir)
+	require.False(t, ok)
+	_, err = pm.GetByPath(id, dir)
+	assert.ErrorIs(t, err, goprocess.ErrProcessNotFound)
+	_, err = client.ProcRestart(id)
+	assert.ErrorContains(t, err, "not found")
+	_, err = client.ProcAutoRestart(id, "enable", nil)
+	assert.ErrorContains(t, err, "not found")
+	assert.False(t, d.autoRestarter.IsRegistered(id))
 }

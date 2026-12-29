@@ -45,6 +45,10 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, {'Content-Type': 'text/html'});
     return res.end(fs.readFileSync(path.join(appDir, 'index.html'), 'utf8'));
   }
+  if (req.url === '/fonts/familjen-grotesk.woff2') {
+    res.writeHead(200, {'Content-Type': 'font/woff2'});
+    return res.end(fs.readFileSync(path.join(appDir, 'fonts', 'familjen-grotesk.woff2')));
+  }
   if (req.url === '/favicon.ico') { res.writeHead(204); return res.end(); }
   res.writeHead(404); res.end('{}');
 });

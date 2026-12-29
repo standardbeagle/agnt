@@ -1,7 +1,7 @@
 // @vitest-environment node
 // E7a: Multi-select with per-element edits, grouping, mixed values,
 // multi-element handles, 200-element / 64 KB caps, Show at this width,
-// and line-for-line golden parity with cmd/agnt/overlay_format.go.
+// and line-for-line golden parity with internal/agentmsg/format.go.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -524,8 +524,8 @@ describe('E7a: Grouping at Attach, CSSOM normalisation, golden fixture parity, a
   });
 
   it.each(['combined-scope', 'new-rule', 'responsive', 'grouped', 'grouped-tokens', 'source-map', 'grid-areas', 'grid-place', 'clip', 'transform3d'])('indicator formatter matches %s.txt line for line', { timeout: 30_000 }, async name => {
-    const jsonPath = path.join(REPO_ROOT, 'cmd/agnt/testdata/style-edit', name + '.json');
-    const txtPath = path.join(REPO_ROOT, 'cmd/agnt/testdata/style-edit', name + '.txt');
+    const jsonPath = path.join(REPO_ROOT, 'internal/agentmsg/testdata/style-edit', name + '.json');
+    const txtPath = path.join(REPO_ROOT, 'internal/agentmsg/testdata/style-edit', name + '.txt');
     const fixture = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
     const expected = fs.readFileSync(txtPath, 'utf8').trimEnd();
 

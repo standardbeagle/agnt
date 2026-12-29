@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/standardbeagle/agnt/internal/license"
 	"github.com/standardbeagle/go-sdk/mcp"
 )
@@ -23,7 +24,8 @@ type CrawlOutput struct {
 }
 
 func RegisterCrawlTool(server *mcp.Server, lic *license.Manager, dt *DaemonTools) {
-	addLenientTool(server, &mcp.Tool{Name: "crawl", Description: "Check crawl safety without sending app requests (free). Verify additionally resets leased mocks and sends approved GET canaries (Pro whole_site). Neither action runs scripts."}, makeCrawlHandler(lic, dt))
+	addLenientTool(server, &mcp.Tool{Name: "crawl", Description: "Check crawl safety without sending app requests (free). Verify additionally resets leased mocks and sends approved GET canaries (Pro whole_site). Neither action runs scripts."}, makeCrawlHandler(lic, dt),
+		paramShape{"seed", &jsonschema.Schema{Types: []string{"null", "string", "integer"}}})
 }
 
 func (in CrawlInput) seed(req *mcp.CallToolRequest) (uint64, error) {

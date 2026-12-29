@@ -39,8 +39,16 @@
       function sentence(noun, action) {
         return count + ' ' + noun + (plural ? 's were ' : ' was ') + action + '.';
       }
+      if (reason === 'canvas picture') {
+        return count + (plural ? ' live canvases shown as still pictures of their pixels at capture.' :
+          ' live canvas shown as a still picture of its pixels at capture.');
+      }
+      if (/^canvas: /.test(reason)) {
+        return count + (plural ? ' canvases shown as placeholders' : ' canvas shown as a placeholder') +
+          ' because ' + reason.slice(8) + '.';
+      }
       if (placeholderKind(reason)) {
-        return count + ' ' + reason + (plural ? (reason === 'canvas' ? 'es' : 's') + ' shown as placeholders.' : ' shown as a placeholder.');
+        return count + ' ' + reason + (plural ? 's shown as placeholders.' : ' shown as a placeholder.');
       }
       if (reason === 'token') return sentence('unsafe or unresolved design token', 'omitted');
       if (reason === 'long token') return sentence('design token value', 'over the 400-character limit and omitted');
@@ -57,11 +65,55 @@
       return sentence(reason, 'omitted from the snapshot');
     }
 
-    function styles(css, parent, note, prov) {
+    // Leave a quarter of the 512 KiB board limit for edits. Each picture
+    // counts twice, in the board and in its baseline.
+    var PICTURE_ROOM = 384 * 1024, MAX_CANVAS_PIXELS = 16 * 1024 * 1024;
+    var UNREADABLE_CANVAS = 'the browser could not read the pixels';
+    var NO_ROOM = 'the pictures would take the snapshot over 384 KiB';
+
+    // Read a canvas as it is now: {src}, or {why} there is no true picture.
+    // Never ask the page's canvas for a context: that would create one.
+    function canvasPicture(canvas) {
+      var width = canvas.width, height = canvas.height, src, data;
+      if (!width || !height) return { why: 'the drawing size is zero' };
+      if (width * height > MAX_CANVAS_PIXELS) return { why: 'the drawing is over 16 megapixels' };
+      try {
+        src = canvas.toDataURL('image/png');
+        if (typeof src !== 'string' || !/^data:image\/png;base64,/.test(src)) return { why: UNREADABLE_CANVAS };
+        if (src.length * 2 > PICTURE_ROOM) return { why: NO_ROOM };
+        if (!policy.image(src)) return { why: UNREADABLE_CANVAS };
+        var copy = document.createElement('canvas');
+        copy.width = width;
+        copy.height = height;
+        var ctx = copy.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(canvas, 0, 0);
+        data = new Uint32Array(ctx.getImageData(0, 0, width, height).data.buffer);
+      } catch (error) {
+        return { why: error && error.name === 'SecurityError' ?
+          'the browser blocks reading pixels that came from another site' : UNREADABLE_CANVAS };
+      }
+      // WebGL clears its buffer once a frame is shown, to transparent or, for
+      // an opaque context, to black. Either would pass for a real picture.
+      if ((data[0] === 0 || data[0] === 0xff000000) && data.every(function(pixel) { return pixel === data[0]; })) {
+        return { why: 'the canvas is blank, or WebGL had already cleared it' };
+      }
+      return { src: src };
+    }
+
+    // getComputedStyle reports line-height in pixels. A unitless one keeps
+    // following the font size, on the page and so on the board.
+    function lineHeight(css, map) {
+      var value = map && map.get('line-height');
+      return value && value.unit === 'number' ? String(value.value) : css.lineHeight;
+    }
+
+    function styles(css, parent, note, prov, line) {
       var values = {};
       inherited.forEach(function(k) {
-        if (css[k] && (!parent || css[k] !== parent[k])) values[k] = css[k];
+        if (css[k] && (!parent || css[k] !== parent.css[k])) values[k] = css[k];
       });
+      if (parent && line === parent.lineHeight) delete values.lineHeight;
+      else if (line) values.lineHeight = line;
       nonInherited.forEach(function(k) {
         // Outer margins belong to the host in the surrounding page layout.
         if (!parent && /^margin/.test(k)) return;
@@ -95,33 +147,39 @@
       }
     }
 
+    function omit(style, computed, key) {
+      if (style[key]) computed[key] = style[key];
+      delete style[key];
+    }
+
+    // CSSOM returns used pixels for every offset of an absolute box, also for
+    // the auto side and for percentages. Kept, a used top overrides the
+    // page's bottom: 0 and the box stays put when its container grows.
+    function offsets(map, css, style, parent, computed) {
+      if (css.position !== 'absolute') return;
+      ['left','right','top','bottom'].forEach(function(side) {
+        var value = String(map.get(side));
+        if (!parent || value === 'auto') omit(style, computed, side);
+        else if (/^-?\d+(?:\.\d+)?%$/.test(value)) style[side] = value;
+      });
+      // The root loses its containing block when taken off the page.
+      if (!parent) {
+        omit(style, computed, 'position');
+        style.position = 'relative';
+      }
+    }
+
     // getComputedStyle gives used pixels. Consult Typed OM once to decide
     // which of those sizes the captured layout can reproduce on its own.
-    function frameSizes(element, css, style, parent, computed, componentWidth) {
-      var map = element.computedStyleMap();
+    function frameSizes(element, map, css, style, parent, computed, componentWidth) {
       var absolute = css.position === 'absolute';
       var outer = !parent && element.parentElement && getComputedStyle(element.parentElement).display;
       var stretched = !parent && (absolute || /(^|[- ])(flex|grid)$/.test(outer));
       var floated = css.cssFloat && css.cssFloat !== 'none';
       var fillsFrame = !stretched && !floated && /^(block|flow-root|flex|grid|list-item)$/.test(css.display);
-      function omit(key) {
-        if (style[key]) computed[key] = style[key];
-        delete style[key];
-      }
       // The board uses a column. A basis that sized the root across a
       // page row would now fix its height, even after dropping height.
-      if (!parent) ['flexBasis','flexGrow','flexShrink'].forEach(omit);
-      if (absolute) {
-        // CSSOM can return a used offset even for the auto side. The
-        // root also loses its containing block when taken off the page.
-        ['left','right','top','bottom'].forEach(function(side) {
-          if (!parent || String(map.get(side)) === 'auto') omit(side);
-        });
-        if (!parent) {
-          omit('position');
-          style.position = 'relative';
-        }
-      }
+      if (!parent) ['flexBasis','flexGrow','flexShrink'].forEach(function(key) { omit(style, computed, key); });
       // Inline boxes may report auto even in CSSOM. The board makes the
       // root a flex item, so give it the corresponding CSS width.
       if (!parent && !fillsFrame && !style.width) {
@@ -139,7 +197,7 @@
         if (value === 'auto') {
           if (parent && absolute && !(width ? style.left && style.right : style.top && style.bottom)) return;
           if (stretched && !width && style.height) style.minHeight = style.height;
-          omit(key);
+          omit(style, computed, key);
         } else if (/^(fit|min|max)-content$/.test(value) ||
             (parent && /^\d+(?:\.\d+)?%$/.test(value) && (width || /^\d+(?:\.\d+)?(?:px|%)$/.test(parent.style.height)))) {
           var patch = {};
@@ -267,7 +325,7 @@
 
     function capture(el, source, progress, focus, inspect) {
       var notes = Object.create(null), count = 0, pending = [], matched = new Map();
-      var unfinished = new Set(), animations = [], markup = new Set();
+      var pictures = [], unfinished = new Set(), animations = [], markup = new Set();
       var api = window.__devtool_provenance;
       function recordMarkup(element, prov) {
         if (!api) return;
@@ -396,6 +454,25 @@
         return boundary('previousSibling') || boundary('nextSibling');
       }
 
+      function canvasPlaceholder(entry, why) {
+        entry.reason = 'canvas (' + why + ') kept in the original';
+        note('canvas: ' + why);
+      }
+      // Without its pictures the component still has to fit, so a picture
+      // never makes Redesign refuse a component that it could open.
+      function placePictures(doc) {
+        if (!pictures.length) return;
+        var size = new Blob([JSON.stringify(doc)]).size;
+        pictures.forEach(function(item) {
+          var cost = 2 * (item.src.length + 20);
+          if (size + cost > PICTURE_ROOM) return canvasPlaceholder(item.entry, NO_ROOM);
+          size += cost;
+          item.node.snapshotSrc = item.src;
+          item.entry.reason = 'canvas, shown as its pixels at capture, kept in the original';
+          note('canvas picture');
+        });
+      }
+
       var sizeFrames = [];
       function visit(element, parent, depth) {
         if (element.nodeType !== 1 && element.nodeType !== 3) return null;
@@ -405,7 +482,7 @@
             if (!placeholderKind(skip)) { note(skip); return null; }
             var box = element.getBoundingClientRect();
             if (!box.width || !box.height || getComputedStyle(element).display === 'none') return null;
-            note(skip);
+            if (skip !== 'canvas') note(skip);
           }
         }
         if (element.nodeType === 3 && discardedSpace(element, parent.css)) return null;
@@ -420,7 +497,8 @@
             Array.prototype.indexOf.call(element.parentNode.childNodes, element), classes: [], rules: [] };
         } else {
           var css = getComputedStyle(element), incomplete = false;
-          if (!element.computedStyleMap) note('fixed sizes');
+          var map = element.computedStyleMap && element.computedStyleMap(), line = lineHeight(css, map);
+          if (!map) note('fixed sizes');
           ['::before', '::after'].forEach(function(pseudo) {
             var content = getComputedStyle(element, pseudo).content;
             if (content && content !== 'none' && content !== 'normal') {
@@ -434,7 +512,7 @@
           if (!skip && focus && focus.element === element) focus.id = n.id;
           if (inspect && inspect.element === element) meta.inspectTarget.id = n.id;
           n.staticNode = true;
-          n.style = styles(css, parent && parent.css, note, prov);
+          n.style = styles(css, parent, note, prov, line);
           var names = new Set();
           if (!skip) {
             recordMarkup(element, prov);
@@ -449,6 +527,7 @@
               }
             }
           }
+          if (map) offsets(map, css, n.style, parent, prov.computed);
           var tokens = captureTokens(element, css, parent, prov, names,
             scan.unreadable || notes['unreadable selector'] || skip, note);
           if (skip) {
@@ -458,7 +537,13 @@
             if (!css.display || css.display === 'inline') n.style.display = 'inline-block';
             if (!n.style.width) n.style.width = (element.offsetWidth || box.width) + 'px';
             if (!n.style.height) n.style.height = (element.offsetHeight || box.height) + 'px';
-            meta.unresolved.push({ id: n.id, reason: skip + ' kept in the original' });
+            var entry = { id: n.id, reason: skip + ' kept in the original' };
+            meta.unresolved.push(entry);
+            if (skip === 'canvas') {
+              var picture = canvasPicture(element);
+              if (picture.src) pictures.push({ node: n, entry: entry, src: picture.src });
+              else canvasPlaceholder(entry, picture.why);
+            }
           } else if (element.localName === 'img') {
             n.kind = 'image';
             n.text = element.alt;
@@ -475,12 +560,12 @@
             Array.prototype.forEach.call(element.attributes, function(a) { attrs[a.name] = a.value; });
             n.attrs = policy.attrs(attrs);
             n.children = [];
-            var context = { css: css, style: n.style, selector: path, tokens: tokens };
+            var context = { css: css, lineHeight: line, style: n.style, selector: path, tokens: tokens };
             // Omissions are known only after visiting the children. Resolve
             // sizes parent first so a percentage sees the emitted height.
-            if (element.computedStyleMap && n.tag !== 'button') {
+            if (map && n.tag !== 'button') {
               sizeFrames.push(function() {
-                if (!incomplete) frameSizes(element, css, n.style, parent, prov.computed, meta.componentWidth);
+                if (!incomplete) frameSizes(element, map, css, n.style, parent, prov.computed, meta.componentWidth);
               });
             }
             Array.prototype.forEach.call(element.childNodes, function(child) {
@@ -537,6 +622,7 @@
         window.clearTimeout(timer);
         checkTarget();
         target.fingerprint = results[1];
+        placePictures(doc);
         var skipped = Object.keys(notes).map(function(k) { return describe(k, notes[k]); });
         meta.summary = 'Captured at a ' + meta.viewportWidth + 'px window. Component width at capture was ' + meta.componentWidth + 'px.' +
           (meta.componentWidth !== rect.width ? ' Painted width after transform: ' + rect.width + 'px.' : '') +

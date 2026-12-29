@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -71,6 +72,41 @@ func TestReplaytestGraceWarningReachesCaller(t *testing.T) {
 	require.False(t, res.IsError, resultText(res))
 	assert.Contains(t, out.LicenseWarning, "license expired")
 	assert.Contains(t, resultText(res), "License: license expired")
+}
+
+// A recording running when the license ends can still be saved or discarded.
+func TestReplaytestStopAndCancelAfterTheLicenseEnds(t *testing.T) {
+	for _, action := range []string{"stop", "cancel"} {
+		t.Run(action, func(t *testing.T) {
+			fake := &fakeLogClient{target: "http://localhost:3000", entries: []proxy.LogEntry{
+				{Type: proxy.LogTypeHTTP, HTTP: &proxy.HTTPLogEntry{Method: "GET", URL: "/api/cart", StatusCode: 200, ResponseBody: `{"items":[]}`}},
+			}}
+			h := newReplaytestHandler(grantingManager(t), func() (replaytestLogClient, error) { return fake, nil })
+			dir := t.TempDir()
+			res, _, err := h.handle(context.Background(), ReplaytestInput{Action: "record", Name: "cart", ProxyID: "px", Directory: dir})
+			require.NoError(t, err)
+			require.False(t, res.IsError, resultText(res))
+
+			h.lic = managerWith(t, time.Now().Add(-60*24*time.Hour), license.CapAdvancedTesting)
+			res, _, err = h.handle(context.Background(), ReplaytestInput{Action: action, Name: "cart"})
+			require.NoError(t, err)
+			require.False(t, res.IsError, resultText(res))
+			assert.Equal(t, 1, fake.replayStops, "the proxy's recording is ended")
+			assert.Empty(t, h.sessions, "the name is released")
+
+			sc, err := replaytest.NewStore(dir).LoadScenario("cart")
+			if action == "cancel" {
+				require.Error(t, err, "cancel saves nothing")
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, []string{"GET /api/cart"}, replaytest.RecordingKeys(sc))
+			}
+
+			res, _, err = h.handle(context.Background(), ReplaytestInput{Action: "record", Name: "more", ProxyID: "px", Directory: dir})
+			require.NoError(t, err)
+			require.True(t, res.IsError, "a new recording is Pro work")
+		})
+	}
 }
 
 // record switches the page's cross-origin capture on with an expiry; stop
@@ -455,4 +491,73 @@ func TestReplaytestUnusedRecordingsAreInTheText(t *testing.T) {
 	assert.True(t, lanes.FailOnUnused)
 	assert.Contains(t, resultText(res), "2 recording(s) no replay run requested")
 	assert.Contains(t, resultText(res), "1 page(s) never loaded")
+}
+
+// A stop that recorded little, as after a daemon restart, does not cost the
+// good recording saved under the same name before.
+func TestReplaytestStopKeepsTheRecordingItReplaces(t *testing.T) {
+	fake := &fakeLogClient{target: "http://localhost:3000", entries: []proxy.LogEntry{
+		{Type: proxy.LogTypeHTTP, HTTP: &proxy.HTTPLogEntry{Method: "GET", URL: "/api/cart", StatusCode: 200, ResponseBody: `{"items":[]}`}},
+	}}
+	h := newReplaytestHandler(grantingManager(t), func() (replaytestLogClient, error) { return fake, nil })
+	dir := t.TempDir()
+	call := func(action string) ReplaytestOutput {
+		t.Helper()
+		res, out, err := h.handle(context.Background(), ReplaytestInput{Action: action, Name: "cart", ProxyID: "px", Directory: dir})
+		require.NoError(t, err)
+		require.False(t, res.IsError, "%s: %s", action, resultText(res))
+		return out
+	}
+	keys := func() []string {
+		t.Helper()
+		sc, err := replaytest.NewStore(dir).LoadScenario("cart")
+		require.NoError(t, err)
+		return replaytest.RecordingKeys(sc)
+	}
+	call("record")
+	assert.NotContains(t, call("stop").Message, "undo")
+	require.Equal(t, []string{"GET /api/cart"}, keys())
+
+	call("record")
+	fake.entries = nil                                                                   // the daemon restarted: its log is empty
+	h.lic = managerWith(t, time.Now().Add(-60*24*time.Hour), license.CapAdvancedTesting) // and the license ended
+	assert.Contains(t, call("stop").Message, "`undo` restores it")
+	require.Empty(t, keys())
+	call("undo")
+	require.Equal(t, []string{"GET /api/cart"}, keys())
+	h.lic = grantingManager(t)
+
+	// What cannot be read is not overwritten, and the new recording waits.
+	path := filepath.Join(dir, ".agnt", "replaytests", "cart.json")
+	require.NoError(t, os.WriteFile(path, []byte("{damaged"), 0o600))
+	call("record")
+	res, _, err := h.handle(context.Background(), ReplaytestInput{Action: "stop", Name: "cart"})
+	require.NoError(t, err)
+	require.True(t, res.IsError)
+	require.Contains(t, resultText(res), "move cart.json away")
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, "{damaged", string(raw))
+	require.NoError(t, os.Rename(path, path+".damaged"))
+	call("stop")
+	require.Empty(t, keys())
+}
+
+// A stop whose save fails leaves the saved recording and the version before it.
+func TestReplaytestFailedStopKeepsBothVersions(t *testing.T) {
+	store := replaytest.NewStore(t.TempDir())
+	version := func(base string) *replaytest.Scenario { return &replaytest.Scenario{Name: "cart", BaseURL: base} }
+	require.NoError(t, store.SaveScenario(version("http://a.test")))
+	require.NoError(t, saveKeepingPrevious(store, version("http://b.test")))
+
+	unsavable := version("http://c.test")
+	unsavable.DOMSimilarity = math.NaN()
+	require.Error(t, saveKeepingPrevious(store, unsavable))
+
+	cur, err := store.LoadScenario("cart")
+	require.NoError(t, err)
+	assert.Equal(t, "http://b.test", cur.BaseURL)
+	prev, err := store.LoadPrevious("cart")
+	require.NoError(t, err)
+	assert.Equal(t, "http://a.test", prev.BaseURL)
 }

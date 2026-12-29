@@ -27,7 +27,7 @@ const checkNote = async (note) => {
   const mod = await import(pathToFileURL(file).href + '?v=' + fs.statSync(file).mtimeMs);
   return mod.checkNote(note);
 };
-const TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml'};
+const TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2'};
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (!fs.existsSync(WORK)) resetWorkCopy();

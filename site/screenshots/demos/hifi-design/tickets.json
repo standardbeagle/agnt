@@ -21,16 +21,19 @@
       "minWidth": 1024
     }
   ],
-  "tokens": {},
+  "tokens": {
+    "color.canvas": "#e6eef7",
+    "color.border": "#c6d5e6"
+  },
   "root": {
     "id": "home1",
     "kind": "frame",
     "style": {
       "display": "flex",
       "flexDirection": "column",
-      "gap": "20px",
-      "padding": "24px",
-      "minHeight": "520px"
+      "gap": "14px",
+      "padding": "8px 16px 24px",
+      "minHeight": "470px"
     },
     "name": "Timetable",
     "children": [
@@ -60,7 +63,7 @@
         "name": "Crossings",
         "at": {
           "tablet": {
-            "gridTemplateColumns": "repeat(3, 1fr)"
+            "gridTemplateColumns": "repeat(auto-fit, minmax(200px, 1fr))"
           }
         },
         "children": [
@@ -70,8 +73,8 @@
             "style": {
               "display": "flex",
               "flexDirection": "column",
-              "gap": "8px",
-              "padding": "20px"
+              "gap": "6px",
+              "padding": "16px"
             },
             "name": "Crossing",
             "boxed": true,
@@ -91,11 +94,19 @@
                 "text": "Halden to Skara, 35 min"
               },
               {
+                "id": "fare",
+                "kind": "stencil",
+                "style": {},
+                "stencil": "paragraph",
+                "text": "Ferry Sula, £14 a seat"
+              },
+              {
                 "id": "choose",
                 "kind": "stencil",
                 "style": {},
                 "stencil": "button",
-                "text": "Choose"
+                "text": "Choose",
+                "variant": "primary"
               }
             ]
           }
@@ -113,9 +124,9 @@
         "style": {
           "display": "flex",
           "flexDirection": "column",
-          "gap": "20px",
-          "padding": "24px",
-          "minHeight": "520px"
+          "gap": "14px",
+          "padding": "8px 16px 24px",
+          "minHeight": "470px"
         },
         "name": "Seats",
         "children": [
@@ -135,13 +146,18 @@
             "text": "Choose your seats"
           },
           {
-            "id": "map",
+            "id": "trip",
             "kind": "stencil",
-            "style": {
-              "minHeight": "200px"
-            },
-            "stencil": "image",
-            "text": "Deck plan"
+            "style": {},
+            "stencil": "paragraph",
+            "text": "The 09:40 to Skara on the ferry Sula. Two seats, £28."
+          },
+          {
+            "id": "map",
+            "kind": "image",
+            "style": {},
+            "text": "Deck plan: two seats chosen",
+            "src": "assets/8b64318fb27a49bff1b23a069975027e.webp"
           },
           {
             "id": "pay",

@@ -4,7 +4,7 @@
   <ellipse cx="250" cy="400" rx="150" ry="22" fill="#e4dcff"/>
   <ellipse cx="250" cy="392" rx="90" ry="16" fill="#7b2ff7"/>
   <rect x="242" y="250" width="16" height="142" rx="8" fill="#8338ec"/>
-  <rect x="242" y="250" width="16" height="150" rx="8" fill="#8338ec" transform="rotate(48 250 250)"/>
+  <rect x="242" y="250" width="16" height="150" rx="8" fill="#8338ec" transform="rotate(228 250 250)"/>
   <circle cx="250" cy="250" r="14" fill="#f107a3"/>
   <circle cx="361" cy="150" r="12" fill="#f107a3"/>
   <path d="M352 140 L450 150 L420 230 L320 200 Z" fill="#ff6b6b"/>

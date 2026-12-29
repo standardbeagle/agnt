@@ -249,15 +249,33 @@ func hasWindowsExecutableSuffix(raw string) bool {
 // port is still bound, and a caller that kills to free a port would fail to
 // bind it.
 func killPID(pid int, gracefulTimeout int) error {
-	if err := killPIDProbed(pid, gracefulTimeout, ProcessBirthID, syscall.Getpgid, syscall.Kill, pidIsZombie); err != nil {
+	if err := killPIDProbed(pid, gracefulTimeout, ProcessBirthID, getpgid, syscall.Kill, pidIsZombie); err != nil {
 		return err
 	}
+	awaitExit(pid)
+	return nil
+}
+
+// killProcess is killPID for an identity the caller observed earlier.
+func killProcess(id ProcessIdentity, gracefulTimeout int) error {
+	if err := killIdentityProbed(id, gracefulTimeout, ProcessBirthID, getpgid, syscall.Kill, pidIsZombie); err != nil {
+		return err
+	}
+	awaitExit(id.PID)
+	return nil
+}
+
+func awaitExit(pid int) {
 	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 		if syscall.Kill(pid, 0) != nil || pidIsZombie(pid) {
-			break
+			return
 		}
 	}
-	return nil
+}
+
+func identifyProcess(pid int) (ProcessIdentity, bool) {
+	birth, ok := ProcessBirthID(pid)
+	return ProcessIdentity{PID: pid, Birth: birth}, ok
 }
 
 // killPIDWith is killPIDProbed without the zombie probe, for tests that drive
@@ -294,14 +312,30 @@ func killPIDProbed(pid int, gracefulTimeout int, birthFn func(int) (string, bool
 	if !haveBirth || birth == "" {
 		return fmt.Errorf("cannot verify pid %d identity before signaling", pid)
 	}
+	return killIdentityProbed(ProcessIdentity{PID: pid, Birth: birth}, gracefulTimeout, birthFn, getpgidFn, killFn, zombieFn)
+}
+
+// killIdentityProbed is killProcess with every host operation injected.
+func killIdentityProbed(id ProcessIdentity, gracefulTimeout int, birthFn func(int) (string, bool),
+	getpgidFn func(int) (int, error), killFn func(int, syscall.Signal) error,
+	zombieFn func(int) bool,
+) error {
+	pid, birth := id.PID, id.Birth
 	groupLeader, err := verifiedPIDLeadership(pid, birth, birthFn, getpgidFn)
+	if errors.Is(err, syscall.ESRCH) {
+		return nil // already gone
+	}
 	if err != nil {
 		return err
 	}
 	if groupLeader {
-		_ = killFn(-pid, syscall.SIGTERM)
+		// Once: the group has the process in it, and a second SIGTERM ends the
+		// clean-up of a program that takes it for "now".
+		err = killFn(-pid, syscall.SIGTERM)
 	}
-	_ = killFn(pid, syscall.SIGTERM)
+	if !groupLeader || err != nil {
+		_ = killFn(pid, syscall.SIGTERM)
+	}
 
 	deadline := time.Now().Add(time.Duration(gracefulTimeout) * time.Second)
 	for time.Now().Before(deadline) {
@@ -340,8 +374,11 @@ func verifiedPIDLeadership(pid int, expectedBirth string, birthFn func(int) (str
 		return false, fmt.Errorf("getpgid(%d): %w", pid, err)
 	}
 	currentBirth, ok := birthFn(pid)
-	if !ok || currentBirth == "" || currentBirth != expectedBirth {
-		return false, fmt.Errorf("process birth identity no longer matches")
+	if !ok || currentBirth == "" {
+		return false, fmt.Errorf("process birth identity unreadable")
+	}
+	if currentBirth != expectedBirth {
+		return false, ErrProcessIdentityChanged
 	}
 	return pgid == pid, nil
 }

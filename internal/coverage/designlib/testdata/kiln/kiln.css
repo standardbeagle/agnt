@@ -14,7 +14,7 @@ h1{margin:0;font-size:28px}
 .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 
 /* Buttons */
-.btn{font:inherit;font-size:14px;font-weight:600;border-radius:8px;border:1px solid transparent;padding:9px 16px;cursor:pointer;background:var(--brand);color:#fff;transition:background .15s}
+.btn{font:inherit;font-size:14px;line-height:20px;font-weight:600;border-radius:8px;border:1px solid transparent;padding:9px 16px;cursor:pointer;background:var(--brand);color:#fff;transition:background .15s}
 .btn:hover{background:var(--brand-dark)}
 .btn:focus{outline:none}
 .btn--ghost{background:var(--paper);color:var(--ink);border-color:var(--line)}

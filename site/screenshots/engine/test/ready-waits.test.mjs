@@ -5,6 +5,7 @@
 import {tempDir} from './tmp.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -36,6 +37,16 @@ test('the schema accepts positive waits and rejects zero, negative and non-numbe
   for (const k of Object.keys(READY_WAIT_DEFAULTS)) {
     assert.ok(validateDemoSpec(spec({[k]: 0})).errors.includes(`setup.${k}: must be a positive number of ms`), k);
   }
+});
+
+test('waitForURL goes on waiting while the stage answers 503', async () => {
+  const answers = [503, 503, 404];
+  const server = http.createServer((req, res) => { res.writeHead(answers.shift()); res.end(); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    await waitForURL(`http://127.0.0.1:${server.address().port}/`, 5000);
+    assert.deepEqual(answers, []);
+  } finally { server.close(); }
 });
 
 test('waitForURL gives up at its timeout and names the setting', async () => {
@@ -79,7 +90,7 @@ test('every engine chromium.launch takes its timeout from setup.browserLaunchMs'
     const src = fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
     const launches = src.match(/chromium\.launch\([^)]*\)/g) || [];
     assert.ok(launches.length > 0, rel);
-    for (const call of launches) assert.equal(call, 'chromium.launch({...ENGINE_CHROMIUM_LAUNCH_OPTIONS, timeout: waits.browserLaunchMs})', `${rel}: ${call}`);
+    for (const call of launches) assert.match(call, /^chromium\.launch\(engineLaunch\(\w+, waits\.browserLaunchMs\)$/, `${rel}: ${call}`);
     assert.match(src, /raiseHint\('browserLaunchMs'/, `${rel}: a failed launch names the setting`);
   }
 });

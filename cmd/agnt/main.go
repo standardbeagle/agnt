@@ -7,6 +7,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/standardbeagle/agnt/internal/daemonclient"
 	"github.com/standardbeagle/agnt/internal/debug"
+	"github.com/standardbeagle/agnt/internal/progresume"
 	"github.com/standardbeagle/agnt/internal/proxy/scripts"
 	"golang.org/x/term"
 )
@@ -14,7 +15,7 @@ import (
 const appName = "agnt"
 
 // appVersion can be overridden at build time with -ldflags="-X main.appVersion=x.y.z"
-var appVersion = "0.18.0"
+var appVersion = "0.20.0"
 
 var rootCmd = &cobra.Command{
 	Use:   appName,
@@ -55,7 +56,7 @@ func init() {
 	rootCmd.PersistentFlags().StringVar(&debugLogFile, "debug-log", "", "Write debug logs to file (in ~/.cache/agnt/logs/)")
 
 	// Initialize debug mode from flags before command execution
-	cobra.OnInitialize(initDebug)
+	cobra.OnInitialize(initDebug, exportSocketFlag)
 
 	// Add subcommands
 	rootCmd.AddCommand(mcpCmd)
@@ -101,6 +102,9 @@ func initDebug() {
 }
 
 func main() {
+	// Before anything can start a program: none of agnt's children may have it.
+	// `agnt run` alone uses it (run_resume.go).
+	terminalResumeToken = progresume.TakeToken()
 	if err := rootCmd.Execute(); err != nil {
 		os.Exit(1)
 	}
@@ -108,6 +112,21 @@ func main() {
 
 func isTerminal(f *os.File) bool {
 	return term.IsTerminal(int(f.Fd()))
+}
+
+// exportSocketFlag makes the root --socket flag the AGNT_SOCKET override that
+// every daemon client resolves through DefaultSocketPath, so code that never
+// sees the cobra command (shim registration, PATH shims and agents launched
+// as children) reaches the same daemon. `agnt run`/`init` disable flag parsing
+// and export it from parseRunCommandArgs instead.
+func exportSocketFlag() {
+	p, _ := rootCmd.PersistentFlags().GetString("socket")
+	if p == "" {
+		return
+	}
+	if err := os.Setenv("AGNT_SOCKET", p); err != nil {
+		fmt.Fprintf(os.Stderr, "Warning: --socket: %v\n", err)
+	}
 }
 
 // getVersionString returns the version string including daemon version if available

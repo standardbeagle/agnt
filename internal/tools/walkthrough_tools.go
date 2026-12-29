@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/standardbeagle/go-sdk/mcp"
 )
 
@@ -29,6 +30,50 @@ type WalkthroughInput struct {
 	Script   any    `json:"script,omitempty" jsonschema:"Walkthrough script object (load/start): {id,title,steps:[{title,body,target?,gesture?,gesture_label?,advance:{type,ms?,when?,value?}}]}"`
 	ScriptID string `json:"script_id,omitempty" jsonschema:"For start: id of an already-loaded script to run"`
 	Mode     string `json:"mode,omitempty" jsonschema:"For start: auto (auto-play, default) or manual (user steps with next/prev)"`
+}
+
+// walkthroughScript is what the browser-side player reads from script. It is
+// the published shape only: the script reaches the player as it was sent, and
+// the player's own check says what is wrong with one.
+type walkthroughScript struct {
+	ID    string                  `json:"id" jsonschema:"Script id, required"`
+	Title string                  `json:"title" jsonschema:"Title of the panel"`
+	Steps []walkthroughScriptStep `json:"steps" jsonschema:"The steps in order, at least one"`
+}
+
+type walkthroughScriptStep struct {
+	Title        string                   `json:"title" jsonschema:"Step heading"`
+	Body         string                   `json:"body" jsonschema:"Narration text"`
+	Target       string                   `json:"target" jsonschema:"CSS selector of the element to highlight"`
+	Gesture      string                   `json:"gesture" jsonschema:"Animated affordance over the target: hover, click, scroll or drag. Needs target"`
+	GestureLabel string                   `json:"gesture_label" jsonschema:"Text under the affordance, at most 64 bytes. Needs gesture"`
+	Advance      walkthroughScriptAdvance `json:"advance" jsonschema:"What moves on to the next step (default: auto)"`
+}
+
+type walkthroughScriptAdvance struct {
+	Type  string  `json:"type" jsonschema:"auto, click-target (needs the step's target) or wait"`
+	MS    float64 `json:"ms" jsonschema:"auto: milliseconds to show the step (default 5000)"`
+	When  string  `json:"when" jsonschema:"wait: url-contains, element-present or element-visible"`
+	Value string  `json:"value" jsonschema:"wait: the text the URL contains, or the element's CSS selector"`
+}
+
+// walkthroughScriptShape publishes walkthroughScript as the player takes it: a
+// string is the script as JSON text, or for start the id of a loaded one, and
+// the texts it converts itself may be numbers.
+func walkthroughScriptShape() paramShape {
+	shape := objectShape[walkthroughScript]("script")
+	alsoTakes(shape.schema, "string")
+	step := shape.schema.Properties["steps"].Items
+	advance := step.Properties["advance"]
+	for _, text := range []*jsonschema.Schema{
+		shape.schema.Properties["id"], shape.schema.Properties["title"],
+		step.Properties["title"], step.Properties["body"], step.Properties["gesture_label"],
+		advance.Properties["value"],
+	} {
+		alsoTakes(text, "number")
+	}
+	alsoTakes(advance.Properties["ms"], "string") // not a number: the player uses its default
+	return shape
 }
 
 // WalkthroughOutput defines output for the walkthrough tool.
@@ -78,7 +123,7 @@ Examples:
   ]}}
   walkthrough {action:"status", proxy_id:"dev"}
   walkthrough {action:"next", proxy_id:"dev"}`,
-	}, dt.makeWalkthroughHandler())
+	}, dt.makeWalkthroughHandler(), walkthroughScriptShape())
 }
 
 func (dt *DaemonTools) makeWalkthroughHandler() func(context.Context, *mcp.CallToolRequest, WalkthroughInput) (*mcp.CallToolResult, WalkthroughOutput, error) {

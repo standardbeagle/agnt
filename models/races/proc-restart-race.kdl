@@ -17,7 +17,7 @@
 //
 // Safety: at most one lifetime of the id runs (`one-live`), and every running lifetime is the one the
 // registry holds (`live-is-registered`): a running process the registry has lost is an orphan that no
-// stop, session end or daemon shutdown reaches. unprotected/proc-restart-race.kdl drops the gate and
+// stop, session end or daemon shutdown reaches. variant `unprotected` drops the gate and
 // `statewalk check` finds: r1 resolves, r2 resolves, r1 stops, removes, spawns b; r2 stops (a no-op),
 // removes b's key, spawns c.
 //
@@ -111,3 +111,38 @@ machine "Restart" {
 
 invariant "one-live" "count(Proc, Running) <= 1"
 invariant "live-is-registered" "(old is Running => key is Old) and (b is Running => key is B) and (c is Running => key is C)"
+
+variant "unprotected" expect="live-is-registered one-live" description="restartProcess as it was before the per-process gate. Each restart acts on the process it resolved, with nothing ordering it against the other" {
+    remove "Gate"
+    remove "Restart.Locked"
+    change "Restart.Resolved" {
+        observe "holds the process it resolved, parked at proc.restart.stopping"
+    }
+    remove "Restart.Coalesced"
+    remove "Restart.lock"
+    remove "Restart.findsOld"
+    remove "Restart.findsNewer"
+    change "Restart.stop" {
+        description #null
+    }
+    change "Restart.spawnB" {
+        description #null
+    }
+    remove "Restart.spawnB" "effect" instance="gate" from="Held"
+    change "Restart.spawnC" {
+        description #null
+    }
+    remove "Restart.spawnC" "effect" instance="gate" from="Held"
+    add "Restart" {
+        state "Reused" terminal=#true observe="StartOrReuse found the key running and returned that process"
+        action "resolve" environment=#true description="restartProcess begins with the process its handler resolved" {
+            move from="Asked" to="Resolved"
+            roles "daemon"
+        }
+        action "reuse" environment=#true description="StartOrReuse finds the other restart's process Running and returns it" {
+            move from="Removed" to="Reused"
+            roles "daemon"
+            requires "key in (B, C)" bound=#true
+        }
+    }
+}

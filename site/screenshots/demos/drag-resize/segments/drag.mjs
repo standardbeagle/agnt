@@ -15,6 +15,7 @@
 //     zero and the headline compares with what was sent;
 //   - a second drag proves every stop fits (asserted at each stop).
 // Narrated numbers are asserted against the live measurement.
+import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {state, settle, wcam, chromeBox, union, dragThrough, proxylog, causeName, zclick, indicator,
@@ -22,6 +23,26 @@ import {state, settle, wcam, chromeBox, union, dragThrough, proxylog, causeName,
 
 const demoDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const R = (k) => `[data-agnt-resp="${k}"]`;
+
+// A narration line that plays while the script acts. Its hold is caught, so a
+// take that throws reports its own error instead of the hold's rejection.
+// `await line.at('phrase')` holds until the voice gets to that phrase (by its
+// place in the text), so a result lands with its words.
+const LINES = Object.fromEntries(JSON.parse(fs.readFileSync(new URL('../demo.json', import.meta.url), 'utf8')).narration.segments.map((s) => [s.id, s.text]));
+const pauses = (s) => [...s.matchAll(/<#([\d.]+)#>/g)].reduce((a, m) => a + Number(m[1]), 0);
+const weight = (s) => { const t = s.replace(/<#[\d.]+#>/g, ''); return t.length + 5 * (t.match(/[.?!]/g) || []).length + 2 * (t.match(/,/g) || []).length; };
+const sayOver = (d, id, o = {}) => {
+  const t0 = Date.now();
+  const p = d.say(id, {wait: false, ...o});
+  p.catch(() => {});
+  p.at = (phrase, leadMs = 150) => {
+    const text = LINES[id], i = text.indexOf(phrase);
+    if (i < 0) throw new Error(`${id} never says "${phrase}"`);
+    const head = text.slice(0, i), sec = pauses(head) + (d.sayDurs[id] - pauses(text)) * weight(head) / weight(text);
+    return d.sleep(Math.max(0, t0 + sec * 1000 - leadMs - Date.now()));
+  };
+  return p;
+};
 
 export async function setup(d) {
   resetStyles(demoDir);
@@ -51,17 +72,21 @@ async function take(d) {
   await wcam(d, {x: VW * 0.03, y: VH * 0.03, width: VW * 0.94, height: VH * 0.94}, {ms: Math.round(d.sayDurs.n0 * 1000)});
   await vo0;
   // Name agnt and responsive mode; the drag starts as the line reaches it.
-  const vo1 = d.say('n1', {wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
-  await wcam(d, null, {ms: 800});
-  await d.sleep(Math.max(900, d.sayDurs.n1 * 1000 - 3400));
-  const vo2 = (async () => { await vo1; return d.say('n2', {wait: false}); })();
+  const vo1 = sayOver(d, 'n1');
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3900, sfx: false});
+  await wcam(d, null, {ms: 3000});
+  await vo1;
+  const vo1b = sayOver(d, 'n1b');
+  await vo1b.at('and just pull', 900);                  // the cursor reaches the edge as the voice says pull
+  let vo2;
+  const next = (async () => { await vo1b; vo2 = sayOver(d, 'n2'); })();
   let firstBreak = true;
-  st = await dragThrough(d, [1024, 768, 600, 414, 375], {pause: 380, glideMs: 520, onStop: async (s) => {
+  st = await dragThrough(d, [1024, 768, 600, 414, 375], {pause: 520, glideMs: 900, onStop: async (s) => {
     d.sfx('tick');
     if (firstBreak && s.live && s.live.overflow > 0) { firstBreak = false; d.beat('first-break'); }
   }});
-  await (await vo2);
+  await next;
+  await vo2;
   st = await settle(d);
   d.mark('spill-max');
   d.beat('settled');
@@ -80,50 +105,54 @@ async function take(d) {
 
   // Preview the top cause's fix: the spill shrinks by its px.
   const c1 = st.causes.find((c) => c.n === 1);
-  const spill = await chromeBox(d, R('spill'));
   d.beat('preview');
-  const vo4 = d.say('n4', {wait: false});
-  await wcam(d, union(await chromeBox(d, '[data-cause-callout="1"]'), {...spill, height: Math.min(spill.height, 420)}), {ms: 800});
+  const vo4 = sayOver(d, 'n4');
+  // Camera 1 for the click: pushed in, the toggle's focus scrolls the stage
+  // sideways and crops the card it is on.
+  await wcam(d, null, {ms: 800});
+  await vo4.at('So you turn', 100);
   await zclick(d, `[data-cause-callout="1"] ${R('preview-fix')}`);
   await d.sleep(900);
   const sp = await state(d);
   if (!sp.preview || Math.abs((st.overflow - sp.preview.overflow) - c1.savesPx) > 3) {
     throw new Error(`preview of cause 1 should save ${c1.savesPx}px: ${JSON.stringify(sp.preview)}`);
   }
-  await d.sleep(500);
-  await zclick(d, `[data-cause-callout="1"] ${R('preview-fix')}`, {after: 200});   // off again: send the page as it is
   await vo4;
+  await zclick(d, `[data-cause-callout="1"] ${R('preview-fix')}`, {ms: 240, after: 100});   // off again: send the page as it is
 
   // Hand it over, on camera.
   d.beat('send');
-  const vo5 = d.say('n5', {wait: false});
+  const vo5 = sayOver(d, 'n5');
   await d.hideCursor();
-  await wcam(d, null, {ms: 600});
+  await wcam(d, null, {ms: 900});
+  await vo5.at("So it's one click", 500);
   await d.click(`${R('primary')}[data-mode="send"]`, {frame: 'chrome', ms: 700});
-  await d.sleep(700);
   await vo5;
 
   // The AI's side, in a lane on the right (the device and the causes stay in view).
   await d.hideCursor();
   await d.lane(620, {ms: 700, reflow: false, side: 'right'});
-  const vo6 = d.say('n6', {wait: false});
-  await show({t: 'user', s: 'make the lobby work on a phone'}, call('proxylog responsive_request'));
+  const vo6 = sayOver(d, 'n6');
+  await show({t: 'user', s: 'make the lobby work on a phone'}, call('read your request'));
   const [e] = await proxylog(d, {types: ['responsive_request'], limit: 1});
   const rq = e && e.responsive_request;
   if (!rq || rq.width !== 375 || rq.overflow !== st.overflow) throw new Error('responsive_request did not carry the sent width: ' + JSON.stringify(rq && {w: rq.width, o: rq.overflow}));
-  await d.sleep(300);
+  await vo6.at('It gets the widths');
   await show({t: 'warn', s: `${rq.width}px · page ${rq.page_width}px · ${rq.causes.length} causes`});
+  await vo6.at('and the exact parts');
   for (const c of rq.causes.slice(0, 3)) {
     await show({t: 'out', s: `${c.n} ${causeName(c)}  −${c.savesPx}px`});
-    await d.sleep(220);
+    await d.sleep(500);
   }
+  await vo6.at('So it lets the games');
   applyPhoneFix(stylesPath(demoDir));
   await show({t: 'note', s: ''}, call('Edit app/styles.css'),
     {t: 'ok', s: '+ .main { min-width: 0 }'},
-    {t: 'ok', s: '~ #game-grid auto-fill, 240px'},
-    {t: 'ok', s: '− table min-width: 720px'},
-    {t: 'ok', s: '+ @media (max-width: 900px)'},
-    {t: 'ok', s: '+ @media (max-width: 600px)'});
+    {t: 'ok', s: '~ #game-grid auto-fill, 240px'});
+  await vo6.at('and it lets the leaderboard');
+  await show({t: 'ok', s: '− table min-width: 720px'});
+  await vo6.at('two breakpoints');
+  await show({t: 'ok', s: '+ @media (max-width: 900px)'}, {t: 'ok', s: '+ @media (max-width: 600px)'});
   // The dev server swaps the stylesheet; wait until the framed page has it.
   await d.cf().waitForFunction(() => document.documentElement.scrollWidth <= window.innerWidth + 1, undefined, {timeout: 8000});
   await show({t: 'note', s: 'styles.css hot-reloaded'});
@@ -152,7 +181,7 @@ async function take(d) {
 
   // Proof by the same gesture: every stop fits.
   const vo9 = d.say('n9', {wait: false});
-  await dragThrough(d, [1024, 375], {pause: 250, glideMs: 700, onStop: async (s) => {
+  await dragThrough(d, [1024, 375], {pause: 500, glideMs: 1500, onStop: async (s) => {
     d.sfx('tick');
     if (s.live && s.live.overflow > 0) throw new Error(`re-drag: ${s.width}px still spills ${s.live.overflow}px`);
   }});
@@ -168,4 +197,6 @@ async function take(d) {
   await d.wipe(null, {ms: 700});
   await wcam(d, {x: VW * 0.2, y: VH * 0.04, width: VW * 0.6, height: VH * 0.82}, {ms: Math.max(400, Math.round(d.sayDurs.n10a * 1000) - 2100)});
   await vo10;
+  d.mark('tagline');
+  await d.sleep(700);
 }

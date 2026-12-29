@@ -3,7 +3,7 @@ package scripts
 
 import (
 	"crypto/sha256"
-	_ "embed"
+	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"sort"
@@ -220,8 +220,8 @@ var (
 	//go:embed palette.js
 	paletteJS string
 
-	//go:embed style-editor.js
-	styleEditorJS string
+	//go:embed style-editor.js style-editor/*.js
+	styleEditorFiles embed.FS
 
 	//go:embed style-editor-loader.js
 	styleEditorLoaderJS string
@@ -296,6 +296,12 @@ var (
 	//go:embed design-lib.js
 	designLibJS string
 
+	//go:embed design-lib-walk.js
+	designLibWalkJS string
+
+	//go:embed design-lib-panel.js
+	designLibPanelJS string
+
 	//go:embed responsive.js
 	responsiveJS string
 
@@ -304,6 +310,9 @@ var (
 
 	//go:embed api.js
 	apiJS string
+
+	//go:embed react-component.js
+	reactComponentJS string
 
 	//go:embed markup-walk.js
 	markupWalkJS string
@@ -455,6 +464,7 @@ var moduleOrder = []moduleEntry{
 	// Shared role: the content frame analyses and draws, the shell formats
 	// the text the AI gets.
 	{"page-structure", []string{"utils", "page-dom", "layout"}},
+	{"react-component", nil},
 	{"markup-walk", nil},
 	{"provenance", []string{"core", "markup-walk"}},
 	{"interactive", []string{"utils"}},
@@ -551,7 +561,7 @@ var moduleOrder = []moduleEntry{
 	// style-editor-loader stands in for the ~21k-line style editor, which is
 	// served on demand from StyleEditorAssetPath() the first time Inspect
 	// opens (style-editor-loader.js). The editor itself is not in any bundle.
-	{"style-editor-loader", []string{"core", "utils"}},
+	{"style-editor-loader", []string{"core", "utils", "react-component"}},
 	// override-store injects the delta stylesheet; transform renders the
 	// geometry handles, listens for design.js's palette-show, snaps drags, and
 	// emits design_edit. transform depends on the store + core + utils, and
@@ -610,7 +620,11 @@ var moduleOrder = []moduleEntry{
 	// design-lib reads a page for the design library (P1.4). Shared role: the
 	// crawl evaluates it in the chrome shell, where page-dom resolves the
 	// content frame, and a content frame can run it on itself.
-	{"design-lib", []string{"utils", "page-dom"}},
+	{"design-lib", []string{"utils", "page-dom", "react-component"}},
+	// design-lib-walk reads the pages a person opens while a library is being
+	// recorded; idle otherwise. design-lib-panel is the library's card in the shell.
+	{"design-lib-walk", []string{"core", "frames", "page-dom", "design-lib"}},
+	{"design-lib-panel", []string{"core", "ui-tokens", "shadow-root", "ui-kit", "indicator"}},
 	{"responsive", []string{"utils", "page-dom"}},
 	// responsive-mode augments the window.__devtool_responsive object created by
 	// responsive.js with the interactive panel API, so it must load after it.
@@ -668,6 +682,7 @@ var moduleRole = map[string]Role{
 	"walkthrough":         RoleChrome,
 	"outbox":              RoleChrome,
 	"mocks":               RoleChrome,
+	"design-lib-panel":    RoleChrome,
 
 	// Content-only: page-operating/telemetry modules the shell never
 	// eval-requires.
@@ -688,6 +703,7 @@ var moduleRole = map[string]Role{
 	"responsive-risk":  RoleContent,
 	"wireframe":        RoleContent,
 	"react-renders":    RoleContent,
+	"design-lib-walk":  RoleContent,
 }
 
 // rolePublicModules is the EXPLICIT ALLOWLIST for the public bundle (P4). Unlike
@@ -748,6 +764,7 @@ var moduleScript = map[string]string{
 	"visual":                visualJS,
 	"layout":                layoutJS,
 	"page-structure":        pageStructureJS,
+	"react-component":       reactComponentJS,
 	"markup-walk":           markupWalkJS,
 	"provenance":            provenanceJS,
 	"interactive":           interactiveJS,
@@ -807,6 +824,8 @@ var moduleScript = map[string]string{
 	"responsive-risk":       responsiveRiskJS,
 	"wireframe":             wireframeJS,
 	"design-lib":            designLibJS,
+	"design-lib-walk":       designLibWalkJS,
+	"design-lib-panel":      designLibPanelJS,
 	"responsive":            responsiveJS,
 	"responsive-mode":       responsiveModeJS,
 	"api":                   apiJS,
@@ -967,10 +986,78 @@ func GetImpeccableDetect() string {
 	return impeccableDetectJS
 }
 
-// GetHtml2Canvas returns the bundled html2canvas-pro library, served on demand
-// (not inlined into the always-injected bundle) from /__devtool_html2canvas.
-// GetStyleEditor returns the style editor served on demand (style-editor.js,
-// with its own IIFE intact).
+// styleEditorParts lists the files that make the style editor, in the order
+// they are joined and built. style-editor/parts.js defines how a file declares
+// what it takes and offers; style-editor.js starts them, so it stays last.
+// jstest/load-bundle.js reads this list.
+var styleEditorParts = []string{
+	"style-editor/parts.js",
+	"style-editor/theme.js",
+	"style-editor/state.js",
+	"style-editor/css-syntax.js",
+	"style-editor/color-values.js",
+	"style-editor/number-values.js",
+	"style-editor/shadow-values.js",
+	"style-editor/gradient-values.js",
+	"style-editor/grid-values.js",
+	"style-editor/stylesheets.js",
+	"style-editor/kit.js",
+	"style-editor/panel-place.js",
+	"style-editor/change-ledger.js",
+	"style-editor/page-selection.js",
+	"style-editor/edit-scope.js",
+	"style-editor/rule-target.js",
+	"style-editor/visual-guards.js",
+	"style-editor/color-picker.js",
+	"style-editor/number-controls.js",
+	"style-editor/font-catalog.js",
+	"style-editor/font-picker.js",
+	"style-editor/shadow-control.js",
+	"style-editor/gradient-layer.js",
+	"style-editor/gradient-control.js",
+	"style-editor/grid-overlay.js",
+	"style-editor/grid-control.js",
+	"style-editor/value-controls.js",
+	"style-editor/css-variables.js",
+	"style-editor/box-model.js",
+	"style-editor/rule-edits.js",
+	"style-editor/rule-edit-checks.js",
+	"style-editor/rule-edit-panel.js",
+	"style-editor/style-edits.js",
+	"style-editor/requests.js",
+	"style-editor/undo-history.js",
+	"style-editor/design-state.js",
+	"style-editor/style-rows.js",
+	"style-editor/react-props.js",
+	"style-editor/source-rows.js",
+	"style-editor/attachments.js",
+	"style-editor/panel-tools.js",
+	"style-editor/frame-protocol.js",
+	"style-editor/frame-owner-edits.js",
+	"style-editor/frame-owner.js",
+	"style-editor/frame-client.js",
+	"style-editor/inspect-panel.js",
+	"style-editor.js",
+}
+
+// styleEditorJS is the style editor as the page receives it: every part joined.
+var styleEditorJS = joinStyleEditorParts()
+
+func joinStyleEditorParts() string {
+	var b strings.Builder
+	for _, name := range styleEditorParts {
+		src, err := styleEditorFiles.ReadFile(name)
+		if err != nil {
+			panic("scripts: style editor part is not embedded: " + err.Error())
+		}
+		b.Write(src)
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+// GetStyleEditor returns the style editor served on demand: its parts, joined
+// into one script.
 func GetStyleEditor() string {
 	return styleEditorJS
 }
@@ -990,6 +1077,8 @@ var styleEditorAssetPath = sync.OnceValue(func() string {
 // StyleEditorAssetPrefix is the reserved path prefix of the style editor asset.
 const StyleEditorAssetPrefix = "/__devtool/style-editor."
 
+// GetHtml2Canvas returns the bundled html2canvas-pro library, served on demand
+// (not inlined into the always-injected bundle) from /__devtool_html2canvas.
 func GetHtml2Canvas() string {
 	return html2canvasProJS
 }

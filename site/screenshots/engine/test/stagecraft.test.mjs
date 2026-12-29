@@ -175,17 +175,23 @@ test('compareLayout fills the frame with two large tiles and zooms to the subjec
   const view = {width: 1920, height: 980};
   const full = compareLayout(view, null);
   close(full.tile.width * 2 + 3 * full.tile.gap, 1920);
-  close(full.tile.height, 980 - 64 - 24);
-  // Whole-frame subject: the image fits the tile width.
-  close(full.img.width, full.tile.width);
+  // Whole-frame subject: the tile is the picture, with nothing letterboxed.
+  close(full.img.width, full.tile.width); close(full.img.height, full.tile.height);
+  assert.ok(full.tile.height + full.tile.labelH + 2 * full.tile.gap <= 980);
+  assert.ok(full.tile.gap >= 48, 'room for the corner marks at the frame edge');
   // A small subject is shown larger (capped at 1.6x) and centred in the tile.
   const z = compareLayout(view, {x: 800, y: 400, width: 300, height: 200});
   close(z.scale, 1.6);
   close(z.img.left + z.scale * 950, z.tile.width / 2);
   assert.ok(z.img.left <= 0 && z.img.left >= z.tile.width - z.img.width);
+  // crop: the tile is the subject and nothing else.
+  const c = compareLayout(view, {x: 100, y: 300, width: 600, height: 400}, {crop: true});
+  close(c.tile.width, 600 * c.scale); close(c.tile.height, 400 * c.scale);
+  close(c.img.left, -100 * c.scale); close(c.img.top, -300 * c.scale);
+  assert.ok(c.tile.width * 2 + 3 * c.tile.gap <= 1920 && c.tile.height + c.tile.labelH + 2 * c.tile.gap <= 980);
 });
 
-test('legiblePx: lane and label type reaches 26 px on the 1080p frame', () => {
+test('legiblePx: the type floor is 26 px on the 1080p frame', () => {
   assert.equal(legiblePx(1.5), 17.5);
   assert.ok(legiblePx(1.5) * 1.5 >= 26);
   assert.equal(legiblePx(1), 26);
@@ -221,7 +227,7 @@ test('schema: coldopen segments, card motion fields, audio, lint, brand band', (
     segments: [
       {id: 'hook', type: 'coldopen', from: 'take', at: 'mark:fixed-0.5', dur: 2, text: 'F to A in 40 seconds'},
       {id: 'take', type: 'browser', script: './t.mjs'},
-      {id: 'out', type: 'card', title: 't', sub: 's', chip: 'F → A', footer: 'open source', animate: true},
+      {id: 'out', type: 'card', title: 't', sub: 's', chip: 'F → A', animate: true},
     ],
     narration: {voice: 'v', segments: [{id: 'n1', text: 'hi', beat: 'fixed'}]}};
   assert.deepEqual(validateDemoSpec(ok).errors, []);
@@ -234,4 +240,7 @@ test('schema: coldopen segments, card motion fields, audio, lint, brand band', (
   const at = (dur) => validateDemoSpec({...ok, segments: [{...ok.segments[0], dur}, ...ok.segments.slice(1)]}).errors;
   assert.deepEqual(at(5), []);
   assert.match(at(5.1).join('\n'), /dur: must be 0\.8-5 seconds/);
+  const where = (textAt) => validateDemoSpec({...ok, segments: [{...ok.segments[0], textAt}, ...ok.segments.slice(1)]}).errors;
+  assert.deepEqual(where('bottom'), []);
+  assert.match(where('left').join('\n'), /textAt: must be top, middle or bottom/);
 });

@@ -28,7 +28,7 @@ const wrap = (text, w) => text.split('\n').flatMap((l) => {
 
 const FIXES = [
   {re: /Build failed.*src\/cart\.ts/, file: 'src/cart.ts', from: 'l.price * l.qty, 0;', to: 'l.price * l.qty, 0);'},
-  {re: /\/api\/checkout/, file: 'server/checkout.ts', busyMs: 16500, from: 'customer.address.zip', to: 'customer.address?.zip'},
+  {re: /\/api\/checkout/, file: 'server/checkout.ts', busyMs: 24000, from: 'customer.address.zip', to: 'customer.address?.zip'},
   {re: /'off'|main\.ts/, file: 'src/main.ts', from: 'total(coupon.off)', to: 'total(coupon?.off)'},
 ];
 // Marks what it was told as read, as a real AI's get_incidents pull does.

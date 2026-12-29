@@ -215,7 +215,8 @@ func TestKillPortBlockers_NonExistentPID(t *testing.T) {
 // — never silently. Skipped on non-WSL hosts where taskkill.exe is
 // unavailable (the routing branch is unreachable in production there).
 func TestKillPortBlockers_WindowsPID_RoutesToTaskkill(t *testing.T) {
-	t.Parallel()
+	// No t.Parallel(): swaps a package variable.
+	stubWindowsSideListeners(t, 2147483646)
 	if !platform.IsWSL() {
 		t.Skip("WSL-only routing test")
 	}
@@ -241,6 +242,33 @@ func TestKillPortBlockers_WindowsPID_RoutesToTaskkill(t *testing.T) {
 	// not silently swallowed.
 	assert.NotEmpty(t, results[0].Error, "Windows-side kill failure must surface, never silent")
 	assert.Contains(t, results[0].Error, "windows pid", "error must identify the Windows PID branch")
+}
+
+// stubWindowsSideListeners makes every port scan name pids as holders on the
+// Windows side of WSL.
+func stubWindowsSideListeners(t *testing.T, pids ...int) {
+	t.Helper()
+	forceWindowsPIDsLocal(t, false)
+	scan := scanPortListeners
+	scanPortListeners = func(context.Context, int) ([]int, []int, error) { return nil, pids, nil }
+	t.Cleanup(func() { scanPortListeners = scan })
+}
+
+// A Windows program seen from WSL may exit before the user answers the
+// port-conflict question, and Windows may have given its PID to another by
+// then. A PID that no longer holds the port is not handed to taskkill.
+func TestKillPortBlockers_WindowsPIDThatLeftThePortIsNotKilled(t *testing.T) {
+	// No t.Parallel(): swaps a package variable.
+	stubWindowsSideListeners(t)
+	pm := goprocess.NewProcessManager(goprocess.DefaultManagerConfig())
+	defer pm.Shutdown(context.Background())
+	results := killPortBlockers(context.Background(), pm, nil, []PortConflict{{
+		ScriptName: "test", Port: ephemeralPort(t), PIDs: []int{2147483646}, WindowsPIDs: []int{2147483646},
+	}})
+	require.Len(t, results, 1)
+	assert.True(t, results[0].Killed)
+	// taskkill on this PID fails, so an attempt would show here.
+	assert.Empty(t, results[0].Error)
 }
 
 // capturingBroadcaster records BroadcastAlertToast calls verbatim so tests can
@@ -281,7 +309,8 @@ func (s *capturingBroadcaster) snapshot() []capturedAlert {
 // always errors when IsWSL() is false (covered by killwindowspid_unix_test.go),
 // and on WSL hosts without taskkill.exe the LookPath failure also errors.
 func TestKillPortBlockers_WindowsPIDFailure_SurfacesWarning(t *testing.T) {
-	t.Parallel()
+	// No t.Parallel(): swaps a package variable.
+	stubWindowsSideListeners(t, 2147483646)
 	pm := goprocess.NewProcessManager(goprocess.DefaultManagerConfig())
 	defer pm.Shutdown(context.Background())
 

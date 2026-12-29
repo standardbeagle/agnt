@@ -430,8 +430,12 @@ func TestPortForwardManager_EndToEnd(t *testing.T) {
 		_, err = httpReader.Read(make([]byte, 2048))
 		require.Error(t, err, "open HTTP relay must be closed before forward removal completes")
 		require.NoError(t, ws.SetReadDeadline(time.Now().Add(time.Second)))
-		_, _, err = ws.ReadMessage()
-		require.Error(t, err, "open WebSocket relay must be closed before forward removal completes")
+		// The proxy greets a new connection (the design library recording's state), so read past
+		// what arrived before the closure this subtest is about.
+		for err = nil; err == nil; {
+			_, _, err = ws.ReadMessage()
+		}
+		require.False(t, os.IsTimeout(err), "open WebSocket relay must be closed before forward removal completes, got: %v", err)
 	})
 
 	// Status feeds `agnt ssh --status` and the overlay ports panel, and the

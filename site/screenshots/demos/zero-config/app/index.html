@@ -1,16 +1,33 @@
 <!doctype html>
-<html>
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Trail Shop</title>
+    <title>Updraft Kites</title>
   </head>
   <body>
-    <header>Trail Shop</header>
+    <svg class="kite" viewBox="0 0 340 653" aria-hidden="true">
+      <path class="line" d="M176 236C166 350 110 440 0 482" />
+      <g transform="rotate(16 180 200)">
+        <path class="tail" d="M180 392c42 34-34 62 4 98s-30 62 2 100" />
+        <path fill="#f0287a" d="M180 20v130H46Z" />
+        <path fill="#ff8a1f" d="M180 20l134 130H180Z" />
+        <path fill="#ff8a1f" d="M46 150h134v244Z" />
+        <path fill="#5a20b5" d="M180 150h134L180 394Z" />
+        <path fill="#fff" d="M180 84v66h-68Z" />
+        <path fill="#f0287a" d="M180 150h70l-70 128Z" />
+        <path fill="#5a20b5" d="M110 150h70v128Z" />
+        <path class="spar" d="M180 20v374M46 150h268" />
+        <path fill="#f0287a" d="M186 440l-30-13v28ZM186 440l30-13v28Z" />
+        <path fill="#5a20b5" d="M182 500l-30-13v28ZM182 500l30-13v28Z" />
+        <path fill="#ff8a1f" d="M178 560l-30-13v28ZM178 560l30-13v28Z" />
+      </g>
+    </svg>
+    <header>Updraft Kites</header>
     <main>
       <h1>Your order</h1>
       <ul id="items"></ul>
-      <div class="coupon"><input id="code" placeholder="Coupon code" /><button id="apply" type="button">Apply</button></div>
+      <div class="coupon"><input id="code" aria-label="Coupon code" placeholder="Coupon code" /><button id="apply" type="button">Apply</button></div>
       <div class="sum"><span>Total</span><span id="total"></span></div>
       <button id="place" type="button">Place order</button>
       <p id="status"></p>
