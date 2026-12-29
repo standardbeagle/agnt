@@ -40,10 +40,63 @@
     return null;
   }
 
+  // servedFile is the source file behind a stack frame's address, '' when the
+  // address names a bundle or a library. A development server serves each source
+  // file under its own name (Vite) or evaluates it under one (webpack); a plain
+  // .js address can just as well be a bundle, so it is not taken for a source.
+  function servedFile(url) {
+    if (url.indexOf('/node_modules/') !== -1) return '';
+    var own = /^webpack-internal:\/\/\/(?:\([^)]*\)\/)?(?:\.\/)?([^?#]+)/.exec(url);
+    if (own) return own[1];
+    var path;
+    try {
+      var u = new URL(url);
+      if (!/^https?:$/.test(u.protocol)) return '';
+      path = decodeURIComponent(u.pathname);
+    } catch (e) { return ''; }
+    if (!/\.(?:jsx|tsx|ts|mts)$/i.test(path)) return '';
+    return path.indexOf('/@fs/') === 0 ? path.slice(4) : path.slice(1);
+  }
+
+  // fileInStack finds the frame of the function called fnName, as Chrome
+  // ("at Name (url:1:2)") and as Firefox and Safari ("Name@url:1:2") write it.
+  function fileInStack(stack, fnName) {
+    var lines = String((stack && stack.stack) || stack || '').split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      var m = /^\s*at (?:new )?(\S+)(?: \[as [^\]]+\])? \((.+):\d+:\d+\)$/.exec(lines[i]) || /^([^@\s]+)@(.+):\d+:\d+$/.exec(lines[i]);
+      if (m && (m[1] === fnName || m[1] === fnName + '.render')) return servedFile(m[2]);
+    }
+    return '';
+  }
+
+  // sourceOf is the file component is defined in, read from the nearest element
+  // above fiber that the component itself wrote: React's development build says
+  // where each element was written, up to version 18 as a file and line, since
+  // 19 as a stack. The stack's line counts the served code, so it is left out.
+  // component's own mark is where it is used, not where it is defined.
+  var sources = typeof WeakMap === 'function' ? new WeakMap() : null; // by component type
+  function sourceOf(fiber, component) {
+    if (sources && sources.has(component.type)) return sources.get(component.type);
+    for (var f = fiber; f && f !== component; f = f.return) {
+      if (!f._debugOwner || f._debugOwner.type !== component.type) continue;
+      var source = null;
+      if (f._debugSource) {
+        source = { fileName: f._debugSource.fileName || null, lineNumber: f._debugSource.lineNumber || null };
+      } else if (f._debugStack) {
+        var file = fileInStack(f._debugStack, unwrapType(component.type).name);
+        if (file) source = { fileName: file, lineNumber: null };
+      }
+      if (sources) sources.set(component.type, source);
+      return source;
+    }
+    return null;
+  }
+
   // Detect the React component associated with a DOM element.
   // Walks up the DOM tree to find the nearest fiber, then walks up the fiber
   // tree to find the nearest component boundary (non-host fiber).
-  // Returns null if no React detected, or {componentName, props, source, hasState}.
+  // Returns null if no React detected, or {componentName, props, source, hasState};
+  // source is the component's file, null when React does not say.
   function detectReactComponent(element) {
     if (!element || !element.nodeType) return null;
 
@@ -68,17 +121,10 @@
     while (current) {
       var name = getComponentName(current);
       if (name) {
-        var source = null;
-        if (current._debugSource) {
-          source = {
-            fileName: current._debugSource.fileName || null,
-            lineNumber: current._debugSource.lineNumber || null
-          };
-        }
         return {
           componentName: name,
           props: current.memoizedProps || {},
-          source: source,
+          source: sourceOf(fiber, current),
           hasState: current.memoizedState !== null && current.memoizedState !== undefined
         };
       }

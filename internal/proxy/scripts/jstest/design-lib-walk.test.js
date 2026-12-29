@@ -193,6 +193,12 @@ describe('what a walk never carries', () => {
   });
 });
 
+// The fiber of a button that a component of this type wrote.
+function wroteBy(type, mark) {
+  const owner = { type, return: null };
+  return { type: 'button', _debugOwner: owner, return: owner, ...mark };
+}
+
 describe('what a walk reads', () => {
   it('names an element by an id its CSS names, or by position', async () => {
     const obs = await read('<main><button id="buy">A</button></main><section data-testid="customer-jane-doe"><p></p><button style="color:rgb(9,9,9)">B</button></section><button id="row-jane-doe" style="color:rgb(8,8,8)">C</button>', { css: '@media all { main #buy:hover { color: red } }' });
@@ -203,7 +209,7 @@ describe('what a walk reads', () => {
 
   it('keeps no address or text from an image, a class, a shadow or a source path', async () => {
     const env = boot('<button id="b" class="p-4 flex bg-[url(\'/jane.png\')] content-[Jane]" style="background-image:linear-gradient(red, blue), url(/jane.png?sig=1);color:rgb(1,2,3)">A</button>');
-    env.win.document.getElementById('b').__reactFiber$x = { type: 'button', return: { type: function BuyButton() {}, _debugSource: { fileName: '/home/jane/work/shop/src/ui/Buy.tsx', lineNumber: 3 } } };
+    env.win.document.getElementById('b').__reactFiber$x = wroteBy(function BuyButton() {}, { _debugSource: { fileName: '/home/jane/work/shop/src/ui/Buy.tsx', lineNumber: 3 } });
     const obs = (await env.win.__devtool_designlib.extract({ walk: true })).obs;
     expect(JSON.stringify(obs)).not.toMatch(/jane/i);
     expect(Object.keys(obs.tokens.gradient).join()).toMatch(/^linear-gradient\(red, blue\)$/);
@@ -291,15 +297,47 @@ describe('fonts as drawn', () => {
 describe('the component that draws an element', () => {
   // The fiber React keeps on a node it drew. The style editor is not loaded:
   // names must not wait for Inspect to be opened.
-  async function drawnBy(name) {
+  async function drawnBy(name, mark = { _debugSource: { fileName: 'src/Buy.jsx', lineNumber: 7 } }) {
     const env = boot('<button id="a">A</button>');
     const type = { [name]: function () {} }[name];
-    env.win.document.getElementById('a').__reactFiber$x1 = { type: 'button', return: { type, _debugSource: { fileName: 'src/Buy.jsx', lineNumber: 7 }, return: null } };
+    env.win.document.getElementById('a').__reactFiber$x1 = wroteBy(type, mark);
     env.start();
     return kinds((await readings(env))[0], 'button')[0].owners;
   }
+  const stack = (...frames) => ({ _debugStack: { stack: ['Error: react-stack-top-frame', '    at exports.jsxDEV (http://localhost:5173/node_modules/.vite/deps/react.js?v=1:9:9)', ...frames].join('\n') } });
   it('uses the React name and source', async () => {
     expect(await drawnBy('BuyButton')).toEqual([{ name: 'BuyButton', src: 'src/Buy.jsx:7', n: 1 }]);
+  });
+  it('reads the file from a React 19 stack, without the served line', async () => {
+    for (const [frame, src] of [
+      ['    at BuyButton (http://localhost:5173/src/ui/Buy.tsx?t=17:21:10)', 'src/ui/Buy.tsx'],
+      ['    at BuyButton (webpack-internal:///(app-pages-browser)/./src/ui/Buy.js:21:10)', 'src/ui/Buy.js'],
+      ['    at BuyButton (http://localhost:5173/@fs/home/jane/work/shop/ui/Buy.jsx:21:10)', 'work/shop/ui/Buy.jsx'],
+      ['    at BuyButton.render (http://localhost:5173/src/Buy.jsx:21:10)', 'src/Buy.jsx'],
+      ['BuyButton@http://localhost:5173/src/Buy.jsx:21:10', 'src/Buy.jsx'],
+    ]) {
+      expect((await drawnBy('BuyButton', stack(frame)))[0].src, frame).toBe(src);
+    }
+  });
+  it('names no file it is not sure of', async () => {
+    for (const mark of [
+      stack('    at BuyButton (http://localhost:3000/static/js/main.js:21:10)'), // a bundle
+      stack('    at BuyButton (webpack-internal:///./node_modules/kit/Buy.js:21:10)'),
+      stack('    at renderRow (http://localhost:5173/src/rows.jsx:21:10)'), // another function wrote it
+      {},
+    ]) {
+      expect((await drawnBy('BuyButton', mark))[0].src, JSON.stringify(mark)).toBe('');
+    }
+  });
+  it('does not take the place a component is used for its file', async () => {
+    const env = boot('<button id="a">A</button>');
+    const page = { type: function Page() {}, return: null };
+    env.win.document.getElementById('a').__reactFiber$x1 = {
+      type: 'button', _debugOwner: page, _debugSource: { fileName: 'src/Page.jsx', lineNumber: 4 },
+      return: { type: function Card() {}, _debugOwner: page, _debugSource: { fileName: 'src/Page.jsx', lineNumber: 3 }, return: page },
+    };
+    env.start();
+    expect(kinds((await readings(env))[0], 'button')[0].owners).toEqual([{ name: 'Card', src: '', n: 1 }]);
   });
   it('treats a minified name as unknown', async () => {
     expect(await drawnBy('tn')).toBeUndefined();

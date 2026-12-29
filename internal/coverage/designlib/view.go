@@ -573,6 +573,8 @@ var viewTmpl = template.Must(template.New("view").Funcs(template.FuncMap{
 		return c
 	},
 	"join": func(l []string) string { return strings.Join(l, ", ") },
+	// pathParts lets a long path break after a slash instead of inside a name.
+	"pathParts": func(p string) []string { return strings.SplitAfter(p, "/") },
 }).Parse(viewHTML + copyHTML + fontsHTML + matrixHTML))
 
 // liveURL is the page that shows an element of the library on the running app.
@@ -712,7 +714,7 @@ h2{font-size:20px;margin:0 0 4px}
 .scale{gap:4px 22px;color:var(--muted);font-size:13px;margin-top:14px}
 .aa,.pill,.flag{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .aa.review{color:#854410;background:#fff1d4}
-.kv summary{color:var(--accent);cursor:pointer}
+.kv summary{color:var(--accent);cursor:pointer}.kv .src{display:inline-block}
 .comp{scroll-margin-top:53px}
 .aa.ok{color:var(--ok);background:var(--okbg)}.aa.no{color:var(--bad);background:var(--badbg)}
 table{border-collapse:collapse;width:100%}
@@ -860,7 +862,7 @@ const viewHTML = `<!DOCTYPE html>
 {{if .Style.Shadow}}<dt>shadow</dt><dd class="mono">{{short .Style.Shadow 60}}</dd>{{end}}
 {{range .ViewStates}}<dt>{{.Label}}</dt><dd class="mono">{{range $i, $it := .Items}}{{if $i}} · {{end}}{{if $it.SwatchClass}}<span class="dot {{$it.SwatchClass}}"></span>{{end}}{{$it.Label}} {{$it.Value}}{{end}}</dd>{{end}}
 <dt>example</dt><dd><details><summary>{{if .Label}}{{.Label}}{{else}}{{.Name}}{{end}}</summary><span class="mono">{{.Example.Path}} · {{.Example.Sel}}</span></details></dd>
-{{with .Owners}}<dt>drawn by</dt><dd class="mono">{{range $i, $o := .}}{{if $i}}, {{end}}{{$o.Name}}{{with $o.Source}} <span class="dim">{{.}}</span>{{end}}{{end}}</dd>{{end}}
+{{with .Owners}}<dt>drawn by</dt><dd class="mono">{{range $i, $o := .}}{{if $i}}, {{end}}{{$o.Name}}{{with $o.Source}} <span class="dim src">{{range pathParts .}}{{.}}<wbr>{{end}}</span>{{end}}{{end}}</dd>{{end}}
 {{if and (not $.S.OnDisk) (openable .Example.Path)}}<dt></dt><dd><a href="{{live .FP $.S}}">Show on the live page</a></dd>{{end}}
 </dl></div>{{end}}</div></div>{{end}}
 </section>
