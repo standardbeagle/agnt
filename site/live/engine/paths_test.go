@@ -41,3 +41,13 @@ func TestPathsRoundTrip(t *testing.T) {
 		t.Errorf("location: %s", got)
 	}
 }
+
+func TestAgntsOwnPagesOpenInsideTheDemo(t *testing.T) {
+	src, err := os.ReadFile("../../../internal/proxy/scripts/outbox.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := newPaths("/agnt/live/", "ab12").script(string(src)); !strings.Contains(got, "'/agnt/live/in/ab12/__devtool_outbox/view/'") {
+		t.Error("outbox.js no longer opens a message the way ownPage expects")
+	}
+}

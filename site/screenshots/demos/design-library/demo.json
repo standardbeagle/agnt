@@ -1,0 +1,136 @@
+{
+  "name": "design-library",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "env": {
+    "PROXY_ID": "demo-library",
+    "PROXY_PORT": 18921,
+    "UPSTREAM_PORT": 18920
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:18920/",
+    "proxy": {
+      "id": "demo-library",
+      "target": "http://127.0.0.1:18920",
+      "port": 18921,
+      "path": "./out/.work/larkfield"
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "library",
+      "type": "browser",
+      "script": "./segments/library.mjs",
+      "endAt": "mark:tagline+0.08",
+      "keep": [
+        [
+          "start",
+          "mark:w1-a"
+        ],
+        [
+          "mark:w1-b",
+          "mark:w2-a"
+        ],
+        [
+          "mark:w2-b",
+          "end"
+        ]
+      ]
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · Pro: design library",
+      "title": "Every page, side by side.",
+      "chip": "14 → 0",
+      "sub": "Your site's colors, type, spacing and components in one place, with each spot that strays from the rest.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n0",
+        "text": "This is Larkfield, a seven-page music school site your coding assistant built one page at a time. It looks tidy, though there are <#0.2#> fourteen spacing slips here. Can you spot one?"
+      },
+      {
+        "id": "n1",
+        "beat": "agnt",
+        "text": "You probably can't, and that's how they pile up. agnt wraps your AI coding tools, and gives them an augmented view of the browser. This is its design library, a Pro feature."
+      },
+      {
+        "id": "n2",
+        "beat": "library",
+        "text": "Claude starts the library, and it opens every page in a browser. It reads the colors, text styles, spacing, and components as the browser actually drew them, then puts them on one page."
+      },
+      {
+        "id": "n3",
+        "beat": "differences",
+        "text": "In Spacing Differences, you can see the two cards side by side. The green shows the padding. It's usually twenty-four pixels, but the price cards have <#0.2#> twenty. The library marks the line of CSS that makes them different."
+      },
+      {
+        "id": "n4",
+        "beat": "live",
+        "text": "To see those cards on the site, click \"Open on the live page\". All three price cards are outlined. Click \"Merged\" to preview twenty-four pixels of padding on each card. Your code hasn't been touched yet."
+      },
+      {
+        "id": "n5",
+        "beat": "fix",
+        "text": "To put that padding in the code, Claude reads the same list through agnt and edits the marked line in the stylesheet. Now the page says <#0.2#> \"Merged in your code\"."
+      },
+      {
+        "id": "n6",
+        "beat": "rest",
+        "text": "Because the CSS lines are all marked, Claude goes through the other thirteen, fixing a gap, a heading, and a form field."
+      },
+      {
+        "id": "n7",
+        "beat": "again",
+        "text": "To be sure, the library reads all seven pages over again. Where the count used to say fourteen differences, it now says <#0.2#> zero. That feels good.",
+        "minimax": {
+          "emotion": "happy"
+        }
+      },
+      {
+        "id": "n8a",
+        "text": "agnt. <#0.15#> Your AI sees what's four pixels..."
+      },
+      {
+        "id": "n8",
+        "at": "card-outro+0.05",
+        "text": "off.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  },
+  "lint": {
+    "strict": true
+  }
+}

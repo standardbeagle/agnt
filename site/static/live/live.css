@@ -86,3 +86,12 @@ button, select, textarea { font: inherit; color: inherit; }
   .pane { margin: 0 16px 28px; height: 82vh; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+.replay { display: flex; flex-direction: column; }
+.replay ol { margin: 0; padding: 12px 16px 12px 40px; font-size: 14px; }
+.replay li { padding: 3px 0; color: var(--soft); overflow-wrap: anywhere; }
+.replay li.now { color: var(--ink); font-weight: 650; }
+.replay li.ok { color: var(--good); }
+.replay li.bad { color: var(--bad); font-weight: 650; }
+.replay li span { display: block; font-weight: 400; }
+.replay li.ok::after { content: " passed"; }
+.replay .stage { position: relative; flex: 1; min-height: 240px; border-top: 1px solid var(--line); }

@@ -20,7 +20,7 @@ make test-pkg PKG=./internal/incident RUN=TestBus   # focused, serial; PKG/RUN b
 make bench PKG=./internal/incident BENCH=Bus_EndToEnd COUNT=5   # -run '^$', -benchmem; no ordinary tests
 make test-isolated    # procisolation tests inside a PID namespace (Linux)
 make test-ssh         # SSH harness + containerized sshd smoke (loud skip without Docker/Podman)
-make test-chrome-e2e  # real-Chrome tests — unloaded machine only, never alongside other runs
+make test-chrome-e2e  # real-Chrome tests — unloaded machine only; on CI: gh workflow run test-chrome-e2e.yml --ref <branch>
 make test-js          # vitest + jsdom tier for injected scripts (loud skip without npm); JSFILTER=name narrows, npm ci runs only when the lockfile changed
 make cross-compile-check   # windows/amd64 + darwin/arm64 build (no make: `tman cross-compile-check`)
 ```

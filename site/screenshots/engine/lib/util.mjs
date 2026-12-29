@@ -139,11 +139,13 @@ export const raiseHint = (key, ms) => `after ${ms} ms (raise "setup.${key}" in d
 
 export const waitForURL = (url, timeoutMs = READY_WAIT_DEFAULTS.upstreamReadyMs, setting = 'upstreamReadyMs') => new Promise((resolve, reject) => {
   const deadline = Date.now() + timeoutMs;
-  const attempt = () => http.get(url, (res) => { res.resume(); resolve(); })
-    .on('error', (e) => {
-      if (Date.now() > deadline) return reject(new Error(`waitFor ${url}: ${e.message}, still not answering ${raiseHint(setting, timeoutMs)}`));
-      setTimeout(attempt, 250);
-    });
+  const again = (why) => {
+    if (Date.now() > deadline) return reject(new Error(`waitFor ${url}: ${why}, still not answering ${raiseHint(setting, timeoutMs)}`));
+    setTimeout(attempt, 250);
+  };
+  // 503 is a stage that is up and says it is not ready; any other answer will do.
+  const attempt = () => http.get(url, (res) => { res.resume(); if (res.statusCode === 503) again('503'); else resolve(); })
+    .on('error', (e) => again(e.message));
   attempt();
 });
 

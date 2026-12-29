@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Book a crossing | Skerry Line</title>
+<link rel="icon" href="ferry.svg">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header><img src="ferry.svg" alt="" width="54" height="36"><span>Skerry Line</span></header>
+<main>
+  <h1>Where are you crossing to?</h1>
+  <div class="routes" role="group" aria-label="Routes">
+    <button type="button" id="to-holm" data-to="Holm">Holm</button>
+    <button type="button" id="to-stennick" data-to="Stennick">Stennick</button>
+    <button type="button" id="to-far-skerry" data-to="Far Skerry">Far Skerry</button>
+  </div>
+  <section id="board" aria-live="polite"><p class="quiet">Pick an island to see today’s boats.</p></section>
+  <p id="ticket" role="status" hidden></p>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

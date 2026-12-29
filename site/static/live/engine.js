@@ -3,6 +3,7 @@
 const BASE = new URL('./', import.meta.url).pathname;
 export const sid = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => (b % 36).toString(36)).join('');
 export const runURL = (path) => BASE + 'run/' + sid + path;
+export const replayURL = (path) => BASE + 'replay/' + sid + path;
 
 let worker;
 const waiting = new Map();

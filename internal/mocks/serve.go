@@ -113,6 +113,7 @@ func (srv *Server) Serve(w http.ResponseWriter, r *http.Request) {
 	if !refused && (srv.serveScript(w, r) || srv.serveTracked(w, r)) {
 		return
 	}
+	var lost bool
 	defer func() {
 		call.Millis = time.Since(began).Milliseconds()
 		call.Notes = q.notes
@@ -122,8 +123,12 @@ func (srv *Server) Serve(w http.ResponseWriter, r *http.Request) {
 		if srv.set.logGen.Load() == gen {
 			srv.set.record(call)
 		}
+		if lost {
+			// The caller sees the connection close with no answer. Only once the
+			// call is logged: a quick retry would otherwise come before it.
+			panicAfter(w)
+		}
 	}()
-	var lost bool
 	if !refused {
 		reply, lost = srv.answer(q, call)
 	}
@@ -132,8 +137,6 @@ func (srv *Server) Serve(w http.ResponseWriter, r *http.Request) {
 		call.Supported = false
 	}
 	if lost {
-		// The caller sees the connection close with no answer.
-		panicAfter(w)
 		return
 	}
 	call.Status = reply.Status

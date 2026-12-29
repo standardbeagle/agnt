@@ -114,7 +114,7 @@ claude mcp add agnt -s user -- agnt mcp
 
 ### Manual Configuration
 
-Add agnt to your Claude Code configuration (`claude_desktop_config.json`):
+To share the setup with your team, put it in a `.mcp.json` at the root of the project instead. Claude Code asks you to approve it the first time:
 
 ```json
 {

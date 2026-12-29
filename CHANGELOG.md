@@ -3,10 +3,12 @@
 ## [Unreleased]
 
 ### Added
-- **Live demos on the docs site.** Five sample apps run with agnt itself, built
-  for the browser, in the visitor's own tab: the design library beside the site
-  it was read from, chaos testing, error alerts, the design audit, and pointing
-  at an element to change it. Nothing to install and no server behind them.
+- **Live demos on the docs site.** Ten guided demos run agnt itself, built for
+  the browser, in the visitor's own tab: the design library beside the site it
+  was read from, chaos testing, error alerts, the design audit, pointing at an
+  element to change it, the Stripe mock and a playbook, the outbox, replay
+  tests, walkthroughs, and sketching. Nothing to install and no server behind
+  them.
 - **UI inventory (Pro).** Start it from the panel (Tools, UI inventory) or ask
   your AI, walk your app, and stop. agnt writes a linked catalogue of what the
   browser really drew on those pages: every font, button, link, input, heading,
@@ -33,6 +35,10 @@
   agnt could not name the program on a port, it tried a connection for 100 ms
   and took a timeout for a free port. A free port refuses at once, so a timeout
   now counts as held, and agnt says `port_cleanup_failed`.
+- **A lost answer is in the mock's log before the app can retry.** The mock
+  closed the connection first and logged the call after, so a fast retry could be
+  logged ahead of the call it repeated, and the `charge-timeout-retry` playbook
+  then said "The app did not repeat the call."
 - **On Windows, agnt no longer kills a process that only got the PID of one it
   meant.** Windows gives a dead process's PID to a new one quickly, and agnt
   killed by PID alone. When you answered a port-conflict question after the
