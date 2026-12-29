@@ -14,6 +14,7 @@ internal static class WpfWatch
     private static readonly ConditionalWeakTable<Dispatcher, object> Watched = [];
     private static TextBox? _editing;
     private static string _before = "";
+    private static int _recording;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static void Start(AgntLink link)
@@ -40,6 +41,7 @@ internal static class WpfWatch
             Finish(link);
             (_editing, _before) = ((TextBox)s, ((TextBox)s).Text);
         }));
+        On<TextBox>(UIElement.PreviewKeyDownEvent, new System.Windows.Input.KeyEventHandler((_, _) => LeaveOutWhatWasThere(link)));
         On<TextBox>(UIElement.LostKeyboardFocusEvent, new System.Windows.Input.KeyboardFocusChangedEventHandler((_, _) => Finish(link)));
         On<PasswordBox>(UIElement.LostKeyboardFocusEvent, new System.Windows.Input.KeyboardFocusChangedEventHandler((s, _) => Step(link, "set-value", (UIElement)s, secret: true)));
     }
@@ -49,8 +51,17 @@ internal static class WpfWatch
     /// <summary>Typing is one step, taken when it ends.</summary>
     private static void Finish(AgntLink link)
     {
+        LeaveOutWhatWasThere(link);
         if (_editing is { } box && box.Text != _before) Step(link, "set-value", box, box.Text);
         if (_editing is { } still) _before = still.Text;
+    }
+
+    /// <summary>Text typed before a recording began is not part of it.</summary>
+    private static void LeaveOutWhatWasThere(AgntLink link)
+    {
+        if (_recording == link.Recordings) return;
+        _recording = link.Recordings;
+        _before = _editing?.Text ?? "";
     }
 
     /// <summary>Named as UI Automation names it, so that a program outside finds the same control.</summary>

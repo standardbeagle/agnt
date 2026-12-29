@@ -24,6 +24,8 @@ internal static class WinFormsWatch
         private Control? _pressed;
         private TextBoxBase? _editing;
         private string _before = "";
+        private int _recording;
+        private readonly ConditionalWeakTable<Control, object> _masked = [];
 
         public bool PreFilterMessage(ref Message m)
         {
@@ -41,11 +43,13 @@ internal static class WinFormsWatch
 
             if (m.Msg is not (WM_LBUTTONDOWN or WM_LBUTTONUP or WM_KEYDOWN)) return;
             var on = Control.FromChildHandle(m.HWnd);
+            LeaveOutWhatWasThere();
             Edit(on as TextBoxBase);
             if (m.Msg == WM_LBUTTONDOWN) _pressed = on;
             else if (m.Msg == WM_LBUTTONUP && on == _pressed && on is not null && on.ClientRectangle.Contains(At(m.LParam))) Pressed(on);
             else if (m.Msg == WM_KEYDOWN && (Keys)(int)m.WParam == Keys.Space && on is ButtonBase) Pressed(on);
-            else if (m.Msg == WM_KEYDOWN && (Keys)(int)m.WParam == Keys.Enter && on is not Button && on?.FindForm()?.AcceptButton is Control accept) { Finish(); Pressed(accept); }
+            else if (m.Msg == WM_KEYDOWN && (Keys)(int)m.WParam == Keys.Enter && on is Button) Pressed(on);
+            else if (m.Msg == WM_KEYDOWN && (Keys)(int)m.WParam == Keys.Enter && on?.FindForm()?.AcceptButton is Control accept) { Finish(); Pressed(accept); }
         }
 
         private static Point At(nint lParam) => new((short)(lParam & 0xffff), (short)((lParam >> 16) & 0xffff));
@@ -61,15 +65,30 @@ internal static class WinFormsWatch
             if (now == _editing) return;
             Finish();
             (_editing, _before) = (now, now?.Text ?? "");
+            if (now is not null) IsSecret(now);
+        }
+
+        /// <summary>Text typed before a recording began is not part of it.</summary>
+        private void LeaveOutWhatWasThere()
+        {
+            if (_recording == link.Recordings) return;
+            _recording = link.Recordings;
+            _before = _editing?.Text ?? "";
+        }
+
+        /// <summary>A box that was seen masked once stays secret, also while the app shows its text.</summary>
+        private bool IsSecret(TextBoxBase box)
+        {
+            if (box is TextBox { UseSystemPasswordChar: true } or TextBox { PasswordChar: not '\0' }
+                or MaskedTextBox { UseSystemPasswordChar: true } or MaskedTextBox { PasswordChar: not '\0' }) _masked.TryAdd(box, box);
+            return _masked.TryGetValue(box, out _);
         }
 
         /// <summary>Typing is one step, taken when it ends.</summary>
         private void Finish()
         {
             if (_editing is not { IsDisposed: false } box || box.Text == _before) return;
-            var secret = box is TextBox { UseSystemPasswordChar: true } or TextBox { PasswordChar: not '\0' }
-                or MaskedTextBox { UseSystemPasswordChar: true } or MaskedTextBox { PasswordChar: not '\0' };
-            Step("set-value", box, box.Text, secret); // AgntLink.Step drops the value of a secret
+            Step("set-value", box, box.Text, IsSecret(box)); // AgntLink.Step drops the value of a secret
             _before = box.Text;
         }
 

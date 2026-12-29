@@ -9,6 +9,7 @@ case "$1" in
   peer) file=AgntLink.cs; cut='PeerCheck.SameUser(socket);'; put='' ;;
   token) file=AgntLink.cs; cut="if (!CryptographicOperations.FixedTimeEquals(got.AsSpan(0, want.Length), want) || got[^1] != (byte)'\\n')"; put='if (false)' ;;
   password) file=AgntLink.cs; cut='value = secret ? null : value is null'; put='value = value is null' ;;
+  before) file=WinFormsWatch.cs; cut='_before = _editing?.Text ?? "";'; put='' ;;
   asked) file=AgntLink.cs; cut='if (_recording) Say('; put='Say(' ;;
   *) echo "no guard $1" >&2; exit 2 ;;
 esac

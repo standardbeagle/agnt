@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -60,10 +61,14 @@ func relay(app, helper, dial string, badToken bool, env []string) error {
 		secret := make([]byte, 32)
 		rand.Read(secret)
 		token := hex.EncodeToString(secret)
+		hooks := helper
+		if own := os.Getenv("DOTNET_STARTUP_HOOKS"); own != "" { // the user's stay
+			hooks = own + string(os.PathListSeparator) + helper
+		}
 		if dial != "" {
 			address = dial
 		}
-		cmd.Env = append(cmd.Env, "DOTNET_STARTUP_HOOKS="+helper, "AGNT_APP_SOCKET="+address, "AGNT_APP_TOKEN="+token)
+		cmd.Env = append(cmd.Env, "DOTNET_STARTUP_HOOKS="+hooks, "AGNT_APP_SOCKET="+address, "AGNT_APP_TOKEN="+token)
 		if badToken {
 			token = strings.Repeat("0", len(token))
 		}
@@ -80,7 +85,9 @@ func relay(app, helper, dial string, badToken bool, env []string) error {
 			lines := bufio.NewScanner(conn)
 			lines.Buffer(make([]byte, 4096), maxLine)
 			for lines.Scan() {
-				if json.Valid(lines.Bytes()) {
+				// The relay's own words, such as "started", are not the app's to say.
+				var m struct{ Op string }
+				if json.Unmarshal(lines.Bytes(), &m) == nil && slices.Contains([]string{"hello", "error", "step", "recording", "dropped"}, m.Op) {
 					say(append([]byte(nil), lines.Bytes()...))
 				}
 			}
@@ -98,11 +105,18 @@ func relay(app, helper, dial string, badToken bool, env []string) error {
 	tell(map[string]any{"op": "started", "pid": cmd.Process.Pid})
 	go func() {
 		// agnt has gone or wants the app closed: either way its input ends.
-		in := bufio.NewScanner(os.Stdin)
-		for in.Scan() {
+		requests := make(chan string, 16)
+		go func() {
 			conn := <-connected
-			fmt.Fprintln(conn, in.Text())
-			connected <- conn
+			for r := range requests {
+				fmt.Fprintln(conn, r)
+			}
+		}()
+		for in := bufio.NewScanner(os.Stdin); in.Scan(); {
+			select {
+			case requests <- in.Text():
+			default: // nobody takes them; the end of the input must still be seen
+			}
 		}
 		cmd.Process.Kill()
 	}()

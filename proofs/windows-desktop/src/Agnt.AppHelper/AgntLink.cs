@@ -25,9 +25,13 @@ namespace Agnt.AppHelper
         private static readonly Lazy<AgntLink> One = new(() => new AgntLink());
         private readonly Channel<object> _queue = Channel.CreateBounded<object>(1000);
         private int _dropped;
+        private volatile int _recordings;
         private volatile bool _recording; // the steps a person takes; off until agnt asks
 
         public static AgntLink Get() => One.Value;
+
+        /// <summary>Counts the recordings begun, so that a watcher can leave out what was typed before one.</summary>
+        public int Recordings => _recordings;
 
         private AgntLink() => _ = Task.Run(Run);
 
@@ -102,12 +106,14 @@ namespace Agnt.AppHelper
                     if (n == line.Length) throw new IOException("a request was too long");
                     if (await from.ReadAsync(line.AsMemory(n, 1)) == 0) return;
                     if (line[n++] != (byte)'\n') continue;
-                    _recording = Encoding.ASCII.GetString(line, 0, n - 1) switch
+                    var on = Encoding.ASCII.GetString(line, 0, n - 1) switch
                     {
                         "record on" => true,
                         "record off" => false,
                         _ => throw new IOException("a request was not understood"),
                     };
+                    if (on) Interlocked.Increment(ref _recordings); // before the first step may be sent
+                    _recording = on;
                     Say(new { op = "recording", on = _recording });
                     n = 0;
                 }

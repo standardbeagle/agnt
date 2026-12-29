@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        without: ["", address, peer, token, password, asked]
+        without: ["", address, peer, token, password, before, asked]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -70,7 +70,7 @@ jobs:
         include:
           - { part: winapp alone, run: "TestWinappDrivesTheApp|TestTheAppsHoldNothingOfAgnts" }
           - { part: errors, run: TestErrors }
-          - { part: record and replay, run: TestRecordAndReplay }
+          - { part: record and replay, run: "TestRecordAndReplay|TestNothingFromBeforeTheRecording" }
           - { part: record from outside, run: TestRecordingFromOutside }
           - { part: who may drive it, run: TestWhoMayDriveTheHelper, other-user: true }
     runs-on: windows-latest
@@ -132,7 +132,8 @@ jobs:
           - { without: address, test: TestWhoMayDriveTheHelper/another_machine, says: refused for another reason }
           - { without: peer, test: TestWhoMayDriveTheHelper/another_user, says: "operation was canceled", other-user: true }
           - { without: token, test: TestWhoMayDriveTheHelper/somebody, says: "not refused: the app says hello" }
-          - { without: password, test: TestRecordAndReplay/WinFormsEntry, says: 'hunter2' }
+          - { without: password, test: TestRecordAndReplay/WinFormsEntry, says: 'set-value password "hunter2 x" true' }
+          - { without: before, test: TestNothingFromBeforeTheRecording/WinFormsEntry, says: "typed before the recording" }
           - { without: asked, test: TestRecordAndReplay, says: a step was sent before a recording was asked for }
     runs-on: windows-latest
     timeout-minutes: 15
@@ -216,7 +217,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        way: [run, watch, watch-no-hot-reload, watch-e]
+        way: [run, watch, watch-no-hot-reload, watch-e, two-builds, two-builds-own-name, no-package-own-name]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

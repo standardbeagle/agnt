@@ -224,6 +224,14 @@ func TestErrors(t *testing.T) {
 				if err == nil || !strings.Contains(out+err.Error(), "0x80131509") {
 					t.Fatalf("winapp said nothing of the exception: %v\n%s", err, out)
 				}
+				a.must("ui", "click", "save") // the app is still there, and has nothing to tell
+				a.status("Saved ")
+				for len(a.lines) > 0 {
+					a.nextAny()
+				}
+				if strings.Contains(a.raw.String(), `"op":"error"`) {
+					t.Fatalf("the helper heard of it after all:\n%s", a.raw)
+				}
 				a.must("ui", "click", "fail") // as a person would: now the app shows its error dialog
 			} else if err != nil {
 				t.Fatalf("winapp noticed after all: %v", err)
@@ -316,6 +324,24 @@ func TestRecordAndReplay(t *testing.T) {
 	}
 }
 
+func TestNothingFromBeforeTheRecording(t *testing.T) {
+	for _, name := range apps {
+		t.Run(name, func(t *testing.T) {
+			a := start(t, name, helper(t))
+			a.next("hello")
+			a.must("ui", "click", "customer")
+			a.must("ui", "send-keys", "before", "--verbatim", "--via", "send-input")
+			fmt.Fprintln(a.in, "record on")
+			a.next("recording")
+			a.must("ui", "click", "save")
+			a.status("Saved before")
+			if s := a.next("step"); s["id"] != "save" {
+				t.Fatalf("typed before the recording: %v", s)
+			}
+		})
+	}
+}
+
 func (a *app) nextAny() map[string]any {
 	select {
 	case m, ok := <-a.lines:
@@ -359,6 +385,16 @@ func TestRecordingFromOutside(t *testing.T) {
 			cmd.Wait()
 			os.WriteFile(filepath.Join(artifacts, "outside-"+runtime.GOOS+"-"+name+".txt"), seen, 0o644)
 			t.Logf("seen from outside:\n%s", seen)
+			// The finding itself: UI Automation tells of a press on Save and the
+			// state of a check box in WPF, and of neither in WinForms.
+			for _, told := range []string{"invoked save", "changed express TogglePatternIdentifiers.ToggleStateProperty=1"} {
+				if got := strings.Contains(string(seen), told); got != (name == "WpfEntry") {
+					t.Errorf("%q told: %v", told, got)
+				}
+			}
+			if !strings.Contains(string(seen), "=Ada Lovelace") || !strings.Contains(string(seen), "Saved Ada Lovelace, express") {
+				t.Error("premise broken: the recorder did not see the person at all")
+			}
 		})
 	}
 }
