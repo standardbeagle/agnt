@@ -6,7 +6,7 @@ import (
 	"github.com/hyperboloide/lk"
 )
 
-// formerRootB32 is the public key that signed licenses for agnt up to 0.18.0.
+// formerRootB32 is the public key that signed licenses for the releases before the root was replaced.
 // It is here to name that case in a message and is never trusted: it is not in
 // trustedKeys, so a license or a certificate it signed grants nothing.
 const formerRootB32 = "ASJUTVINRZL55CW3LXFXYWFVVWWVR7XBTG2QSOX47BN7BCXT2CDLDEGUMN2KWQLSNEPMXMOEVQKFA5L56E3F6LCYTDV2QUNG4AUJZC7Q6FCSR4MTJX5ZFRTORXTVKZW6YF4D2EEJC3VZEWQRSQGN4MXD6VUQ===="
