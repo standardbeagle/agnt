@@ -116,7 +116,7 @@ func TestDesignLib_RecordAWalk(t *testing.T) {
 	assert.EqualValues(t, 2, r["pages"])
 	r, err = c.DesignLibrary("SUMMARY", scope, map[string]any{"library": "before", "section": "pages", "name": "/account/:id"})
 	require.NoError(t, err)
-	assert.Contains(t, fmt.Sprint(r["page"]), "components:[buy] path:/account/7")
+	assert.Contains(t, fmt.Sprint(r["page"]), "components:[buy] path:/account/:id", "an address with an id in it is not kept")
 	_, err = c.DesignLibrary("EXPORT", scope, map[string]any{"library": "before"})
 	require.NoError(t, err)
 	assert.FileExists(t, filepath.Join(dir, "DESIGN.md"))
@@ -169,6 +169,12 @@ func TestDesignLib_StopNamesTheRecordings(t *testing.T) {
 	r, err := c.DesignLibrary("STOP", other, nil)
 	require.NoError(t, err)
 	assert.Equal(t, false, r["stopped"])
+	assert.Len(t, d.designWalks(dir), 2)
+
+	for _, verb := range []string{"STOP", "RECORD"} { // naming it does not reach another project's
+		_, err = c.DesignLibrary(verb, other, map[string]any{"discard": verb == "STOP", "name": "x", "proxy_id": "one"})
+		assert.ErrorContains(t, err, "belongs to another project", verb)
+	}
 	assert.Len(t, d.designWalks(dir), 2)
 
 	_, err = c.DesignLibrary("STOP", scope, map[string]any{"discard": true, "proxy_id": "one"})

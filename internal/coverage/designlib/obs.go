@@ -44,6 +44,7 @@ const (
 	MaxObsBytes      = 512 << 10 // a raw observation over this is refused
 	maxPathLen       = 2048
 	maxNameLen       = 40
+	maxUses          = 1_000_000 // elements of one component on one page
 	maxStyleFieldLen = 300
 )
 
@@ -205,12 +206,16 @@ func clean(s string, max int) string {
 	return s
 }
 
+// gradientFetchRe finds an image layer beside a gradient. Its address can hold
+// a name or a signed query.
+var gradientFetchRe = regexp.MustCompile(`(?i)(url|image|image-set|src|element)\(`)
+
 func cleanGradient(s string) string {
 	if len(s) > maxStyleFieldLen {
 		return ""
 	}
 	s = clean(s, maxStyleFieldLen)
-	if !strings.Contains(s, "gradient(") {
+	if !strings.Contains(s, "gradient(") || gradientFetchRe.MatchString(s) {
 		return ""
 	}
 	return s
@@ -391,6 +396,7 @@ func (o *PageObs) Validate() error {
 		if !fpRe.MatchString(c.FP) || !fpRe.MatchString(c.Family) || !ComponentKinds[c.Kind] || c.N <= 0 {
 			continue
 		}
+		c.N = min(c.N, maxUses)
 		c.Name = strings.ToLower(clean(c.Name, maxNameLen))
 		if !nameRe.MatchString(c.Name) {
 			c.Name = c.Kind

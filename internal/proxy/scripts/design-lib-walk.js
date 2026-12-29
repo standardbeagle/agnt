@@ -54,9 +54,14 @@
     waitingSince = 0;
     if (!rec) return;
     if (running) { again = true; return; }
+    // agnt may be gone for good: read nothing until it says a recording runs.
+    if (core.isConnected && !core.isConnected()) { unsent = true; return; }
     var key = viewKey();
     if (!view || view.key !== key) view = { key: key, count: 0, same: 0, until: 0 };
-    if (view.count >= MAX_READINGS_PER_VIEW) { core.send('design_walk_skipped', { name: rec.name }); return; }
+    if (view.count >= MAX_READINGS_PER_VIEW) {
+      if (!view.over) { view.over = true; core.send('design_walk_skipped', { name: rec.name }); }
+      return;
+    }
     running = true;
     var mine = rec;
     window.__devtool_designlib.extract({ walk: true }).then(function(r) {

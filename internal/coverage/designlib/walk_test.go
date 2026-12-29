@@ -67,7 +67,7 @@ func TestWalkRoutes(t *testing.T) {
 	for path, want := range map[string]string{
 		"/orders/17": "/orders/:id", "/#/orders/17": "/#/orders/:id", "/app#!/x": "/app/#/x", "/docs#intro": "/docs",
 	} {
-		assert.Equal(t, want, walkRoute(path), path)
+		assert.Equal(t, want, WalkRoute(path), path)
 	}
 }
 
@@ -109,7 +109,7 @@ func TestWalkLossesAreReported(t *testing.T) {
 	_, st, err := SaveWalk(t.TempDir(), "one", time.Now(), []WalkReading{walked(t, "/", 1280, nil), bad}, Walk{Dropped: 3, TooLarge: 1, Skipped: 2})
 	require.NoError(t, err)
 	gaps := strings.Join(st.Summary().Gaps, "\n")
-	for _, want := range []string{"3 readings did not fit", "1 reading was too large", "2 changes of a page", "1 reading could not be used"} {
+	for _, want := range []string{"3 readings did not fit", "1 reading was too large", "2 page views went on changing", "1 reading could not be used"} {
 		assert.Contains(t, gaps, want)
 	}
 	project := t.TempDir()
@@ -330,4 +330,61 @@ func TestCompareLibraries(t *testing.T) {
 	assert.ErrorContains(t, err, "empty")
 	_, err = CompareNamed(open, "before", "gone")
 	assert.True(t, errors.Is(err, os.ErrNotExist))
+}
+
+// An address can name a person or hold a token, so a page whose address held
+// an id keeps its route only, and offers no link to a page it cannot name.
+func TestWalkKeepsNoIDOfAnAddress(t *testing.T) {
+	buy := func(o *PageObs) { o.Components = []PageComponent{walkButton("aaaa0001", "buy", 1, nil)} }
+	st := saveWalk(t, t.TempDir(), "one", walked(t, "/users/jane.doe@example.com", 1280, buy), walked(t, "/reset/abcdefgh", 1280, nil),
+		walked(t, "/#/id_token=eyJhbGciOi", 1280, nil), walked(t, "/#/orders/17", 1280, nil), walked(t, "/settings", 1280, nil))
+	var routes []string
+	for _, r := range st.Summary().Routes {
+		routes = append(routes, r.Path)
+	}
+	assert.ElementsMatch(t, []string{"/users/:id", "/reset/:id", "/", "/#/orders/:id", "/settings"}, routes)
+	for _, name := range []string{"library.json", "index.html"} {
+		raw, err := os.ReadFile(filepath.Join(st.dir, name))
+		require.NoError(t, err)
+		for _, secret := range []string{"jane.doe", "abcdefgh", "eyJhb", "orders/17"} {
+			assert.NotContains(t, string(raw), secret, name)
+		}
+	}
+	page, err := RenderView(st.Summary(), "Shop", "n")
+	require.NoError(t, err)
+	assert.NotContains(t, string(page), LivePath+"aaaa0001")
+}
+
+func TestSavedNamesAreFilesOnEverySystem(t *testing.T) {
+	for _, name := range []string{"con", "NUL", "aux.txt", "com1", "Lpt9.a.b"} {
+		assert.Error(t, CheckSavedName(t.TempDir(), name), name)
+	}
+	for _, name := range []string{"console", "com10", "null", "my-con"} { // near misses
+		assert.NoError(t, CheckSavedName(t.TempDir(), name), name)
+	}
+}
+
+// The page limits alone let a broken app bring tens of thousands of values, and
+// comparing them all would hold a save for minutes.
+func TestComparingValuesIsBounded(t *testing.T) {
+	var readings []WalkReading
+	for p := range 40 {
+		readings = append(readings, walked(t, fmt.Sprintf("/p%c%c", 'a'+p/26, 'a'+p%26), 1280, func(o *PageObs) {
+			colors := map[string]TokenUse{}
+			for i := range 200 {
+				colors[fmt.Sprintf("#%06x", 1+p*200+i)] = TokenUse{N: 1 + i%2*4}
+			}
+			o.Tokens["color_text"] = colors
+			o.Components = []PageComponent{walkButton("aaaa0001", "buy", 1<<40, nil)}
+		}))
+	}
+	sum := saveWalk(t, t.TempDir(), "one", readings...).Summary()
+	require.Greater(t, len(sum.Colors), maxCompared)
+	assert.Contains(t, strings.Join(sum.Gaps, "\n"), "2000 most used of")
+	assert.LessOrEqual(t, sum.Components[0].Uses, 40*maxUses)
+}
+
+func TestGradientKeepsNoAddress(t *testing.T) {
+	assert.Empty(t, cleanGradient(`linear-gradient(red, blue), url("/a.png?sig=x")`))
+	assert.Equal(t, "linear-gradient(red, blue)", cleanGradient("linear-gradient(red, blue)"))
 }

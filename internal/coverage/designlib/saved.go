@@ -23,8 +23,11 @@ const CurrentLibrary = "current"
 
 var errSavedTaken = errors.New("a saved library of this name already exists")
 
+// deviceNameRe matches the names Windows keeps for devices, with any extension.
+var deviceNameRe = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)`)
+
 func validSavedName(name string) bool {
-	return savedNameRe.MatchString(name) && !strings.Contains(name, "..") && !strings.HasSuffix(name, ".") && !strings.EqualFold(name, CurrentLibrary)
+	return !deviceNameRe.MatchString(name) && savedNameRe.MatchString(name) && !strings.Contains(name, "..") && !strings.HasSuffix(name, ".") && !strings.EqualFold(name, CurrentLibrary)
 }
 
 func savedRoot(project string) string { return filepath.Join(Dir(project), "saved") }
@@ -50,7 +53,7 @@ func ownDir(project string) error {
 // CheckSavedName refuses a name that is unusable or taken.
 func CheckSavedName(project, name string) error {
 	if !validSavedName(name) {
-		return fmt.Errorf("a saved library's name is letters, digits, dot, dash or underscore, at most 64, and not %q", CurrentLibrary)
+		return fmt.Errorf("a saved library's name is letters, digits, dot, dash or underscore, at most 64, and not %q or a Windows device name such as con", CurrentLibrary)
 	}
 	if err := ownDir(project); err != nil {
 		return err

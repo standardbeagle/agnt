@@ -18,7 +18,7 @@ type Walk struct {
 	Readings   int `json:"readings"`
 	Dropped    int `json:"dropped,omitempty"`    // over the recording's count or size limit
 	TooLarge   int `json:"too_large,omitempty"`  // one reading over its own limit
-	Skipped    int `json:"skipped,omitempty"`    // changes of a page past its reading limit
+	Skipped    int `json:"skipped,omitempty"`    // page views that changed past their reading limit
 	Unreadable int `json:"unreadable,omitempty"` // refused by PageObs.Admit
 	OverPages  int `json:"over_pages,omitempty"` // readings of routes past MaxPages
 	Moving     int `json:"moving,omitempty"`     // elements passed over part-way through a transition
@@ -37,15 +37,20 @@ type WalkReading struct {
 // could save it.
 var ErrWalkUnreadable = errors.New("nothing that was read could be used, so nothing was saved")
 
-// walkRoute is a page's route. A hash route ("/#/orders/12") names a page of
-// its own; any other fragment does not.
-func walkRoute(path string) string {
+// WalkRoute is a page's route. A hash route ("/#/orders/12") names a page of
+// its own; any other fragment, or one with a value in it, does not.
+func WalkRoute(path string) string {
 	route := coverage.Template(path)
-	if _, frag, ok := strings.Cut(path, "#"); ok && strings.HasPrefix(strings.TrimPrefix(frag, "!"), "/") {
+	if _, frag, ok := strings.Cut(path, "#"); ok && strings.HasPrefix(strings.TrimPrefix(frag, "!"), "/") && !strings.ContainsAny(frag, "=&") {
 		return strings.TrimSuffix(route, "/") + "/#" + coverage.Template(strings.TrimPrefix(frag, "!"))
 	}
 	return route
 }
+
+// Openable reports whether path is an address and not a route: a walk keeps
+// "/orders/:id" for a page whose address held an id, which can be a person's
+// or a token.
+func Openable(path string) bool { return !strings.Contains(path, "/:id") }
 
 // widthBucket is a window width to the nearest 100px below.
 func widthBucket(w int) int { return w / 100 * 100 }
@@ -74,7 +79,11 @@ func mergeWalk(readings []WalkReading, walk *Walk) []Page {
 			obs.Components[i].Widths = []int{w}
 		}
 		spacingAt[w]++
-		kept = append(kept, Page{Route: walkRoute(obs.URL), Path: obs.URL, VisitedAt: r.At, Obs: obs})
+		route := WalkRoute(obs.URL)
+		if !Openable(route) || strings.Contains(obs.URL, "#") {
+			obs.URL = route
+		}
+		kept = append(kept, Page{Route: route, Path: obs.URL, VisitedAt: r.At, Obs: obs})
 	}
 	// Spacing follows breakpoints, so it is compared at one width: the one most
 	// readings were made at.
@@ -223,7 +232,7 @@ func (w *Walk) gaps() []string {
 	}
 	add(w.Dropped, "reading did not fit the recording's limits", "readings did not fit the recording's limits")
 	add(w.TooLarge, "reading was too large to keep", "readings were too large to keep")
-	add(w.Skipped, "change of a page came after that page's reading limit", "changes of a page came after that page's reading limit")
+	add(w.Skipped, "page view went on changing after its last reading", "page views went on changing after their last reading")
 	add(w.Unreadable, "reading could not be used (an error page or a broken reading)", "readings could not be used (error pages or broken readings)")
 	if w.OverPages > 0 {
 		out = append(out, fmt.Sprintf("%d %s of pages past the limit of %d routes", w.OverPages, plural(w.OverPages, "reading was", "readings were"), MaxPages))

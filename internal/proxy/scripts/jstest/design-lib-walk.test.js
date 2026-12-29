@@ -194,10 +194,19 @@ describe('what a walk never carries', () => {
 });
 
 describe('what a walk reads', () => {
-  it('names an element by id, test id or position', async () => {
-    const obs = await read('<main><button id="buy">A</button></main><section data-testid="cart"><p></p><button style="color:rgb(9,9,9)">B</button></section><button id="r-84211" style="color:rgb(8,8,8)">C</button>');
+  it('names an element by an id its CSS names, or by position', async () => {
+    const obs = await read('<main><button id="buy">A</button></main><section data-testid="customer-jane-doe"><p></p><button style="color:rgb(9,9,9)">B</button></section><button id="row-jane-doe" style="color:rgb(8,8,8)">C</button>', { css: '@media all { main #buy:hover { color: red } }' });
     const sels = kinds(obs, 'button').map((c) => c.sel).sort();
-    expect(sels).toEqual(['#buy', '[data-testid="cart"] > button', 'html > body > button']);
+    expect(sels).toEqual(['#buy', 'html > body > button', 'html > body > section > button']);
+    expect(JSON.stringify(obs)).not.toContain('jane');
+  });
+
+  it('keeps no address or text from an image, a class, a shadow or a source path', async () => {
+    const env = boot('<button id="b" class="p-4 flex bg-[url(\'/jane.png\')] content-[Jane]" style="background-image:linear-gradient(red, blue), url(/jane.png?sig=1);color:rgb(1,2,3)">A</button>');
+    env.win.document.getElementById('b').__reactFiber$x = { type: 'button', return: { type: function BuyButton() {}, _debugSource: { fileName: '/home/jane/work/shop/src/ui/Buy.tsx', lineNumber: 3 } } };
+    const obs = (await env.win.__devtool_designlib.extract({ walk: true })).obs;
+    expect(JSON.stringify(obs)).not.toMatch(/jane/i);
+    expect(Object.keys(obs.tokens.gradient).join()).toMatch(/^linear-gradient\(red, blue\)$/);
   });
 
   it('reads open shadow roots, and resolves the selector it wrote', async () => {
@@ -260,6 +269,17 @@ describe('fonts as drawn', () => {
     } finally { delete WIDTH['Late Sans']; }
     env.stop();
     expect(listeners).toEqual([]);
+  });
+
+  it('does not make the browser fetch a font it has not loaded', async () => {
+    const face = { family: 'Real Sans', status: 'unloaded' };
+    const boots = (faces) => read('<p style="font-family:\'Real Sans\',serif">a</p>', { before: (w) => Object.defineProperty(w.document, 'fonts', { value: { status: 'loaded', ready: Promise.resolve(), forEach: (f) => faces.forEach(f), check: () => true } }) });
+    expect(by(await boots([face]))['Real Sans']).toMatchObject({ how: 'unknown', missing: [] });
+    // Near misses: the subset that is needed is there, or the font failed.
+    rt.close();
+    expect(by(await boots([face, { family: 'Real Sans', status: 'loaded' }]))['Real Sans']).toMatchObject({ how: 'measured' });
+    rt.close();
+    expect(by(await boots([face, { family: 'Real Sans', status: 'error' }]))['Real Sans'].how).toBe('measured');
   });
 
   it('says unknown when it cannot measure', async () => {

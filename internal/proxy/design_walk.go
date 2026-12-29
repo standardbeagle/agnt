@@ -7,9 +7,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/standardbeagle/agnt/internal/coverage"
 	"github.com/standardbeagle/agnt/internal/coverage/designlib"
 	"github.com/standardbeagle/agnt/internal/debug"
+
+	"github.com/gorilla/websocket"
 )
 
 // Recording a design library while a person walks the app (Pro), the way to
@@ -176,6 +177,9 @@ func (ps *ProxyServer) StopDesignWalk() (*SavedDesignWalk, error) {
 	w.mu.Unlock()
 	if len(readings) == 0 {
 		ps.endDesignWalk(w)
+		if lost.TooLarge > 0 {
+			return nil, fmt.Errorf("%w (%d readings were over the size limit of one)", ErrDesignWalkEmpty, lost.TooLarge)
+		}
 		return nil, ErrDesignWalkEmpty
 	}
 	name, st, err := designlib.SaveWalk(h.Project, w.name, w.start, readings, lost)
@@ -227,7 +231,36 @@ func (ps *ProxyServer) designWalkFrame() map[string]any {
 	return map[string]any{"type": "design_walk_state", "payload": ps.DesignWalkStatus()}
 }
 
+// sendDesignWalk tells one connection the state, in order with the broadcasts:
+// an older state must not reach a page after a newer one.
+func (ps *ProxyServer) sendDesignWalk(conn wsWriter) {
+	ps.designWalkSend.Lock()
+	defer ps.designWalkSend.Unlock()
+	data, err := json.Marshal(ps.designWalkFrame())
+	if err == nil {
+		err = conn.WriteMessage(websocket.TextMessage, data)
+	}
+	if err != nil {
+		debug.Log("proxy", "design walk state not sent to a connection: %v", err)
+	}
+}
+
+// lostDesignWalk reports a recording that ends with its proxy.
+func (ps *ProxyServer) lostDesignWalk() {
+	w := ps.designWalk.Load()
+	if w == nil || !w.move(walkRecording, walkSaving) {
+		return // none, or a stop is saving it
+	}
+	st := w.status()
+	ps.endDesignWalk(w)
+	ps.logger.LogDiagnostic(ProxyDiagnostic{Timestamp: time.Now(), Level: DiagnosticWarning, Category: "proxy", Event: "design_library_recording_lost",
+		Message: fmt.Sprintf("the design library recording %q was not saved: its proxy stopped, with %d readings of %d pages. Record it again.", st.Name, st.Readings, st.Pages),
+		Target:  ps.ListenAddr, Data: map[string]any{"proxy_id": ps.ID, "name": st.Name, "readings": st.Readings}})
+}
+
 func (ps *ProxyServer) broadcastDesignWalk() {
+	ps.designWalkSend.Lock()
+	defer ps.designWalkSend.Unlock()
 	data, err := json.Marshal(ps.designWalkFrame())
 	if err != nil {
 		debug.Error("proxy", "design walk state: marshal failed: %v", err)
@@ -244,7 +277,8 @@ func (c *wsConnState) handleDesignWalkReading(msg *wsMessage) {
 	}
 	w := c.ps.designWalk.Load()
 	if w == nil || getStringField(msg.Data, "name") != w.name {
-		return // sent before the page heard that the recording ended
+		c.ps.sendDesignWalk(c.asyncConn) // the page missed that the recording ended
+		return
 	}
 	obs := getMapField(msg.Data, "obs")
 	if obs == nil {
@@ -255,12 +289,12 @@ func (c *wsConnState) handleDesignWalkReading(msg *wsMessage) {
 		return
 	}
 	moving, _ := msg.Data["moving"].(float64)
-	w.add(raw, coverage.Template(getStringField(obs, "url")), int(max(0, min(moving, 1e6))))
+	w.add(raw, designlib.WalkRoute(getStringField(obs, "url")), int(max(0, min(moving, 1e6))))
 	c.ps.broadcastDesignWalk()
 }
 
-// handleDesignWalkSkipped counts a page change the script did not read because
-// that page had reached its reading limit.
+// handleDesignWalkSkipped counts a page view that changed after its last
+// permitted reading.
 func (c *wsConnState) handleDesignWalkSkipped(msg *wsMessage) {
 	if c.refusePrivileged("design_walk_skipped") {
 		return
@@ -268,6 +302,8 @@ func (c *wsConnState) handleDesignWalkSkipped(msg *wsMessage) {
 	if w := c.ps.designWalk.Load(); w != nil && getStringField(msg.Data, "name") == w.name {
 		w.skipped()
 		c.ps.broadcastDesignWalk()
+	} else {
+		c.ps.sendDesignWalk(c.asyncConn)
 	}
 }
 

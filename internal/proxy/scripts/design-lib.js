@@ -206,7 +206,7 @@
   // the first family declared, the one drawn, and the families asked for before
   // it that are not there. how is "measured", "generic" (the list ran down to
   // a generic family), "default" (it ran out) or "unknown": no canvas, or a face
-  // is still loading, which is not a fallback.
+  // is not loaded, which is not a fallback.
   function fontReader(doc) {
     var cache = Object.create(null), ctx;
 
@@ -219,14 +219,20 @@
       return ctx.measureText(FONT_PROBE).width;
     }
 
-    function loading(name) {
-      var found = false;
-      if (doc.fonts && doc.fonts.status === 'loading' && doc.fonts.forEach) {
-        doc.fonts.forEach(function(f) {
-          if (f.status === 'loading' && String(f.family).replace(/["']/g, '').toLowerCase() === name.toLowerCase()) found = true;
-        });
-      }
-      return found;
+    // pending: a face of this name is not loaded. Measuring with it would make
+    // the browser fetch it. A family with a failed face is a fallback, not pending.
+    function pending(name, font) {
+      var waits = false, failed = false, loaded = false;
+      if (!doc.fonts || !doc.fonts.forEach) return false;
+      doc.fonts.forEach(function(f) {
+        if (String(f.family).replace(/["']/g, '').toLowerCase() !== name.toLowerCase()) return;
+        if (f.status === 'error') failed = true;
+        else if (f.status === 'loaded') loaded = true;
+        else waits = true;
+      });
+      if (!waits || failed) return false;
+      if (!loaded || !doc.fonts.check) return true;
+      try { return !doc.fonts.check(font, FONT_PROBE); } catch (e) { return true; }
     }
 
     // null: cannot tell.
@@ -234,10 +240,10 @@
       var key = 'H|' + pre + name;
       if (key in cache) return cache[key];
       var q = '"' + name.replace(/["\\]/g, '') + '"';
+      if (pending(name, pre + q)) return (cache[key] = null);
       var mono = width(pre + 'monospace'), v = null;
       if (mono !== null) {
         v = width(pre + q + ', monospace') !== mono || width(pre + q + ', serif') !== width(pre + 'serif');
-        if (!v && loading(name)) v = null;
       }
       return (cache[key] = v);
     }
@@ -363,12 +369,28 @@
 
   var SEMANTIC = { nav: 'nav', header: 'header', footer: 'footer', aside: 'sidebar', table: 'table', dialog: 'dialog', form: 'form' };
 
+  // layers splits a background-image at its top-level commas.
+  function layers(s) {
+    var out = [], depth = 0, from = 0, quote = '';
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charAt(i);
+      if (quote) { if (c === '\\') i++; else if (c === quote) quote = ''; continue; }
+      if (c === '"' || c === "'") quote = c;
+      else if (c === '(') depth++;
+      else if (c === ')') depth--;
+      else if (c === ',' && depth === 0) { out.push(s.slice(from, i).trim()); from = i + 1; }
+    }
+    out.push(s.slice(from).trim());
+    return out;
+  }
+
   function gradientOf(cs) {
     var bi = cs && cs.backgroundImage;
     if (!bi || bi === 'none') return '';
     bi = ('' + bi).trim();
-    if (bi.toLowerCase().indexOf('gradient(') < 0) return '';
-    return bi.slice(0, 300);
+    // Only the gradients: an image beside one is an address, which can hold a
+    // name or a signed query.
+    return layers(bi).filter(function(l) { return /^[a-z-]*gradient\(/i.test(l) && !/(?:url|image|image-set|src|element)\(/i.test(l); }).join(', ').slice(0, 300);
   }
 
   function boxed(cs) {
@@ -486,8 +508,9 @@
   // nameOf picks a readable name: data-component, else a data-testid with
   // its per-item number removed (product-card-17 is product-card), else a
   // class that reads like a component name (not a utility, not a hash).
-  function nameOf(el, kind) {
-    var given = (el.getAttribute('data-component') || el.getAttribute('data-testid') || '').trim().toLowerCase();
+  // A walk does not use the test id: on a signed-in page it can name a person.
+  function nameOf(el, kind, walk) {
+    var given = (el.getAttribute('data-component') || (walk ? '' : el.getAttribute('data-testid')) || '').trim().toLowerCase();
     given = given.replace(/[-_](?:\d+|[0-9a-f]{6,})$/, '');
     if (given && /^[a-z][\w-]{1,39}$/.test(given)) return given;
     // The most specific (longest) such class names it: "btn btn-primary" is
@@ -633,7 +656,7 @@
     var keys = own.kinds.concat(own.mods).map(function(c) { return '.' + cssIdent(c); });
     if (/^[\w-]{1,40}$/.test(comp)) keys.push('[data-component="' + comp + '"]');
     if (keys.length) return { keys: keys.slice(0, 6), mods: own.mods };
-    var util = (el.getAttribute('class') || '').split(/\s+/).filter(function(c) { return c && !SPACE_UTILITY.test(c); });
+    var util = (el.getAttribute('class') || '').split(/\s+/).filter(function(c) { return c && !SPACE_UTILITY.test(c) && !/\[[^\]]*["'(]|content-\[/.test(c); }); // an arbitrary value can hold text or an address
     if (util.length >= 2 && util.length <= 20) {
       var key = el.localName + util.sort().map(function(c) { return '.' + cssIdent(c); }).join('');
       if (key.length <= 200) return { keys: [key], mods: [] };
@@ -881,19 +904,27 @@
     } catch (e) { return ''; }
   }
 
-  // structuralSelector builds a selector from ids, test ids and positions. The
-  // shared generateSelector prefers an accessible name, which on a page a
-  // person walked can be someone's name. " >>> " enters a shadow root or a
+  // idsInCSS collects the ids the page's own rules name.
+  function idsInCSS(rules, out) {
+    for (var i = 0; i < (rules ? rules.length : 0); i++) {
+      if (rules[i].selectorText) rules[i].selectorText.replace(/#((?:[\w-]|\\.)+)/g, function(all, id) { out[id] = true; return all; });
+      if (rules[i].cssRules) idsInCSS(rules[i].cssRules, out);
+    }
+    return out;
+  }
+  var styledIds = {}; // idsInCSS of the page being walked
+
+  // structuralSelector builds a selector from positions, starting at an id the
+  // page's CSS names. Other ids, test ids and accessible names can be a
+  // person's ("#row-jane-doe") on a page behind a sign-in. " >>> " enters a shadow root or a
   // same-origin frame; resolve follows it.
   function structuralSelector(el, truncated) {
     var pd = pageDom(), utils = window.__devtool_utils;
     var root = el.getRootNode ? el.getRootNode() : el.ownerDocument;
     var parts = [];
     for (var cur = el, i = 0; cur && cur.nodeType === 1 && i < 64; cur = cur.parentElement, i++) {
-      var attr = cur.getAttribute('data-testid') ? 'data-testid' : 'data-test-id';
-      var tid = cur.getAttribute(attr) || '', anchor = '';
-      if (/^[\w-]{1,60}$/.test(tid) && !/[0-9]{4,}/.test(tid)) anchor = '[' + attr + '="' + tid + '"]';
-      else if (typeof cur.id === 'string' && cur.id && !utils.isGeneratedId(cur.id)) anchor = '#' + cssIdent(cur.id);
+      var anchor = '';
+      if (typeof cur.id === 'string' && cur.id && styledIds[cssIdent(cur.id)] && !utils.isGeneratedId(cur.id)) anchor = '#' + cssIdent(cur.id);
       if (anchor) {
         var hits = [];
         try { hits = root.querySelectorAll(anchor); } catch (e) { hits = []; }
@@ -927,6 +958,11 @@
     return el;
   }
 
+  // ownSource is the end of a source path: its start names the computer's user.
+  function ownSource(src) {
+    return src.replace(/\\/g, '/').replace(/^.*?\/(?:home|Users)\/[^\/]+\//, '').split('/').slice(-4).join('/').slice(-200);
+  }
+
   // ownerOf names the framework component that drew el, and its source file
   // where the framework says: React's fiber, Vue 2's __vue__, or a custom
   // element's tag. null when unknown; never a guess from class names.
@@ -938,7 +974,7 @@
     if (r) {
       if (!readable(r.componentName)) return null;
       var src = r.source && r.source.fileName ? String(r.source.fileName) + (r.source.lineNumber ? ':' + r.source.lineNumber : '') : '';
-      return { name: r.componentName, src: src.slice(-200) };
+      return { name: r.componentName, src: ownSource(src) };
     }
     for (var cur = el, i = 0; cur && i < 256; i++) {
       if (cur.nodeType === 11) { cur = cur.host; continue; }
@@ -998,7 +1034,7 @@
         if (bg && supports('color', bg)) st.bg = colorHex(bg);
         if (fg && supports('color', fg)) st.color = colorHex(fg) || st.color;
         if (bc && supports('color', bc)) st.border = st.border.replace(/^([\d.]+px [a-z]+ )#[0-9a-f]+$/, function(all, head) { var c = colorHex(bc); return c ? head + c : all; });
-        if (sh) st.shadow = sh === 'none' ? '' : sh.slice(0, 120);
+        if (sh && supports('box-shadow', sh)) st.shadow = sh === 'none' ? '' : sh.slice(0, 120);
         out = out || {};
         out[key] = st;
       });
@@ -1023,7 +1059,15 @@
     var comps = {};
     var compOrder = [];
     var boxes = {};
-    var fonts = {}, readFont = fontReader(doc);
+    var fonts = {}, fontReaders = [];
+    // A frame's own document says which fonts it has.
+    function readFont(el, cs) {
+      var d = el.ownerDocument || doc;
+      for (var i = 0; i < fontReaders.length; i++) if (fontReaders[i].doc === d) return fontReaders[i].read(cs);
+      fontReaders.push({ doc: d, read: fontReader(d) });
+      return fontReaders[fontReaders.length - 1].read(cs);
+    }
+    styledIds = opts.walk ? idsInCSS(pd.cssRules(), Object.create(null)) : {};
     ownNames = spacingClasses(pageDom().cssRules(), Object.create(null));
     var styled = 0, truncated = [], variantsSeen = 0;
     var seenEls = typeof Set === 'function' ? new Set() : null;
@@ -1040,7 +1084,7 @@
         var fam = family(cs.fontFamily);
         var size = pxNum(cs.fontSize);
         bump(tokens.font_family, fam, el);
-        var font = readFont(cs);
+        var font = readFont(el, cs);
         if (font.asked) {
           var fk = JSON.stringify(font);
           if (!fonts[fk]) fonts[fk] = { font: font, n: 0, el: el };
@@ -1104,7 +1148,7 @@
       var c = comps[fp];
       if (!c) {
         variantsSeen++;
-        c = comps[fp] = { fp: fp, family: fam2, kind: kind, name: nameOf(el, kind), style: st, n: 0, el: el, owners: {},
+        c = comps[fp] = { fp: fp, family: fam2, kind: kind, name: nameOf(el, kind, opts.walk), style: st, n: 0, el: el, owners: {},
           state: openState ? 'open' : '',
           rect: opts.ignoreLayout ? null : { x: Math.round(rect.left + sx), y: Math.round(rect.top + sy), w: Math.round(rect.width), h: Math.round(rect.height) } };
         compOrder.push(fp);

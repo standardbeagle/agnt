@@ -975,7 +975,7 @@ func (d *Daemon) startDesignWalk(conn *hubpkg.Connection, project string, q desi
 	if err := d.mayRecordDesign(); err != nil {
 		return nil, err
 	}
-	px, err := d.designWalkProxy(conn, q.ProxyID)
+	px, err := d.designWalkProxy(conn, project, q.ProxyID)
 	if err != nil {
 		return nil, err
 	}
@@ -989,7 +989,9 @@ func (d *Daemon) startDesignWalk(conn *hubpkg.Connection, project string, q desi
 }
 
 // designWalkProxy resolves a proxy the caller named, nil when it named none.
-func (d *Daemon) designWalkProxy(conn *hubpkg.Connection, id string) (*proxy.ProxyServer, error) {
+// An exact id finds a proxy of any project, and a recording belongs to one:
+// another project's is refused.
+func (d *Daemon) designWalkProxy(conn *hubpkg.Connection, project, id string) (*proxy.ProxyServer, error) {
 	if id == "" {
 		return nil, nil
 	}
@@ -997,13 +999,16 @@ func (d *Daemon) designWalkProxy(conn *hubpkg.Connection, id string) (*proxy.Pro
 	if err != nil {
 		return nil, fmt.Errorf("proxy %q: %v", id, err)
 	}
+	if !scope.Project(project).Match(px.Path) {
+		return nil, fmt.Errorf("proxy %q belongs to another project", id)
+	}
 	return px, nil
 }
 
 // stopDesign ends what runs: a recording, which it saves (or discards), or
 // else the crawl.
 func (d *Daemon) stopDesign(conn *hubpkg.Connection, project string, q designQuery) (any, error) {
-	px, err := d.designWalkProxy(conn, q.ProxyID)
+	px, err := d.designWalkProxy(conn, project, q.ProxyID)
 	if err != nil {
 		return nil, err
 	}
@@ -1022,7 +1027,7 @@ func (d *Daemon) stopDesign(conn *hubpkg.Connection, project string, q designQue
 			}
 			return d.stopDesignCrawl(project), nil
 		}
-		if px, err = d.designWalkProxy(conn, walks[0].ProxyID); err != nil {
+		if px, err = d.designWalkProxy(conn, project, walks[0].ProxyID); err != nil {
 			return nil, err
 		}
 	}
@@ -1049,7 +1054,7 @@ func (d *Daemon) stopDesignCrawl(project string) map[string]any {
 	running, cancel := c.running, c.cancel
 	c.mu.Unlock()
 	if !running {
-		return map[string]any{"stopped": false, "reason": "no crawl is running"}
+		return map[string]any{"stopped": false, "reason": "no crawl or recording is running (stopping or restarting a proxy discards its recording)"}
 	}
 	cancel()
 	return map[string]any{"stopped": true}

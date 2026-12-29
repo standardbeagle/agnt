@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/coverage/designlib"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -249,4 +250,35 @@ func TestSavedDesignLibraryPages(t *testing.T) {
 		}
 		assert.Equal(t, http.StatusForbidden, get(designlib.SavedURL("x"), edit).Code, name)
 	}
+}
+
+// A page that missed the end of a recording goes on reading until it is told.
+func TestDesignWalkTellsAPageThatMissedTheEnd(t *testing.T) {
+	ps, _ := walkProxy(t)
+	for _, typ := range []string{"design_walk_reading", "design_walk_skipped"} {
+		c, sent := newGateConn(t, ps, true)
+		msg := readingFrame("gone", "/a", "")
+		msg.Type = typ
+		dispatch(c, msg)
+		frames := wait.Value(t, "the state for "+typ, func() ([]map[string]any, bool) { f := sent.frames(t); return f, len(f) > 0 })
+		assert.Equal(t, "design_walk_state", frames[0]["type"])
+		assert.Equal(t, false, frames[0]["payload"].(map[string]any)["recording"], typ)
+	}
+}
+
+func TestDesignWalkLostWithItsProxyIsReported(t *testing.T) {
+	ps, _ := walkProxy(t)
+	require.NoError(t, ps.StartDesignWalk("first"))
+	c, _ := newGateConn(t, ps, true)
+	dispatch(c, readingFrame("first", "/a", ""))
+	ps.teardown(t.Context())
+	assert.False(t, ps.DesignWalkStatus().Recording)
+	var lost []string
+	for _, e := range ps.logger.Query(LogFilter{Types: []LogEntryType{LogTypeDiagnostic}}) {
+		if e.Diagnostic != nil && e.Diagnostic.Event == "design_library_recording_lost" {
+			lost = append(lost, e.Diagnostic.Message)
+		}
+	}
+	require.Len(t, lost, 1)
+	assert.Contains(t, lost[0], `"first" was not saved`)
 }

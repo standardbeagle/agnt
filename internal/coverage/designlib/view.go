@@ -554,8 +554,8 @@ var viewTmpl = template.Must(template.New("view").Funcs(template.FuncMap{
 	},
 	"plural": plural, "budget": func() int { return MaxFamilyEvidence }, "crawlBudget": func() int { return MaxEvidence },
 	"lower": strings.ToLower, "grouped": grouped, "axisGroups": axisGroups, "spaceExplanation": func() string { return SpaceExplanation },
-	"date":         func(s *Summary) string { return s.GeneratedAt.Local().Format("2 Jan 2006 15:04") },
-	"live":         liveURL,
+	"date": func(s *Summary) string { return s.GeneratedAt.Local().Format("2 Jan 2006 15:04") },
+	"live": liveURL, "openable": Openable,
 	"spacingWidth": func(s *Summary) int { return s.spacingWidth() },
 	"card": func(g SpacingGroup, v any, usual bool, s *Summary) viewCopy {
 		c := viewCopy{G: g, Usual: usual}
@@ -566,7 +566,7 @@ var viewTmpl = template.Must(template.New("view").Funcs(template.FuncMap{
 			c.V = v
 		}
 		c.Src = SnapPath + c.V.FP
-		if !s.onDisk {
+		if !s.onDisk && len(c.V.Examples) > 0 && Openable(c.V.Examples[0].Path) {
 			c.Live = liveURL(c.V.FP, s)
 		}
 		c.Merge = !usual && !g.Split && c.V.HasCopy
@@ -861,7 +861,7 @@ const viewHTML = `<!DOCTYPE html>
 {{range .ViewStates}}<dt>{{.Label}}</dt><dd class="mono">{{range $i, $it := .Items}}{{if $i}} · {{end}}{{if $it.SwatchClass}}<span class="dot {{$it.SwatchClass}}"></span>{{end}}{{$it.Label}} {{$it.Value}}{{end}}</dd>{{end}}
 <dt>example</dt><dd><details><summary>{{if .Label}}{{.Label}}{{else}}{{.Name}}{{end}}</summary><span class="mono">{{.Example.Path}} · {{.Example.Sel}}</span></details></dd>
 {{with .Owners}}<dt>drawn by</dt><dd class="mono">{{range $i, $o := .}}{{if $i}}, {{end}}{{$o.Name}}{{with $o.Source}} <span class="dim">{{.}}</span>{{end}}{{end}}</dd>{{end}}
-{{if not $.S.OnDisk}}<dt></dt><dd><a href="{{live .FP $.S}}">Show on the live page</a></dd>{{end}}
+{{if and (not $.S.OnDisk) (openable .Example.Path)}}<dt></dt><dd><a href="{{live .FP $.S}}">Show on the live page</a></dd>{{end}}
 </dl></div>{{end}}</div></div>{{end}}
 </section>
 

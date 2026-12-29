@@ -1056,14 +1056,30 @@ func nearColorDistance(a, b Token) float64 {
 	return math.Inf(1)
 }
 
+// maxCompared is how many values of a kind, or variants of a component, are
+// compared with each other. An app has tens; the page limits alone would let
+// a broken one bring tens of thousands, and the work grows with the square.
+const maxCompared = 2000
+
+// compared is the most used of list (it is sorted by uses), and a gap when
+// that is not all.
+func compared[T any](s *Summary, list []T, what string) []T {
+	if len(list) <= maxCompared {
+		return list
+	}
+	s.Gaps = append(s.Gaps, fmt.Sprintf("only the %d most used of %d %s were compared with each other", maxCompared, len(list), what))
+	return list[:maxCompared]
+}
+
 func outliers(s *Summary) []Outlier {
 	var out []Outlier
-	for i := range s.Colors {
+	colors := compared(s, s.Colors, "colors")
+	for i := range colors {
 		v := &s.Colors[i]
 		if v.Var != "" {
 			continue // a declared token, not drift
 		}
-		best, d, ok := nearestAnchor(s.Colors, *v, nearColorDistance)
+		best, d, ok := nearestAnchor(colors, *v, nearColorDistance)
 		if !ok {
 			continue
 		}
@@ -1079,7 +1095,11 @@ func outliers(s *Summary) []Outlier {
 	for _, kind := range []struct {
 		name, label string
 		list        []Token
-	}{{"spacing", "spacing", s.Spacing}, {"radius", "radius", s.Radii}, {"font_size", "font size", s.FontSizes}} {
+	}{
+		{"spacing", "spacing", compared(s, s.Spacing, "spacing values")},
+		{"radius", "radius", compared(s, s.Radii, "radii")},
+		{"font_size", "font size", compared(s, s.FontSizes, "font sizes")},
+	} {
 		for i := range kind.list {
 			v := &kind.list[i]
 			if v.Var != "" || math.IsNaN(px(v.Value)) {
@@ -1156,8 +1176,9 @@ func variantOutliers(s *Summary) []Outlier {
 	}
 	var out []Outlier
 	for _, c := range s.Components {
-		for vi, v := range c.Variants {
-			for _, m := range c.Variants[:vi] { // variants are sorted by uses
+		variants := compared(s, c.Variants, "variants of "+c.Name)
+		for vi, v := range variants {
+			for _, m := range variants[:vi] { // variants are sorted by uses
 				if m.Uses < nearRatio*v.Uses || m.Uses < minAnchorUses {
 					continue
 				}

@@ -113,7 +113,7 @@ func TestE2E_PanelMenus_EveryEntryCanBeClicked(t *testing.T) {
 			name, wrap string
 			want       []string
 		}{
-			{"Tools", ".__devtool-tools", []string{"Design", "Design board", "Design on this page", "Inspect", "Responsive", "Audit", "Refresh"}},
+			{"Tools", ".__devtool-tools", []string{"Design", "Design board", "Design on this page", "Inspect", "Responsive", "Design library", "Audit", "Refresh"}},
 			{"More", ".__devtool-tab-more", []string{"Overview", "Perf", "Interact", "History", "Chaos"}},
 			{"Panel position", ".__devtool-hmenu:has(> .__devtool-layout-btn)", nil},
 		} {
