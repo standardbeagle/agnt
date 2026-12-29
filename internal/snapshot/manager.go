@@ -386,7 +386,7 @@ func gitCleanEnv() []string {
 // PageCapture represents a page to capture or that was captured
 type PageCapture struct {
 	URL            string   `json:"url"`
-	Viewport       Viewport `json:"viewport"`
+	Viewport       Viewport `json:"viewport,omitzero"`         // left out: matched by URL alone (matchCurrentPage)
 	ScreenshotData string   `json:"screenshot_data,omitempty"` // Base64 encoded PNG
 	ScreenshotPath string   `json:"screenshot_path,omitempty"` // Filesystem path (bridge from screenshot action)
 }
