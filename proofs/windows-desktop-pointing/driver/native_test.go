@@ -46,12 +46,15 @@ func TestNativeOverlay(t *testing.T) {
 				do(t, over, "wait-for", "pointover", "--timeout", "15000")
 				x, y := int(e.X+e.Width/4), int(e.Y+e.Height/4) // not through the middle, where the text is
 				do(t, over, "drag", fmt.Sprintf("%d,%d", x-8, y-3), fmt.Sprintf("%d,%d", x+8, y+3))
-				var got struct{ ID, Name, Type string }
+				var got struct {
+					ID, Name, Type string
+					X, Y           float64
+				}
 				if err := json.NewDecoder(out).Decode(&got); err != nil {
 					t.Fatal(err)
 				}
-				t.Logf("pointed at %q %q, got %+v", e.AutomationID, e.Name, got)
-				if got.Name != e.Name || got.Type != "ControlType.Button" {
+				t.Logf("pointed at %q %q at %g,%g, got %+v", e.AutomationID, e.Name, e.X, e.Y, got)
+				if got.Name != e.Name || got.Type != "ControlType.Button" || got.X != e.X || got.Y != e.Y { // the place tells two alike apart
 					t.Errorf("pointed at %s %q, got %+v", e.AutomationID, e.Name, got)
 				}
 				cmd.Wait()

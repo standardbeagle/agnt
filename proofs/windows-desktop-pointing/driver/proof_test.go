@@ -321,7 +321,8 @@ type box struct{ X, Y, W, H float64 }
 
 func browser(t *testing.T, a *atAgnt, name string, density float64) context.Context {
 	t.Helper()
-	opts := append(cdp.DefaultExecAllocatorOptions[:], cdp.WindowSize(1400, 900), cdp.Flag("disable-gpu", true))
+	opts := append(cdp.DefaultExecAllocatorOptions[:], cdp.WindowSize(1400, 900), cdp.Flag("disable-gpu", true),
+		cdp.WSURLReadTimeout(60*time.Second)) // a cold CI machine took more than the usual 20 s once
 	if exe := os.Getenv("PROOF_CHROME"); exe != "" {
 		opts = append(opts, cdp.ExecPath(exe))
 	}
@@ -329,7 +330,7 @@ func browser(t *testing.T, a *atAgnt, name string, density float64) context.Cont
 	t.Cleanup(stop)
 	ctx, stop2 := cdp.NewContext(ctx)
 	t.Cleanup(stop2)
-	ctx, stop3 := context.WithTimeout(ctx, 80*time.Second)
+	ctx, stop3 := context.WithTimeout(ctx, 150*time.Second)
 	t.Cleanup(stop3)
 	run(t, ctx,
 		emulation.SetDeviceMetricsOverride(1400, 900, density, false),

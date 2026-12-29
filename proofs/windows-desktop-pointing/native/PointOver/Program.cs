@@ -37,7 +37,11 @@ internal static class Program
 
     private static object At(int x, int y)
     {
-        var e = AutomationElement.FromPoint(new(x, y)).Current;
-        return new { id = e.AutomationId, name = e.Name, type = e.ControlType.ProgrammaticName };
+        var at = AutomationElement.FromPoint(new(x, y));
+        // In WPF the text on a button is a control of its own. Who points at it means the button.
+        if (at.Current.ControlType == ControlType.Text && TreeWalker.ControlViewWalker.GetParent(at) is { } parent && parent.Current.Name == at.Current.Name)
+            at = parent;
+        var e = at.Current;
+        return new { id = e.AutomationId, name = e.Name, type = e.ControlType.ProgrammaticName, x = e.BoundingRectangle.X, y = e.BoundingRectangle.Y };
     }
 }
