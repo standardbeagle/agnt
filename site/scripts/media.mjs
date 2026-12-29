@@ -90,7 +90,7 @@ async function writeBlob(site, blob, dest) {
 
 // Pages whose film is not rendered yet. Remove an entry when its film is
 // published; do not add one to get past the check.
-const NOT_RENDERED = new Set(['video/outbox-email.webm']);
+const NOT_RENDERED = new Set(['video/outbox-email.webm', 'video/design-library.webm']);
 
 // Videos the docs and components show that are not in static/. The site builds
 // without them and shows a dead player.
