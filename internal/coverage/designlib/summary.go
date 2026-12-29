@@ -2,8 +2,10 @@ package designlib
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -44,6 +46,7 @@ type TextStyle struct {
 	Size       string   `json:"size"`
 	LineHeight string   `json:"line_height"`
 	Weight     string   `json:"weight"`
+	Headings   []string `json:"headings,omitempty"` // h1 to h6, when headings use it
 	Uses       int      `json:"uses"`
 	Pages      int      `json:"pages"`
 	Routes     []string `json:"routes"`
@@ -75,6 +78,8 @@ type Variant struct {
 	ShotStale bool             `json:"shot_stale,omitempty"`
 	Contrast  float64          `json:"contrast,omitempty"` // text on background, when both are opaque
 	Height    int              `json:"height,omitempty"`
+	Owners    []Owner          `json:"owners,omitempty"` // framework components that draw it
+	Widths    []int            `json:"-"`                // window widths a walk saw it at
 	State     string           `json:"state,omitempty"`  // "open" when it only appears in an opened menu
 	States    map[string]Style `json:"states,omitempty"` // hover/focus styles when they differ from base
 }
@@ -149,6 +154,7 @@ type Summary struct {
 	Routes      []RouteInfo `json:"routes"`
 	Colors      []Token     `json:"colors"`
 	Families    []Token     `json:"font_families"`
+	Fonts       []Font      `json:"fonts"` // as drawn, those that fell back first
 	TextStyles  []TextStyle `json:"text_styles"`
 	FontSizes   []Token     `json:"font_sizes"`
 	FontWeights []Token     `json:"font_weights"`
@@ -158,16 +164,23 @@ type Summary struct {
 	Gradients   []Token     `json:"gradients"`
 	Shadows     []Token     `json:"shadows"`
 	Components  []Component `json:"components"`
-	Outliers    []Outlier   `json:"outliers"`
+	// KindStyles counts the ways each kind of control is drawn.
+	KindStyles []KindStyles `json:"kind_styles,omitempty"`
+	Outliers   []Outlier    `json:"outliers"`
 	// Differences are elements of one kind that are not spaced alike.
 	Differences []SpacingGroup `json:"differences"`
 	// SpacingPages is how many pages Differences compares; a page read before
 	// agnt kept spacing is not one of them.
 	SpacingPages int `json:"spacing_pages"`
 	// VariedKinds had too many different spacings to have a usual one.
-	VariedKinds int    `json:"varied_kinds,omitempty"`
-	Vars        int    `json:"vars"`
-	Crawl       *Crawl `json:"crawl,omitempty"`
+	VariedKinds int `json:"varied_kinds,omitempty"`
+	Vars        int `json:"vars"`
+	// Library is a saved library's name, empty for the project's own.
+	Library string `json:"library,omitempty"`
+	// onDisk: rendered into a file, where nothing answers a link to the app.
+	onDisk bool
+	Widths []int  `json:"widths,omitempty"` // window widths the pages were read at, to the nearest 100px below
+	Crawl  *Crawl `json:"crawl,omitempty"`
 }
 
 const maxRoutesListed = 8
@@ -278,6 +291,11 @@ func Summarize(pages []Page, shots map[string]bool) *Summary {
 			s.Gaps = append(s.Gaps, p.Path+": "+n)
 		}
 		s.Routes = append(s.Routes, ri)
+		if len(p.Obs.Widths) > 0 {
+			s.Widths = mergeWidths(s.Widths, p.Obs.Widths)
+		} else if p.Obs.W > 0 {
+			s.Widths = mergeWidths(s.Widths, []int{widthBucket(p.Obs.W)})
+		}
 		for k, vv := range p.Obs.Vars {
 			col, ln := vv.Color, vv.Length
 			if col == "" && ln == "" { // a reading that did not resolve: the raw text
@@ -323,7 +341,9 @@ func Summarize(pages []Page, shots map[string]bool) *Summary {
 	s.Radii = toTokens(collect(pages, map[string]string{"radius": ""}))
 	s.Shadows = toTokens(collect(pages, map[string]string{"shadow": ""}))
 	s.TextStyles = textStyles(pages)
+	s.Fonts = fonts(pages)
 	s.Components = components(pages, shots)
+	s.KindStyles = kindStyles(s.Components)
 	s.Differences, s.VariedKinds = spacingDifferences(pages)
 	for i := range pages {
 		if pages[i].Obs.BoxesRead || len(pages[i].Obs.Boxes) > 0 {
@@ -403,7 +423,7 @@ func Summarize(pages []Page, shots map[string]bool) *Summary {
 // elements (color_all): an element whose text and border share a colour is
 // one use, not two. A reading without color_all falls back to the sum.
 func colorTokens(pages []Page) []Token {
-	byRole := collect(pages, map[string]string{"color_text": "text", "color_background": "background", "color_border": "border"})
+	byRole := collect(pages, map[string]string{"color_text": "text", "color_background": "background", "color_border": "border", "color_icon": "icon"})
 	all := collect(pages, map[string]string{"color_all": ""})
 	for v, a := range byRole {
 		if e, ok := all[v]; ok {
@@ -527,6 +547,18 @@ func pageNotes(o PageObs) []string {
 	if contains(o.Truncated, "values") {
 		notes = append(notes, fmt.Sprintf("kept %d values per token kind; more were in use", MaxValuesPerKind))
 	}
+	if contains(o.Truncated, "frames") {
+		notes = append(notes, "a frame from another origin could not be read")
+	}
+	if contains(o.Truncated, "canvas") {
+		notes = append(notes, "what is drawn on a canvas is not in the library")
+	}
+	if contains(o.Truncated, "sheets") {
+		notes = append(notes, "a stylesheet from another origin could not be read, so its hover and focus rules are missing")
+	}
+	if contains(o.Truncated, "fonts") {
+		notes = append(notes, fmt.Sprintf("kept the %d most used fonts", MaxFonts))
+	}
 	if contains(o.Truncated, "vars") || o.VarsTotal > len(o.Vars) {
 		notes = append(notes, fmt.Sprintf("read %d of %d custom properties: tokens held by the rest are not named, and may be called drift", len(o.Vars), max(o.VarsTotal, len(o.Vars))))
 	}
@@ -554,6 +586,8 @@ func (s *Summary) addLibraryGaps(c *Crawl, evicted int, evictedRoutes []string, 
 		if s.Pages > 0 {
 			gaps = append(gaps, "no crawl has finished: these pages were read some other way, and the rest of the app was not")
 		}
+	case c.Walk != nil:
+		gaps = append(gaps, c.Walk.gaps()...)
 	default:
 		switch c.Stopped {
 		case "done":
@@ -645,7 +679,7 @@ func textStyles(pages []Page) []TextStyle {
 		}
 		size, lh, _ := strings.Cut(rest[j+1:], "/")
 		out = append(out, TextStyle{Family: rest[:j], Size: size, LineHeight: lh, Weight: weight,
-			Uses: a.uses, Pages: len(a.routes), Routes: sortedRoutes(a.routes)})
+			Headings: slices.Sorted(maps.Keys(a.props)), Uses: a.uses, Pages: len(a.routes), Routes: sortedRoutes(a.routes)})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		si, sj := px(out[i].Size), px(out[j].Size)
@@ -716,6 +750,8 @@ func components(pages []Page, shots map[string]bool) []Component {
 				vs[c.FP] = va
 			}
 			va.v.Uses += c.N
+			va.v.Owners = mergeOwners(va.v.Owners, c.Owners, func(a, b int) int { return a + b })
+			va.v.Widths = mergeWidths(va.v.Widths, c.Widths)
 			va.routes[p.Route] = true
 		}
 	}
@@ -1124,6 +1160,9 @@ func variantOutliers(s *Summary) []Outlier {
 			for _, m := range c.Variants[:vi] { // variants are sorted by uses
 				if m.Uses < nearRatio*v.Uses || m.Uses < minAnchorUses {
 					continue
+				}
+				if apart(m.Widths, v.Widths) {
+					continue // one control following a breakpoint, not two that drifted
 				}
 				field, want, got, ok := oneNearDifference(m.Style, v.Style)
 				if !ok {

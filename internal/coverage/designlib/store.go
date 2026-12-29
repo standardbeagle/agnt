@@ -112,6 +112,8 @@ type Crawl struct {
 	AssetLogCut          int          `json:"asset_log_cut,omitempty"`
 	AssetBytesDownloaded int64        `json:"asset_bytes_downloaded,omitempty"`
 	AssetBytes           int64        `json:"asset_bytes,omitempty"`
+	// Walk is set when a person walked the app and no crawl ran.
+	Walk *Walk `json:"walk,omitempty"`
 }
 
 type file struct {
@@ -161,6 +163,8 @@ type Store struct {
 	pruned  []string // routes this crawl's walk found gone, see PruneGone
 	// kept is the graph of an earlier crawl that EndCrawl put back.
 	kept *StateGraph
+	// saved is the name of a saved library (OpenSaved).
+	saved string
 }
 
 // Open loads the project's library, or starts an empty one.
@@ -794,7 +798,7 @@ func (s *Store) Summary() *Summary {
 			}
 		}
 	}
-	sum.Crawl = crawl
+	sum.Crawl, sum.Library = crawl, s.saved
 	sum.addLibraryGaps(crawl, evicted, evictedRoutes, stale)
 	if only > 0 {
 		sum.Gaps = append(sum.Gaps, fmt.Sprintf("%d %s read for one component only; a full crawl reads %s for the rest", only, plural(only, "page was", "pages were"), plural(only, "it", "them")))

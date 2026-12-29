@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -19,7 +20,7 @@ import (
 
 // TokenKinds are the token maps a page observation may carry.
 var TokenKinds = []string{
-	"color_text", "color_background", "color_border", "color_all",
+	"color_text", "color_background", "color_border", "color_icon", "color_all",
 	"font_family", "text_style", "font_size", "font_weight",
 	"spacing", "radius", "shadow", "gradient",
 }
@@ -88,21 +89,52 @@ type PageComponent struct {
 	Label     string   `json:"-"`
 	Classes   []string `json:"-"`
 	// Only the current crawl can supply probe eligibility and a baseline.
-	Role        string           `json:"-"`
-	Tag         string           `json:"-"`
-	Inactive    bool             `json:"-"`
-	Interactive bool             `json:"-"`
-	Baseline    string           `json:"-"`
-	FP          string           `json:"fp"`     // variant fingerprint: structure + style
-	Family      string           `json:"family"` // structure fingerprint: variants of one component share it
-	Kind        string           `json:"kind"`
-	Name        string           `json:"name"`
-	State       string           `json:"state,omitempty"`
-	States      map[string]Style `json:"states,omitempty"`
-	Style       Style            `json:"style"`
-	N           int              `json:"n"`
-	Sel         string           `json:"sel"`
-	Rect        *Rect            `json:"rect,omitempty"`
+	Role        string `json:"-"`
+	Tag         string `json:"-"`
+	Inactive    bool   `json:"-"`
+	Interactive bool   `json:"-"`
+	Baseline    string `json:"-"`
+	FP          string `json:"fp"`     // variant fingerprint: structure + style
+	Family      string `json:"family"` // structure fingerprint: variants of one component share it
+	Kind        string `json:"kind"`
+	Name        string `json:"name"`
+	State       string `json:"state,omitempty"`
+	// Owners are the framework components that drew it, most uses first.
+	Owners []Owner `json:"owners,omitempty"`
+	// Widths are the window widths a walk saw it at, to the nearest 100px below.
+	Widths []int            `json:"widths,omitempty"`
+	States map[string]Style `json:"states,omitempty"`
+	Style  Style            `json:"style"`
+	N      int              `json:"n"`
+	Sel    string           `json:"sel"`
+	Rect   *Rect            `json:"rect,omitempty"`
+}
+
+// Owner is a framework component and the source file it is defined in, when the
+// framework's development build says.
+type Owner struct {
+	Name   string `json:"name"`
+	Source string `json:"src,omitempty"`
+	N      int    `json:"n"`
+}
+
+const maxOwners = 8
+
+func cleanOwners(in []Owner) []Owner {
+	var out []Owner
+	for _, w := range in {
+		w.Name, w.Source = clean(w.Name, 80), clean(w.Source, 200)
+		if w.Name != "" && w.N > 0 && len(out) < maxOwners {
+			w.N = min(w.N, 1_000_000)
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+func cleanWidths(in []int) []int {
+	out := slices.DeleteFunc(slices.Clone(in), func(w int) bool { return w < 0 || w > 10000 })
+	return out[:min(len(out), 100)]
 }
 
 // PageObs is design-lib.js's reading of one rendered page.
@@ -112,6 +144,7 @@ type PageObs struct {
 	Title      string `json:"title"`
 	W          int    `json:"w"`
 	H          int    `json:"h"`
+	Widths     []int  `json:"widths,omitempty"` // of a walk's page: the window widths it was read at
 	DocH       int    `json:"doc_h"`
 	Nodes      int    `json:"nodes"`            // elements read (styled)
 	Elements   int    `json:"elements_total"`   // every element of the page
@@ -128,6 +161,7 @@ type PageObs struct {
 	Settle     string                         `json:"settle,omitempty"`
 	SettleMs   int                            `json:"settle_ms,omitempty"`
 	Tokens     map[string]map[string]TokenUse `json:"tokens"`
+	Fonts      []FontUse                      `json:"fonts,omitempty"` // as drawn; absent from a page read before agnt measured them
 	Vars       map[string]VarValue            `json:"vars,omitempty"`
 	VarsTotal  int                            `json:"vars_total,omitempty"`
 	Components []PageComponent                `json:"components"`
@@ -141,7 +175,7 @@ var (
 	fpRe       = regexp.MustCompile(`^[0-9a-f]{8}$`)
 	varNameRe  = regexp.MustCompile(`^--[A-Za-z0-9_-]{1,62}$`)
 	nameRe     = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
-	propRe     = regexp.MustCompile(`^[a-z][a-z-]{1,40}$`)
+	propRe     = regexp.MustCompile(`^(?:h[1-6]|[a-z][a-z-]{1,40})$`)
 	hexRe      = regexp.MustCompile(`^#[0-9a-f]{6}(?:[0-9a-f]{2})?$`)
 	lenRe      = regexp.MustCompile(`^-?[0-9]{1,6}(?:\.[0-9]{1,2})?px$`)
 	settleVals = map[string]bool{"": true, "high": true, "low": true}
@@ -237,6 +271,7 @@ func (o *PageObs) Validate() error {
 		return fmt.Errorf("observation url %q is not a same-origin path", o.URL)
 	}
 	o.Title = clean(o.Title, MaxTitleLen)
+	o.Widths = cleanWidths(o.Widths)
 	if o.W < 0 || o.W > 10000 || o.H < 0 || o.H > 10000 || o.Nodes < 0 || o.DocH < 0 ||
 		o.Elements < 0 || o.CompTotal < 0 || o.LinksTotal < 0 || o.LinksUnsafe < 0 || o.UnparsedColors < 0 ||
 		o.Status < 0 || o.Status > 999 {
@@ -251,7 +286,8 @@ func (o *PageObs) Validate() error {
 	}
 	var trunc []string
 	for _, t := range o.Truncated {
-		if t == "nodes" || t == "components" || t == "links" || t == "values" || t == "vars" || t == "selectors" || t == "states" || t == "boxes" {
+		switch t {
+		case "nodes", "components", "links", "values", "vars", "selectors", "states", "boxes", "fonts", "frames", "canvas", "sheets":
 			trunc = append(trunc, t)
 		}
 	}
@@ -368,6 +404,8 @@ func (o *PageObs) Validate() error {
 		c.Modifiers = mods
 		c.Sel = o.cleanSelector(c.Sel)
 		c.Style = cleanStyle(c.Style)
+		c.Owners = cleanOwners(c.Owners)
+		c.Widths = cleanWidths(c.Widths)
 		if c.State != "open" {
 			c.State = ""
 		}
@@ -385,6 +423,7 @@ func (o *PageObs) Validate() error {
 	}
 	o.Components = comps
 	o.validateBoxes()
+	o.validateFonts()
 
 	var links []string
 	for _, l := range o.Links {

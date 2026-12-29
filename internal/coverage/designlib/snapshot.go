@@ -613,11 +613,86 @@ func LiveCSP(nonce string) string {
 	return "default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'nonce-" + nonce + "'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 }
 
+// home is the library's own page.
+func (s *Summary) home() string {
+	if s.Library == "" {
+		return ViewPath
+	}
+	return SavedURL(s.Library)
+}
+
+// renderShow renders the page that outlines one component on the running app.
+func renderShow(s *Summary, fp, nonce string, frameURL func(path string) string) ([]byte, error) {
+	for _, c := range s.Components {
+		for _, v := range c.Variants {
+			if v.FP != fp || v.Example.Sel == "" {
+				continue
+			}
+			width := 1280
+			if len(v.Widths) > 0 && v.Widths[len(v.Widths)-1] > 0 {
+				width = v.Widths[len(v.Widths)-1]
+			}
+			var b bytes.Buffer
+			err := showTmpl.Execute(&b, map[string]any{"Nonce": nonce, "Component": v.Name, "Path": v.Example.Path, "Sel": strings.Split(v.Example.Sel, " >>> "),
+				"Width": width, "Frame": frameURL(v.Example.Path), "Back": s.home() + "#v-" + fp})
+			return b.Bytes(), err
+		}
+	}
+	return nil, ErrNoSnapshot
+}
+
+// The outline is drawn over the frame, so the app's element is not touched.
+var showTmpl = template.Must(template.New("show").Parse(`<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Component}} on {{.Path}}</title>
+<style nonce="{{.Nonce}}">
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;color:#111827;background:#fff}
+header{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;padding:10px 18px;border-bottom:1px solid #e5e7eb}
+a{color:#4f46e5}h1{font-size:15px;margin:0}code{font:13px ui-monospace,Menlo,monospace}#said{margin:0}#said.lost{color:#b91c1c}
+#wide{flex:1;min-height:0;overflow:auto;background:#e5e7eb}#stage{position:relative;width:{{.Width}}px;height:100%;margin:0 auto;overflow:hidden}
+iframe{display:block;width:100%;height:100%;border:0;background:#fff}
+#mark{position:absolute;pointer-events:none;border:3px solid #6366f1;border-radius:6px;box-shadow:0 0 0 3px rgba(255,255,255,.9)}
+</style></head><body>
+<header><a href="{{.Back}}">Design library</a><h1>{{.Component}} on <code>{{.Path}}</code></h1><p id="said" role="status">Loading the page…</p></header>
+<div id="wide"><div id="stage"><iframe id="app" src="{{.Frame}}" title="{{.Path}}, running"></iframe><div id="mark" hidden></div></div></div>
+<script nonce="{{.Nonce}}">
+(function(){
+  var sel={{.Sel}},frame=document.getElementById('app'),mark=document.getElementById('mark'),said=document.getElementById('said'),shown=null,ready=false,looks=0;
+  function say(text,lost){if(said.textContent!==text)said.textContent=text;said.className=lost?'lost':'';}
+  function find(){
+    var root=frame.contentDocument,el=null,x=0,y=0;
+    for(var i=0;i<sel.length;i++){
+      el=root&&root.querySelector(sel[i]);
+      if(!el)return null;
+      if(i===sel.length-1)break;
+      if(el.shadowRoot)root=el.shadowRoot;
+      else{var r=el.getBoundingClientRect();x+=r.left+el.clientLeft;y+=r.top+el.clientTop;root=el.contentDocument;}
+    }
+    return {el:el,x:x,y:y};
+  }
+  frame.addEventListener('load',function(){ready=true;looks=0;});
+  setInterval(function(){
+    if(!ready)return;
+    var hit;
+    try{hit=find();}catch(e){mark.hidden=true;say('agnt could not look for it on this page.',true);return;}
+    if(!hit){mark.hidden=true;if(++looks>20)say('It is not on this page now. It may need a menu to be open, or the page may have changed.',true);return;}
+    if(shown!==hit.el){shown=hit.el;hit.el.scrollIntoView({block:'center',inline:'nearest'});say('Outlined below.');}
+    var r=hit.el.getBoundingClientRect();
+    mark.style.left=(r.left+hit.x-6)+'px';mark.style.top=(r.top+hit.y-6)+'px';mark.style.width=(r.width+12)+'px';mark.style.height=(r.height+12)+'px';
+    mark.hidden=false;
+  },100);
+})();
+</script></body></html>`))
+
 // RenderLive renders the page that shows a difference on the running app.
 // frameURL answers the app's page as a content frame.
 func RenderLive(s *Summary, fp, name, nonce string, frameURL func(path string) string) ([]byte, error) {
 	g, v, usual := s.FindDifference(fp)
-	if g == nil || usual {
+	if g == nil {
+		return renderShow(s, fp, nonce, frameURL)
+	}
+	if usual {
 		return nil, ErrNoSnapshot
 	}
 	d := liveData{Selector: g.Selector, Example: v.Examples[0].Sel, Got: map[string]string{}, Value: v.Value, Usual: v.Instead}
@@ -642,7 +717,7 @@ func RenderLive(s *Summary, fp, name, nonce string, frameURL func(path string) s
 	path := v.Examples[0].Path
 	var b bytes.Buffer
 	err := liveTmpl.Execute(&b, map[string]any{"Name": name, "Nonce": nonce, "Data": d, "G": g, "V": v, "Path": path,
-		"Frame": frameURL(path), "Back": ViewPath + "#d-" + fp})
+		"Frame": frameURL(path), "Back": s.home() + "#d-" + fp, "Width": s.spacingWidth()})
 	return b.Bytes(), err
 }
 
@@ -659,12 +734,12 @@ button{font:inherit;font-weight:600;padding:6px 14px;border:1px solid #c7cad1;bo
 button[aria-pressed=true]{background:#4f46e5;border-color:#4f46e5;color:#fff}
 button:focus-visible{outline:3px solid #a5b4fc;outline-offset:1px}
 #said{flex:1 1 320px;margin:0}#said.done{color:#166534;font-weight:600}#said.lost{color:#b91c1c}
-#wide{flex:1;min-height:0;overflow:auto;background:#e5e7eb}iframe{display:block;width:1280px;height:100%;margin:0 auto;border:0;background:#fff}
+#wide{flex:1;min-height:0;overflow:auto;background:#e5e7eb}iframe{display:block;width:{{.Width}}px;height:100%;margin:0 auto;border:0;background:#fff}
 </style></head><body>
 <header><a href="{{.Back}}">All differences</a><h1><code>{{.G.Selector}}</code> {{.G.Prop}} on <code>{{.Path}}</code></h1>
 <div class="pick" id="pick"><button type="button" aria-pressed="true">Now: {{.V.Value}}</button></div>
 <p id="said" role="status">Loading the page…</p></header>
-<div id="wide"><iframe id="app" src="{{.Frame}}" title="{{.Path}}, running, 1280px wide as the crawl read it"></iframe></div>
+<div id="wide"><iframe id="app" src="{{.Frame}}" title="{{.Path}}, running, {{.Width}}px wide as it was read"></iframe></div>
 <script nonce="{{.Nonce}}">
 (function(){
   var d={{.Data}},frame=document.getElementById('app'),said=document.getElementById('said'),pick=document.getElementById('pick');
