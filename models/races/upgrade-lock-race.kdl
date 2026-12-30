@@ -25,7 +25,7 @@
 //   - an old daemon the next upgrade can no longer see or wait for. `Stopping` here lasts until its process
 //     exits, but it deletes its pid file once its processes have stopped, before it closes its tunnels,
 //     browsers and proxies; and the wait ends after DaemonStopBound. After a killed upgrade, a start in either
-//     case can still kill the old daemon (standardbeagle/go-cli-server#4).
+//     case gives the old daemon 30s to end (go-cli-server's start checks) and then kills it.
 //
 // Safety: one upgrade at a time (`one-upgrade-at-a-time`), and no new daemon while the old one is stopping
 // (`no-start-over-a-stopping-daemon`). No client's upgrade fails because of another's:

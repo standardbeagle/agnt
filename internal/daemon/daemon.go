@@ -411,6 +411,9 @@ type Daemon struct {
 	// stopManaged is stopPolitely. A test has no process that
 	// survives a kill, so it replaces this to stand for one.
 	stopManaged func(context.Context, *process.ManagedProcess) error
+	// stopProjectProcesses is stopManaged for every process of a project: the
+	// process manager's StopByProjectPath, replaced by tests for the same reason.
+	stopProjectProcesses func(ctx context.Context, projectPath string) ([]string, error)
 
 	// publishStore is the durable, authoritative store for public walkthrough
 	// shares + their token lifecycle (P6). Unlike every other daemon-side state
@@ -745,6 +748,9 @@ func New(config DaemonConfig) *Daemon {
 		cancel:             cancel,
 	}
 	d.stopManaged = d.stopPolitely
+	d.stopProjectProcesses = func(ctx context.Context, projectPath string) ([]string, error) {
+		return d.hub.ProcessManager().StopByProjectPath(ctx, projectPath)
+	}
 	d.crawlResetWindow = defaultCrawlResetWindow
 	incBus.SetTypedFilter(d.mayTypeIncident)
 

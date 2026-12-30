@@ -95,6 +95,8 @@ type Hub struct {
 	cancel    context.CancelFunc
 	wg        sync.WaitGroup
 	shutdown  atomic.Bool
+	stopped   chan struct{} // closed when the one stop has ended
+	stopErr   error         // its result; read it once stopped is closed
 	startTime time.Time
 
 	// Cleanup callback
@@ -135,6 +137,7 @@ func New(config Config) *Hub {
 		ctx:              ctx,
 		cancel:           cancel,
 		startTime:        time.Now(),
+		stopped:          make(chan struct{}),
 	}
 
 	// Create ProcessManager if enabled
@@ -308,12 +311,26 @@ func (h *Hub) accepting(listener net.Listener) bool {
 	return h.listener == listener
 }
 
-// Stop gracefully shuts down the hub.
+// Stop gracefully shuts down the hub. It runs once: a call that comes while
+// another one is at work waits for it, until ctx is over, and has its result.
+// A host may therefore exit after its own Stop, also when a SHUTDOWN command
+// had the hub stopping already. A command handler must not wait for Stop, which
+// waits for the handlers.
 func (h *Hub) Stop(ctx context.Context) error {
 	if !h.shutdown.CompareAndSwap(false, true) {
-		return nil // Already shutting down
+		select {
+		case <-h.stopped:
+			return h.stopErr
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
+	defer close(h.stopped)
+	h.stopErr = h.stop(ctx)
+	return h.stopErr
+}
 
+func (h *Hub) stop(ctx context.Context) error {
 	h.cancel()
 
 	// Close listener to unblock accept loop
