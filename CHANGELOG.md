@@ -19,6 +19,12 @@
   Windows cannot reach the mocks, the startup log says so.
 
 ### Fixed
+- **A daemon that is still stopping gets time to finish.** A client that started
+  the next daemon in that moment killed it halfway, and scripts it had not stopped
+  yet ran on. The start now waits up to 30 seconds for the old one. Replacing a
+  daemon that really hangs takes that much longer.
+- **A project stop also stops a script that is just being started.** It used to run
+  once the stop was over.
 - **`replaytest` replay names scripts and stylesheets that `base_url` does not
   serve.** The page could keep its recorded text without them and pass in silence.
 - **`snapshot` no longer says "No visual changes detected" of a page that
