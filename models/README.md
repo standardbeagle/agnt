@@ -62,6 +62,14 @@ with its own `HOME` and XDG directories, a daemon on its own socket (`AGNT_SOCKE
 and HTTP apps for the proxies to front. `bye` stops that daemon and removes the root
 (`AGNT_DRIVER_KEEP=1` keeps it for a look).
 
+Closing a world reports what did not end as it should: a failed `agnt daemon stop`, a daemon or an
+`agnt run` that had to be killed, and every process still carrying the world's socket, with its
+parent, its command line and whether the daemon launched it. A clean stop with a process the daemon
+launched still running is a daemon bug. The report names the scenario by model, reset number and
+steps, since statewalk does not send its name. It is the next reset's fault, and it is appended to the
+file `AGNT_DRIVER_REPORT` names: statewalk drops a fault answered to `bye`, so the last scenario's
+is seen only there and in the driver's log. CI prints that file and fails on it.
+
 ## When a lifecycle gets a model
 
 A term gets a model when it has states a person or an agent can tell apart through a public surface,

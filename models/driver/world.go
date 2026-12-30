@@ -80,8 +80,7 @@ func newWorld(ctx context.Context) (*world, error) {
 	w := &world{root: root, env: env, projects: map[string]string{}, apps: map[string]*app{},
 		clients: map[string]*mcpClient{}, sessions: map[string]*session{}}
 	if _, err := w.agnt(ctx, "", "daemon", "ensure"); err != nil {
-		_ = w.close()
-		return nil, err
+		return nil, errors.Join(err, w.close())
 	}
 	return w, nil
 }
@@ -123,49 +122,127 @@ func (w *world) project(ctx context.Context, name, kdl string) (string, error) {
 	return dir, nil
 }
 
-// close ends the world. It reports the processes the world's daemon had launched that outlived
-// `agnt daemon stop`, which stops them before it returns, and kills them.
+// exitGrace is how long the last processes of a world may take to be gone once nothing holds them.
+const exitGrace = 2 * time.Second
+
+// close ends the world and reports everything that did not end as it should: an `agnt run` that had
+// to be killed, a failed `agnt daemon stop`, a daemon still there after it, and every process that
+// outlived them. It kills what is left. `agnt daemon stop` stops what the daemon launched before it
+// returns, so those processes get no grace once the daemon is gone; the others get exitGrace.
 func (w *world) close() error {
+	var faults []error
 	for _, c := range w.clients {
 		c.close()
 	}
-	for _, s := range w.sessions {
-		s.kill()
+	for code, s := range w.sessions {
+		if !s.end(sessionGrace) {
+			faults = append(faults, fmt.Errorf("`agnt run` of session %s did not exit within %s of its shell's exit and was killed", code, sessionGrace))
+		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	const stopBound = 30 * time.Second
+	ctx, cancel := context.WithTimeout(context.Background(), stopBound)
 	defer cancel()
-	_, _ = w.agnt(ctx, "", "daemon", "stop")
-	if pid := w.daemonPID(); pid > 0 {
-		_ = syscall.Kill(pid, syscall.SIGKILL)
+	how := "the daemon stopped cleanly"
+	out, err := w.agnt(ctx, "", "daemon", "stop")
+	if err != nil {
+		how = "the daemon did not stop cleanly"
+		if ctx.Err() != nil {
+			err = fmt.Errorf("no answer within %s: %w", stopBound, err)
+		}
+		faults = append(faults, fmt.Errorf("`agnt daemon stop` failed: %w", err))
 	}
-	var left []string
-	for _, p := range w.launched() {
-		left = append(left, p.String())
-		_ = syscall.Kill(p.pid, syscall.SIGKILL)
+	if !within(exitGrace, func() bool { return w.daemonPID() == 0 }) {
+		pid := w.daemonPID()
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+		how = "the daemon had to be killed"
+		faults = append(faults, fmt.Errorf("a daemon (pid %d) was still running %s after `agnt daemon stop` returned and was killed; the stop said: %s",
+			pid, exitGrace, strings.TrimSpace(out)))
+	}
+	left := slices.DeleteFunc(w.procs(), func(p proc) bool { return !p.launched() })
+	killAll(left)
+	// The daemon's shim watcher outlives it by design and ends at its next look, up to 5 s later.
+	watchers := slices.DeleteFunc(w.procs(), func(p proc) bool { return !p.shimWatcher() })
+	killAll(watchers)
+	if !within(exitGrace, func() bool { return len(w.procs()) == 0 }) {
+		rest := w.procs()
+		killAll(rest)
+		for _, p := range rest {
+			if !slices.ContainsFunc(left, func(l proc) bool { return l.pid == p.pid }) {
+				left = append(left, p)
+			}
+		}
 	}
 	for _, a := range w.apps {
 		a.close()
 	}
-	var err error
 	if len(left) > 0 {
-		err = fmt.Errorf("still running after `agnt daemon stop`: %s", strings.Join(left, "; "))
+		shown := make([]string, len(left))
+		for i, p := range left {
+			shown[i] = p.String()
+		}
+		faults = append(faults, fmt.Errorf("still running after `agnt daemon stop` (%s): %s", how, strings.Join(shown, "; ")))
 	}
 	if os.Getenv("AGNT_DRIVER_KEEP") != "" {
 		logf("driver: kept the world at %s", w.root)
-		return err
+	} else {
+		_ = os.RemoveAll(w.root)
 	}
-	_ = os.RemoveAll(w.root)
-	return err
+	return errors.Join(faults...)
+}
+
+// within polls cond until it holds; false when it still does not after d.
+func within(d time.Duration, cond func() bool) bool {
+	for deadline := time.Now().Add(d); !cond(); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			return false
+		}
+	}
+	return true
+}
+
+func killAll(ps []proc) {
+	for _, p := range ps {
+		_ = syscall.Kill(p.pid, syscall.SIGKILL)
+	}
 }
 
 // proc is one process as /proc shows it.
 type proc struct {
-	pid  int
-	args []string
-	env  []string
+	pid    int
+	parent int // 0 when it ended before it could be read
+	args   []string
+	env    []string
 }
 
-func (p proc) String() string { return fmt.Sprintf("pid %d (%s)", p.pid, strings.Join(p.args, " ")) }
+// launched reports whether a daemon launched the process: it carries AGNT_LAUNCHED_BY.
+func (p proc) launched() bool {
+	return slices.ContainsFunc(p.env, func(kv string) bool { return strings.HasPrefix(kv, "AGNT_LAUNCHED_BY=") })
+}
+
+// shimWatcher reports whether the process is `agnt shim watch`, which a daemon starts detached.
+func (p proc) shimWatcher() bool {
+	return len(p.args) >= 3 && p.args[1] == "shim" && p.args[2] == "watch"
+}
+
+func (p proc) String() string {
+	by := "not launched by the daemon"
+	if p.launched() {
+		by = "launched by the daemon"
+	}
+	return fmt.Sprintf("pid %d, parent %d, %s (%s)", p.pid, p.parent, by, strings.Join(p.args, " "))
+}
+
+// parentOf reads a process's parent from /proc; 0 when the process is gone.
+func parentOf(pid int) int {
+	stat, _ := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	// "pid (name) state ppid ...": the name may hold spaces and brackets.
+	f := strings.Fields(string(stat[bytes.LastIndexByte(stat, ')')+1:]))
+	if len(f) < 2 {
+		return 0
+	}
+	parent, _ := strconv.Atoi(f[1])
+	return parent
+}
 
 // procs lists the processes whose environment carries this world's socket. A process that has
 // ended, a zombie too, has no environment left to read.
@@ -185,16 +262,9 @@ func (w *world) procs() []proc {
 		}
 		cmdline, _ := os.ReadFile(filepath.Join("/proc", e.Name(), "cmdline"))
 		args := strings.Split(strings.TrimRight(string(cmdline), "\x00"), "\x00")
-		found = append(found, proc{pid: pid, args: args, env: env})
+		found = append(found, proc{pid: pid, parent: parentOf(pid), args: args, env: env})
 	}
 	return found
-}
-
-// launched lists the live processes the world's daemon launched: they carry AGNT_LAUNCHED_BY.
-func (w *world) launched() []proc {
-	return slices.DeleteFunc(w.procs(), func(p proc) bool {
-		return !slices.ContainsFunc(p.env, func(kv string) bool { return strings.HasPrefix(kv, "AGNT_LAUNCHED_BY=") })
-	})
 }
 
 // daemonUp reports whether `agnt daemon status` says the world's daemon runs.
@@ -347,34 +417,37 @@ func (w *world) openSession(ctx context.Context, project, code string) error {
 	}
 }
 
-// endSession ends the wrapped shell the way a person would (exit), and waits for agnt run to exit.
+// endSession ends a session the way a person would, and waits for agnt run to exit.
 func (w *world) endSession(code string) error {
 	s := w.sessions[code]
 	if s == nil {
 		return fmt.Errorf("no session %s", code)
 	}
-	_, _ = s.ptmx.Write([]byte("exit\r"))
-	select {
-	case <-s.done:
-	case <-time.After(20 * time.Second):
-		s.kill()
+	delete(w.sessions, code)
+	if !s.end(20 * time.Second) {
 		return fmt.Errorf("agnt run did not exit after its shell did")
 	}
-	_ = s.ptmx.Close()
-	delete(w.sessions, code)
 	return nil
 }
 
-func (s *session) kill() {
-	if s.cmd.Process != nil {
-		_ = s.cmd.Process.Signal(syscall.SIGTERM)
-		select {
-		case <-s.done:
-		case <-time.After(5 * time.Second):
-			_ = s.cmd.Process.Kill()
-		}
+// sessionGrace is how long `agnt run` may take to exit when its world is closed.
+const sessionGrace = 5 * time.Second
+
+// end types exit in the wrapped shell and waits for `agnt run` to exit; when it does not within
+// grace, end kills it and returns false. A signal is no way to end it: an interactive sh ignores
+// SIGINT and SIGTERM, so `agnt run` gets to killing it only after some 7 s, and an `agnt run`
+// killed before that leaves its shell behind.
+func (s *session) end(grace time.Duration) bool {
+	defer s.ptmx.Close()
+	_, _ = s.ptmx.Write([]byte("exit\r"))
+	select {
+	case <-s.done:
+		return true
+	case <-time.After(grace):
+		_ = s.cmd.Process.Kill()
+		<-s.done
+		return false
 	}
-	_ = s.ptmx.Close()
 }
 
 func (w *world) sessionListed(ctx context.Context, project, code string) bool {

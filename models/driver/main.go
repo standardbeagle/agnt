@@ -20,6 +20,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -93,19 +94,21 @@ func main() {
 		model string
 		b     binding
 		w     *world
+		sc    scenario
 	)
 	// The world is closed on every way out: bye, end of input, or statewalk stopping the driver.
-	var closeMu sync.Mutex
+	var mu sync.Mutex // guards w and sc: the signal handler closes the world too
 	closeWorld := func() error {
-		closeMu.Lock()
-		defer closeMu.Unlock()
+		mu.Lock()
+		defer mu.Unlock()
 		if w == nil {
 			return nil
 		}
 		err := w.close()
 		w = nil
 		if err != nil {
-			logf("driver: closing the world: %v", err)
+			err = fmt.Errorf("closing the world of %s: %w", sc, err)
+			report(err.Error())
 		}
 		return err
 	}
@@ -146,19 +149,23 @@ func main() {
 			}
 		case "reset":
 			if err := closeWorld(); err != nil {
-				rep = fault("the previous scenario's world: %v", err)
+				rep = fault("the previous scenario left something behind: %v", err)
 				break
 			}
 			nw, err := newWorld(ctx)
-			closeMu.Lock()
+			mu.Lock()
 			w = nw
-			closeMu.Unlock()
+			sc = scenario{model: model, fixture: r.Fixture, reset: sc.reset + 1}
+			mu.Unlock()
 			if err != nil {
 				rep = fault("reset: %v", err)
 			} else {
 				rep = b.reset(ctx, w, r.Fixture)
 			}
 		case "perform", "advance":
+			mu.Lock()
+			sc.steps = append(sc.steps, fmt.Sprintf("%s.%s %s by %s", r.Machine, r.Action, r.Instance, r.Actor))
+			mu.Unlock()
 			rep = b.perform(ctx, r)
 			if rep.Result == "done" {
 				settle(ctx, b, r.Expect)
@@ -167,9 +174,11 @@ func main() {
 			rep = b.observe(ctx, r.Machine, r.Instance)
 		case "bye":
 			rep = reply{Result: "ok"}
+			slow := warnBeforeByeDeadline(w, sc)
 			if err := closeWorld(); err != nil {
-				rep = fault("the last scenario's world: %v", err)
+				rep = fault("the last scenario left something behind: %v", err)
 			}
+			slow.Stop()
 		default:
 			rep = fault("unknown op %q", r.Op)
 		}
@@ -183,6 +192,58 @@ func main() {
 		if r.Op == "bye" {
 			return
 		}
+	}
+}
+
+// scenario says which scenario a world belongs to. statewalk's reset does not send the scenario's
+// name, so it is told by its place in the run and the steps performed.
+type scenario struct {
+	model, fixture string
+	reset          int // the driver's how-manieth reset, from 1
+	steps          []string
+}
+
+func (s scenario) String() string {
+	steps := "no steps"
+	if len(s.steps) > 0 {
+		steps = strings.Join(s.steps, ", ")
+	}
+	return fmt.Sprintf("model %s, fixture %s, reset %d [%s]", s.model, s.fixture, s.reset, steps)
+}
+
+// byeWarning comes before statewalk's own deadline: it kills a driver that has not answered bye
+// within 10 s, and what the world still ran then outlives it without a word.
+const byeWarning = 9 * time.Second
+
+// warnBeforeByeDeadline reports what still runs in the world when closing it takes too long.
+func warnBeforeByeDeadline(w *world, sc scenario) *time.Timer {
+	return time.AfterFunc(byeWarning, func() {
+		var running []string
+		if w != nil {
+			for _, p := range w.procs() {
+				running = append(running, p.String())
+			}
+		}
+		report(fmt.Sprintf("closing the world of %s takes over %s, and statewalk kills the driver at 10s; still running: %s",
+			sc, byeWarning, strings.Join(running, "; ")))
+	})
+}
+
+// report writes a fault of a world's end to the log and, when AGNT_DRIVER_REPORT names a file, to
+// that file: statewalk drops the answer to bye, and testwalk drops the log of a tier that passed.
+func report(fault string) {
+	logf("driver: %s", fault)
+	path := os.Getenv("AGNT_DRIVER_REPORT")
+	if path == "" {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err == nil {
+		_, err = fmt.Fprintln(f, fault)
+		err = errors.Join(err, f.Close())
+	}
+	if err != nil {
+		logf("driver: the report was not written: %v", err)
 	}
 }
 
