@@ -346,8 +346,8 @@ needs an entry when task 4 is built.
 
 ## 11. The proof
 
-On the branch `proof/windows-desktop`, not to be merged:
-[`proofs/windows-desktop`](https://github.com/standardbeagle/agnt/tree/proof/windows-desktop/proofs/windows-desktop).
+At the tag `proof-windows-desktop`, not to be merged:
+[`proofs/windows-desktop`](https://github.com/standardbeagle/agnt/tree/proof-windows-desktop/proofs/windows-desktop).
 All 28 jobs of [run 52561397425](https://github.com/standardbeagle/agnt/actions/runs/52561397425)
 passed on GitHub's `windows-latest`, 2026-12-29.
 
