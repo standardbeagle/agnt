@@ -25,6 +25,8 @@
   daemon that really hangs takes that much longer.
 - **A project stop also stops a script that is just being started.** It used to run
   once the stop was over.
+- **Pages in a headless `automation` session get focus and blur events.** The page
+  never had the focus, so a form that saves or validates on blur did neither.
 - **`replaytest` replay names scripts and stylesheets that `base_url` does not
   serve.** The page could keep its recorded text without them and pass in silence.
 - **`snapshot` no longer says "No visual changes detected" of a page that
