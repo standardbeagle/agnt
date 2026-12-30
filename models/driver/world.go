@@ -135,8 +135,8 @@ func (w *world) close() error {
 		c.close()
 	}
 	for code, s := range w.sessions {
-		if s.kill() {
-			faults = append(faults, fmt.Errorf("`agnt run` of session %s ignored SIGTERM for %s and was killed", code, sessionGrace))
+		if !s.end(sessionGrace) {
+			faults = append(faults, fmt.Errorf("`agnt run` of session %s did not exit within %s of its shell's exit and was killed", code, sessionGrace))
 		}
 	}
 	const stopBound = 30 * time.Second
@@ -160,6 +160,9 @@ func (w *world) close() error {
 	}
 	left := slices.DeleteFunc(w.procs(), func(p proc) bool { return !p.launched() })
 	killAll(left)
+	// The daemon's shim watcher outlives it by design and ends at its next look, up to 5 s later.
+	watchers := slices.DeleteFunc(w.procs(), func(p proc) bool { return !p.shimWatcher() })
+	killAll(watchers)
 	if !within(exitGrace, func() bool { return len(w.procs()) == 0 }) {
 		rest := w.procs()
 		killAll(rest)
@@ -214,6 +217,11 @@ type proc struct {
 // launched reports whether a daemon launched the process: it carries AGNT_LAUNCHED_BY.
 func (p proc) launched() bool {
 	return slices.ContainsFunc(p.env, func(kv string) bool { return strings.HasPrefix(kv, "AGNT_LAUNCHED_BY=") })
+}
+
+// shimWatcher reports whether the process is `agnt shim watch`, which a daemon starts detached.
+func (p proc) shimWatcher() bool {
+	return len(p.args) >= 3 && p.args[1] == "shim" && p.args[2] == "watch"
 }
 
 func (p proc) String() string {
@@ -409,40 +417,37 @@ func (w *world) openSession(ctx context.Context, project, code string) error {
 	}
 }
 
-// endSession ends the wrapped shell the way a person would (exit), and waits for agnt run to exit.
+// endSession ends a session the way a person would, and waits for agnt run to exit.
 func (w *world) endSession(code string) error {
 	s := w.sessions[code]
 	if s == nil {
 		return fmt.Errorf("no session %s", code)
 	}
-	_, _ = s.ptmx.Write([]byte("exit\r"))
-	select {
-	case <-s.done:
-	case <-time.After(20 * time.Second):
-		s.kill()
+	delete(w.sessions, code)
+	if !s.end(20 * time.Second) {
 		return fmt.Errorf("agnt run did not exit after its shell did")
 	}
-	_ = s.ptmx.Close()
-	delete(w.sessions, code)
 	return nil
 }
 
-// sessionGrace is how long `agnt run` may take to end after a SIGTERM.
+// sessionGrace is how long `agnt run` may take to exit when its world is closed.
 const sessionGrace = 5 * time.Second
 
-// kill ends `agnt run` with SIGTERM, and with SIGKILL when it is still there after sessionGrace; it
-// reports whether it had to.
-func (s *session) kill() (forced bool) {
-	_ = s.cmd.Process.Signal(syscall.SIGTERM)
+// end types exit in the wrapped shell and waits for `agnt run` to exit; when it does not within
+// grace, end kills it and returns false. A signal is no way to end it: an interactive sh ignores
+// SIGINT and SIGTERM, so `agnt run` gets to killing it only after some 7 s, and an `agnt run`
+// killed before that leaves its shell behind.
+func (s *session) end(grace time.Duration) bool {
+	defer s.ptmx.Close()
+	_, _ = s.ptmx.Write([]byte("exit\r"))
 	select {
 	case <-s.done:
-	case <-time.After(sessionGrace):
-		forced = true
+		return true
+	case <-time.After(grace):
 		_ = s.cmd.Process.Kill()
 		<-s.done
+		return false
 	}
-	_ = s.ptmx.Close()
-	return forced
 }
 
 func (w *world) sessionListed(ctx context.Context, project, code string) bool {

@@ -84,6 +84,32 @@ func TestCloseReportsAndKillsWhatOutlivesTheWorld(t *testing.T) {
 	}
 }
 
+func TestCloseStopsTheShimWatcherWithoutAReport(t *testing.T) {
+	w := stubWorld(t, "exit 0")
+	// A process whose arguments are those of `agnt shim watch`.
+	cmd := exec.Command("sh", "shim", "watch")
+	script := filepath.Join(w.root, "shim")
+	if err := os.WriteFile(script, []byte("read never\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd.Dir, cmd.Env = w.root, w.env
+	in, err := cmd.StdinPipe() // held open, so read blocks
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- cmd.Wait() }()
+	wait.Until(t, "the watcher shows in /proc", func() bool { ps := w.procs(); return len(ps) == 1 && ps[0].shimWatcher() })
+	if err := w.close(); err != nil {
+		t.Errorf("close reported the watcher: %v", err)
+	}
+	wait.For(t, "the watcher to be stopped", ended)
+}
+
 func TestCloseOfACleanWorldReportsNothing(t *testing.T) {
 	if err := stubWorld(t, "exit 0").close(); err != nil {
 		t.Fatal(err)
