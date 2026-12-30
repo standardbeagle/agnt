@@ -105,13 +105,15 @@ var stopWaitPoll = 100 * time.Millisecond
 // socketPath and is about to start a daemon there. A daemon someone else asked
 // to stop closes its listener first and then stops its processes, with its pid
 // file still in place; the new daemon's start would kill it mid-stop. So while
-// that process is alive and the socket is silent, this waits, until ctx ends or
+// that process is alive and the socket is silent, this waits (the start itself
+// waits too, but only 30s, less than a daemon's stop may take), until ctx ends or
 // bound passes. A process still alive then is hung, or a stale pid file names an
 // unrelated one: the caller goes on and the start deals with it as before.
 //
 // The daemon deletes its pid file once its processes have stopped, before it
 // closes its tunnels, browsers and proxies. From then on nothing here can tell
-// it from no daemon, and the start may kill it.
+// it from no daemon. The start still finds it by its command line, and kills it
+// only if it takes another 30s.
 func WaitForStoppingDaemon(ctx context.Context, socketPath string, bound time.Duration) {
 	pid := DaemonPID(socketPath)
 	if pid == 0 {
@@ -135,9 +137,8 @@ func WaitForStoppingDaemon(ctx context.Context, socketPath string, bound time.Du
 // daemon that is still stopping up to bound to finish: killing it then orphans
 // its work (models/races/daemon-replace-race.kdl).
 //
-// go-cli-server's own start-up check (checkExisting) still kills such a daemon
-// when another client starts one during the window; that path is upstream
-// (standardbeagle/go-cli-server#4).
+// go-cli-server's own start-up checks wait as well, for at most 30s. A daemon
+// may take longer than that (DaemonStopBound), so this wait comes first.
 func CleanupZombieDaemonsAfterStop(socketPath string, bound time.Duration) int {
 	if !IsRunning(socketPath) {
 		WaitForStoppingDaemon(context.Background(), socketPath, bound)

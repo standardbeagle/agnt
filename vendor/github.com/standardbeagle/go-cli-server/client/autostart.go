@@ -115,19 +115,65 @@ func (c *AutoStartConn) ConnectContext(ctx context.Context) error {
 	// Start the hub
 	c.waitStart = time.Now()
 	lockPath := c.config.SocketPath + ".startup.lock"
-	lockFile, err := c.startHub(lockPath)
-	defer releaseStartupLock(lockFile, lockPath)
+	lockFile, err := c.startHub(ctx, lockPath)
 	if err != nil {
+		releaseStartupLock(lockFile, lockPath)
 		return fmt.Errorf("failed to start hub: %w", err)
 	}
 
 	// Wait for hub to be ready
-	return c.waitForHub(ctx)
+	bootEnds := time.Now().Add(c.startTimeout())
+	err = c.waitForHub(ctx)
+	if ctx.Err() != nil && lockFile != nil && c.startedHub {
+		// Only the wait was given up: the hub still boots, and without the lock
+		// the next client would take it for a zombie.
+		exited, limit := c.hubExited, time.Until(bootEnds)
+		go func() {
+			c.waitForBoot(exited, limit)
+			releaseStartupLock(lockFile, lockPath)
+		}()
+		return err
+	}
+	releaseStartupLock(lockFile, lockPath)
+	return err
+}
+
+// waitForBoot returns when a hub answers, when the one that was started has
+// exited, or after limit: it counts as hung then.
+func (c *AutoStartConn) waitForBoot(exited <-chan struct{}, limit time.Duration) {
+	timeout := time.NewTimer(limit)
+	defer timeout.Stop()
+	ticker := time.NewTicker(c.retryInterval())
+	defer ticker.Stop()
+	for !socket.IsRunning(c.config.SocketPath) {
+		select {
+		case <-exited:
+			return
+		case <-timeout.C:
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func (c *AutoStartConn) startTimeout() time.Duration {
+	if c.config.StartTimeout <= 0 {
+		return 10 * time.Second
+	}
+	return c.config.StartTimeout
+}
+
+func (c *AutoStartConn) retryInterval() time.Duration {
+	if c.config.RetryInterval <= 0 {
+		return 50 * time.Millisecond
+	}
+	return c.config.RetryInterval
 }
 
 // startHub returns the startup lock even on error. The caller holds it
-// through waitForHub so another client cannot clean up the booting daemon.
-func (c *AutoStartConn) startHub(lockPath string) (*os.File, error) {
+// until the hub answers or its boot is over (ConnectContext), so another client
+// cannot clean up the booting daemon.
+func (c *AutoStartConn) startHub(ctx context.Context, lockPath string) (*os.File, error) {
 	// Acquire startup lock to prevent race conditions when multiple clients
 	// try to start the hub simultaneously
 	lockFile, err := acquireStartupLock(lockPath)
@@ -144,8 +190,11 @@ func (c *AutoStartConn) startHub(lockPath string) (*os.File, error) {
 		return lockFile, nil
 	}
 
-	// First, aggressively clean up any zombie hub processes
-	socket.CleanupZombieDaemons(c.config.SocketPath, c.config.ProcessMatcher)
+	// First, clean up a hub that hangs, or let one that is stopping finish
+	socket.CleanupZombieDaemonsContext(ctx, c.config.SocketPath, c.config.ProcessMatcher)
+	if err := ctx.Err(); err != nil {
+		return lockFile, err
+	}
 
 	execPath := c.config.HubPath
 	if execPath == "" {
@@ -379,18 +428,10 @@ func acquireStartupLock(lockPath string) (*os.File, error) {
 
 // waitForHub waits for the hub to be ready to accept connections.
 func (c *AutoStartConn) waitForHub(parent context.Context) error {
-	startTimeout := c.config.StartTimeout
-	if startTimeout <= 0 {
-		startTimeout = 10 * time.Second
-	}
-	ctx, cancel := context.WithTimeout(parent, startTimeout)
+	ctx, cancel := context.WithTimeout(parent, c.startTimeout())
 	defer cancel()
 
-	retryInterval := c.config.RetryInterval
-	if retryInterval <= 0 {
-		retryInterval = 50 * time.Millisecond
-	}
-	ticker := time.NewTicker(retryInterval)
+	ticker := time.NewTicker(c.retryInterval())
 	defer ticker.Stop()
 
 	retries := 0
