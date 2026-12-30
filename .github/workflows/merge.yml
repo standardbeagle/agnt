@@ -12,7 +12,8 @@ name: Merge
 #
 # The merge queue (standardbeagle/dev-setup, merge-batch.py) takes the place of that while the repository variable MERGE_QUEUE is `on`. It merges the
 # labelled pull requests onto main, pushes the result as merge-batch/<id>, and when this workflow has passed there it moves main to that very commit.
-# The label then starts nothing here, and a push leaves it on. Without the variable everything is as described above.
+# The label then starts nothing here, and a push leaves it on. Without the variable everything is as described above, and so it always is for a pull
+# request from a fork, which the queue does not take.
 on:
   push:
     branches: ["merge-batch/**"]
@@ -47,7 +48,7 @@ jobs:
   scope:
     name: What the change touches
     if: >-
-      github.event_name == 'push' || (vars.MERGE_QUEUE != 'on' && github.event.action == 'labeled'
+      github.event_name == 'push' || ((vars.MERGE_QUEUE != 'on' || github.event.pull_request.head.repo.full_name != github.repository) && github.event.action == 'labeled'
       && github.event.label.name == 'merge-ready' && github.event.pull_request.base.ref == 'main')
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -85,7 +86,7 @@ jobs:
     name: ${{ (github.event_name == 'push' || github.event.label.name == 'merge-ready' && github.event.pull_request.base.ref == 'main') && 'merge-gate' || 'no merge gate asked for' }}
     needs: [scope, suite]
     if: >-
-      always() && (github.event_name == 'push' || (vars.MERGE_QUEUE != 'on' && github.event.action == 'labeled'
+      always() && (github.event_name == 'push' || ((vars.MERGE_QUEUE != 'on' || github.event.pull_request.head.repo.full_name != github.repository) && github.event.action == 'labeled'
       && github.event.label.name == 'merge-ready' && github.event.pull_request.base.ref == 'main'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
