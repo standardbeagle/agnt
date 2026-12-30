@@ -767,9 +767,9 @@ func (d *Daemon) restartProcess(ctx context.Context, proc *goprocess.ManagedProc
 	// One stop-and-replace of a process id at a time. Two restarts (or a
 	// restart beside a stop or a start) that resolved the same process used
 	// to act on it one after the other: the second stopped nothing, deleted
-	// the first one's new process from the registry (RemoveByPath deletes by
-	// key, not by instance) and started a third, leaving two running and one
-	// of them reachable by nothing. Under the gate the id is looked up again.
+	// the first one's new process from the registry and started a third,
+	// leaving two running and one of them reachable by nothing. (RemoveByPath
+	// keeps a running process by now.) Under the gate the id is looked up again.
 	unlock := d.lockProc(proc.ID, proc.ProjectPath)
 	defer unlock()
 	if seams.Enabled {

@@ -7,7 +7,8 @@
 // final state. A restart that decides "the old daemon is gone" when nothing answers on the socket starts
 // the new daemon inside that window. The new daemon's start kills what it takes for a zombie daemon on
 // its socket (go-cli-server's CleanupZombieDaemons: the pid file's process, or any `daemon start --socket`
-// process whose socket does not answer): the old daemon, mid-stop, by SIGKILL. Its managed processes,
+// process whose socket does not answer, at first at once and by now after 30s, which a stop can outlast):
+// the old daemon, mid-stop, by SIGKILL. Its managed processes,
 // in their own process groups, are left running with nothing tracking them.
 //
 // The protection: the restarting command reads the old daemon's pid (the `<socket>.pid` file) before it
@@ -25,11 +26,11 @@
 // point can go. cmd/agnt's TestDaemonRestart_* drive the restart command's side of it through
 // daemonLifecycle's injected probes, internal/tools' TestDaemonToolRestart_* the MCP tool's.
 //
-// Another client's daemon start *inside* the old one's stop is not modelled: that is go-cli-server's start
-// check (standardbeagle/go-cli-server#4), and nothing agnt's restart does prevents it. Nor is a second
+// Another client's daemon start *inside* the old one's stop is not modelled: go-cli-server's start checks
+// give the old one 30s to end there, and nothing agnt's restart does prevents the kill after that. Nor is a second
 // restart or upgrade that arrives during someone else's stop: it waits for the process the pid file names
 // (daemonclient.WaitForStoppingDaemon), but the old daemon deletes that file once its processes have stopped,
-// before it closes its tunnels, browsers and proxies. A start in that last part can still kill it.
+// before it closes its tunnels, browsers and proxies. A start in that last part gives it the same 30s.
 //
 // Safety: the old daemon is never killed while it stops (`old-stops-itself`), so the work it was stopping
 // is never orphaned (`no-orphaned-work`), and a restart that reports the old daemon as still running is right
