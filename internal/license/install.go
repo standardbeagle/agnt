@@ -341,6 +341,9 @@ func install(blob string, mode installMode) (*Outcome, error) {
 	if err != nil {
 		return nil, err
 	}
+	if next.CI() {
+		return nil, ErrCIKey
+	}
 	// The new license may bring news of a revoked key: the installed one is
 	// judged by it, and it is remembered once the new one is on disk.
 	known.learn(blob, next, key)

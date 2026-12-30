@@ -1,0 +1,27 @@
+// The configuration behind .github/workflows/proof-ci-runner.yml.
+scripts {
+    app {
+        run "./ci-proof"
+    }
+}
+mocks {
+    app "http://127.0.0.1:4310"
+    services {
+        stripe {
+            webhook "http://127.0.0.1:4310/hooks/stripe"
+        }
+        resend
+    }
+}
+ci {
+    scripts "app"
+    ready "/healthz"
+    playbooks {
+        webhook-late seed=1
+        webhook-duplicate seed=2
+        webhook-never seed=3
+        webhook-forged seed=4
+        charge-timeout-retry seed=5
+    }
+    replays "checkout"
+}

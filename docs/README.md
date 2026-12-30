@@ -33,6 +33,7 @@ Current, maintained references for specific subsystems:
 | [responsive-canonical-target.md](responsive-canonical-target.md) | Responsive frame as the canonical interaction target (shipped model) |
 | [crawl.md](crawl.md) | Run statewalk models against a disposable web app, bind actions and read crawl results |
 | [replaytest.md](replaytest.md) | Record front-end tests and replay them in Chrome over CDP |
+| [ci.md](ci.md) | `agnt ci run`: playbooks and replays as a build check, its report and the team CI key |
 | [licensing.md](licensing.md) | Pro licence keys and capability gating |
 | [error-formats/](error-formats/) | Real error-message formats per toolchain, the classifier's pattern bank reference |
 | [walkthroughs/](walkthroughs/) | Task-oriented developer walkthroughs |

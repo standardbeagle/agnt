@@ -15,6 +15,8 @@ Static assets load live, as do documents when the scenario has none. Set
 `base_url` to fetch those files from another server for the app's origin.
 Files from other origins still load from their original URLs.
 
+To replay scenarios in a build job, use `agnt ci run` ([ci.md](ci.md)).
+
 `stop`, `cancel`, `undo`, `list` and `show` are free: what a license started
 can always be ended and saved. Other actions require Pro (`advanced_testing`).
 

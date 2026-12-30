@@ -44,6 +44,9 @@ func staticAssetHint(st *replaytest.StaticAssetOutcome, staticBase, appURL strin
 		}
 		parts = append(parts, fmt.Sprintf("no server answered at %s for %d static file(s) (%s): it is down; %s", from, st.Unreachable, st.UnreachableBy, fix))
 	}
+	if len(st.Missing) > 0 {
+		parts = append(parts, fmt.Sprintf("%d script(s) or stylesheet(s) of the page are missing at %s: %s", len(st.Missing), from, strings.Join(st.Missing, ", ")))
+	}
 	return ". " + strings.ToUpper(parts[0][:1]) + parts[0][1:] + strings.Join(append([]string{""}, parts[1:]...), "; also ")
 }
 

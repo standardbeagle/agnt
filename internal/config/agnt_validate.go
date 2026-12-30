@@ -194,6 +194,7 @@ func inspectAgntDocument(data string) (warnings []string, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse KDL config: %w", err)
 	}
+	ciBlocks := 0
 	for _, top := range doc.Nodes {
 		if reason, dead := deadTopLevelBlocks[nodeName(top)]; dead {
 			warnings = append(warnings, nodeName(top)+" has no effect: "+reason)
@@ -246,6 +247,11 @@ func inspectAgntDocument(data string) (warnings []string, err error) {
 				if name == "env-precedence" && (len(field.Arguments) != 1 || field.Arguments[0].Value == "") {
 					return nil, fmt.Errorf("crawl.env-precedence must be file or process")
 				}
+			}
+		case "ci":
+			// The last of two would win, and the first one's tests never run.
+			if ciBlocks++; ciBlocks > 1 {
+				return nil, fmt.Errorf("ci: only one block is allowed")
 			}
 		case "mocks":
 			for _, c := range top.Children {

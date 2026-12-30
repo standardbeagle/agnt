@@ -62,8 +62,12 @@ type Payload struct {
 	Keep        json.RawMessage `json:"keep,omitempty"`
 }
 
-// Grants reports whether the payload authorizes the given capability.
+// Grants reports whether the payload authorizes the given capability. A team CI
+// key grants nothing else, whatever else it lists.
 func (p *Payload) Grants(cap Capability) bool {
+	if p.CI() {
+		return cap == CapCIRun
+	}
 	for _, c := range p.Capabilities {
 		if c == string(cap) {
 			return true

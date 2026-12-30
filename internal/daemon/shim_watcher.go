@@ -90,6 +90,9 @@ func (d *Daemon) releaseProjectShims(projectPath, sessionCode string) {
 // still holding .agnt/bin on PATH — lookups just fall through to the real
 // binaries.
 func (d *Daemon) cleanupAllShims() {
+	if d.config.Private {
+		return
+	}
 	m := shims.LoadManifest()
 	for projectPath := range m.Projects {
 		shims.Remove(projectPath)
@@ -104,6 +107,9 @@ func (d *Daemon) cleanupAllShims() {
 // session survives a daemon restart), and the watcher is (re)spawned when
 // projects remain.
 func (d *Daemon) sweepShimManifest() {
+	if d.config.Private {
+		return
+	}
 	m := shims.LoadManifest()
 	if len(m.Projects) == 0 {
 		return

@@ -30,3 +30,9 @@ func TestStaticAssetHint(t *testing.T) {
 	assert.Contains(t, h, "; also no server answered at base_url")
 	assert.Contains(t, h, "start that static server")
 }
+
+func TestStaticAssetHintNamesMissingFiles(t *testing.T) {
+	h := staticAssetHint(&replaytest.StaticAssetOutcome{Missing: []string{"http://127.0.0.1:3000/app.js (404)"}}, "", "http://127.0.0.1:3000")
+	assert.Contains(t, h, "1 script(s) or stylesheet(s) of the page are missing")
+	assert.Contains(t, h, "/app.js (404)")
+}

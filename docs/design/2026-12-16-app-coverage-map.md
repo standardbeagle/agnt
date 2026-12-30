@@ -340,7 +340,29 @@ Each rule ships three fixtures: a planted outlier (fires), a consistent app (sil
 
 Without a baseline, `--ci` refuses to run. The HMAC key comes from `AGNT_COVERAGE_KEY`, kept outside the repository and given to CI as a secret; fork pull requests without the secret run with `--ci` reporting only exit codes 2 and 3. Writing a plain baseline needs `--plain`, and the file then says it lists open findings. The runner needs the app, the daemon and an approved project (`agnt allow`, a non-interactive command, `cmd/agnt/allow.go`).
 
-**CI licence.** A runner can pipe a key from a CI secret into `agnt activate -` today, but `activate` prints the licensee's email (`cmd/agnt/license.go:233`) into a possibly public log, and seat licences need a per-device redeem (`internal/license/service.go:137`) that ephemeral runners cannot keep. `agnt activate --quiet` is a small independent change shipped in Phase 1A. The licence form for CI (proposal: a team-level CI key carrying `whole_site`) is **to be decided** with the licence service before Phase 3 starts, so it does not block Phase 5.
+**CI licence.** Decided 2026-12-29: a **team CI key**. Built for `agnt ci run`; the coverage map's own CI mode can use the same key later.
+
+A seat licence needs a redeem per device (`internal/license/service.go`), which a throwaway runner cannot keep, and `agnt activate` prints the licensee's email into a log that may be public. So a CI key is another thing than a seat:
+
+- **It has no seat and is never installed.** The job passes it in `AGNT_CI_LICENSE`, from a CI secret. `agnt activate` refuses it.
+- **It is an ordinary signed licence with one capability, `ci_run`.** Only `agnt ci run` accepts that capability, and takes it as `advanced_testing` for its own run. Everywhere else it grants nothing, also when it lists other capabilities beside it. Older versions of agnt do not know `ci_run` and so grant nothing for it. The format, the certificate version and the root key stay as they are.
+- **It is not shown.** The command prints neither the key nor the email, team or customer in it. It takes the variable out of its environment before it starts anything, so the app under test does not inherit it. That is no wall: a program of the same user can still read the environment the command was started with (`/proc/<pid>/environ` on Linux), so code that must not have the key must not run in a job that has it.
+- **Its private daemon trusts the check once.** For the length of one run the daemon grants `advanced_testing` to whoever reaches its socket, which is in a new directory only this user can open. A program of the same user could play its own playbooks there meanwhile.
+- **A bad key ends the run** (exit 2). There is no falling back to an installed licence, which would hide an expired secret. Without the variable, an installed licence with `advanced_testing` runs the command, so a developer can run it locally.
+- **Its end is that of any licence:** the expiry, then the grace it states, with a warning in the log.
+
+**What it cannot stop.** The key is checked offline. Nothing counts runners, repositories or companies, a copied key works until it expires, and withdrawing a single key is not possible (only the signing key can be withdrawn, `docs/licensing.md`). Whoever can change the job, or reads the secret, has the key. A short term is the only technical limit. The rest is up to the terms, which must state:
+
+1. One key is for one team of one company: the customer it was sold to.
+2. It covers that customer's own repositories and builds, with no limit on runners, for as many developers as the team has paid seats. Everyone whose changes the builds test needs a seat.
+3. It may not be shared, published, resold, or used to run builds for others. An agency needs its client's key or its own agreement.
+4. It is kept as a secret. The customer says so when it leaks, and gets a new one.
+5. It ends with the subscription.
+6. agnt cannot check any of this from an offline key and does not phone home. The customer confirms compliance when asked.
+
+**Pull requests from forks** get no secrets on most CI services, so the command exits 2 there. Run it on pushes, or skip the job for forks, so that the skip is visible in the workflow. Never hand the secret to a fork's code (`pull_request_target` with a checkout of the fork).
+
+Issuing: `agnt license issue --caps ci_run` signs one by hand. The licence service must learn to issue them (its own repository).
 
 ## Free vs Pro
 
@@ -389,7 +411,7 @@ Calibration apps are named before Phase 1A starts: two open-source apps, one SPA
 
 ## Open questions (blockers)
 
-1. **CI licence form** (team CI key or other), decided before Phase 3.
+1. ~~**CI licence form**~~ Decided 2026-12-29: a team CI key ("CI licence" above).
 2. **Thresholds.** Drift similarity, the family Jaccard values and the floors are starting values; 1B and 2 measurements replace them. If most families stay `insufficient_baseline`, operator groups become the default setup step.
 3. **Server-rendered share.** If 1B shows most routes are server-data, framework adapters for seed data move ahead of Phase 4.
 4. **Guard friction.** How many apps need `allow-read`, `allow-write` or `api-origin` before the crawl renders real data? agnt proposes entries from trusted traffic; the operator approves them in `.agnt.kdl`.

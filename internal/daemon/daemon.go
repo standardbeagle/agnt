@@ -239,6 +239,13 @@ type DaemonConfig struct {
 	// knob — never expose to end users.
 	ShimWatcherEnabled bool
 
+	// Private is a daemon that lives inside one command (internal/cirun) beside
+	// the one the user works with. It leaves alone what the two would share:
+	// the shim manifest, which its start and stop would clear, the log file,
+	// which it would rotate, and whatever holds a port its scripts want, also
+	// when .agnt.kdl says auto-kill.
+	Private bool
+
 	// Advanced reports whether the advanced_testing capability is granted.
 	// It is threaded into mocks.Options.Advanced and checked live per request,
 	// so installing or removing a Pro license takes effect without restarting
@@ -1191,7 +1198,9 @@ func (d *Daemon) Start() error {
 	d.shutdownMu.Unlock()
 
 	// Setup file-based logging for debugging (captures output even when daemon runs detached)
-	setupDebugLogging()
+	if !d.config.Private {
+		setupDebugLogging()
+	}
 
 	// Before bootstrap: output and proxy callbacks read d.mem, so it must be set
 	// before anything can start producing output.
