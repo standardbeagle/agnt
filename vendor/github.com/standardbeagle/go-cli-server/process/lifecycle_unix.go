@@ -45,8 +45,8 @@ func (pm *ProcessManager) askByPID(pid int, identity string) error {
 }
 
 // killByPID is the SIGKILL that follows askByPID.
-func (pm *ProcessManager) killByPID(pid int, _ string) {
-	cleanupProcessTree(pid)
+func (pm *ProcessManager) killByPID(pid int, identity string) {
+	pm.signalTree(pid, identity, pm.managedAs(pid, identity), syscall.SIGKILL)
 }
 
 // signalTree signals the process that pid and identity name, with its group and
@@ -241,24 +241,6 @@ func signalVerifiedProcessGroup(pid int, sig syscall.Signal, identityFn func(int
 		return false
 	}
 	return killFn(-pid, sig) == nil
-}
-
-// cleanupProcessTree kills all descendants of a process, including those that
-// escaped to a new session/process group (e.g., dotnet watch → dotnet app).
-// First signals the process group, then walks the descendant tree via /proc
-// or pgrep to catch escapees.
-func cleanupProcessTree(pid int) {
-	// 1. Kill the process group (catches most children)
-	pgid, err := syscall.Getpgid(pid)
-	if err == nil && pgid > 0 {
-		_ = syscall.Kill(-pgid, syscall.SIGKILL)
-	}
-
-	// 2. Walk the descendant tree to catch children in different groups
-	descendants := findAllDescendants(pid)
-	for _, childPID := range descendants {
-		_ = syscall.Kill(childPID, syscall.SIGKILL)
-	}
 }
 
 // killStoredDescendants kills PIDs from the tracker's stored descendant list.
