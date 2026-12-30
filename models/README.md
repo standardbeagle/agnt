@@ -244,6 +244,10 @@ ends the step (or its return). Only one actor runs at a time, so each arrival is
 `scenario-save-race` has a driver of its own in `internal/tools`, whose actors are `replaytest` calls;
 it runs the protected model only, and its unprotected variants are for check and TLC.
 
+What every driver needs is in `internal/statewalk/racedriver` (a `statewalk` build only): the protocol loop
+(`Main`), the actor parked at pause points (`Actor`) and the replies. A package that drives a model of its own
+calls `Main` from its test with the model's world.
+
 ```bash
 models/races/drive.sh                                   # every driven model, against this tree
 models/races/drive.sh proc-restart-race:unprotected     # an unprotected variant (against a build without its fix)

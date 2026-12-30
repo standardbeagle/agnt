@@ -25,9 +25,7 @@ package daemon
 // from where its holders are parked: Held while an actor is between taking it and releasing it.
 
 import (
-	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -44,116 +42,33 @@ import (
 	"github.com/standardbeagle/agnt/internal/proxy"
 	"github.com/standardbeagle/agnt/internal/scope"
 	"github.com/standardbeagle/agnt/internal/seams"
+	"github.com/standardbeagle/agnt/internal/statewalk/proto"
+	"github.com/standardbeagle/agnt/internal/statewalk/racedriver"
 	goprocess "github.com/standardbeagle/go-cli-server/process"
 	hubproto "github.com/standardbeagle/go-cli-server/protocol"
 )
 
-// settleWindow is how long a step may run before it counts as blocked. Steps that stop a process wait
-// for it to exit (SIGTERM to sleep is immediate); a proxy restart that finds its port held waits 2s.
-// A test that expects a step to block shortens it (tryAdvance).
-var settleWindow = 8 * time.Second
+// settleWindow is racedriver.SettleWindow; a test that expects a step to block shortens it (tryAdvance).
+var settleWindow = racedriver.SettleWindow
 
-type swRequest struct {
-	ID       int               `json:"id"`
-	Op       string            `json:"op"`
-	Protocol int               `json:"protocol,omitempty"`
-	Model    string            `json:"model,omitempty"`
-	Fixture  string            `json:"fixture,omitempty"`
-	Machine  string            `json:"machine,omitempty"`
-	Action   string            `json:"action,omitempty"`
-	Instance string            `json:"instance,omitempty"`
-	Args     map[string]string `json:"args,omitempty"`
-}
+type swRequest = proto.Request
 
-type swReply struct {
-	ID       int            `json:"id"`
-	Result   string         `json:"result"`
-	Code     string         `json:"code,omitempty"`
-	Message  string         `json:"message,omitempty"`
-	State    string         `json:"state,omitempty"`
-	Fields   map[string]any `json:"fields,omitempty"`
-	Driver   string         `json:"driver,omitempty"`
-	Adapters []string       `json:"adapters,omitempty"`
-}
-
-func swDone() swReply          { return swReply{Result: "done"} }
-func swOK() swReply            { return swReply{Result: "ok"} }
-func swState(s string) swReply { return swReply{Result: "ok", State: s} }
-func swFault(f string, a ...any) swReply {
-	return swReply{Result: "fault", Message: fmt.Sprintf(f, a...)}
-}
-
-// raceActor is one model actor: a goroutine running a daemon function, parked at pause points.
+// raceActor is a racedriver.Actor whose steps last settleWindow at most, with its state under the names
+// this package's race tests read.
 type raceActor struct {
-	name    string
-	run     func() any // the daemon call; its result is kept in result
-	started bool
-	done    chan struct{}
-	result  any
-	parked  *seams.Parked
-	at      string // the point it is parked at; "" before it starts; "end" once it returned
+	*racedriver.Actor
+	at     string
+	result any
 }
 
 func newActor(name string, run func() any) *raceActor {
-	return &raceActor{name: name, run: run, done: make(chan struct{})}
+	return &raceActor{Actor: racedriver.NewActor(name, run)}
 }
 
-// advance lets the actor run until it parks at one of targets ("end" for its return). Points on the way
-// that are not targets are passed through.
 func (a *raceActor) advance(targets ...string) error {
-	if a.at == "end" {
-		return fmt.Errorf("%s has already returned", a.name)
-	}
-	if a.parked != nil {
-		a.parked.Release()
-		a.parked = nil
-	} else if !a.started {
-		a.started = true
-		go func() {
-			defer close(a.done)
-			a.result = a.run()
-		}()
-	}
-	for {
-		o := seams.Settle(a.done, settleWindow)
-		switch {
-		case o.Parked != nil:
-			if contains(targets, o.Parked.Point) {
-				a.parked, a.at = o.Parked, o.Parked.Point
-				return nil
-			}
-			o.Parked.Release()
-		case o.Ended:
-			a.at = "end"
-			if contains(targets, "end") {
-				return nil
-			}
-			return fmt.Errorf("%s returned (%v) before reaching %v", a.name, a.result, targets)
-		default:
-			return fmt.Errorf("%s blocked before reaching %v", a.name, targets)
-		}
-	}
-}
-
-// release lets a parked actor go and waits for it to return, passing every point (the world's close).
-func (a *raceActor) finish() {
-	if !a.started || a.at == "end" {
-		return
-	}
-	for i := 0; i < 32 && a.at != "end"; i++ {
-		if a.advance("end") != nil {
-			return
-		}
-	}
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
+	err := a.Advance(settleWindow, targets...)
+	a.at, a.result = a.At, a.Result
+	return err
 }
 
 // raceWorld is one reset's daemon and actors.
@@ -174,7 +89,8 @@ func (w *raceWorld) close() {
 		w.unblock()
 	}
 	for _, a := range w.actors {
-		a.finish()
+		a.Finish(settleWindow)
+		a.at, a.result = a.At, a.Result
 	}
 	finished := time.Now()
 	for i := len(w.closers) - 1; i >= 0; i-- {
@@ -219,80 +135,35 @@ func procState(p *goprocess.ManagedProcess, unborn string) string {
 
 // raceBinding binds one model.
 type raceBinding interface {
-	reset(w *raceWorld, fixture string) swReply
-	perform(w *raceWorld, r swRequest) swReply
-	observe(w *raceWorld, machine, instance string) swReply
+	reset(w *raceWorld, fixture string) proto.Reply
+	perform(w *raceWorld, r proto.Request) proto.Reply
+	observe(w *raceWorld, machine, instance string) proto.Reply
 }
 
-func TestStatewalkRaceDriver(t *testing.T) {
-	if os.Getenv("AGNT_RACE_DRIVER") != "1" {
-		t.Skip("the statewalk race driver runs only under statewalk (AGNT_RACE_DRIVER=1)")
-	}
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("XDG_STATE_HOME", filepath.Join(home, ".local", "state"))
-	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+// boundWorld is a raceWorld driven through its model's binding.
+type boundWorld struct {
+	b raceBinding
+	w *raceWorld
+}
 
-	in := bufio.NewScanner(os.Stdin)
-	in.Buffer(make([]byte, 1<<20), 1<<24)
-	out := json.NewEncoder(os.Stdout)
-	var (
-		b raceBinding
-		w *raceWorld
-	)
-	closeWorld := func() {
-		if w != nil {
-			w.close()
-			w = nil
+func (bw boundWorld) Perform(r proto.Request) proto.Reply { return bw.b.perform(bw.w, r) }
+func (bw boundWorld) Observe(machine, instance string) proto.Reply {
+	return bw.b.observe(bw.w, machine, instance)
+}
+func (bw boundWorld) Close() { bw.w.close() }
+
+func TestStatewalkRaceDriver(t *testing.T) {
+	racedriver.Main(t, "agnt-race-driver", func(model string) racedriver.Reset {
+		b := bindingFor(model)
+		if b == nil {
+			return nil
 		}
-	}
-	for in.Scan() {
-		var r swRequest
-		if err := json.Unmarshal(in.Bytes(), &r); err != nil {
-			_ = out.Encode(swFault("not a request: %v", err))
-			continue
+		return func(fixture string) (racedriver.World, proto.Reply) {
+			w := &raceWorld{t: t, root: t.TempDir(), actors: map[string]*raceActor{}}
+			rep := b.reset(w, fixture)
+			return boundWorld{b, w}, rep
 		}
-		var rep swReply
-		switch r.Op {
-		case "hello":
-			b = bindingFor(r.Model)
-			switch {
-			case r.Protocol != 1:
-				rep = swFault("this driver speaks protocol 1, not %d", r.Protocol)
-			case b == nil:
-				rep = swFault("no bindings for model %q", r.Model)
-			default:
-				rep = swReply{Result: "ok", Driver: "agnt-race-driver", Adapters: []string{"api"}}
-			}
-		case "reset":
-			closeWorld()
-			w = &raceWorld{t: t, root: t.TempDir(), actors: map[string]*raceActor{}}
-			seams.Reset()
-			rep = b.reset(w, r.Fixture)
-		case "perform", "advance":
-			rep = b.perform(w, r)
-		case "observe":
-			rep = b.observe(w, r.Machine, r.Instance)
-		case "bye":
-			rep = swReply{Result: "ok"}
-		default:
-			rep = swFault("unknown op %q", r.Op)
-		}
-		rep.ID = r.ID
-		fmt.Fprintf(os.Stderr, "%s race-driver: %s %s.%s %s -> %s %s %s\n", time.Now().Format("15:04:05.000"),
-			r.Op, r.Machine, r.Action, r.Instance, rep.Result, rep.State, rep.Message)
-		if err := out.Encode(rep); err != nil {
-			break
-		}
-		if r.Op == "bye" {
-			break
-		}
-	}
-	closeWorld()
-	// Exit here: the test framework's own PASS line must not follow the protocol on stdout.
-	os.Exit(0)
+	})
 }
 
 func bindingFor(model string) raceBinding {
@@ -324,11 +195,7 @@ func bindingFor(model string) raceBinding {
 	return nil
 }
 
-func armAll(points ...string) {
-	for _, p := range points {
-		seams.Arm(p, -1)
-	}
-}
+var armAll = racedriver.Arm
 
 func newDriverDaemon(w *raceWorld, cfg DaemonConfig) *Daemon {
 	if cfg.SocketPath == "" {
@@ -353,9 +220,9 @@ type procRestartBinding struct {
 	old, b, c *goprocess.ManagedProcess
 }
 
-func (pb *procRestartBinding) reset(w *raceWorld, fixture string) swReply {
+func (pb *procRestartBinding) reset(w *raceWorld, fixture string) proto.Reply {
 	if fixture != "proc-dev-running" {
-		return swReply{Result: "unsupported", Message: "fixture " + fixture}
+		return proto.Unsupported("fixture " + fixture)
 	}
 	d := newDriverDaemon(w, DaemonConfig{})
 	pb.path = normalizePath(filepath.Join(w.root, "proj"))
@@ -366,7 +233,7 @@ func (pb *procRestartBinding) reset(w *raceWorld, fixture string) swReply {
 		ID: pb.id, ProjectPath: pb.path, WorkingDir: pb.path, Command: "sleep", Args: []string{"300"},
 	})
 	if err != nil {
-		return swFault("start dev: %v", err)
+		return racedriver.Fault("start dev: %v", err)
 	}
 	pb.old = old
 	// Kill every lifetime before the daemon stops: an orphan the registry lost (the bug this model
@@ -399,16 +266,16 @@ func (pb *procRestartBinding) reset(w *raceWorld, fixture string) swReply {
 		})
 		w.actors[name] = a
 		if err := a.advance("proc.restart.begin"); err != nil {
-			return swFault("%v", err)
+			return racedriver.Fault("%v", err)
 		}
 	}
-	return swOK()
+	return proto.OK()
 }
 
-func (pb *procRestartBinding) perform(w *raceWorld, r swRequest) swReply {
+func (pb *procRestartBinding) perform(w *raceWorld, r proto.Request) proto.Reply {
 	a := w.actors[r.Instance]
 	if a == nil {
-		return swFault("no actor %s", r.Instance)
+		return racedriver.Fault("no actor %s", r.Instance)
 	}
 	var target string
 	switch r.Action {
@@ -423,15 +290,15 @@ func (pb *procRestartBinding) perform(w *raceWorld, r swRequest) swReply {
 	case "findsNewer", "spawnB", "spawnC", "reuse":
 		target = "end"
 	default:
-		return swFault("no binding for %s", r.Action)
+		return racedriver.Fault("no binding for %s", r.Action)
 	}
 	if err := a.advance(target); err != nil {
-		return swFault("%s %s: %v", r.Action, r.Instance, err)
+		return racedriver.Fault("%s %s: %v", r.Action, r.Instance, err)
 	}
 	if target == "end" {
 		p, ok := a.result.(*goprocess.ManagedProcess)
 		if !ok {
-			return swFault("%s %s: restart returned %v", r.Action, r.Instance, a.result)
+			return racedriver.Fault("%s %s: restart returned %v", r.Action, r.Instance, a.result)
 		}
 		if p != pb.old && p != pb.b && p != pb.c {
 			if r.Instance == "r1" {
@@ -441,7 +308,7 @@ func (pb *procRestartBinding) perform(w *raceWorld, r swRequest) swReply {
 			}
 		}
 	}
-	return swDone()
+	return proto.Done(nil)
 }
 
 func (pb *procRestartBinding) restartState(w *raceWorld, name string) string {
@@ -474,42 +341,42 @@ func (pb *procRestartBinding) restartState(w *raceWorld, name string) string {
 	return "Unknown(" + a.at + ")"
 }
 
-func (pb *procRestartBinding) observe(w *raceWorld, machine, instance string) swReply {
+func (pb *procRestartBinding) observe(w *raceWorld, machine, instance string) proto.Reply {
 	switch machine {
 	case "Gate":
 		for _, n := range []string{"r1", "r2"} {
 			switch w.actors[n].at {
 			case "proc.restart.locked", "proc.restart.stopping", "proc.restart.removing", "proc.restart.spawning":
-				return swState("Held")
+				return racedriver.State("Held")
 			}
 		}
-		return swState("Free")
+		return racedriver.State("Free")
 	case "Key":
 		cur, err := w.d.hub.ProcessManager().GetByPath(pb.id, pb.path)
 		switch {
 		case err != nil:
-			return swState("Empty")
+			return racedriver.State("Empty")
 		case cur == pb.old:
-			return swState("Old")
+			return racedriver.State("Old")
 		case pb.b != nil && cur == pb.b:
-			return swState("B")
+			return racedriver.State("B")
 		case pb.c != nil && cur == pb.c:
-			return swState("C")
+			return racedriver.State("C")
 		}
-		return swState("Unknown")
+		return racedriver.State("Unknown")
 	case "Proc":
 		switch instance {
 		case "old":
-			return swState(procState(pb.old, "Unspawned"))
+			return racedriver.State(procState(pb.old, "Unspawned"))
 		case "b":
-			return swState(procState(pb.b, "Unspawned"))
+			return racedriver.State(procState(pb.b, "Unspawned"))
 		case "c":
-			return swState(procState(pb.c, "Unspawned"))
+			return racedriver.State(procState(pb.c, "Unspawned"))
 		}
 	case "Restart":
-		return swState(pb.restartState(w, instance))
+		return racedriver.State(pb.restartState(w, instance))
 	}
-	return swFault("no observation for %s %s", machine, instance)
+	return racedriver.Fault("no observation for %s %s", machine, instance)
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -523,9 +390,9 @@ type autoRestartStopBinding struct {
 // reset starts dev, which exits at once, and registers it for auto-restart. The monitor (actor m) is run
 // here instead of by Register, so that its points are this actor's; it parks when the restart delay is
 // over. The stop (actor s) is parked at its start.
-func (ab *autoRestartStopBinding) reset(w *raceWorld, fixture string) swReply {
+func (ab *autoRestartStopBinding) reset(w *raceWorld, fixture string) proto.Reply {
 	if fixture != "dev-crashed-relaunch-due" {
-		return swReply{Result: "unsupported", Message: "fixture " + fixture}
+		return proto.Unsupported("fixture " + fixture)
 	}
 	d := newDriverDaemon(w, DaemonConfig{StartupMonitorTimeout: 150 * time.Millisecond})
 	ab.path = normalizePath(filepath.Join(w.root, "proj"))
@@ -535,7 +402,7 @@ func (ab *autoRestartStopBinding) reset(w *raceWorld, fixture string) swReply {
 		ID: ab.id, ProjectPath: ab.path, WorkingDir: ab.path, Command: "false",
 	})
 	if err != nil {
-		return swFault("start dev: %v", err)
+		return racedriver.Fault("start dev: %v", err)
 	}
 	ab.old = old
 	<-old.Done()
@@ -563,7 +430,7 @@ func (ab *autoRestartStopBinding) reset(w *raceWorld, fixture string) swReply {
 	m := newActor("m", func() any { r.monitorProcess(ab.id, state); return nil })
 	w.actors["m"] = m
 	if err := m.advance("proc.autorestart.begin"); err != nil {
-		return swFault("%v", err)
+		return racedriver.Fault("%v", err)
 	}
 	s := newActor("s", func() any {
 		_, err := d.stopProcess(context.Background(), ab.id, ab.path, stopGraceful)
@@ -571,15 +438,15 @@ func (ab *autoRestartStopBinding) reset(w *raceWorld, fixture string) swReply {
 	})
 	w.actors["s"] = s
 	if err := s.advance("proc.stop.begin"); err != nil {
-		return swFault("%v", err)
+		return racedriver.Fault("%v", err)
 	}
-	return swOK()
+	return proto.OK()
 }
 
-func (ab *autoRestartStopBinding) perform(w *raceWorld, r swRequest) swReply {
+func (ab *autoRestartStopBinding) perform(w *raceWorld, r proto.Request) proto.Reply {
 	a := w.actors[r.Instance]
 	if a == nil {
-		return swFault("no actor %s", r.Instance)
+		return racedriver.Fault("no actor %s", r.Instance)
 	}
 	var target string
 	switch r.Machine + "." + r.Action {
@@ -598,58 +465,58 @@ func (ab *autoRestartStopBinding) perform(w *raceWorld, r swRequest) swReply {
 	case "Stop.stop":
 		target = "end"
 	default:
-		return swFault("no binding for %s.%s", r.Machine, r.Action)
+		return racedriver.Fault("no binding for %s.%s", r.Machine, r.Action)
 	}
 	if err := a.advance(target); err != nil {
-		return swFault("%s %s: %v", r.Action, r.Instance, err)
+		return racedriver.Fault("%s %s: %v", r.Action, r.Instance, err)
 	}
 	if err, ok := a.result.(error); ok && err != nil {
-		return swFault("%s %s: %v", r.Action, r.Instance, err)
+		return racedriver.Fault("%s %s: %v", r.Action, r.Instance, err)
 	}
 	if cur, err := w.d.hub.ProcessManager().GetByPath(ab.id, ab.path); err == nil && cur != ab.old {
 		ab.new = cur
 	}
-	return swDone()
+	return proto.Done(nil)
 }
 
-func (ab *autoRestartStopBinding) observe(w *raceWorld, machine, instance string) swReply {
+func (ab *autoRestartStopBinding) observe(w *raceWorld, machine, instance string) proto.Reply {
 	switch machine {
 	case "Gate":
 		switch w.actors["m"].at {
 		case "proc.autorestart.locked", "proc.autorestart.launching":
-			return swState("Held")
+			return racedriver.State("Held")
 		}
 		if w.actors["s"].at == "proc.stop.locked" {
-			return swState("Held")
+			return racedriver.State("Held")
 		}
-		return swState("Free")
+		return racedriver.State("Free")
 	case "Registration":
 		if w.d.autoRestarter.IsRegistered(ab.id) {
-			return swState("Registered")
+			return racedriver.State("Registered")
 		}
-		return swState("Withdrawn")
+		return racedriver.State("Withdrawn")
 	case "Key":
 		cur, err := w.d.hub.ProcessManager().GetByPath(ab.id, ab.path)
 		switch {
 		case err != nil:
-			return swState("Empty")
+			return racedriver.State("Empty")
 		case cur == ab.old:
-			return swState("Old")
+			return racedriver.State("Old")
 		}
-		return swState("New")
+		return racedriver.State("New")
 	case "Proc":
-		return swState(procState(ab.new, "Unspawned"))
+		return racedriver.State(procState(ab.new, "Unspawned"))
 	case "Monitor":
-		return swState(map[string]string{
+		return racedriver.State(map[string]string{
 			"proc.autorestart.begin": "Due", "proc.autorestart.locked": "Locked",
 			"proc.autorestart.launching": "Removed", "proc.autorestart.launched": "Launched", "end": "GaveUp",
 		}[w.actors["m"].at])
 	case "Stop":
-		return swState(map[string]string{
+		return racedriver.State(map[string]string{
 			"proc.stop.begin": "Asked", "proc.stop.cancelled": "Cancelled", "proc.stop.locked": "Locked", "end": "Answered",
 		}[w.actors["s"].at])
 	}
-	return swFault("no observation for %s %s", machine, instance)
+	return racedriver.Fault("no observation for %s %s", machine, instance)
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -674,25 +541,25 @@ func restoredProxy(w *raceWorld, d *Daemon) (path string, err error) {
 	return path, nil
 }
 
-func (proxyReapBinding) reset(w *raceWorld, fixture string) swReply {
+func (proxyReapBinding) reset(w *raceWorld, fixture string) proto.Reply {
 	if fixture != "restored-proxy-no-session" {
-		return swReply{Result: "unsupported", Message: "fixture " + fixture}
+		return proto.Unsupported("fixture " + fixture)
 	}
 	d := newDriverDaemon(w, DaemonConfig{EnableStatePersistence: true, StatePath: filepath.Join(w.root, "state.json")})
 	path, err := restoredProxy(w, d)
 	if err != nil {
-		return swFault("%v", err)
+		return racedriver.Fault("%v", err)
 	}
 	client := daemonclient.NewClient(daemonclient.WithSocketPath(d.hub.SocketPath()))
 	if err := client.Connect(); err != nil {
-		return swFault("connect: %v", err)
+		return racedriver.Fault("connect: %v", err)
 	}
 	w.closers = append(w.closers, func() { _ = client.Close() })
 	armAll("proxy.reap.begin", "proxy.reap.locked", "proxy.reap.decided", "session.register.begin", "session.register.locked")
 	r := newActor("r", func() any { d.reapUnclaimed(map[string]string{"web": path}); return nil })
 	w.actors["r"] = r
 	if err := r.advance("proxy.reap.begin"); err != nil {
-		return swFault("%v", err)
+		return racedriver.Fault("%v", err)
 	}
 	j := newActor("j", func() any {
 		_, err := client.SessionRegister("s1", "", path, "sh", nil)
@@ -700,15 +567,15 @@ func (proxyReapBinding) reset(w *raceWorld, fixture string) swReply {
 	})
 	w.actors["j"] = j
 	if err := j.advance("session.register.begin"); err != nil {
-		return swFault("%v", err)
+		return racedriver.Fault("%v", err)
 	}
-	return swOK()
+	return proto.OK()
 }
 
-func (proxyReapBinding) perform(w *raceWorld, r swRequest) swReply {
+func (proxyReapBinding) perform(w *raceWorld, r proto.Request) proto.Reply {
 	a := w.actors[r.Instance]
 	if a == nil {
-		return swFault("no actor %s", r.Instance)
+		return racedriver.Fault("no actor %s", r.Instance)
 	}
 	var target string
 	switch r.Machine + "." + r.Action {
@@ -721,40 +588,40 @@ func (proxyReapBinding) perform(w *raceWorld, r swRequest) swReply {
 	case "Reap.seesSession", "Reap.stop", "Join.register":
 		target = "end"
 	default:
-		return swFault("no binding for %s.%s", r.Machine, r.Action)
+		return racedriver.Fault("no binding for %s.%s", r.Machine, r.Action)
 	}
 	if err := a.advance(target); err != nil {
-		return swFault("%s %s: %v", r.Action, r.Instance, err)
+		return racedriver.Fault("%s %s: %v", r.Action, r.Instance, err)
 	}
 	if err, ok := a.result.(error); ok && err != nil {
-		return swFault("%s %s: %v", r.Action, r.Instance, err)
+		return racedriver.Fault("%s %s: %v", r.Action, r.Instance, err)
 	}
-	return swDone()
+	return proto.Done(nil)
 }
 
-func (proxyReapBinding) observe(w *raceWorld, machine, instance string) swReply {
+func (proxyReapBinding) observe(w *raceWorld, machine, instance string) proto.Reply {
 	reap, join := w.actors["r"], w.actors["j"]
 	switch machine {
 	case "Gate":
 		if reap.at == "proxy.reap.locked" || reap.at == "proxy.reap.decided" || join.at == "session.register.locked" {
-			return swState("Held")
+			return racedriver.State("Held")
 		}
-		return swState("Free")
+		return racedriver.State("Free")
 	case "Proxy":
 		if _, ok := w.d.exactProxy("web"); ok {
-			return swState("Running")
+			return racedriver.State("Running")
 		}
-		return swState("Stopped")
+		return racedriver.State("Stopped")
 	case "Reap":
-		return swState(map[string]string{
+		return racedriver.State(map[string]string{
 			"proxy.reap.begin": "Due", "proxy.reap.locked": "Locked", "proxy.reap.decided": "Condemned", "end": "Done",
 		}[reap.at])
 	case "Join":
-		return swState(map[string]string{
+		return racedriver.State(map[string]string{
 			"session.register.begin": "Asked", "session.register.locked": "Locked", "end": "Registered",
 		}[join.at])
 	}
-	return swFault("no observation for %s %s", machine, instance)
+	return racedriver.Fault("no observation for %s %s", machine, instance)
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -767,9 +634,9 @@ type proxyRestartBinding struct {
 	old, n1, n2 *proxy.ProxyServer
 }
 
-func (xb *proxyRestartBinding) reset(w *raceWorld, fixture string) swReply {
+func (xb *proxyRestartBinding) reset(w *raceWorld, fixture string) proto.Reply {
 	if fixture != "proxy-px-running" {
-		return swReply{Result: "unsupported", Message: "fixture " + fixture}
+		return proto.Unsupported("fixture " + fixture)
 	}
 	app := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
 		_, _ = rw.Write([]byte("app"))
@@ -785,11 +652,11 @@ func (xb *proxyRestartBinding) reset(w *raceWorld, fixture string) swReply {
 	})
 	old, ok := d.exactProxy(xb.id)
 	if !ok {
-		return swFault("proxy px did not start")
+		return racedriver.Fault("proxy px did not start")
 	}
 	xb.old = old
 	if _, ok := d.incidentProxyOwner.Load(xb.id); !ok {
-		return swFault("proxy px started with no incident owner")
+		return racedriver.Fault("proxy px started with no incident owner")
 	}
 	armAll("proxy.restart.begin", "proxy.restart.locked", "proxy.restart.replacing", "proxy.restart.replaced",
 		"proxy.stop.begin", "proxy.stop.locked")
@@ -803,21 +670,21 @@ func (xb *proxyRestartBinding) reset(w *raceWorld, fixture string) swReply {
 		})
 		w.actors[name] = a
 		if err := a.advance("proxy.restart.begin"); err != nil {
-			return swFault("%v", err)
+			return racedriver.Fault("%v", err)
 		}
 	}
 	s1 := newActor("s1", func() any { return d.stopProxyResolved(context.Background(), old, "") })
 	w.actors["s1"] = s1
 	if err := s1.advance("proxy.stop.begin"); err != nil {
-		return swFault("%v", err)
+		return racedriver.Fault("%v", err)
 	}
-	return swOK()
+	return proto.OK()
 }
 
-func (xb *proxyRestartBinding) perform(w *raceWorld, r swRequest) swReply {
+func (xb *proxyRestartBinding) perform(w *raceWorld, r proto.Request) proto.Reply {
 	a := w.actors[r.Instance]
 	if a == nil {
-		return swFault("no actor %s", r.Instance)
+		return racedriver.Fault("no actor %s", r.Instance)
 	}
 	var target string
 	switch {
@@ -826,7 +693,7 @@ func (xb *proxyRestartBinding) perform(w *raceWorld, r swRequest) swReply {
 	case r.Machine == "Stop" && r.Action == "resolve":
 		// The stop resolved `old` before it was called; it is parked at its start.
 		xb.s1Resolved = true
-		return swDone()
+		return proto.Done(nil)
 	case r.Machine == "Stop":
 		target = "end"
 	case r.Action == "lock":
@@ -838,10 +705,10 @@ func (xb *proxyRestartBinding) perform(w *raceWorld, r swRequest) swReply {
 	case r.Action == "register" || r.Action == "findsNewer" || r.Action == "findsNone" || r.Action == "replaceLoses":
 		target = "end"
 	default:
-		return swFault("no binding for %s", r.Action)
+		return racedriver.Fault("no binding for %s", r.Action)
 	}
 	if err := a.advance(target); err != nil {
-		return swFault("%s %s: %v", r.Action, r.Instance, err)
+		return racedriver.Fault("%s %s: %v", r.Action, r.Instance, err)
 	}
 	if target == "proxy.restart.replaced" || (target == "end" && r.Machine == "Restart") {
 		if cur, ok := w.d.exactProxy(xb.id); ok && cur != xb.old && cur != xb.n1 && cur != xb.n2 {
@@ -852,36 +719,36 @@ func (xb *proxyRestartBinding) perform(w *raceWorld, r swRequest) swReply {
 			}
 		}
 	}
-	return swDone()
+	return proto.Done(nil)
 }
 
-func (xb *proxyRestartBinding) observe(w *raceWorld, machine, instance string) swReply {
+func (xb *proxyRestartBinding) observe(w *raceWorld, machine, instance string) proto.Reply {
 	d := w.d
 	switch machine {
 	case "Gate":
 		for _, n := range []string{"r1", "r2"} {
 			switch w.actors[n].at {
 			case "proxy.restart.locked", "proxy.restart.replacing", "proxy.restart.replaced":
-				return swState("Held")
+				return racedriver.State("Held")
 			}
 		}
 		if w.actors["s1"].at == "proxy.stop.locked" {
-			return swState("Held")
+			return racedriver.State("Held")
 		}
-		return swState("Free")
+		return racedriver.State("Free")
 	case "Registry":
 		cur, ok := d.exactProxy(xb.id)
 		switch {
 		case !ok:
-			return swState("Empty")
+			return racedriver.State("Empty")
 		case cur == xb.old:
-			return swState("Old")
+			return racedriver.State("Old")
 		case xb.n1 != nil && cur == xb.n1:
-			return swState("N1")
+			return racedriver.State("N1")
 		case xb.n2 != nil && cur == xb.n2:
-			return swState("N2")
+			return racedriver.State("N2")
 		}
-		return swState("Unknown")
+		return racedriver.State("Unknown")
 	case "Book":
 		present := false
 		switch instance {
@@ -895,9 +762,9 @@ func (xb *proxyRestartBinding) observe(w *raceWorld, machine, instance string) s
 			}
 		}
 		if present {
-			return swState("Present")
+			return racedriver.State("Present")
 		}
-		return swState("Absent")
+		return racedriver.State("Absent")
 	case "Server":
 		var p *proxy.ProxyServer
 		switch instance {
@@ -909,23 +776,23 @@ func (xb *proxyRestartBinding) observe(w *raceWorld, machine, instance string) s
 			p = xb.n2
 		}
 		if p == nil {
-			return swState("Unstarted")
+			return racedriver.State("Unstarted")
 		}
 		if p.IsRunning() {
-			return swState("Running")
+			return racedriver.State("Running")
 		}
-		return swState("Stopped")
+		return racedriver.State("Stopped")
 	case "Restart":
 		a := w.actors[instance]
 		switch a.at {
 		case "proxy.restart.begin":
-			return swState("Asked")
+			return racedriver.State("Asked")
 		case "proxy.restart.locked":
-			return swState("Locked")
+			return racedriver.State("Locked")
 		case "proxy.restart.replacing":
-			return swState("Resolved")
+			return racedriver.State("Resolved")
 		case "proxy.restart.replaced":
-			return swState("Replaced")
+			return racedriver.State("Replaced")
 		case "end":
 			switch res := a.result.(type) {
 			case *proxy.ProxyServer:
@@ -934,33 +801,33 @@ func (xb *proxyRestartBinding) observe(w *raceWorld, machine, instance string) s
 					own = xb.n2
 				}
 				if res == own {
-					return swState("Done")
+					return racedriver.State("Done")
 				}
-				return swState("Coalesced")
+				return racedriver.State("Coalesced")
 			case error:
 				if strings.Contains(res.Error(), "not found") {
-					return swState("NotFound")
+					return racedriver.State("NotFound")
 				}
-				return swState("Failed")
+				return racedriver.State("Failed")
 			}
 		}
-		return swState("Unknown(" + a.at + ")")
+		return racedriver.State("Unknown(" + a.at + ")")
 	case "Stop":
 		a := w.actors[instance]
 		switch a.at {
 		case "proxy.stop.begin":
 			if xb.s1Resolved {
-				return swState("Resolved")
+				return racedriver.State("Resolved")
 			}
-			return swState("Asked")
+			return racedriver.State("Asked")
 		case "proxy.stop.locked":
-			return swState("Locked")
+			return racedriver.State("Locked")
 		case "end":
-			return swState("Done")
+			return racedriver.State("Done")
 		}
-		return swState("Unknown(" + a.at + ")")
+		return racedriver.State("Unknown(" + a.at + ")")
 	}
-	return swFault("no observation for %s %s", machine, instance)
+	return racedriver.Fault("no observation for %s %s", machine, instance)
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -973,9 +840,9 @@ type sessionEndBinding struct {
 	client    *daemonclient.Client
 }
 
-func (sb *sessionEndBinding) reset(w *raceWorld, fixture string) swReply {
+func (sb *sessionEndBinding) reset(w *raceWorld, fixture string) proto.Reply {
 	if fixture != "project-two-sessions" {
-		return swReply{Result: "unsupported", Message: "fixture " + fixture}
+		return proto.Unsupported("fixture " + fixture)
 	}
 	d := newDriverDaemon(w, DaemonConfig{})
 	sb.path = normalizePath(filepath.Join(w.root, "proj"))
@@ -986,7 +853,7 @@ func (sb *sessionEndBinding) reset(w *raceWorld, fixture string) swReply {
 	for _, code := range []string{"a", "b"} {
 		s := &Session{Code: code, ProjectPath: sb.path, Command: "sh", StartedAt: now, LastSeen: now, Status: SessionStatusActive}
 		if err := d.sessionRegistry.Register(s); err != nil {
-			return swFault("register %s: %v", code, err)
+			return racedriver.Fault("register %s: %v", code, err)
 		}
 		sessions[code] = s
 	}
@@ -994,7 +861,7 @@ func (sb *sessionEndBinding) reset(w *raceWorld, fixture string) swReply {
 		ID: "pw", ProjectPath: sb.path, WorkingDir: sb.path, Command: "sleep", Args: []string{"300"},
 	})
 	if err != nil {
-		return swFault("start pw: %v", err)
+		return racedriver.Fault("start pw: %v", err)
 	}
 	sb.pw = pw
 	w.closers = append(w.closers, func() {
@@ -1012,12 +879,12 @@ func (sb *sessionEndBinding) reset(w *raceWorld, fixture string) swReply {
 		a := newActor(e.actor, func() any { d.doCleanupExact(code, s, nil); return nil })
 		w.actors[e.actor] = a
 		if err := a.advance("session.cleanup.begin"); err != nil {
-			return swFault("%v", err)
+			return racedriver.Fault("%v", err)
 		}
 	}
 	sb.client = daemonclient.NewClient(daemonclient.WithSocketPath(d.hub.SocketPath()))
 	if err := sb.client.Connect(); err != nil {
-		return swFault("connect: %v", err)
+		return racedriver.Fault("connect: %v", err)
 	}
 	client := sb.client
 	w.closers = append(w.closers, func() { _ = client.Close() })
@@ -1027,25 +894,25 @@ func (sb *sessionEndBinding) reset(w *raceWorld, fixture string) swReply {
 	})
 	w.actors["jc"] = jc
 	if err := jc.advance("session.register.begin"); err != nil {
-		return swFault("%v", err)
+		return racedriver.Fault("%v", err)
 	}
-	return swOK()
+	return proto.OK()
 }
 
-func (sb *sessionEndBinding) perform(w *raceWorld, r swRequest) swReply {
+func (sb *sessionEndBinding) perform(w *raceWorld, r proto.Request) proto.Reply {
 	if r.Action == "startWork" {
 		cw, err := w.d.hub.ProcessManager().StartCommand(context.Background(), goprocess.ProcessConfig{
 			ID: "cw", ProjectPath: sb.path, WorkingDir: sb.path, Command: "sleep", Args: []string{"300"},
 		})
 		if err != nil {
-			return swFault("start cw: %v", err)
+			return racedriver.Fault("start cw: %v", err)
 		}
 		sb.cw = cw
-		return swDone()
+		return proto.Done(nil)
 	}
 	a := w.actors[r.Instance]
 	if a == nil {
-		return swFault("no actor %s", r.Instance)
+		return racedriver.Fault("no actor %s", r.Instance)
 	}
 	var target string
 	switch {
@@ -1062,72 +929,72 @@ func (sb *sessionEndBinding) perform(w *raceWorld, r swRequest) swReply {
 	case r.Action == "unregisterA" || r.Action == "unregisterB":
 		target = "end"
 	default:
-		return swFault("no binding for %s", r.Action)
+		return racedriver.Fault("no binding for %s", r.Action)
 	}
 	if err := a.advance(target); err != nil {
-		return swFault("%s %s: %v", r.Action, r.Instance, err)
+		return racedriver.Fault("%s %s: %v", r.Action, r.Instance, err)
 	}
 	if r.Machine == "Join" && target == "end" {
 		if err, _ := a.result.(error); err != nil {
-			return swFault("SESSION REGISTER c: %v", err)
+			return racedriver.Fault("SESSION REGISTER c: %v", err)
 		}
 	}
-	return swDone()
+	return proto.Done(nil)
 }
 
-func (sb *sessionEndBinding) observe(w *raceWorld, machine, instance string) swReply {
+func (sb *sessionEndBinding) observe(w *raceWorld, machine, instance string) proto.Reply {
 	d := w.d
 	switch machine {
 	case "Gate":
 		for _, n := range []string{"ea", "eb"} {
 			switch w.actors[n].at {
 			case "session.cleanup.locked", "session.cleanup.decided", "session.cleanup.unregistering":
-				return swState("Held")
+				return racedriver.State("Held")
 			}
 		}
 		if w.actors["jc"].at == "session.register.locked" {
-			return swState("Held")
+			return racedriver.State("Held")
 		}
-		return swState("Free")
+		return racedriver.State("Free")
 	case "Session":
 		if _, ok := d.sessionRegistry.Get(instance); ok {
-			return swState("Registered")
+			return racedriver.State("Registered")
 		}
-		return swState("Gone")
+		return racedriver.State("Gone")
 	case "Work":
 		if instance == "pw" {
-			return swState(procState(sb.pw, "Unstarted"))
+			return racedriver.State(procState(sb.pw, "Unstarted"))
 		}
-		return swState(procState(sb.cw, "Unstarted"))
+		return racedriver.State(procState(sb.cw, "Unstarted"))
 	case "Cleanup":
 		switch w.actors[instance].at {
 		case "session.cleanup.begin":
-			return swState("Pending")
+			return racedriver.State("Pending")
 		case "session.cleanup.locked":
-			return swState("Locked")
+			return racedriver.State("Locked")
 		case "session.cleanup.decided":
 			// Kept and Last both wait here; the model tells them apart by what follows.
-			return swState("Kept")
+			return racedriver.State("Kept")
 		case "session.cleanup.unregistering":
-			return swState("Retired")
+			return racedriver.State("Retired")
 		case "end":
-			return swState("Done")
+			return racedriver.State("Done")
 		}
 	case "Join":
 		a := w.actors[instance]
 		switch a.at {
 		case "session.register.begin":
-			return swState("Asked")
+			return racedriver.State("Asked")
 		case "session.register.locked":
-			return swState("Locked")
+			return racedriver.State("Locked")
 		case "end":
 			if sb.cw != nil {
-				return swState("Working")
+				return racedriver.State("Working")
 			}
-			return swState("Joined")
+			return racedriver.State("Joined")
 		}
 	}
-	return swFault("no observation for %s %s", machine, instance)
+	return racedriver.Fault("no observation for %s %s", machine, instance)
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -1142,9 +1009,9 @@ type idleExitBinding struct {
 	stopped   bool
 }
 
-func (ib *idleExitBinding) reset(w *raceWorld, fixture string) swReply {
+func (ib *idleExitBinding) reset(w *raceWorld, fixture string) proto.Reply {
 	if fixture != "isolated-daemon-idle" {
-		return swReply{Result: "unsupported", Message: "fixture " + fixture}
+		return proto.Unsupported("fixture " + fixture)
 	}
 	d := newDriverDaemon(w, DaemonConfig{})
 	_ = os.MkdirAll(filepath.Join(w.root, "proj"), 0o755)
@@ -1164,18 +1031,18 @@ func (ib *idleExitBinding) reset(w *raceWorld, fixture string) swReply {
 			_ = ib.client.Close()
 		}
 	})
-	return swOK()
+	return proto.OK()
 }
 
-func (ib *idleExitBinding) perform(w *raceWorld, r swRequest) swReply {
+func (ib *idleExitBinding) perform(w *raceWorld, r proto.Request) proto.Reply {
 	switch r.Action {
 	case "decide":
 		if err := ib.watcher.advance("daemon.idle.decided"); err != nil {
-			return swFault("decide: %v", err)
+			return racedriver.Fault("decide: %v", err)
 		}
 	case "stop":
 		if err := ib.watcher.advance("end"); err != nil {
-			return swFault("stop: %v", err)
+			return racedriver.Fault("stop: %v", err)
 		}
 		ib.stopped = true
 		if ib.clientAt == "Connected" {
@@ -1184,7 +1051,7 @@ func (ib *idleExitBinding) perform(w *raceWorld, r swRequest) swReply {
 	case "connect":
 		ib.client = daemonclient.NewClient(daemonclient.WithSocketPath(w.d.hub.SocketPath()))
 		if err := ib.client.Connect(); err != nil {
-			return swFault("connect: %v", err)
+			return racedriver.Fault("connect: %v", err)
 		}
 		ib.clientAt = "Connected"
 	case "run", "refused":
@@ -1200,33 +1067,33 @@ func (ib *idleExitBinding) perform(w *raceWorld, r swRequest) swReply {
 			ib.pid = int(pid)
 		}
 	default:
-		return swFault("no binding for %s", r.Action)
+		return racedriver.Fault("no binding for %s", r.Action)
 	}
-	return swDone()
+	return proto.Done(nil)
 }
 
-func (ib *idleExitBinding) observe(w *raceWorld, machine, instance string) swReply {
+func (ib *idleExitBinding) observe(w *raceWorld, machine, instance string) proto.Reply {
 	switch machine {
 	case "Daemon":
 		switch {
 		case ib.stopped:
-			return swState("Gone")
+			return racedriver.State("Gone")
 		case ib.watcher.at == "daemon.idle.decided":
-			return swState("Exiting")
+			return racedriver.State("Exiting")
 		}
-		return swState("Serving")
+		return racedriver.State("Serving")
 	case "Client":
-		return swState(ib.clientAt)
+		return racedriver.State(ib.clientAt)
 	case "Work":
 		switch {
 		case ib.pid == 0:
-			return swState("None")
+			return racedriver.State("None")
 		case pidLive(ib.pid):
-			return swState("Running")
+			return racedriver.State("Running")
 		}
-		return swState("Killed")
+		return racedriver.State("Killed")
 	}
-	return swFault("no observation for %s %s", machine, instance)
+	return racedriver.Fault("no observation for %s %s", machine, instance)
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -1242,13 +1109,13 @@ type reloadProxyBinding struct {
 	replaced bool
 }
 
-func (xb *reloadProxyBinding) reset(w *raceWorld, fixture string) swReply {
+func (xb *reloadProxyBinding) reset(w *raceWorld, fixture string) proto.Reply {
 	if fixture != "dev-running-url-event-taken" {
-		return swReply{Result: "unsupported", Message: "fixture " + fixture}
+		return proto.Unsupported("fixture " + fixture)
 	}
 	path := normalizePath(filepath.Join(w.root, "proj"))
 	if err := os.MkdirAll(path, 0o755); err != nil {
-		return swFault("%v", err)
+		return racedriver.Fault("%v", err)
 	}
 	writeConfig(w.t, path, reloadProxyConfig)
 	d := newDriverDaemon(w, DaemonConfig{StartupMonitorTimeout: 150 * time.Millisecond})
@@ -1260,11 +1127,11 @@ func (xb *reloadProxyBinding) reset(w *raceWorld, fixture string) swReply {
 		}
 	}
 	if err := xb.start(d); err != nil {
-		return swFault("dev did not start: %v", err)
+		return racedriver.Fault("dev did not start: %v", err)
 	}
 	old, err := d.hub.ProcessManager().Get(xb.id)
 	if err != nil {
-		return swFault("dev is not registered: %v", err)
+		return racedriver.Fault("dev is not registered: %v", err)
 	}
 	xb.old = old
 	seams.Arm("proxy.events.url.current", 1)
@@ -1272,12 +1139,12 @@ func (xb *reloadProxyBinding) reset(w *raceWorld, fixture string) swReply {
 	seams.Arm("reconcile.proxies.queued", 1)
 	d.proxyEvents <- ProxyEvent{Type: URLDetected, ScriptID: xb.id, URL: "http://localhost:3002", Path: path, process: old}
 	if xb.loop, err = seams.Expect(nil, "proxy.events.url.current", settleWindow); err != nil {
-		return swFault("%v", err)
+		return racedriver.Fault("%v", err)
 	}
 	w.actors["rl"] = newActor("rl", func() any {
 		return d.stopReconcileScript(context.Background(), "dev", path, false)
 	})
-	return swOK()
+	return proto.OK()
 }
 
 func (xb *reloadProxyBinding) start(d *Daemon) error {
@@ -1287,7 +1154,7 @@ func (xb *reloadProxyBinding) start(d *Daemon) error {
 	return err
 }
 
-func (xb *reloadProxyBinding) perform(w *raceWorld, r swRequest) swReply {
+func (xb *reloadProxyBinding) perform(w *raceWorld, r proto.Request) proto.Reply {
 	rl := w.actors["rl"]
 	switch r.Action {
 	case "handle", "handleEnded":
@@ -1295,63 +1162,63 @@ func (xb *reloadProxyBinding) perform(w *raceWorld, r swRequest) swReply {
 		xb.loop = nil
 		var err error
 		if xb.loop, err = seams.Expect(nil, "proxy.events.url.handled", settleWindow); err != nil {
-			return swFault("handle: %v", err)
+			return racedriver.Fault("handle: %v", err)
 		}
 	case "stop":
 		if err := rl.advance("reconcile.proxies.queued"); err != nil {
-			return swFault("stop: %v", err)
+			return racedriver.Fault("stop: %v", err)
 		}
 	case "clean":
 		w.unblock()
 		if err := rl.advance("end"); err != nil {
-			return swFault("clean: %v", err)
+			return racedriver.Fault("clean: %v", err)
 		}
 		if rl.result != nil {
-			return swFault("clean: %v", rl.result)
+			return racedriver.Fault("clean: %v", rl.result)
 		}
 	case "start":
 		if err := xb.start(w.d); err != nil {
-			return swFault("start: %v", err)
+			return racedriver.Fault("start: %v", err)
 		}
 		xb.replaced = true
 	default:
-		return swFault("no binding for %s", r.Action)
+		return racedriver.Fault("no binding for %s", r.Action)
 	}
-	return swDone()
+	return proto.Done(nil)
 }
 
-func (xb *reloadProxyBinding) observe(w *raceWorld, machine, _ string) swReply {
+func (xb *reloadProxyBinding) observe(w *raceWorld, machine, _ string) proto.Reply {
 	at := w.actors["rl"].at
 	switch machine {
 	case "Reload":
 		switch {
 		case xb.replaced:
-			return swState("Done")
+			return racedriver.State("Done")
 		case at == "end":
-			return swState("Cleaned")
+			return racedriver.State("Cleaned")
 		case at == "reconcile.proxies.queued":
-			return swState("Queued")
+			return racedriver.State("Queued")
 		}
-		return swState("Asked")
+		return racedriver.State("Asked")
 	case "Event":
 		if xb.loop != nil && xb.loop.Point == "proxy.events.url.current" {
-			return swState("Taken")
+			return racedriver.State("Taken")
 		}
-		return swState("Handled")
+		return racedriver.State("Handled")
 	case "Script":
 		cur, err := w.d.hub.ProcessManager().Get(xb.id)
 		switch {
 		case err != nil:
-			return swState("Gone")
+			return racedriver.State("Gone")
 		case cur == xb.old:
-			return swState("Old")
+			return racedriver.State("Old")
 		}
-		return swState("New")
+		return racedriver.State("New")
 	case "Proxy":
 		if len(w.d.proxym.ListScoped(scope.Project(xb.path))) > 0 {
-			return swState("OldPort")
+			return racedriver.State("OldPort")
 		}
-		return swState("Absent")
+		return racedriver.State("Absent")
 	}
-	return swFault("no machine %s", machine)
+	return racedriver.Fault("no machine %s", machine)
 }
