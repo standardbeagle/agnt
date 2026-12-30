@@ -177,6 +177,9 @@ func (d *Daemon) ReconcileProjectConfig(ctx context.Context, projectPath string)
 	applyErrs = append(applyErrs, result.Errors...)
 	// A running script need not print its URL again after a config edit.
 	// Replay its known URLs so new or changed script-linked proxies can start.
+	if seams.Enabled {
+		seams.At("reconcile.urls.replay")
+	}
 	if d.urlTracker != nil {
 		seen := make(map[string]bool)
 		for _, pc := range cfg.Proxies {

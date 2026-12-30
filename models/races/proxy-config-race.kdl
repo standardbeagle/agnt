@@ -9,11 +9,14 @@
 // proxies, so either the loop sees the edit or the reload sees the proxy. Without it (unprotected/) the
 // proxy keeps the old config until the next edit.
 //
-// The model leaves out that the reload may create the proxy itself (it replays the URLs it knows): that
-// takes turns with the loop (Daemon.scriptProxyCreation, TestRaceURLReplayedDuringCreation). It has one
-// edit: after a second one the loop starts over once more.
+// The reload creates the proxy too: it replays the URLs it knows. That takes turns with the loop
+// (Daemon.scriptProxyCreation), so a reload that has stopped the old proxy waits there until the loop has
+// handled its event, and then finds the loop's proxy or creates its own. The model takes that wait as given
+// (`loop is Finished`), so its driver never tries a replay before; TestRaceURLReplayedDuringCreation does.
 //
-// Not driven (../README.md). Tests: TestRaceDetectedURLSeesAReloadDuringCreation and
+// The model has one edit: after a second one the loop starts over once more.
+//
+// Tests: TestRaceDetectedURLSeesAReloadDuringCreation, TestRaceURLReplayedDuringCreation and
 // TestRaceFallbackCheckSeesAReloadDuringCreation in internal/daemon/race_seams_test.go.
 model "proxy-config-race" kind="application"
 fixture "dev-running-url-detected"
@@ -33,20 +36,32 @@ machine "Disk" {
 
 machine "Reload" {
     state "Waiting" initial=#true observe="the edit is not reloaded yet"
+    state "Stopped" observe="no proxy it found runs with an old config, parked at reconcile.urls.replay"
     state "Done" terminal=#true observe="ReconcileProjectConfig returned"
     instance "reload"
-    action "reconcile" environment=#true description="replaces the project's proxies that run with an old config" {
+    action "stopOld" environment=#true description="stops the project's proxies that run with an old config" {
+        move from="Waiting" to="Stopped"
+        roles "daemon"
+        requires "config is New and web in (Absent, OldConfig)" bound=#true
+        effect instance="web" from="OldConfig" to="Absent"
+    }
+    action "replay" environment=#true description="the loop has let go: creates the proxy for the known URL unless it runs" {
+        move from="Stopped" to="Done"
+        roles "daemon"
+        requires "loop is Finished" bound=#true
+        effect instance="web" from="Absent" to="NewConfig"
+    }
+    action "nothingToDo" environment=#true description="the proxy already runs with the config on disk" {
         move from="Waiting" to="Done"
         roles "daemon"
-        requires "config is New" bound=#true
-        effect instance="web" from="OldConfig" to="NewConfig"
+        requires "web is NewConfig" bound=#true
     }
 }
 
 machine "Loop" {
     state "ReadOld" initial=#true observe="read the config before the edit, parked at proxy.events.url.config"
-    state "Registered" observe="the proxy made from the old config is registered"
-    state "ReadNew" observe="read the config after the edit"
+    state "Registered" observe="the proxy made from the old config is registered, parked at proxy.events.url.registered"
+    state "ReadNew" observe="read the config after the edit, parked at proxy.events.url.config"
     state "Finished" terminal=#true observe="handled the event"
     instance "loop"
     action "createOld" environment=#true {

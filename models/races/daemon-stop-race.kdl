@@ -12,8 +12,9 @@
 // the process manager's shutdown (Daemon.awaitProcessesStopped). That shutdown runs once, and a second caller waits for the one run. The wait
 // is bounded by the daemon's stop budget, as the shutdown itself is; that bound is not modelled.
 //
-// Checked by statewalk and TLC only, never driven: the first caller's steps are in vendored go-cli-server, where
-// no pause point can go. internal/daemon's TestStop_WaitsForProcessesTheHubIsStopping forces the order.
+// The first caller's steps are in vendored go-cli-server, where no pause point can go. Its driver
+// (internal/daemon) holds it there with a managed process that answers SIGTERM only when it is told to.
+// TestStop_WaitsForProcessesTheHubIsStopping forces the unprotected variant's order.
 //
 // Safety: the daemon never exits while a managed process runs (`no-orphaned-work`).
 model "daemon-stop-race" kind="application"

@@ -16,6 +16,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/overlay"
 	"github.com/standardbeagle/agnt/internal/platform"
 	"github.com/standardbeagle/agnt/internal/proxy"
+	"github.com/standardbeagle/agnt/internal/seams"
 	"github.com/standardbeagle/go-cli-server/script"
 )
 
@@ -394,11 +395,18 @@ func (d *Daemon) Stop(ctx context.Context) error {
 	// manager kills at once when little of its time is left.
 	hubCtx, cancelHub := d.stopContext(ctx)
 	defer cancelHub()
+	if seams.Enabled {
+		seams.At("daemon.stop.hub")
+	}
 	if err := d.hub.Stop(hubCtx); err != nil {
 		debug.Log("daemon", "error stopping hub: %v", err)
 		d.daemonStartupLog("warning", "hub_stop_failed", fmt.Sprintf("error stopping hub: %v", err))
 	} else {
 		d.daemonStartupLog("info", "hub_stopped", "daemon hub stopped")
+	}
+
+	if seams.Enabled {
+		seams.At("daemon.stop.hub.answered")
 	}
 
 	// Shutdown agnt-specific managers
@@ -408,6 +416,9 @@ func (d *Daemon) Stop(ctx context.Context) error {
 		debug.Error("daemon", "managed processes still stopping: %v", err)
 		d.daemonStartupLog("warning", "processes_stop_timeout", fmt.Sprintf("managed processes still stopping: %v", err))
 		errs = append(errs, fmt.Errorf("process manager: %w", err))
+	}
+	if seams.Enabled {
+		seams.At("daemon.stop.processes.stopped")
 	}
 
 	// Stop scheduler

@@ -14,6 +14,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/incident"
 	"github.com/standardbeagle/agnt/internal/platform"
 	"github.com/standardbeagle/agnt/internal/project"
+	"github.com/standardbeagle/agnt/internal/seams"
 	"github.com/standardbeagle/go-cli-server/process"
 	"github.com/standardbeagle/go-cli-server/script"
 )
@@ -485,6 +486,9 @@ func (d *Daemon) pruneStaleScript(entry *script.Entry, projectPath string) {
 		return
 	}
 	defer unlock()
+	if seams.Enabled {
+		seams.At("autostart.prune.locked")
+	}
 
 	// A process started by the RUN verb is in the registry by design
 	// and in no config. Autostart runs asynchronously after SESSION
