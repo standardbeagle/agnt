@@ -1,7 +1,7 @@
 // UNPROTECTED VARIANT of ../autorestart-prune-race.kdl: the prune looks for a running process without the
 // gate. `statewalk check` must report `running-is-watched` broken (models/races/expect-violations.sh):
-// remove m, prune p, spawn m.
-model "unprotected-autorestart-prune-race"
+// remove m, prune p, spawn m. A concept: it exists to break, and agnt is never meant to behave like it.
+model "unprotected-autorestart-prune-race" kind="concept"
 fixture "dev-crashed-relaunch-due"
 
 actor "daemon" role="daemon"

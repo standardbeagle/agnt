@@ -10,7 +10,7 @@
 #
 # Exit 0 when every variant broke as expected, 1 when one did not or is missing, 2 when statewalk could
 # not run. A testwalk tier runs it (testwalk.kdl, tier "models-races-unprotected"); statewalk nodes
-# have no --expect-violation of their own. Needs statewalk 1.4.0 or later, and docker for tlc.
+# have no --expect-violation of their own. Needs statewalk 1.9.0 or later, and docker for tlc.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 reports=${1:-$here/../out/races-unprotected}; shift || true

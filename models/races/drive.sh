@@ -3,7 +3,7 @@
 # packages' test binaries with -tags statewalk, the only build that has pause points), generates each model's scenarios
 # and runs them. testwalk.kdl's "models-races" tier does the same for the protected models; this script
 # is for a look by hand, and for driving the unprotected variants against a build without the fixes.
-# A variant is named MODEL:NAME (the `variant "NAME"` node of MODEL.kdl; statewalk 1.4.0 or later).
+# A variant is named MODEL:NAME (the `variant "NAME"` node of MODEL.kdl; statewalk 1.9.0 or later).
 #
 #   models/races/drive.sh                        every protected model
 #   models/races/drive.sh proc-restart-race:unprotected proc-restart-race

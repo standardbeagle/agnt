@@ -7,7 +7,7 @@
 // discard comes in while the save runs: the user is told it was discarded, and the library is on disk.
 //
 // Not driven (../README.md). Tests: TestDesignWalk* in internal/proxy/design_walk_test.go.
-model "design-walk-race"
+model "design-walk-race" kind="application"
 fixture "design-walk-recording-one-reading"
 
 actor "agent" role="agent"

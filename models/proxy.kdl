@@ -2,7 +2,7 @@
 // under them is restarted (what `agnt upgrade` and the installer do) or crashes.
 // Contract: models/README.md, "proxy". Rules cited as D-n are in that section.
 //   statewalk check models/proxy.kdl
-model "proxy"
+model "proxy" kind="application"
 fixture "daemon-up"     // a fresh daemon on its own socket and state directory, projects A and B with an app each, no proxy
 
 actor "agent" role="client"      // an MCP client (`agnt mcp`) in the instance's project

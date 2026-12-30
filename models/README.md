@@ -31,7 +31,7 @@ MODELS=chaos FEATURES=transitions models/run.sh run
 AGNT_BIN=/path/to/agnt models/run.sh run      # drive another build
 ```
 
-With [testwalk](#tools) 0.2.0 or later on PATH, `make models` runs the `models` tier of
+With [testwalk](#tools) 0.8.0 or later on PATH, `make models` runs the `models` tier of
 `testwalk.kdl` at the repository root instead: the same model checks, the TLA+ configurations as
 `tlc` nodes (each one a test; the four rejected designs are `--expect-violation`, so a change that
 stops them breaking is noticed) and the scenarios, each failure reported the moment it is found
@@ -47,7 +47,7 @@ change reaches, with no build, in seconds. To run it before every commit:
 testwalk hook install      # .git/hooks/pre-commit runs `testwalk fast --staged`; uninstall removes it
 ```
 
-`run.sh` needs `statewalk` 1.1 or later on PATH, docker for TLC, and Go. It re-enters itself under
+`run.sh` needs `statewalk` 1.9 or later on PATH, docker for TLC, and Go. It re-enters itself under
 `tman run` when it is not inside one, so the TLC containers (`--rm`, labelled `tman.run`) and the
 daemons the driver starts belong to a run. Each step's output is under `models/out/`:
 `check-<model>.txt`, `tlc/<model>/tlc.out`, `tla/<config>.out`, and for each run
@@ -69,6 +69,49 @@ launched still running is a daemon bug. The report names the scenario by model, 
 steps, since statewalk does not send its name. It is the next reset's fault, and it is appended to the
 file `AGNT_DRIVER_REPORT` names: statewalk drops a fault answered to `bye`, so the last scenario's
 is seen only there and in the driver's log. CI prints that file and fails on it.
+
+## What each model proves
+
+Checking a model (`statewalk check`, TLC) never starts agnt: it proves the design. Only a run with a driver says
+anything about agnt's code. So each model says on its `model` node what it is:
+
+- `kind="application"`: a model of what agnt does. It is driven against agnt's real code, or it is on the
+  `known-undriven` list in `testwalk.kdl`. That list may only get shorter: testwalk compares it with the merge
+  base and fails an addition, so a new application model comes with its driver.
+- `kind="concept"`: a model of a design. It never counts as testing agnt. There are two:
+  `races/unprotected/autorestart-prune-race.kdl`, which exists to break, and `tla/DaemonProtocol.tla`, which
+  compares design choices (testwalk counts every hand-written TLA+ module as a concept). The code beside the TLA+
+  module is driven by `proxy.kdl`, where the daemon restarts and crashes under two clients.
+
+agnt has one small state space per lifecycle or race, not one large one. Each is explored completely by check and
+TLC. A full run against agnt is every scenario statewalk generates: every transition, every pair of transitions
+that can follow each other, and for the three lifecycle models every refusal. It is not every path through the
+model. Each step is one action sent to agnt and at least one look at its state.
+
+| model | states | transitions | scenarios | steps | driven by |
+|---|---|---|---|---|---|
+| `proxy` | 9 | 12 | 141 | 496 | `driver/` |
+| `chaos` | 64 | 15 | 193 | 860 | `driver/` |
+| `mocks` | 54 | 10 | 120 | 582 | `driver/` |
+| `proc-restart-race` | 15 | 12 | 24 | 98 | `internal/daemon` |
+| `autorestart-stop-race` | 15 | 8 | 24 | 68 | `internal/daemon` |
+| `proxy-restart-race` | 34 | 16 | 41 | 171 | `internal/daemon` |
+| `proxy-reap-race` | 10 | 6 | 12 | 31 | `internal/daemon` |
+| `session-end-race` | 44 | 15 | 47 | 203 | `internal/daemon` |
+| `idle-exit-race` | 9 | 5 | 11 | 25 | `internal/daemon` |
+| `reload-proxy-race` | 7 | 5 | 10 | 25 | `internal/daemon` |
+| `scenario-save-race` | 10 | 7 | 14 | 41 | `internal/tools` |
+| `daemon-stop-race` | 8 | 6 | 14 | 36 | nothing yet |
+| `autorestart-prune-race` | 11 | 8 | 18 | 50 | nothing yet |
+| `upgrade-lock-race` | 49 | 21 | 71 | 339 | nothing yet |
+| `scheduled-message-race` | 13 | 12 | 35 | 129 | nothing yet |
+| `proxy-config-race` | 14 | 6 | 20 | 58 | nothing yet |
+| `flow-stop-race` | 10 | 6 | 18 | 50 | nothing yet |
+| `design-walk-race` | 5 | 5 | 10 | 22 | nothing yet |
+| `daemon-replace-race` | 9 | 7 | 16 | 48 | nothing yet: three processes, and its breaking step is in go-cli-server |
+
+No model is too large for this. What the models leave out is stated in the header of each file. The spaces that have
+no model at all are in "When a lifecycle gets a model".
 
 ## When a lifecycle gets a model
 
@@ -185,7 +228,7 @@ an invariant, and the same model without it must break: its `variant "unprotecte
 the end of the model's file (`autorestart-prune-race`'s is a whole model,
 `races/unprotected/autorestart-prune-race.kdl`). Other variants keep part of the protection. `statewalk
 check <model> --variant NAME` (and `tlc`, `gen`, `run`, `expand`) reads one as the model
-`<model>-NAME`; a command without `--variant` ignores them. Variants need statewalk 1.4.0 or later. Each
+`<model>-NAME`; a command without `--variant` ignores them. Variants and `kind` need statewalk 1.9.0 or later. Each
 model was written from a race found in a review of the daemon, and each protection was added with it.
 
 | model | actors | protection | invariant | the unprotected counterexample |

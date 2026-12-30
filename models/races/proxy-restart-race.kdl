@@ -25,7 +25,7 @@
 // the registry holds a proxy (`owner-follows-registry`, `persisted-follows-registry`). A proxy running
 // with no owner has every incident dropped (stampIncidentOwner fails closed); a persisted entry with no
 // proxy brings a stopped proxy back on the next daemon start.
-model "proxy-restart-race"
+model "proxy-restart-race" kind="application"
 fixture "proxy-px-running"
 
 actor "daemon" role="daemon"

@@ -23,7 +23,7 @@
 //
 // Driven by internal/daemon/statewalk_race_driver_test.go (`go test -tags statewalk`), in process,
 // against a daemon from NewForTest and a real `sleep` process.
-model "proc-restart-race"
+model "proc-restart-race" kind="application"
 fixture "proc-dev-running"
 
 actor "daemon" role="daemon"

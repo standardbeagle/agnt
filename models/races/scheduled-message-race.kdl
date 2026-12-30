@@ -21,7 +21,7 @@
 //
 // Safety: the message is never typed twice (`never-typed-twice`). A run ends only with the message delivered
 // or reported (statewalk's deadlock check).
-model "scheduled-message-race"
+model "scheduled-message-race" kind="application"
 fixture "scheduled-message"
 
 actor "daemon" role="daemon"

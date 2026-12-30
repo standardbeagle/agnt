@@ -31,7 +31,7 @@
 // here an upgrade that does not hold the lock has no move but to wait, so every run ends with each one Done or
 // killed (statewalk's deadlock check). The unprotected variant has the failing move and states it as
 // `nobody-fails`.
-model "upgrade-lock-race"
+model "upgrade-lock-race" kind="application"
 fixture "older-daemon-running"
 
 actor "client" role="client"

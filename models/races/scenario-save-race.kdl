@@ -16,7 +16,7 @@
 // out one half each.
 //
 // Driven by internal/tools/statewalk_race_driver_test.go (`go test -tags statewalk`), in process.
-model "scenario-save-race"
+model "scenario-save-race" kind="application"
 fixture "cart-replayed-while-recorded"
 
 actor "agent" role="client"

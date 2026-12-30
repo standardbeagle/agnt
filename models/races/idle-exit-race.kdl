@@ -20,7 +20,7 @@
 // a long-running process).
 //
 // Safety: work a client was told was started is never killed by an idle exit (`served-work-survives`).
-model "idle-exit-race"
+model "idle-exit-race" kind="application"
 fixture "isolated-daemon-idle"
 
 actor "daemon" role="daemon"

@@ -16,7 +16,7 @@
 // no pause point can go. internal/daemon's TestStop_WaitsForProcessesTheHubIsStopping forces the order.
 //
 // Safety: the daemon never exits while a managed process runs (`no-orphaned-work`).
-model "daemon-stop-race"
+model "daemon-stop-race" kind="application"
 fixture "daemon-running-with-work"
 
 actor "daemon" role="daemon"

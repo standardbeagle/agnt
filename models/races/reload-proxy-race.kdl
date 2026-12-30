@@ -15,7 +15,7 @@
 // Steps (each a pause point in the `statewalk` build): the stop, which ends with the cleanup queued
 // (-> reconcile.proxies.queued); the loop handling the URL event (proxy.events.url.current ->
 // proxy.events.url.handled); the cleanup, which ends stopReconcileScript; the start of the replacement.
-model "reload-proxy-race"
+model "reload-proxy-race" kind="application"
 fixture "dev-running-url-event-taken"
 
 actor "daemon" role="daemon"

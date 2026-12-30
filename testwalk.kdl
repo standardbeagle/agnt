@@ -1,5 +1,6 @@
-// testwalk (0.2.0 or later): agnt's Go tests and its lifecycle models in one run, the likeliest
-// failures first, each failure reported the moment it is found with the command that reproduces it.
+// testwalk (0.8.0 or later, with statewalk 1.10.0 or later): agnt's Go tests and its lifecycle models in
+// one run, the likeliest failures first, each failure reported the moment it is found with the command that
+// reproduces it.
 //
 //   testwalk                        every tier: unit, then models
 //   testwalk --tier models          the models only (what `make models` runs when testwalk is installed)
@@ -10,6 +11,19 @@
 // CI runs the model tiers (.github/workflows/models.yml) and `go test -p 1 ./...` (test-linux.yml);
 // `make test-all` runs all of them. models/README.md says what each
 // model and TLA+ configuration is.
+
+// The application models that no driver runs against agnt's code yet: check and tlc prove the model, and
+// nothing about agnt. This list may only get shorter; testwalk compares it with the merge base, so CI fetches
+// the whole history. A new application model comes with its driver. A model of a design that never will have
+// one says kind="concept" on its model node (models/README.md "What each model proves").
+known-undriven "models/races/upgrade-lock-race.kdl"
+known-undriven "models/races/scheduled-message-race.kdl"
+known-undriven "models/races/daemon-stop-race.kdl"
+known-undriven "models/races/autorestart-prune-race.kdl"
+known-undriven "models/races/proxy-config-race.kdl"
+known-undriven "models/races/flow-stop-race.kdl"
+known-undriven "models/races/design-walk-race.kdl"
+known-undriven "models/races/daemon-replace-race.kdl"
 
 // The Go tests. The driver runs each package's tests in its own `go test`, one package at a time,
 // so the cross-package port and socket contention `-p 1` avoids does not arise.
@@ -33,7 +47,8 @@ tier "models" {
   statewalk "tlc" "models/chaos.kdl"
   statewalk "tlc" "models/mocks.kdl"
 
-  // The hand-written TLA+ module: several clients sharing one daemon through its restart. Each
+  // The hand-written TLA+ module: several clients sharing one daemon through its restart. It is a concept:
+  // it compares designs, and nothing can drive it. Each
   // configuration is one design choice; the design passes, and the four rejected alternatives must
   // still break the property their .cfg names (models/README.md says why each one fails).
   tlc "models/tla/DaemonProtocol.tla" "--config" "models/tla/DaemonProtocol_design.cfg" "--workers" "2" "-deadlock"
