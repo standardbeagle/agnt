@@ -9,14 +9,20 @@ name: Merge
 #   * Only a pull request onto main gets one. In a stack, a gate against the branch below says nothing about main, and it
 #     would still be there after the pull request is pointed at main. Point it at main first, then put the label on.
 # What is tested is the merge of the branch with main (GitHub's merge commit), so the branch has to be up to date with main.
+#
+# The merge queue (standardbeagle/dev-setup, merge-batch.py) takes the place of that while the repository variable MERGE_QUEUE is `on`. It merges the
+# labelled pull requests onto main, pushes the result as merge-batch/<id>, and when this workflow has passed there it moves main to that very commit.
+# The label then starts nothing here, and a push leaves it on. Without the variable everything is as described above.
 on:
+  push:
+    branches: ["merge-batch/**"]
   pull_request:
     types: [labeled, synchronize]
 
 # The label `merge-ready` and a push share a group, so a push stops the suite of the commit before it. Another label's run
 # gets a group of its own and stops nothing.
 concurrency:
-  group: merge-${{ github.event.pull_request.number }}-${{ (github.event.action == 'synchronize' || github.event.label.name == 'merge-ready') && 'suite' || github.run_id }}
+  group: merge-${{ github.event.pull_request.number || github.ref }}-${{ (github.event.action == 'synchronize' || github.event.label.name == 'merge-ready') && 'suite' || github.run_id }}
   cancel-in-progress: true
 
 permissions:
@@ -27,7 +33,7 @@ jobs:
     name: Take merge-ready off after a push
     # A fork's token can't change labels. There the label stays, but the new commit has no gate all the same.
     if: >-
-      github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'merge-ready')
+      vars.MERGE_QUEUE != 'on' && github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'merge-ready')
       && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -40,7 +46,9 @@ jobs:
 
   scope:
     name: What the change touches
-    if: github.event.action == 'labeled' && github.event.label.name == 'merge-ready' && github.event.pull_request.base.ref == 'main'
+    if: >-
+      github.event_name == 'push' || (vars.MERGE_QUEUE != 'on' && github.event.action == 'labeled'
+      && github.event.label.name == 'merge-ready' && github.event.pull_request.base.ref == 'main')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -48,11 +56,20 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 2 # the merge commit and its parents: the first one is main
+          # the merge commit and its parents: the first one is main. A batch is several merges, so its change is measured from main itself
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
       - id: diff
         run: |
           set -euo pipefail
-          files=$(git diff --no-renames --name-only HEAD^1 HEAD) # a file moved into docs/ is also a file gone from the code
+          base=HEAD^1
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            base=$(git merge-base origin/main HEAD)
+            if [ "$base" = "$GITHUB_SHA" ]; then # main itself: the queue asks whether what failed in a batch fails there too
+              echo "code=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          files=$(git diff --no-renames --name-only "$base" HEAD) # a file moved into docs/ is also a file gone from the code
           # The suite tests nothing under site/ but one page, which internal/mocks compares with its source; the site has
           # checks of its own (deploy-docs.yml, demo-smoke.yml), and quick.yml runs the other tests that read it.
           code=$(grep -vE '\.md$|^docs/|^site/' <<<"$files" || true)
@@ -65,9 +82,11 @@ jobs:
     uses: ./.github/workflows/suite.yml
 
   gate:
-    name: ${{ github.event.label.name == 'merge-ready' && github.event.pull_request.base.ref == 'main' && 'merge-gate' || 'no merge gate asked for' }}
+    name: ${{ (github.event_name == 'push' || github.event.label.name == 'merge-ready' && github.event.pull_request.base.ref == 'main') && 'merge-gate' || 'no merge gate asked for' }}
     needs: [scope, suite]
-    if: always() && github.event.action == 'labeled' && github.event.label.name == 'merge-ready' && github.event.pull_request.base.ref == 'main'
+    if: >-
+      always() && (github.event_name == 'push' || (vars.MERGE_QUEUE != 'on' && github.event.action == 'labeled'
+      && github.event.label.name == 'merge-ready' && github.event.pull_request.base.ref == 'main'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
