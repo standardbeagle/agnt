@@ -31,6 +31,9 @@
 - **The "AI is inspecting" marker no longer stays on the page.** When your AI
   looked at several elements in quick succession, one marker could be left
   behind until the page was reloaded.
+- **Freeing a port no longer kills programs that only share a group with its
+  owner (Linux, macOS).** If a server started by a script ignored the request to
+  stop, the script and whatever else it had started were killed too.
 
 ## [0.20.0] - 2026-12-29
 
