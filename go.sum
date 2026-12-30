@@ -181,6 +181,10 @@ github.com/standardbeagle/go-cli-server v0.5.13-0.20261227213604-a42e2038ad22 h1
 github.com/standardbeagle/go-cli-server v0.5.13-0.20261227213604-a42e2038ad22/go.mod h1:mUuszHCMACvUKw+sTKzap4hk63XFHIVJpzT477FdcdU=
 github.com/standardbeagle/go-cli-server v0.5.13-0.20261230004221-c6b2157f318f h1:MyV6+ayi0Qh809/xLg/k12Nrfv8dLTTlR1o+nRke9v8=
 github.com/standardbeagle/go-cli-server v0.5.13-0.20261230004221-c6b2157f318f/go.mod h1:mUuszHCMACvUKw+sTKzap4hk63XFHIVJpzT477FdcdU=
+github.com/standardbeagle/go-cli-server v0.5.13-0.20261230183428-8573d0b3d160 h1:OtiYJPZg9R1M2bQCaL8GuPIioyHqdCNrOXGl2qXppJY=
+github.com/standardbeagle/go-cli-server v0.5.13-0.20261230183428-8573d0b3d160/go.mod h1:mUuszHCMACvUKw+sTKzap4hk63XFHIVJpzT477FdcdU=
+github.com/standardbeagle/go-cli-server v0.5.13-0.20261230184006-98de93d58488 h1:4OP5vBiIMdqb/eVJLcb6miuyfu1robVwZySmCcdlodE=
+github.com/standardbeagle/go-cli-server v0.5.13-0.20261230184006-98de93d58488/go.mod h1:mUuszHCMACvUKw+sTKzap4hk63XFHIVJpzT477FdcdU=
 github.com/standardbeagle/go-sdk v1.5.0-agnt.2 h1:uXQn6JfbHYks28O0y2J9vHjvgYvHznTrbI87plTt2CI=
 github.com/standardbeagle/go-sdk v1.5.0-agnt.2/go.mod h1:4WdpmSt0FwWBC9y5Zhfvb2pCJQ0BXWYWmPnFZHSPWiM=
 github.com/standardbeagle/vt10x v0.2.0 h1:oJb7RPBtHjS1UxYj/3IZj/zG8dRWfF30oJfHHb5kvjM=

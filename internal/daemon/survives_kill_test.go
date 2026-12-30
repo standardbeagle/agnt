@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"runtime"
@@ -38,15 +39,26 @@ func startStayAlive(t *testing.T, d *Daemon, id, projectPath string) *goprocess.
 	return proc
 }
 
-// registerUnstoppable registers a process between its spawn and its running
-// state, where no stop can end it.
-func registerUnstoppable(t *testing.T, d *Daemon, id, projectPath string) {
-	t.Helper()
-	pm := d.hub.ProcessManager()
-	stuck := goprocess.NewManagedProcess(goprocess.ProcessConfig{ID: id, ProjectPath: projectPath})
-	stuck.SetState(goprocess.StateStarting)
-	require.NoError(t, pm.Register(stuck))
-	t.Cleanup(func() { pm.RemoveByPath(id, projectPath) })
+// survivesProjectStop is survivesKill for a stop of the whole project: the
+// process id runs on, and the others are stopped.
+func survivesProjectStop(d *Daemon, id string) {
+	d.stopProjectProcesses = func(ctx context.Context, projectPath string) ([]string, error) {
+		pm := d.hub.ProcessManager()
+		var gone []string
+		err := fmt.Errorf("process %s is %w", id, goprocess.ErrStillRunning)
+		for _, proc := range procsForProject(pm.List(), projectPath) {
+			if proc.ID == id {
+				continue
+			}
+			if stopErr := pm.StopProcess(ctx, proc); stopErr != nil {
+				err = errors.Join(err, stopErr)
+				continue
+			}
+			pm.RemoveByPath(proc.ID, projectPath)
+			gone = append(gone, proc.ID)
+		}
+		return gone, err
+	}
 }
 
 func registered(t *testing.T, d *Daemon, projectPath string) []*goprocess.ManagedProcess {
@@ -134,7 +146,8 @@ func TestStopAll_NamesWhatStillRuns(t *testing.T) {
 	_, err := c.SessionRegister("sess-a", "", dir, "test", nil)
 	require.NoError(t, err)
 	startStayAlive(t, d, "web", dir)
-	registerUnstoppable(t, d, "stuck", dir)
+	startStayAlive(t, d, "stuck", dir)
+	survivesProjectStop(d, "stuck")
 
 	resp, err := c.StopAll()
 	require.NoError(t, err)
@@ -164,12 +177,9 @@ func TestSessionEnd_KeepsTheRecordsOfWhatStillRuns(t *testing.T) {
 			entry.AddSession("leaving")
 			entry.SetOwner("leaving")
 			d.scriptConfigs.Store(entry.ProcessID, &config.ScriptConfig{Run: stayAliveCmd()})
-			if last {
-				registerUnstoppable(t, d, entry.ProcessID, dir)
-			} else {
-				survivesKill(d)
-				startStayAlive(t, d, entry.ProcessID, dir)
-			}
+			survivesKill(d)
+			survivesProjectStop(d, entry.ProcessID)
+			startStayAlive(t, d, entry.ProcessID, dir)
 
 			d.CleanupSessionResources("leaving")
 

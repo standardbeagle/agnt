@@ -4,6 +4,7 @@
 package socket
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -368,6 +369,13 @@ func (sm *Manager) checkExisting() error {
 
 	conn, err := net.DialTimeout("unix", sm.config.Path, 500*time.Millisecond)
 	if err != nil {
+		if waitForStoppingDaemon(context.Background(), pid, sm.config.Path) {
+			if IsRunning(sm.config.Path) {
+				return ErrDaemonRunning
+			}
+			os.Remove(sm.pidFile)
+			return nil
+		}
 		// Process is alive but the socket is unresponsive. Only terminate it if we
 		// can positively tie the PID to THIS socket path — a bare "hub"/"mcp"/
 		// "daemon" cmdline match also catches the hub CLI, github-desktop, etc.
@@ -502,8 +510,9 @@ func isDaemonProcess(pid int) bool {
 	return strings.Contains(cmd, "daemon") || strings.Contains(cmd, "mcp") || strings.Contains(cmd, "hub")
 }
 
-// CleanupZombieDaemons finds and kills zombie daemon processes.
-func CleanupZombieDaemons(socketPath string, processMatcher func(pid int) bool) int {
+// CleanupZombieDaemonsContext is CleanupZombieDaemons, ending the wait for a
+// stopping daemon, without killing it, when ctx is over.
+func CleanupZombieDaemonsContext(ctx context.Context, socketPath string, processMatcher func(pid int) bool) int {
 	cleaned := 0
 
 	// The pid file is the authoritative record of which process is the daemon.
@@ -569,6 +578,13 @@ func CleanupZombieDaemons(socketPath string, processMatcher func(pid int) bool) 
 		if err == nil {
 			conn.Close()
 			continue
+		}
+
+		if waitForStoppingDaemon(ctx, pid, socketPath) {
+			continue
+		}
+		if ctx.Err() != nil {
+			break
 		}
 
 		// This PID is confirmed to reference our socket path. SIGTERM first, then
