@@ -35,13 +35,6 @@ name: SSH Reconnect
 # them green in principle; it does not attempt to fix them.
 
 on:
-  push:
-    branches: [main, develop]
-    paths:
-      - 'internal/sshclient/**'
-      - 'internal/sessionhost/**'
-      - '.github/workflows/ssh-reconnect.yml'
-      - 'Makefile'
   workflow_call: # the merge suite and a release (suite.yml)
   workflow_dispatch:
 

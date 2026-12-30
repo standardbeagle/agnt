@@ -12,9 +12,6 @@ name: macOS Tests
 # To try a branch earlier, start this workflow by hand on it.
 
 on:
-  push:
-    branches: [main, develop]
-    paths-ignore: ["**/*.md", "docs/**", "site/**"]
   workflow_call:
   workflow_dispatch:
 

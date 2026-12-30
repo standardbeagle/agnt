@@ -3,9 +3,6 @@ name: Models
 # The lifecycle and race models of testwalk.kdl (models/README.md): checked, model-checked with TLC and driven through the agnt built here.
 # testwalk and statewalk come from nuget.org, pinned. GitHub-hosted, so it takes no fleet runner.
 on:
-  push:
-    branches: [main]
-    paths-ignore: ["**/*.md", "docs/**", "site/**"]
   workflow_call: # the merge suite and a release (suite.yml)
   workflow_dispatch:
 
