@@ -4,6 +4,7 @@
 package socket
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -218,6 +219,13 @@ func (sm *Manager) checkExisting() error {
 
 	conn, err := net.DialTimeout("unix", sm.config.Path, 500*time.Millisecond)
 	if err != nil {
+		if waitForStoppingDaemon(context.Background(), pid, sm.config.Path) {
+			if IsRunning(sm.config.Path) {
+				return ErrDaemonRunning
+			}
+			os.Remove(sm.pidFile)
+			return nil
+		}
 		// Process exists but socket unresponsive - terminate the zombie
 		terminateProcess(pid)
 		time.Sleep(100 * time.Millisecond)
@@ -347,8 +355,8 @@ func isPipeNotFound(err error) bool {
 		strings.Contains(errLower, "target machine actively refused")
 }
 
-// CleanupZombieDaemons is a no-op on Windows.
-func CleanupZombieDaemons(pipePath string, processMatcher func(pid int) bool) int {
+// CleanupZombieDaemonsContext is a no-op on Windows.
+func CleanupZombieDaemonsContext(ctx context.Context, pipePath string, processMatcher func(pid int) bool) int {
 	return 0
 }
 

@@ -141,6 +141,11 @@ func (pm *ProcessManager) Start(ctx context.Context, proc *ManagedProcess) error
 		pm.failStart(proc)
 		return ErrShuttingDown
 	}
+	if state := proc.State(); state != StateStarting { // see withdrawStart
+		pm.startMu.Unlock()
+		pm.failStart(proc)
+		return fmt.Errorf("%w: process %s was stopped before it ran", ErrInvalidState, proc.ID)
+	}
 	if pm.spawnGuardHook != nil {
 		pm.spawnGuardHook()
 	}
@@ -193,9 +198,20 @@ func (pm *ProcessManager) Start(ctx context.Context, proc *ManagedProcess) error
 	return nil
 }
 
+// withdrawStart keeps a process that has not been spawned yet from being
+// spawned. It reports false when the process is past that point. startMu orders
+// it against the spawn: Start looks at the state again under the same lock.
+func (pm *ProcessManager) withdrawStart(proc *ManagedProcess) bool {
+	pm.startMu.Lock()
+	defer pm.startMu.Unlock()
+	return proc.CompareAndSwapState(StateStarting, StateStopping)
+}
+
 func (pm *ProcessManager) failStart(proc *ManagedProcess) {
-	proc.SetState(StateFailed)
-	pm.IncrementFailed()
+	if !proc.CompareAndSwapState(StateStopping, StateStopped) { // else a stop withdrew it
+		proc.SetState(StateFailed)
+		pm.IncrementFailed()
+	}
 	pm.remove(proc)
 	if proc.cancel != nil {
 		proc.cancel()
@@ -436,7 +452,8 @@ func (pm *ProcessManager) snapshotDescendants(proc *ManagedProcess) {
 	}
 }
 
-// StopProcess terminates the given process.
+// StopProcess terminates the given process. One that is still being started is
+// not spawned any more, and its Start returns ErrInvalidState.
 func (pm *ProcessManager) StopProcess(ctx context.Context, proc *ManagedProcess) error {
 	for !proc.CompareAndSwapState(StateRunning, StateStopping) {
 		if pm.stopRetryHook != nil {
@@ -445,6 +462,11 @@ func (pm *ProcessManager) StopProcess(ctx context.Context, proc *ManagedProcess)
 		state := proc.State()
 		switch state {
 		case StateRunning:
+			continue
+		case StateStarting:
+			if pm.withdrawStart(proc) {
+				return nil
+			}
 			continue
 		case StateStopped, StateFailed:
 			return nil
