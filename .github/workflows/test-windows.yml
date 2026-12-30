@@ -1,9 +1,6 @@
 name: Windows Tests
 
 on:
-  push:
-    branches: [main, develop]
-    paths-ignore: ["**/*.md", "docs/**", "site/**"]
   workflow_call:
   workflow_dispatch:
 

@@ -1,7 +1,8 @@
 name: Linux Tests
 
 # The full-suite gate: `go vet ./...` and `go test -p 1 -count=1 ./...`, about
-# 18 minutes. It runs at the merge and before a release (suite.yml) and on main.
+# 18 minutes. It runs in the merge batch and before a release (suite.yml). Main
+# is moved to the very commit the batch tested, so it does not run there again.
 # A push to a pull request runs quick.yml.
 #
 # -p 1 is the documented gate (AGENTS.md, testing-parallel-package-flakes.md):
@@ -17,9 +18,6 @@ name: Linux Tests
 # audit (internal/scope TestUnscopedCallSites), and the vendor guard below.
 
 on:
-  push:
-    branches: [main, develop]
-    paths-ignore: ["**/*.md", "docs/**", "site/**"]
   workflow_call:
   workflow_dispatch:
 
