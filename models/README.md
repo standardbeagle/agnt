@@ -289,7 +289,8 @@ process that answers SIGTERM only when it is told to.
 `scenario-save-race` has a driver of its own in `internal/tools`, whose actors are `replaytest` calls;
 it runs the protected model only, and its unprotected variants are for check and TLC.
 `flow-stop-race` and `design-walk-race` have theirs in `internal/proxy`. In the first, the app and the client's
-response writer hold the call, and one point holds the stop. In the second a stop or a discard can come at any
+response writer hold the call, and one point holds the stop before it waits: that a call which ends wakes the
+waiting stop is `TestFlowStop_KeepsACallTheClientHasTheAnswerTo`'s. In the second a stop or a discard can come at any
 moment, so each one the model forbids is tried too, and has to be refused with the model's code.
 
 What every driver needs is in `internal/statewalk/racedriver` (a `statewalk` build only): the protocol loop
