@@ -2110,9 +2110,6 @@ func injectInitialStdin(ctx context.Context, w io.Writer, data []byte, pulse <-c
 	for {
 		select {
 		case <-pulse:
-			if !quiet.Stop() {
-				<-quiet.C
-			}
 			quiet.Reset(settle)
 		case <-quiet.C:
 			writeIfLive(ctx, w, data)
