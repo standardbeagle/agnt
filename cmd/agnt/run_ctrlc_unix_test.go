@@ -42,7 +42,7 @@ func TestRunExitsAfterCtrlCEndsTheAgent(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			projectDir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(projectDir, ".agnt.kdl"), []byte("// test project\n"), 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(projectDir, ".agnt.kdl"), []byte(runTestConfig), 0o644); err != nil {
 				t.Fatalf("write config: %v", err)
 			}
 			master, slave := openRunTestPTY(t)
@@ -55,7 +55,7 @@ func TestRunExitsAfterCtrlCEndsTheAgent(t *testing.T) {
 			args = append(args, "--no-autostart", "--session", "ctrlc-"+tc.name, "sh", "-c", script)
 			cmd := exec.Command(bin, args...)
 			cmd.Dir = projectDir
-			cmd.Env = append(os.Environ(), "XDG_STATE_HOME="+t.TempDir(), "TERM=xterm")
+			cmd.Env = append(startRunTestDaemon(t, bin, os.Environ()), "TERM=xterm")
 			cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
 			if err := cmd.Start(); err != nil {
 				t.Fatalf("start agnt run: %v", err)
