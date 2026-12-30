@@ -9,8 +9,8 @@
 // project's startup log and SESSION TASKS, and never sent again by itself; its sender can. A message that is
 // known not to have gone out (no connection, no record, refused by the overlay) stays pending.
 //
-// Checked by statewalk and TLC only, not driven: the kill is the operating system's. internal/daemon's
-// TestScheduler_KilledDuringADeliveryDoesNotTypeTwice and TestScheduler_LostAnswerIsNotRetried force the
+// Driven by internal/daemon's race driver (../README.md): the scheduler runs in a process of its own, and
+// `killed` is SIGKILL. internal/daemon's TestScheduler_KilledDuringADeliveryDoesNotTypeTwice and TestScheduler_LostAnswerIsNotRetried force the
 // unprotected variant's two counterexamples through the real scheduler, and
 // TestScheduler_KilledBeforeTheMessageWentOutDeliversIt the message that is still delivered.
 //
@@ -56,6 +56,7 @@ machine "Message" {
         move from="Sent" to="Delivered"
         roles "daemon"
         requires "r is None" bound=#true
+        effect instance="f" from="SaysSending" to="Cleared"
     }
     action "cutOff" environment=#true description="the answer never arrives: a timeout, a lost connection, the daemon stopping" {
         move from="Sent" to="Unconfirmed"
@@ -82,6 +83,7 @@ machine "Message" {
 machine "File" {
     state "SaysPending" initial=#true terminal=#true observe="the state file has the message as pending"
     state "SaysSending" terminal=#true observe="the state file has it as being delivered"
+    state "Cleared" terminal=#true observe="the state file no longer has the message"
     instance "f"
 
     action "record" environment=#true description="SaveTaskNow, before the request is written" {
@@ -121,7 +123,9 @@ variant "unprotected" expect="never-typed-twice" description="the state file kep
     remove "Message.refused" "effect" instance="f" from="SaysSending"
     change "Message.cutOff" "move" from="Sent" to="Pending"
     remove "Message.restoreUnconfirmed"
+    remove "Message.answered" "effect" instance="f" from="SaysSending"
     remove "File.SaysSending"
+    remove "File.Cleared"
     remove "File.record"
     remove "delivered-means-typed"
     remove "sent-is-on-record"

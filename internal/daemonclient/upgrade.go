@@ -12,6 +12,7 @@ import (
 
 	agntconfig "github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/filelock"
+	"github.com/standardbeagle/agnt/internal/seams"
 	"github.com/standardbeagle/agnt/internal/updater"
 	goclient "github.com/standardbeagle/go-cli-server/client"
 )
@@ -104,6 +105,9 @@ func (u *DaemonUpgrader) Upgrade(ctx context.Context) error {
 		return fmt.Errorf("failed to acquire upgrade lock: %w", err)
 	}
 	defer u.releaseLock()
+	if seams.Enabled {
+		seams.At("daemon.upgrade.locked")
+	}
 
 	u.log("Starting daemon upgrade...")
 
@@ -120,6 +124,9 @@ func (u *DaemonUpgrader) Upgrade(ctx context.Context) error {
 			// its own time, as after step 3.
 			ctx = context.WithoutCancel(ctx)
 			u.log("No daemon answers; waiting for one that may still be stopping...")
+			if seams.Enabled {
+				seams.At("daemon.upgrade.silent")
+			}
 			WaitForStoppingDaemon(ctx, u.config.SocketPath, DaemonStopBound())
 			u.log("Starting new daemon...")
 			return u.startNewDaemon(ctx)
@@ -186,6 +193,10 @@ func (u *DaemonUpgrader) Upgrade(ctx context.Context) error {
 		return fmt.Errorf("failed to request shutdown: %w", err)
 	}
 	client.Close()
+
+	if seams.Enabled {
+		seams.At("daemon.upgrade.stop.asked")
+	}
 
 	// Step 4: Wait for daemon to exit
 	u.log("Waiting for daemon to exit...")
@@ -272,6 +283,9 @@ func (u *DaemonUpgrader) releaseLock() {
 
 // startNewDaemon starts the new daemon binary.
 func (u *DaemonUpgrader) startNewDaemon(ctx context.Context) error {
+	if seams.Enabled {
+		seams.At("daemon.upgrade.starting")
+	}
 	client := NewAutoStartClient(u.autoStartConfig())
 	if err := client.Connect(); err != nil {
 		return err

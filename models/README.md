@@ -103,8 +103,8 @@ model. Each step is one action sent to agnt and at least one look at its state.
 | `scenario-save-race` | 10 | 7 | 14 | 41 | `internal/tools` |
 | `daemon-stop-race` | 8 | 6 | 14 | 36 | `internal/daemon` |
 | `autorestart-prune-race` | 11 | 8 | 18 | 50 | `internal/daemon` |
-| `upgrade-lock-race` | 49 | 21 | 71 | 339 | nothing yet |
-| `scheduled-message-race` | 13 | 12 | 35 | 129 | nothing yet |
+| `upgrade-lock-race` | 49 | 21 | 71 | 339 | `internal/daemonclient` |
+| `scheduled-message-race` | 13 | 12 | 35 | 129 | `internal/daemon` |
 | `proxy-config-race` | 15 | 8 | 24 | 79 | `internal/daemon` |
 | `flow-stop-race` | 10 | 6 | 18 | 50 | `internal/proxy` |
 | `design-walk-race` | 5 | 5 | 15 | 39 | `internal/proxy` |
@@ -292,8 +292,14 @@ it runs the protected model only, and its unprotected variants are for check and
 response writer hold the call, and one point holds the stop. In the second a stop or a discard can come at any
 moment, so each one the model forbids is tried too, and has to be refused with the model's code.
 
+Where a model kills a process, the driver starts one: its own test binary running a single test, which it steps
+over stdin and ends with SIGKILL (`racedriver.StartProcess`, `Serve`). In `scheduled-message-race` that is the
+daemon's scheduler, and the next one knows only the state file. In `upgrade-lock-race` (`internal/daemonclient`)
+it is every upgrade and the older daemon; the new daemon is started by the upgrade. Those two daemons answer as
+agnt's does but are not agnt's: what a real daemon does while it stops is `daemon-stop-race`'s.
+
 What every driver needs is in `internal/statewalk/racedriver` (a `statewalk` build only): the protocol loop
-(`Main`), the actor parked at pause points (`Actor`) and the replies. A package that drives a model of its own
+(`Main`), the actor parked at pause points (`Actor`), the process that can be killed (`Process`) and the replies. A package that drives a model of its own
 calls `Main` from its test with the model's world.
 
 ```bash
@@ -308,10 +314,7 @@ failed before its fix; a point added with a fix marks a place the code before it
 model-checked but not driven: its actors are three processes, and the step that breaks it (the new
 daemon's zombie kill) is in vendored go-cli-server, where no point can go; cmd/agnt's
 `TestDaemonRestart_*` tests drive the restart command's side through `daemonLifecycle`'s injected probes,
-and internal/tools' `TestDaemonToolRestart_*` the MCP tool's. `upgrade-lock-race` is not driven either: its actors
-are processes and one is killed; internal/daemonclient's upgrade tests force its counterexamples. Nor is
-`scheduled-message-race`, whose kill is the operating system's; internal/daemon's `TestScheduler_Killed*` and
-`TestScheduler_LostAnswerIsNotRetried` do. The
+and internal/tools' `TestDaemonToolRestart_*` the MCP tool's. The
 driver of the lifecycle models checks its result: a launched process that outlives `agnt daemon stop` is a fault (`world.close`).
 
 In `testwalk.kdl`: each race model's `check` and `tlc` are in the `models` tier, the unprotected variants in

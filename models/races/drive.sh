@@ -1,6 +1,6 @@
 #!/bin/bash
-# Drives the race models through agnt's real code: builds the race drivers (the daemon, tools and proxy
-# packages' test binaries with -tags statewalk, the only build that has pause points), generates each model's scenarios
+# Drives the race models through agnt's real code: builds the race drivers (the daemon, daemonclient, tools
+# and proxy packages' test binaries with -tags statewalk, the only build that has pause points), generates each model's scenarios
 # and runs them. testwalk.kdl's "models-races" tier does the same for the protected models; this script
 # is for a look by hand, and for driving the unprotected variants against a build without the fixes.
 # A variant is named MODEL:NAME (the `variant "NAME"` node of MODEL.kdl; statewalk 1.9.0 or later).
@@ -24,12 +24,14 @@ fi
 bin=$repo/models/out/bin
 (cd "$repo" && go test -c -tags statewalk -o "$bin/race-driver" ./internal/daemon &&
   go test -c -tags statewalk -o "$bin/race-driver-tools" ./internal/tools &&
+  go test -c -tags statewalk -o "$bin/race-driver-client" ./internal/daemonclient &&
   go test -c -tags statewalk -o "$bin/race-driver-proxy" ./internal/proxy) ||
   { echo "drive: the race drivers did not build" >&2; exit 2; }
 status=0
 for m in "${models[@]}"; do
   case ${m%%:*} in
     scenario-save-race) driver=$bin/race-driver-tools ;;
+    upgrade-lock-race) driver=$bin/race-driver-client ;;
     flow-stop-race|design-walk-race) driver=$bin/race-driver-proxy ;;
     *) driver=$bin/race-driver ;;
   esac

@@ -199,6 +199,10 @@ func bindingFor(model string) raceBinding {
 		if protected {
 			return &proxyConfigBinding{}
 		}
+	case "scheduled-message-race":
+		if protected {
+			return &scheduledMessageBinding{}
+		}
 	case "session-end-race":
 		return &sessionEndBinding{protected: protected}
 	case "idle-exit-race":
@@ -209,14 +213,19 @@ func bindingFor(model string) raceBinding {
 
 var armAll = racedriver.Arm
 
+// socketDir is a directory with a path short enough for a Unix socket's, removed with the world.
+func (w *raceWorld) socketDir() string {
+	dir, err := os.MkdirTemp("", "sw")
+	if err != nil {
+		w.t.Fatalf("socket dir: %v", err)
+	}
+	w.closers = append(w.closers, func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
 func newDriverDaemon(w *raceWorld, cfg DaemonConfig) *Daemon {
 	if cfg.SocketPath == "" {
-		dir, err := os.MkdirTemp("", "sw")
-		if err != nil {
-			w.t.Fatalf("socket dir: %v", err)
-		}
-		w.closers = append(w.closers, func() { _ = os.RemoveAll(dir) })
-		cfg.SocketPath = filepath.Join(dir, "d.sock")
+		cfg.SocketPath = filepath.Join(w.socketDir(), "d.sock")
 	}
 	d := NewForTest(w.t, cfg)
 	w.d = d
