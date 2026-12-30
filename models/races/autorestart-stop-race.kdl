@@ -20,7 +20,7 @@
 //
 // Driven by internal/daemon/statewalk_race_driver_test.go (`go test -tags statewalk`), in process,
 // against a daemon from NewForTest and real processes.
-model "autorestart-stop-race"
+model "autorestart-stop-race" kind="application"
 fixture "dev-crashed-relaunch-due"
 
 actor "daemon" role="daemon"

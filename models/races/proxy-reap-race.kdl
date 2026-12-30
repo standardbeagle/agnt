@@ -14,7 +14,7 @@
 // variant `unprotected` leaves the gate out of the reap, as it was.
 //
 // Driven by internal/daemon/statewalk_race_driver_test.go (`go test -tags statewalk`), in process.
-model "proxy-reap-race"
+model "proxy-reap-race" kind="application"
 fixture "restored-proxy-no-session"
 
 actor "daemon" role="daemon"

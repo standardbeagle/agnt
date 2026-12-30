@@ -28,7 +28,7 @@
 // Safety, whenever no cleanup is between its scan and its removal: the project's work runs exactly when
 // a session of the project is registered (`work-has-a-session`), and a session that started work still
 // has it (`joined-work-survives`).
-model "session-end-race"
+model "session-end-race" kind="application"
 fixture "project-two-sessions"
 
 actor "daemon" role="daemon"

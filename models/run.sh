@@ -8,7 +8,7 @@
 #   FEATURES=transitions,refusals   the scenario files to run (default: transitions,pairs,refusals)
 #   AGNT_BIN=/path/to/agnt      the agnt under test (default: built here into models/out/bin)
 #
-# Needs: statewalk 1.1+ on PATH, docker (tlc, tla), go (to build agnt and the driver).
+# Needs: statewalk 1.9+ on PATH, docker (tlc, tla), go (to build agnt and the driver).
 # Writes everything under models/out/. Exit status: 0 when every step passed, 1 when a model,
 # TLC or a scenario failed, 2 on a usage or tool error. Outside a tman run it re-enters one, so the
 # TLC containers and the agnt daemons belong to a run.

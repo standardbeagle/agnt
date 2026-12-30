@@ -1,7 +1,7 @@
 // agnt's chaos rules on one proxy: the master switch, one lost_response rule with max_hits 1, and the
 // requests a browser sends through the proxy. Contract: models/README.md, "chaos". Rules: C-n there.
 //   statewalk check models/chaos.kdl
-model "chaos"
+model "chaos" kind="application"
 fixture "proxy-up"      // a fresh daemon, project A with its app and proxy "px" running, chaos off, no rules
 
 actor "agent" role="client"      // an MCP client in project A: `proxy` action `chaos`

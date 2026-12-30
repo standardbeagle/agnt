@@ -2,7 +2,7 @@
 // declared script without a session, and the project directory itself. Contract: models/README.md,
 // "mocks". Rules: M-n there.
 //   statewalk check models/mocks.kdl
-model "mocks"
+model "mocks" kind="application"
 fixture "approved-project"      // a fresh daemon; a project whose approved .agnt.kdl declares a stripe mock on a fixed port and one script
 
 actor "dev" role="developer"    // a person: `agnt run`, the shell

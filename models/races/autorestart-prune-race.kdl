@@ -14,7 +14,7 @@
 // nothing. Without it (unprotected/) the new process runs with nothing watching it.
 //
 // Not driven (../README.md). Tests: TestRaceAutostartPrune* in internal/daemon/race_seams_test.go.
-model "autorestart-prune-race"
+model "autorestart-prune-race" kind="application"
 fixture "dev-crashed-relaunch-due"
 
 actor "daemon" role="daemon"

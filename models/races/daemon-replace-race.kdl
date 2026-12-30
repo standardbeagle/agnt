@@ -35,7 +35,7 @@
 // Safety: the old daemon is never killed while it stops (`old-stops-itself`), so the work it was stopping
 // is never orphaned (`no-orphaned-work`), and a restart that reports the old daemon as still running is right
 // (`gave-up-on-a-live-daemon`).
-model "daemon-replace-race"
+model "daemon-replace-race" kind="application"
 fixture "daemon-running-with-work"
 
 actor "daemon" role="daemon"

@@ -11,7 +11,7 @@
 // lost. That stop really waits for such a call is TestFlowStop_KeepsACallTheClientHasTheAnswerTo's.
 //
 // Not driven (../README.md). Tests: TestFlowStop_* in internal/proxy/flow_stop_test.go.
-model "flow-stop-race"
+model "flow-stop-race" kind="application"
 fixture "flow-recording-one-call-running"
 
 actor "proxy" role="proxy"

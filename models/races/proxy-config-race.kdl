@@ -15,7 +15,7 @@
 //
 // Not driven (../README.md). Tests: TestRaceDetectedURLSeesAReloadDuringCreation and
 // TestRaceFallbackCheckSeesAReloadDuringCreation in internal/daemon/race_seams_test.go.
-model "proxy-config-race"
+model "proxy-config-race" kind="application"
 fixture "dev-running-url-detected"
 
 actor "user" role="user"
