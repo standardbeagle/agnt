@@ -14,8 +14,13 @@ set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$here/../.." && pwd)
 out=$repo/models/out/races; mkdir -p "$out" "$repo/models/out/bin"
 models=("$@")
-# daemon-replace-race, upgrade-lock-race, scheduled-message-race, proxy-config-race, flow-stop-race, autorestart-prune-race, daemon-stop-race and design-walk-race are checked and model-checked only (models/README.md says why).
-if [ ${#models[@]} -eq 0 ]; then for f in "$here"/*.kdl; do m=${f##*/}; m=${m%.kdl}; case $m in daemon-replace-race|upgrade-lock-race|scheduled-message-race|proxy-config-race|flow-stop-race|autorestart-prune-race|daemon-stop-race|design-walk-race) ;; *) models+=("$m") ;; esac; done; fi
+# The models testwalk.kdl lists as known-undriven are checked and model-checked only.
+if [ ${#models[@]} -eq 0 ]; then
+  for f in "$here"/*.kdl; do
+    m=${f##*/}; m=${m%.kdl}
+    grep -q "^known-undriven \"models/races/$m.kdl\"" "$repo/testwalk.kdl" || models+=("$m")
+  done
+fi
 bin=$repo/models/out/bin
 (cd "$repo" && go test -c -tags statewalk -o "$bin/race-driver" ./internal/daemon && go test -c -tags statewalk -o "$bin/race-driver-tools" ./internal/tools) ||
   { echo "drive: the race drivers did not build" >&2; exit 2; }

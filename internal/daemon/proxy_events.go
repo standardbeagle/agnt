@@ -291,6 +291,9 @@ func (d *Daemon) createURLProxies(event ProxyEvent) {
 			}
 			return
 		}
+		if seams.Enabled {
+			seams.At("proxy.events.url.registered")
+		}
 		if d.dropOutdatedProxy(server, proxyName, proxyConfig, event.ScriptID) {
 			outdated = true
 			continue

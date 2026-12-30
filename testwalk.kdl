@@ -18,9 +18,6 @@
 // one says kind="concept" on its model node (models/README.md "What each model proves").
 known-undriven "models/races/upgrade-lock-race.kdl"
 known-undriven "models/races/scheduled-message-race.kdl"
-known-undriven "models/races/daemon-stop-race.kdl"
-known-undriven "models/races/autorestart-prune-race.kdl"
-known-undriven "models/races/proxy-config-race.kdl"
 known-undriven "models/races/flow-stop-race.kdl"
 known-undriven "models/races/design-walk-race.kdl"
 known-undriven "models/races/daemon-replace-race.kdl"
@@ -129,6 +126,9 @@ tier "models-races" {
   statewalk "gen" "models/races/session-end-race.kdl" "--out" "models/out/gen/races/session-end-race"
   statewalk "gen" "models/races/idle-exit-race.kdl" "--out" "models/out/gen/races/idle-exit-race"
   statewalk "gen" "models/races/reload-proxy-race.kdl" "--out" "models/out/gen/races/reload-proxy-race"
+  statewalk "gen" "models/races/autorestart-prune-race.kdl" "--out" "models/out/gen/races/autorestart-prune-race"
+  statewalk "gen" "models/races/daemon-stop-race.kdl" "--out" "models/out/gen/races/daemon-stop-race"
+  statewalk "gen" "models/races/proxy-config-race.kdl" "--out" "models/out/gen/races/proxy-config-race"
   statewalk "gen" "models/races/scenario-save-race.kdl" "--out" "models/out/gen/races/scenario-save-race"
   statewalk "run" "models/races/proc-restart-race.kdl" "models/out/gen/races/proc-restart-race/transitions.feature" "models/out/gen/races/proc-restart-race/pairs.feature" "--driver" "env AGNT_RACE_DRIVER=1 {repo}/models/out/bin/race-driver -test.run=^TestStatewalkRaceDriver$"
   statewalk "run" "models/races/autorestart-stop-race.kdl" "models/out/gen/races/autorestart-stop-race/transitions.feature" "models/out/gen/races/autorestart-stop-race/pairs.feature" "--driver" "env AGNT_RACE_DRIVER=1 {repo}/models/out/bin/race-driver -test.run=^TestStatewalkRaceDriver$"
@@ -137,5 +137,8 @@ tier "models-races" {
   statewalk "run" "models/races/session-end-race.kdl" "models/out/gen/races/session-end-race/transitions.feature" "models/out/gen/races/session-end-race/pairs.feature" "--driver" "env AGNT_RACE_DRIVER=1 {repo}/models/out/bin/race-driver -test.run=^TestStatewalkRaceDriver$"
   statewalk "run" "models/races/idle-exit-race.kdl" "models/out/gen/races/idle-exit-race/transitions.feature" "models/out/gen/races/idle-exit-race/pairs.feature" "--driver" "env AGNT_RACE_DRIVER=1 {repo}/models/out/bin/race-driver -test.run=^TestStatewalkRaceDriver$"
   statewalk "run" "models/races/reload-proxy-race.kdl" "models/out/gen/races/reload-proxy-race/transitions.feature" "models/out/gen/races/reload-proxy-race/pairs.feature" "--driver" "env AGNT_RACE_DRIVER=1 {repo}/models/out/bin/race-driver -test.run=^TestStatewalkRaceDriver$"
+  statewalk "run" "models/races/autorestart-prune-race.kdl" "models/out/gen/races/autorestart-prune-race/transitions.feature" "models/out/gen/races/autorestart-prune-race/pairs.feature" "--driver" "env AGNT_RACE_DRIVER=1 {repo}/models/out/bin/race-driver -test.run=^TestStatewalkRaceDriver$"
+  statewalk "run" "models/races/daemon-stop-race.kdl" "models/out/gen/races/daemon-stop-race/transitions.feature" "models/out/gen/races/daemon-stop-race/pairs.feature" "--driver" "env AGNT_RACE_DRIVER=1 {repo}/models/out/bin/race-driver -test.run=^TestStatewalkRaceDriver$"
+  statewalk "run" "models/races/proxy-config-race.kdl" "models/out/gen/races/proxy-config-race/transitions.feature" "models/out/gen/races/proxy-config-race/pairs.feature" "--driver" "env AGNT_RACE_DRIVER=1 {repo}/models/out/bin/race-driver -test.run=^TestStatewalkRaceDriver$"
   statewalk "run" "models/races/scenario-save-race.kdl" "models/out/gen/races/scenario-save-race/transitions.feature" "models/out/gen/races/scenario-save-race/pairs.feature" "--driver" "env AGNT_RACE_DRIVER=1 {repo}/models/out/bin/race-driver-tools -test.run=^TestStatewalkRaceDriver$"
 }

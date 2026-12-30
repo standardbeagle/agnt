@@ -1,0 +1,152 @@
+//go:build statewalk && linux
+
+package daemon
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/standardbeagle/agnt/internal/statewalk/proto"
+	"github.com/standardbeagle/agnt/internal/statewalk/racedriver"
+	goprocess "github.com/standardbeagle/go-cli-server/process"
+)
+
+// daemonStopBinding binds daemon-stop-race. The caller that comes first is inside go-cli-server, where no
+// pause point can go, so the managed process holds it: it answers SIGTERM only once the file `release` exists.
+type daemonStopBinding struct {
+	work    *goprocess.ManagedProcess
+	release string
+	command chan struct{} // the SHUTDOWN command's hub.Stop, closed when it has returned; nil before it is called
+}
+
+// stopHeld is how long Daemon.Stop is watched for going past a hub that is still stopping. A daemon that
+// does so later than this is still caught by the state the next step finds.
+const stopHeld = 200 * time.Millisecond
+
+func (sb *daemonStopBinding) reset(w *raceWorld, fixture string) proto.Reply {
+	if fixture != "daemon-running-with-work" {
+		return proto.Unsupported("fixture " + fixture)
+	}
+	// The grace is far past any scenario, so only `release` ends the process.
+	d := newDriverDaemon(w, DaemonConfig{ProcessConfig: goprocess.ManagerConfig{GracefulTimeout: time.Minute}})
+	*sb = daemonStopBinding{release: filepath.Join(w.root, "release")}
+	ready := filepath.Join(w.root, "ready")
+	work, err := d.hub.ProcessManager().StartCommand(context.Background(), goprocess.ProcessConfig{
+		ID: "work", ProjectPath: w.root, WorkingDir: w.root, Command: "sh",
+		Args: []string{"-c", `trap 'while [ ! -e "$0" ]; do sleep 0.01; done; exit 0' TERM; : >"$1"; while :; do sleep 0.05; done`,
+			sb.release, ready},
+	})
+	if err != nil {
+		return racedriver.Fault("start the managed process: %v", err)
+	}
+	sb.work = work
+	w.unblock = func() { _ = os.WriteFile(sb.release, nil, 0o600) }
+	w.closers = append(w.closers, func() {
+		if sb.command != nil {
+			<-sb.command
+		}
+	})
+	if !eventually(func() bool { _, err := os.Stat(ready); return err == nil }) {
+		return racedriver.Fault("the managed process did not install its trap")
+	}
+	armAll("daemon.stop.hub", "daemon.stop.hub.answered", "daemon.stop.processes.stopped")
+	m := newActor("m", func() any { return d.Stop(context.Background()) })
+	w.actors["m"] = m
+	if err := m.advance("daemon.stop.hub"); err != nil {
+		return racedriver.Fault("%v", err)
+	}
+	return proto.OK()
+}
+
+// eventually polls for what the product has no event for.
+func eventually(cond func() bool) bool {
+	for deadline := time.Now().Add(settleWindow); time.Now().Before(deadline); time.Sleep(2 * time.Millisecond) {
+		if cond() {
+			return true
+		}
+	}
+	return false
+}
+
+func (sb *daemonStopBinding) perform(w *raceWorld, r proto.Request) proto.Reply {
+	m, hub := w.actors["m"], w.d.hub
+	switch r.Action {
+	case "command":
+		sb.command = make(chan struct{})
+		go func() { defer close(sb.command); _ = hub.Stop(context.Background()) }()
+		if !eventually(hub.ProcessManager().IsShuttingDown) {
+			return racedriver.Fault("command: the hub did not begin to stop its processes")
+		}
+	case "stopFirst":
+		// It stays inside hub.Stop until the process ends.
+		if err := m.Advance(stopHeld, "daemon.stop.hub.answered"); err == nil {
+			return racedriver.Fault("stopFirst: the hub was stopped while the managed process ran")
+		}
+		if !eventually(hub.ProcessManager().IsShuttingDown) {
+			return racedriver.Fault("stopFirst: the hub did not begin to stop its processes")
+		}
+	case "stopSecond":
+		if err := m.advance("daemon.stop.hub.answered"); err != nil {
+			return racedriver.Fault("stopSecond: %v", err)
+		}
+		if sb.work.IsDone() {
+			break
+		}
+		// Let it go on: what it must do now is wait, with the process still running.
+		if err := m.Advance(stopHeld, "daemon.stop.processes.stopped"); err == nil && !sb.work.IsDone() {
+			return racedriver.Fault("stopSecond: Daemon.Stop went on while the managed process ran")
+		}
+	case "finish":
+		w.unblock()
+		select {
+		case <-sb.work.Done():
+		case <-time.After(settleWindow):
+			return racedriver.Fault("finish: the managed process did not end")
+		}
+	case "exitAfterOwnStop", "exit":
+		if err := m.advance("end"); err != nil {
+			return racedriver.Fault("%s: %v", r.Action, err)
+		}
+		if err, _ := m.result.(error); err != nil {
+			return racedriver.Fault("%s: Daemon.Stop: %v", r.Action, err)
+		}
+	default:
+		return racedriver.Fault("no binding for %s", r.Action)
+	}
+	return proto.Done(nil)
+}
+
+func (sb *daemonStopBinding) observe(w *raceWorld, machine, instance string) proto.Reply {
+	m, stopping := w.actors["m"], w.d.hub.ProcessManager().IsShuttingDown()
+	switch machine {
+	case "Hub":
+		switch {
+		case !stopping:
+			return racedriver.State("Serving")
+		case !sb.work.IsDone():
+			return racedriver.State("Stopping")
+		}
+		return racedriver.State("Stopped")
+	case "Main":
+		switch {
+		case m.at == "end":
+			return racedriver.State("Exited")
+		case m.at == "daemon.stop.hub" && (!stopping || sb.command != nil):
+			return racedriver.State("Running")
+		case sb.command == nil:
+			return racedriver.State("First")
+		}
+		return racedriver.State("Second")
+	case "Work":
+		switch {
+		case !pidLive(sb.work.PID()):
+			return racedriver.State("Stopped")
+		case m.at == "end":
+			return racedriver.State("Orphaned")
+		}
+		return racedriver.State("Running")
+	}
+	return racedriver.Fault("no observation for %s %s", machine, instance)
+}

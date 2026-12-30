@@ -101,11 +101,11 @@ model. Each step is one action sent to agnt and at least one look at its state.
 | `idle-exit-race` | 9 | 5 | 11 | 25 | `internal/daemon` |
 | `reload-proxy-race` | 7 | 5 | 10 | 25 | `internal/daemon` |
 | `scenario-save-race` | 10 | 7 | 14 | 41 | `internal/tools` |
-| `daemon-stop-race` | 8 | 6 | 14 | 36 | nothing yet |
-| `autorestart-prune-race` | 11 | 8 | 18 | 50 | nothing yet |
+| `daemon-stop-race` | 8 | 6 | 14 | 36 | `internal/daemon` |
+| `autorestart-prune-race` | 11 | 8 | 18 | 50 | `internal/daemon` |
 | `upgrade-lock-race` | 49 | 21 | 71 | 339 | nothing yet |
 | `scheduled-message-race` | 13 | 12 | 35 | 129 | nothing yet |
-| `proxy-config-race` | 14 | 6 | 20 | 58 | nothing yet |
+| `proxy-config-race` | 15 | 8 | 24 | 79 | `internal/daemon` |
 | `flow-stop-race` | 10 | 6 | 18 | 50 | nothing yet |
 | `design-walk-race` | 5 | 5 | 10 | 22 | nothing yet |
 | `daemon-replace-race` | 9 | 7 | 16 | 48 | nothing yet: three processes, and its breaking step is in go-cli-server |
@@ -281,9 +281,11 @@ The driver is `internal/daemon`'s test binary built with `-tags statewalk`
 (`statewalk_race_driver_test.go`, which skips unless `AGNT_RACE_DRIVER=1`). It speaks the statewalk
 driver protocol and runs every actor as a goroutine calling the daemon function the model names
 (`restartProcess`, `monitorProcess`, `stopProcess`, `restartProxy`, `stopProxyResolved`, `doCleanupExact`, SESSION REGISTER over the
-daemon's socket, `watchIdle`) on a daemon from `NewForTest`, with real `sleep` processes and a real HTTP
+daemon's socket, `watchIdle`, `pruneStaleScript`, `Daemon.Stop`, `ReconcileProjectConfig`) on a daemon from `NewForTest`, with real `sleep` processes and a real HTTP
 app behind the proxy. Every point is armed; a step releases one actor and lets it run to the point that
 ends the step (or its return). Only one actor runs at a time, so each arrival is that actor's.
+Where no point can go, in vendored go-cli-server, something real holds the step: in `daemon-stop-race` a managed
+process that answers SIGTERM only when it is told to.
 `scenario-save-race` has a driver of its own in `internal/tools`, whose actors are `replaytest` calls;
 it runs the protected model only, and its unprotected variants are for check and TLC.
 
@@ -306,10 +308,7 @@ daemon's zombie kill) is in vendored go-cli-server, where no point can go; cmd/a
 and internal/tools' `TestDaemonToolRestart_*` the MCP tool's. `upgrade-lock-race` is not driven either: its actors
 are processes and one is killed; internal/daemonclient's upgrade tests force its counterexamples. Nor is
 `scheduled-message-race`, whose kill is the operating system's; internal/daemon's `TestScheduler_Killed*` and
-`TestScheduler_LostAnswerIsNotRetried` do. Nor is `proxy-config-race`: its order is one pause, which two
-`TestRace*` tests force; nor `flow-stop-race`, whose one pause internal/proxy's `TestFlowStop_*` force with a
-held response writer; nor `autorestart-prune-race`, whose two orders `TestRaceAutostartPrune*` force;
-nor `daemon-stop-race`, whose order internal/daemon's `TestStop_WaitsForProcessesTheHubIsStopping` forces.
+`TestScheduler_LostAnswerIsNotRetried` do. Nor is `flow-stop-race`, whose one pause internal/proxy's `TestFlowStop_*` force with a held response writer.
 Nor is `design-walk-race`: internal/proxy's `TestDesignWalkKeepsItsPlaceWhileSaving` holds the recording in that phase. The
 driver of the lifecycle models checks its result: a launched process that outlives `agnt daemon stop` is a fault (`world.close`).
 

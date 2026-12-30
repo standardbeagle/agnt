@@ -187,6 +187,18 @@ func bindingFor(model string) raceBinding {
 		if protected {
 			return &reloadProxyBinding{}
 		}
+	case "autorestart-prune-race":
+		if protected {
+			return &autoRestartPruneBinding{}
+		}
+	case "daemon-stop-race":
+		if protected {
+			return &daemonStopBinding{}
+		}
+	case "proxy-config-race":
+		if protected {
+			return &proxyConfigBinding{}
+		}
 	case "session-end-race":
 		return &sessionEndBinding{protected: protected}
 	case "idle-exit-race":
@@ -382,18 +394,17 @@ func (pb *procRestartBinding) observe(w *raceWorld, machine, instance string) pr
 // ---------------------------------------------------------------------------------------------------
 // autorestart-stop-race
 
-type autoRestartStopBinding struct {
+type autoRestartStopBinding struct{ crashedDev }
+
+// crashedDev is a crashed process whose relaunch is due, with its monitor as actor m.
+type crashedDev struct {
 	id, path string
 	old, new *goprocess.ManagedProcess
 }
 
-// reset starts dev, which exits at once, and registers it for auto-restart. The monitor (actor m) is run
-// here instead of by Register, so that its points are this actor's; it parks when the restart delay is
-// over. The stop (actor s) is parked at its start.
-func (ab *autoRestartStopBinding) reset(w *raceWorld, fixture string) proto.Reply {
-	if fixture != "dev-crashed-relaunch-due" {
-		return proto.Unsupported("fixture " + fixture)
-	}
+// start starts dev, which exits at once, and registers it for auto-restart. The monitor is run here
+// instead of by Register, so that its points are this actor's; it parks when the restart delay is over.
+func (ab *crashedDev) start(w *raceWorld) error {
 	d := newDriverDaemon(w, DaemonConfig{StartupMonitorTimeout: 150 * time.Millisecond})
 	ab.path = normalizePath(filepath.Join(w.root, "proj"))
 	_ = os.MkdirAll(ab.path, 0o755)
@@ -402,7 +413,7 @@ func (ab *autoRestartStopBinding) reset(w *raceWorld, fixture string) proto.Repl
 		ID: ab.id, ProjectPath: ab.path, WorkingDir: ab.path, Command: "false",
 	})
 	if err != nil {
-		return racedriver.Fault("start dev: %v", err)
+		return fmt.Errorf("start dev: %w", err)
 	}
 	ab.old = old
 	<-old.Done()
@@ -424,14 +435,38 @@ func (ab *autoRestartStopBinding) reset(w *raceWorld, fixture string) proto.Repl
 		}
 	})
 
-	armAll("proc.autorestart.begin", "proc.autorestart.locked", "proc.autorestart.launching", "proc.autorestart.launched",
-		"proc.stop.begin", "proc.stop.cancelled", "proc.stop.locked")
+	armAll("proc.autorestart.begin", "proc.autorestart.locked", "proc.autorestart.launching", "proc.autorestart.launched")
 	r.wg.Add(1)
 	m := newActor("m", func() any { r.monitorProcess(ab.id, state); return nil })
 	w.actors["m"] = m
-	if err := m.advance("proc.autorestart.begin"); err != nil {
+	return m.advance("proc.autorestart.begin")
+}
+
+// monitorTarget is the point a Monitor action ends at, "" for an action it does not have.
+func monitorTarget(action string) string {
+	return map[string]string{
+		"lock": "proc.autorestart.locked", "remove": "proc.autorestart.launching", "spawn": "proc.autorestart.launched",
+		"giveUp": "end", "giveUpWaiting": "end", "giveUpLocked": "end",
+	}[action]
+}
+
+func monitorState(w *raceWorld) proto.Reply {
+	return racedriver.State(map[string]string{
+		"proc.autorestart.begin": "Due", "proc.autorestart.locked": "Locked",
+		"proc.autorestart.launching": "Removed", "proc.autorestart.launched": "Launched", "end": "GaveUp",
+	}[w.actors["m"].at])
+}
+
+// reset leaves the monitor due and the stop (actor s) parked at its start.
+func (ab *autoRestartStopBinding) reset(w *raceWorld, fixture string) proto.Reply {
+	if fixture != "dev-crashed-relaunch-due" {
+		return proto.Unsupported("fixture " + fixture)
+	}
+	if err := ab.start(w); err != nil {
 		return racedriver.Fault("%v", err)
 	}
+	armAll("proc.stop.begin", "proc.stop.cancelled", "proc.stop.locked")
+	d := w.d
 	s := newActor("s", func() any {
 		_, err := d.stopProcess(context.Background(), ab.id, ab.path, stopGraceful)
 		return err
@@ -450,14 +485,6 @@ func (ab *autoRestartStopBinding) perform(w *raceWorld, r proto.Request) proto.R
 	}
 	var target string
 	switch r.Machine + "." + r.Action {
-	case "Monitor.lock":
-		target = "proc.autorestart.locked"
-	case "Monitor.remove":
-		target = "proc.autorestart.launching"
-	case "Monitor.spawn":
-		target = "proc.autorestart.launched"
-	case "Monitor.giveUpWaiting", "Monitor.giveUpLocked":
-		target = "end"
 	case "Stop.withdraw":
 		target = "proc.stop.cancelled"
 	case "Stop.lock":
@@ -465,7 +492,10 @@ func (ab *autoRestartStopBinding) perform(w *raceWorld, r proto.Request) proto.R
 	case "Stop.stop":
 		target = "end"
 	default:
-		return racedriver.Fault("no binding for %s.%s", r.Machine, r.Action)
+		if r.Machine != "Monitor" || monitorTarget(r.Action) == "" {
+			return racedriver.Fault("no binding for %s.%s", r.Machine, r.Action)
+		}
+		target = monitorTarget(r.Action)
 	}
 	if err := a.advance(target); err != nil {
 		return racedriver.Fault("%s %s: %v", r.Action, r.Instance, err)
@@ -507,10 +537,7 @@ func (ab *autoRestartStopBinding) observe(w *raceWorld, machine, instance string
 	case "Proc":
 		return racedriver.State(procState(ab.new, "Unspawned"))
 	case "Monitor":
-		return racedriver.State(map[string]string{
-			"proc.autorestart.begin": "Due", "proc.autorestart.locked": "Locked",
-			"proc.autorestart.launching": "Removed", "proc.autorestart.launched": "Launched", "end": "GaveUp",
-		}[w.actors["m"].at])
+		return monitorState(w)
 	case "Stop":
 		return racedriver.State(map[string]string{
 			"proc.stop.begin": "Asked", "proc.stop.cancelled": "Cancelled", "proc.stop.locked": "Locked", "end": "Answered",

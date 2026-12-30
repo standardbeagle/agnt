@@ -13,7 +13,7 @@
 // prune keeps a script that is being relaunched, or the monitor sees the registration withdrawn and starts
 // nothing. Without it (unprotected/) the new process runs with nothing watching it.
 //
-// Not driven (../README.md). Tests: TestRaceAutostartPrune* in internal/daemon/race_seams_test.go.
+// Tests: TestRaceAutostartPrune* in internal/daemon/race_seams_test.go.
 model "autorestart-prune-race" kind="application"
 fixture "dev-crashed-relaunch-due"
 
