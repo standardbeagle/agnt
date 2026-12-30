@@ -33,6 +33,14 @@ func (w *heldWriter) Write(b []byte) (int, error) {
 // not recorded the call yet. done closes when the handler returned or aborted.
 func heldFlowCall(t *testing.T, ps *ProxyServer, path string, fail error) (w *heldWriter, done chan struct{}) {
 	t.Helper()
+	w, done = startFlowCall(t, ps, path, fail)
+	wait.For(t, "the client to have its answer", w.answered)
+	return w, done
+}
+
+// startFlowCall is heldFlowCall that does not wait for the answer.
+func startFlowCall(t *testing.T, ps *ProxyServer, path string, fail error) (w *heldWriter, done chan struct{}) {
+	t.Helper()
 	w = &heldWriter{httptest.NewRecorder(), make(chan struct{}), make(chan struct{}), fail}
 	done = make(chan struct{})
 	req := httptest.NewRequest(http.MethodGet, path, nil)
@@ -48,7 +56,6 @@ func heldFlowCall(t *testing.T, ps *ProxyServer, path string, fail error) (w *he
 		}()
 		ps.handleProxy(w, req)
 	}()
-	wait.For(t, "the client to have its answer", w.answered)
 	return w, done
 }
 

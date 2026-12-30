@@ -9,6 +9,7 @@ import (
 
 	"github.com/standardbeagle/agnt/internal/coverage/designlib"
 	"github.com/standardbeagle/agnt/internal/debug"
+	"github.com/standardbeagle/agnt/internal/seams"
 
 	"github.com/gorilla/websocket"
 )
@@ -182,6 +183,9 @@ func (ps *ProxyServer) StopDesignWalk() (*SavedDesignWalk, error) {
 		}
 		return nil, ErrDesignWalkEmpty
 	}
+	if seams.Enabled {
+		seams.At("proxy.design.walk.saving")
+	}
 	name, st, err := designlib.SaveWalk(h.Project, w.name, w.start, readings, lost)
 	if errors.Is(err, designlib.ErrWalkUnreadable) { // no later stop could save it
 		ps.endDesignWalk(w)
@@ -190,6 +194,9 @@ func (ps *ProxyServer) StopDesignWalk() (*SavedDesignWalk, error) {
 	if err != nil {
 		w.move(walkSaving, walkRecording)
 		return nil, fmt.Errorf("%w (the recording is still running and nothing was lost: stop again, or discard it)", err)
+	}
+	if seams.Enabled {
+		seams.At("proxy.design.walk.saved")
 	}
 	ps.endDesignWalk(w)
 	sum := st.Summary()

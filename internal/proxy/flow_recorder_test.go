@@ -31,6 +31,12 @@ func newFlowTestProxy(t *testing.T) *ProxyServer {
 		}
 	}))
 	t.Cleanup(backend.Close)
+	return newFlowProxyTo(t, backend)
+}
+
+// newFlowProxyTo builds an unstarted proxy in front of backend.
+func newFlowProxyTo(t *testing.T, backend *httptest.Server) *ProxyServer {
+	t.Helper()
 	ps, err := NewProxyServer(ProxyConfig{ID: "flow", TargetURL: backend.URL, ListenPort: 0})
 	if err != nil {
 		t.Fatalf("NewProxyServer: %v", err)

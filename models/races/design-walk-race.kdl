@@ -6,7 +6,10 @@
 // discards; a save that fails moves it back, with what was read meanwhile. Without it (unprotected/) a
 // discard comes in while the save runs: the user is told it was discarded, and the library is on disk.
 //
-// Not driven (../README.md). Tests: TestDesignWalk* in internal/proxy/design_walk_test.go.
+// A person or the agent asks for a stop or a discard at any moment, so every one the model forbids is tried
+// on the product too and has to be refused.
+//
+// Driven by internal/proxy's race driver (../README.md). Tests: TestDesignWalk* in internal/proxy/design_walk_test.go.
 model "design-walk-race" kind="application"
 fixture "design-walk-recording-one-reading"
 
@@ -18,10 +21,13 @@ machine "Walk" {
     state "Recording" initial=#true observe="the proxy holds the recording"
     state "Ended" terminal=#true observe="the proxy holds no recording"
     instance "walk"
-    action "discard" environment=#true {
+    action "discard" {
         move from="Recording" to="Ended"
-        roles "panel"
-        requires "save is Idle" bound=#true
+        roles "panel" "agent"
+        no-route "disk"
+        requires "save is Idle"
+        refusal "saving" reason="guard" text="this recording is already being saved"
+        refusal "not_recording" from="Ended" reason="state" text="no design library is being recorded"
         effect instance="answer" from="None" to="Discarded"
     }
     action "retire" environment=#true description="the library is saved: the recording ends" {
@@ -36,10 +42,13 @@ machine "Save" {
     state "Writing" observe="one stop writes the library"
     state "Done" terminal=#true observe="the library is in its place"
     instance "save"
-    action "stop" environment=#true {
+    action "stop" {
         move from="Idle" to="Writing"
-        roles "agent"
-        requires "walk is Recording" bound=#true
+        roles "agent" "panel"
+        no-route "disk"
+        requires "walk is Recording"
+        refusal "not_recording" reason="guard" text="no design library is being recorded"
+        refusal "saving" from="Writing" reason="state" text="this recording is already being saved"
     }
     action "failed" environment=#true description="the disk refuses: the recording goes on" {
         move from="Writing" to="Idle"

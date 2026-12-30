@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/seams"
 )
 
 // Flow recording (Pro: whole_site) — see docs/design/2026-12-09-flow-history-pro.md.
@@ -121,6 +123,9 @@ func (ps *ProxyServer) stopFlow(grace time.Duration) (*FlowRecording, error) {
 		return nil, ErrNoFlow
 	}
 	end := time.Now()
+	if seams.Enabled {
+		seams.At("proxy.flow.stop.asked")
+	}
 	fr.waitIdle(grace)
 	fr.mu.Lock()
 	defer fr.mu.Unlock()
