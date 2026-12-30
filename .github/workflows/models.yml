@@ -38,7 +38,19 @@ jobs:
           dotnet tool install -g Testwalk --version 0.2.5
           dotnet tool install -g Statewalk --version 1.4.0
       - name: testwalk --tier ${{ matrix.tier }}
+        env:
+          AGNT_DRIVER_REPORT: ${{ runner.temp }}/driver-report.txt
         run: testwalk --tier ${{ matrix.tier }} --events none
+      # What a scenario left behind when its world was closed. statewalk drops a fault answered to bye and
+      # testwalk the log of a tier that passed, so the last scenario's shows only here.
+      - name: What the models' driver reported
+        if: always()
+        run: |
+          report="$RUNNER_TEMP/driver-report.txt"
+          [ -s "$report" ] || exit 0
+          cat "$report"
+          echo "::error::a scenario left something behind; the report is above"
+          exit 1
       # testwalk keeps its ledger when a process outlives the run ("leak"); it lists what the run started.
       - name: Keep testwalk's ledger
         if: failure()
