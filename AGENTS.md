@@ -103,6 +103,19 @@ How much each quality matters here: baseline, product (the project has its own s
 - `github.com/standardbeagle/go-sdk` is a fork of the MCP go-sdk adding `ServerSession.Notify`; used without a `replace` so `go install` works. Swap back when upstream PR #898 merges.
 - `go-cli-server` and `vt10x` are our own modules. `vendor/` is a plain copy of the module versions in `go.mod`; never edit a file under it. A fix to `go-cli-server` (or any dependency) goes upstream and arrives as a version bump, because a patch that lives only in `vendor/` is dropped by the next `go mod vendor` and never reaches `go install` builds. `make vendor-check` enforces this in CI and in the release build.
 
+## Major work starts with refactoring
+
+A task is major when it is sized l or xl, or changes several packages. Small fixes skip this.
+
+1. Before the feature, read the titles and plans of the other tasks waiting for this repository (the backlog your session was started from; else the open issues and PRs).
+2. Find the refactoring that makes this task and those simpler, or lets them run side by side. Only for tasks that are really waiting; name them in the PR.
+3. Land it first, as its own PR: no change of behaviour, the existing tests unchanged and green.
+4. If nothing is worth it, say so in one sentence in the first PR and go on.
+
+Prefer the smallest conceptual change: the fewest new ideas (types, states, layers, names, options) a reader has to learn, even when more lines move. Get there with known refactorings in small steps that keep behaviour (extract, inline, move, rename; for an interface in use: add the new way, move the callers, remove the old).
+
+What counts as better: deep modules, a lot of behaviour behind a small interface. Imagine the module deleted: if its complexity only disappears, it was a pass-through, so inline it; if it comes back in every caller, it earns its place. Add an interface only when two real implementations need it. One concept has one name, in code, docs and tool output, and one home. Test through the interface callers use.
+
 ## Where things are documented
 
 | Topic | Location |
