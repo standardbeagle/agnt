@@ -15,19 +15,16 @@ package tools
 //	    --driver "env AGNT_RACE_DRIVER=1 models/out/bin/race-driver-tools -test.run=^TestStatewalkRaceDriver$"
 
 import (
-	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/replaytest"
 	"github.com/standardbeagle/agnt/internal/seams"
 	"github.com/standardbeagle/agnt/internal/statewalk/proto"
+	"github.com/standardbeagle/agnt/internal/statewalk/racedriver"
 	"github.com/standardbeagle/go-sdk/mcp"
 )
 
@@ -83,7 +80,7 @@ type saveWorld struct {
 	recorded string
 }
 
-const saveSettle = 8 * time.Second
+const saveSettle = racedriver.SettleWindow
 
 func newSaveWorld(dir string, h *replaytestHandler) (*saveWorld, error) {
 	seams.Reset()
@@ -115,6 +112,9 @@ func newSaveWorld(dir string, h *replaytestHandler) (*saveWorld, error) {
 	}
 	return w, nil
 }
+
+// Close ends the world for the driver.
+func (w *saveWorld) Close() { w.close() }
 
 // close lets both calls run to their answers.
 func (w *saveWorld) close() {
@@ -151,7 +151,7 @@ func (w *saveWorld) scenario() (string, error) {
 	return "Loaded", nil
 }
 
-func (w *saveWorld) perform(r proto.Request) proto.Reply {
+func (w *saveWorld) Perform(r proto.Request) proto.Reply {
 	a := w.replay
 	if r.Machine == "Stop" {
 		a = w.stop
@@ -162,7 +162,7 @@ func (w *saveWorld) perform(r proto.Request) proto.Reply {
 	return proto.Done(nil)
 }
 
-func (w *saveWorld) observe(machine string) proto.Reply {
+func (w *saveWorld) Observe(machine, _ string) proto.Reply {
 	switch machine {
 	case "Scenario":
 		s, err := w.scenario()
@@ -203,74 +203,21 @@ func (w *saveWorld) observe(machine string) proto.Reply {
 }
 
 func TestStatewalkRaceDriver(t *testing.T) {
-	if os.Getenv("AGNT_RACE_DRIVER") != "1" {
-		t.Skip("the statewalk race driver runs only under statewalk (AGNT_RACE_DRIVER=1)")
-	}
-	var w *saveWorld
-	reply := func(r proto.Request) proto.Reply {
-		switch r.Op {
-		case "hello":
-			if r.Protocol == nil || *r.Protocol != 1 {
-				return proto.Fault("this driver speaks protocol 1")
+	racedriver.Main(t, "agnt-race-driver-tools", func(model string) racedriver.Reset {
+		if model != "scenario-save-race" {
+			return nil
+		}
+		return func(fixture string) (racedriver.World, proto.Reply) {
+			if fixture != "cart-replayed-while-recorded" {
+				return nil, proto.Unsupported("fixture " + fixture)
 			}
-			if r.Model != "scenario-save-race" {
-				return proto.Fault("no bindings for model " + r.Model)
-			}
-			rep := proto.OK()
-			rep.Driver, rep.Adapters = "agnt-race-driver-tools", []string{"api"}
-			return rep
-		case "reset":
-			if w != nil {
-				w.close()
-				w = nil
-			}
-			if r.Fixture != "cart-replayed-while-recorded" {
-				return proto.Unsupported("fixture " + r.Fixture)
-			}
-			next, err := newSaveWorld(t.TempDir(), newReplaytestHandler(grantingManager(t), nil))
+			w, err := newSaveWorld(t.TempDir(), newReplaytestHandler(grantingManager(t), nil))
 			if err != nil {
-				return proto.Fault(err.Error())
+				return nil, proto.Fault(err.Error())
 			}
-			w = next
-			return proto.OK()
-		case "bye":
-			return proto.OK()
+			return w, proto.OK()
 		}
-		if w == nil {
-			return proto.Fault(r.Op + " before reset")
-		}
-		switch r.Op {
-		case "perform", "advance":
-			return w.perform(r)
-		case "observe":
-			return w.observe(r.Machine)
-		}
-		return proto.Fault("unknown op " + r.Op)
-	}
-	in, out := json.NewDecoder(bufio.NewReader(os.Stdin)), json.NewEncoder(os.Stdout)
-	for {
-		var r proto.Request
-		if err := in.Decode(&r); err != nil {
-			if !errors.Is(err, io.EOF) {
-				t.Fatal(err)
-			}
-			break
-		}
-		rep := reply(r)
-		rep.ID = r.ID
-		fmt.Fprintf(os.Stderr, "race-driver-tools: %s %s.%s -> %s %s %s\n", r.Op, r.Machine, r.Action, rep.Result, rep.State, rep.Message)
-		if err := out.Encode(rep); err != nil {
-			t.Fatal(err)
-		}
-		if r.Op == "bye" {
-			break
-		}
-	}
-	if w != nil {
-		w.close()
-	}
-	// Exit here: the test framework's own PASS line must not follow the protocol on stdout.
-	os.Exit(0)
+	})
 }
 
 // raceSaves builds the world for a test that forces one interleaving.
