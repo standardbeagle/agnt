@@ -823,7 +823,7 @@ func (d *Daemon) StopProjectResources(ctx context.Context, projectPath string) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		if _, err := d.hub.ProcessManager().StopByProjectPath(cleanupCtx, projectPath); err != nil {
+		if _, err := d.stopProjectProcesses(cleanupCtx, projectPath); err != nil {
 			debug.Log("daemon", "error stopping processes for project %s: %v", projectPath, err)
 			d.daemonStartupLog("warning", "stop_failed",
 				fmt.Sprintf("error stopping processes for project %s: %v", projectPath, err))
