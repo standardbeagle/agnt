@@ -66,13 +66,13 @@ func (sb *scheduledMessageBinding) reset(w *raceWorld, fixture string) proto.Rep
 	})}
 	go func() { _ = overlay.Serve(l) }()
 	w.closers = append(w.closers, func() { _ = overlay.Close() }, func() { sb.kill() })
-	return sb.start()
+	return sb.start(scheduledNewEnv + "=1")
 }
 
 // start runs a daemon on the project, as its session finds it: with what the state file holds.
-func (sb *scheduledMessageBinding) start() proto.Reply {
+func (sb *scheduledMessageBinding) start(env ...string) proto.Reply {
 	d, err := racedriver.StartProcess("TestStatewalkScheduledDaemon", sb.project,
-		scheduledProjectEnv+"="+sb.project, scheduledOverlayEnv+"="+sb.sock)
+		append(env, scheduledProjectEnv+"="+sb.project, scheduledOverlayEnv+"="+sb.sock)...)
 	if err != nil {
 		return racedriver.Fault("start the daemon: %v", err)
 	}
@@ -202,10 +202,11 @@ func (sb *scheduledMessageBinding) observe(_ *raceWorld, machine, _ string) prot
 const (
 	scheduledProjectEnv = "AGNT_RACE_SCHEDULED_PROJECT"
 	scheduledOverlayEnv = "AGNT_RACE_SCHEDULED_OVERLAY"
+	scheduledNewEnv     = "AGNT_RACE_SCHEDULED_NEW" // schedule the message; without it, it has to be restored
 )
 
 // TestStatewalkScheduledDaemon is the process start runs. It restores the project's message, or schedules it
-// when there is none, and ends when it is killed or its driver is gone.
+// for the first daemon, and ends when it is killed or its driver is gone.
 func TestStatewalkScheduledDaemon(t *testing.T) {
 	project := os.Getenv(scheduledProjectEnv)
 	if project == "" {
@@ -213,10 +214,12 @@ func TestStatewalkScheduledDaemon(t *testing.T) {
 	}
 	s := schedulerOn(t, project, &typingOverlay{sock: os.Getenv(scheduledOverlayEnv)}, nil)
 	var task *ScheduledTask
-	if tasks := s.ListTasks(project, false); len(tasks) > 0 {
+	if os.Getenv(scheduledNewEnv) != "" {
+		task = dueTask(t, s, project)
+	} else if tasks := s.ListTasks(project, false); len(tasks) == 1 {
 		task = tasks[0]
 	} else {
-		task = dueTask(t, s, project)
+		t.Fatalf("restored %d messages, want 1", len(tasks))
 	}
 	const claimed, recorded = "scheduler.deliver.claimed", "scheduler.deliver.recorded"
 	racedriver.Arm(claimed, recorded)

@@ -95,6 +95,15 @@ func newUpgradeWorld(fixture string) (racedriver.World, proto.Reply) {
 
 func (w *upgradeWorld) Perform(r proto.Request) proto.Reply {
 	if r.Action == "exits" {
+		// A last look at the upgrades that wait for it: none may have gone on by now.
+		for name, at := range w.at {
+			if at != upgradeAsked && at != upgradeSilent {
+				continue
+			}
+			if at, err := w.upgrades[name].Ask("wait"); err != nil || at == upgradeStarting {
+				return racedriver.Fault("exits: %s had gone on to start the new daemon over the one that is stopping (%v)", name, err)
+			}
+		}
 		w.older.End()
 		return proto.Done(nil)
 	}
@@ -266,13 +275,14 @@ func TestStatewalkUpgradeDaemon(t *testing.T) {
 	if version == "" {
 		t.Skip("run by the statewalk race driver only")
 	}
-	hub := startFakeHub(t, sock, version)
-	hub.onShutdown = func() { _ = hub.ln.Close() }
 	if err := os.WriteFile(sock+".pid", []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	hub := startFakeHub(t, sock, version) // after the pid file: who finds it answering can stop it
+	hub.onShutdown = func() { _ = hub.ln.Close() }
 	if version == upgradeNewVersion {
 		time.Sleep(time.Minute) // a driver that was killed leaves it behind for no longer
+		_ = os.Remove(sock + ".pid")
 		os.Exit(0)
 	}
 	racedriver.Serve(func(string) (string, error) { return "", nil })
