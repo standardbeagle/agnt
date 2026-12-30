@@ -18,6 +18,7 @@ import (
 type daemonStopBinding struct {
 	work    *goprocess.ManagedProcess
 	release string
+	second  bool          // Daemon.Stop has called hub.Stop after the command did
 	command chan struct{} // the SHUTDOWN command's hub.Stop, closed when it has returned; nil before it is called
 }
 
@@ -88,13 +89,14 @@ func (sb *daemonStopBinding) perform(w *raceWorld, r proto.Request) proto.Reply 
 			return racedriver.Fault("stopFirst: the hub did not begin to stop its processes")
 		}
 	case "stopSecond":
-		if err := m.advance("daemon.stop.hub.answered"); err != nil {
-			return racedriver.Fault("stopSecond: %v", err)
-		}
+		sb.second = true
 		if sb.work.IsDone() {
+			if err := m.advance("daemon.stop.processes.stopped"); err != nil {
+				return racedriver.Fault("stopSecond: %v", err)
+			}
 			break
 		}
-		// Let it go on: what it must do now is wait, with the process still running.
+		// It has to wait while the process runs, whether hub.Stop holds it or Daemon.Stop's own wait does.
 		if err := m.Advance(stopHeld, "daemon.stop.processes.stopped"); err == nil && !sb.work.IsDone() {
 			return racedriver.Fault("stopSecond: Daemon.Stop went on while the managed process ran")
 		}
@@ -133,12 +135,12 @@ func (sb *daemonStopBinding) observe(w *raceWorld, machine, instance string) pro
 		switch {
 		case m.at == "end":
 			return racedriver.State("Exited")
-		case m.at == "daemon.stop.hub" && (!stopping || sb.command != nil):
-			return racedriver.State("Running")
-		case sb.command == nil:
+		case sb.second:
+			return racedriver.State("Second")
+		case stopping && sb.command == nil:
 			return racedriver.State("First")
 		}
-		return racedriver.State("Second")
+		return racedriver.State("Running")
 	case "Work":
 		switch {
 		case !pidLive(sb.work.PID()):
