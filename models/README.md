@@ -85,7 +85,7 @@ anything about agnt's code. So each model says on its `model` node what it is:
 
 agnt has one small state space per lifecycle or race, not one large one. Each is explored completely by check and
 TLC. A full run against agnt is every scenario statewalk generates: every transition, every pair of transitions
-that can follow each other, and for the three lifecycle models every refusal. It is not every path through the
+that can follow each other, and for the three lifecycle models and `design-walk-race` every refusal. It is not every path through the
 model. Each step is one action sent to agnt and at least one look at its state.
 
 | model | states | transitions | scenarios | steps | driven by |
@@ -106,8 +106,8 @@ model. Each step is one action sent to agnt and at least one look at its state.
 | `upgrade-lock-race` | 49 | 21 | 71 | 339 | nothing yet |
 | `scheduled-message-race` | 13 | 12 | 35 | 129 | nothing yet |
 | `proxy-config-race` | 15 | 8 | 24 | 79 | `internal/daemon` |
-| `flow-stop-race` | 10 | 6 | 18 | 50 | nothing yet |
-| `design-walk-race` | 5 | 5 | 10 | 22 | nothing yet |
+| `flow-stop-race` | 10 | 6 | 18 | 50 | `internal/proxy` |
+| `design-walk-race` | 5 | 5 | 15 | 39 | `internal/proxy` |
 | `daemon-replace-race` | 9 | 7 | 16 | 48 | nothing yet: three processes, and its breaking step is in go-cli-server |
 
 No model is too large for this. What the models leave out is stated in the header of each file. The spaces that have
@@ -288,6 +288,10 @@ Where no point can go, in vendored go-cli-server, something real holds the step:
 process that answers SIGTERM only when it is told to.
 `scenario-save-race` has a driver of its own in `internal/tools`, whose actors are `replaytest` calls;
 it runs the protected model only, and its unprotected variants are for check and TLC.
+`flow-stop-race` and `design-walk-race` have theirs in `internal/proxy`. In the first, the app and the client's
+response writer hold the call, and one point holds the stop before it waits: that a call which ends wakes the
+waiting stop is `TestFlowStop_KeepsACallTheClientHasTheAnswerTo`'s. In the second a stop or a discard can come at any
+moment, so each one the model forbids is tried too, and has to be refused with the model's code.
 
 What every driver needs is in `internal/statewalk/racedriver` (a `statewalk` build only): the protocol loop
 (`Main`), the actor parked at pause points (`Actor`) and the replies. A package that drives a model of its own
@@ -308,8 +312,7 @@ daemon's zombie kill) is in vendored go-cli-server, where no point can go; cmd/a
 and internal/tools' `TestDaemonToolRestart_*` the MCP tool's. `upgrade-lock-race` is not driven either: its actors
 are processes and one is killed; internal/daemonclient's upgrade tests force its counterexamples. Nor is
 `scheduled-message-race`, whose kill is the operating system's; internal/daemon's `TestScheduler_Killed*` and
-`TestScheduler_LostAnswerIsNotRetried` do. Nor is `flow-stop-race`, whose one pause internal/proxy's `TestFlowStop_*` force with a held response writer.
-Nor is `design-walk-race`: internal/proxy's `TestDesignWalkKeepsItsPlaceWhileSaving` holds the recording in that phase. The
+`TestScheduler_LostAnswerIsNotRetried` do. The
 driver of the lifecycle models checks its result: a launched process that outlives `agnt daemon stop` is a fault (`world.close`).
 
 In `testwalk.kdl`: each race model's `check` and `tlc` are in the `models` tier, the unprotected variants in

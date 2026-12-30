@@ -1,5 +1,5 @@
 #!/bin/bash
-# Drives the race models through agnt's real code: builds the race drivers (the daemon and tools
+# Drives the race models through agnt's real code: builds the race drivers (the daemon, tools and proxy
 # packages' test binaries with -tags statewalk, the only build that has pause points), generates each model's scenarios
 # and runs them. testwalk.kdl's "models-races" tier does the same for the protected models; this script
 # is for a look by hand, and for driving the unprotected variants against a build without the fixes.
@@ -22,11 +22,17 @@ if [ ${#models[@]} -eq 0 ]; then
   done
 fi
 bin=$repo/models/out/bin
-(cd "$repo" && go test -c -tags statewalk -o "$bin/race-driver" ./internal/daemon && go test -c -tags statewalk -o "$bin/race-driver-tools" ./internal/tools) ||
+(cd "$repo" && go test -c -tags statewalk -o "$bin/race-driver" ./internal/daemon &&
+  go test -c -tags statewalk -o "$bin/race-driver-tools" ./internal/tools &&
+  go test -c -tags statewalk -o "$bin/race-driver-proxy" ./internal/proxy) ||
   { echo "drive: the race drivers did not build" >&2; exit 2; }
 status=0
 for m in "${models[@]}"; do
-  driver=$bin/race-driver; [[ $m == *scenario-save-race* ]] && driver=$bin/race-driver-tools
+  case ${m%%:*} in
+    scenario-save-race) driver=$bin/race-driver-tools ;;
+    flow-stop-race|design-walk-race) driver=$bin/race-driver-proxy ;;
+    *) driver=$bin/race-driver ;;
+  esac
   file=${m%%:*}; variant=(); [[ $m != *:* ]] || variant=(--variant "${m#*:}")
   name=${m//[\/:]/-}; dir=$out/$name; rm -rf "$dir"; mkdir -p "$dir"
   statewalk gen "$here/$file.kdl" "${variant[@]}" --out "$dir/gen" >/dev/null || { echo "drive: gen $m failed" >&2; status=2; continue; }
