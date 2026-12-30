@@ -22,9 +22,12 @@ type daemonStopBinding struct {
 	command chan struct{} // the SHUTDOWN command's hub.Stop, closed when it has returned; nil before it is called
 }
 
-// stopHeld is how long Daemon.Stop is watched for going past a hub that is still stopping. A daemon that
-// does so later than this is still caught by the state the next step finds.
-const stopHeld = 200 * time.Millisecond
+// stopHeld is how long Daemon.Stop is watched for going past a hub that is still stopping. `finish` looks
+// again for stopHeldAgain before it lets the process end. A daemon that goes on later than both is missed.
+const (
+	stopHeld      = 200 * time.Millisecond
+	stopHeldAgain = 20 * time.Millisecond
+)
 
 func (sb *daemonStopBinding) reset(w *raceWorld, fixture string) proto.Reply {
 	if fixture != "daemon-running-with-work" {
@@ -34,9 +37,10 @@ func (sb *daemonStopBinding) reset(w *raceWorld, fixture string) proto.Reply {
 	d := newDriverDaemon(w, DaemonConfig{ProcessConfig: goprocess.ManagerConfig{GracefulTimeout: time.Minute}})
 	*sb = daemonStopBinding{release: filepath.Join(w.root, "release")}
 	ready := filepath.Join(w.root, "ready")
+	// Both loops end after about five minutes, should the driver be killed.
 	work, err := d.hub.ProcessManager().StartCommand(context.Background(), goprocess.ProcessConfig{
 		ID: "work", ProjectPath: w.root, WorkingDir: w.root, Command: "sh",
-		Args: []string{"-c", `trap 'while [ ! -e "$0" ]; do sleep 0.01; done; exit 0' TERM; : >"$1"; while :; do sleep 0.05; done`,
+		Args: []string{"-c", `trap 'j=0; while [ ! -e "$0" ] && [ $((j+=1)) -lt 30000 ]; do sleep 0.01; done; exit 0' TERM; : >"$1"; i=0; while [ $((i+=1)) -lt 6000 ]; do sleep 0.05; done`,
 			sb.release, ready},
 	})
 	if err != nil {
@@ -101,6 +105,16 @@ func (sb *daemonStopBinding) perform(w *raceWorld, r proto.Request) proto.Reply 
 			return racedriver.Fault("stopSecond: Daemon.Stop went on while the managed process ran")
 		}
 	case "finish":
+		past := ""
+		switch {
+		case sb.second:
+			past = "daemon.stop.processes.stopped"
+		case sb.command == nil:
+			past = "daemon.stop.hub.answered"
+		}
+		if past != "" && m.Advance(stopHeldAgain, past) == nil && !sb.work.IsDone() {
+			return racedriver.Fault("finish: Daemon.Stop had gone on while the managed process ran")
+		}
 		w.unblock()
 		select {
 		case <-sb.work.Done():

@@ -34,7 +34,7 @@ func (cb *proxyConfigBinding) reset(w *raceWorld, fixture string) proto.Reply {
 	// reload has it to replay.
 	dev, err := d.hub.ProcessManager().StartCommand(context.Background(), goprocess.ProcessConfig{
 		ID: id, ProjectPath: cb.path, WorkingDir: cb.path, Command: "sh",
-		Args: []string{"-c", "echo " + url + "; exec tail -f /dev/null"},
+		Args: []string{"-c", "echo " + url + "; exec sleep 300"},
 	})
 	if err != nil {
 		return racedriver.Fault("start dev: %v", err)
@@ -57,6 +57,7 @@ func (cb *proxyConfigBinding) reset(w *raceWorld, fixture string) proto.Reply {
 		return nil
 	})
 	w.actors["loop"] = loop
+	w.unblock = func() { loop.Finish(settleWindow) } // it holds scriptProxyCreation, which the reload waits for
 	w.actors["reload"] = newActor("reload", func() any {
 		_, err := d.ReconcileProjectConfig(context.Background(), cb.path)
 		return err

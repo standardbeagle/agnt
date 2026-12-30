@@ -11,7 +11,8 @@
 //
 // The reload creates the proxy too: it replays the URLs it knows. That takes turns with the loop
 // (Daemon.scriptProxyCreation), so a reload that has stopped the old proxy waits there until the loop has
-// handled its event, and then finds the loop's proxy or creates its own.
+// handled its event, and then finds the loop's proxy or creates its own. The model takes that wait as given
+// (`loop is Finished`), so its driver never tries a replay before; TestRaceURLReplayedDuringCreation does.
 //
 // The model has one edit: after a second one the loop starts over once more.
 //
