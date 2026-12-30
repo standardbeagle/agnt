@@ -1,9 +1,10 @@
 // Two PROC RESTART requests for one process id, from two MCP clients (or RESTART-ALL beside a PROC
 // RESTART), against agnt's restartProcess (internal/daemon/hub_proc.go). Each request resolved the same
 // running process `old` before either acted. The ProcessManager's registry is a map keyed by
-// (id, project); RemoveByPath deletes whatever that key holds, not the instance the caller means
-// (vendor/.../go-cli-server/process/manager.go RemoveByPath), and StartOrReuse reuses a key it finds
-// Running or Starting.
+// (id, project); RemoveByPath deleted whatever that key held, not the instance the caller meant
+// (vendor/.../go-cli-server/process/manager.go RemoveByPath; it keeps a running process by now, so the
+// unprotected variant shows the library of that time), and StartOrReuse reuses a key it finds Running or
+// Starting.
 //
 // The protection is the per-process operation gate (Daemon.resourceOps, keyed "proc:<id>@<project>"):
 // a restart takes it before it acts, and under it looks the id up again. When the key already holds a

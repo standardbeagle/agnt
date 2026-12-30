@@ -571,11 +571,12 @@ func (d *Daemon) Stop(ctx context.Context) error {
 // managed process, whoever began that, or with ctx's error.
 //
 // On a SHUTDOWN command two callers stop the hub: the hub itself, and Stop,
-// which the command's callback wakes. The second hub.Stop returns at once while
-// the first is still stopping processes. When that was Stop's, the daemon
+// which the command's callback wakes. The second hub.Stop used to return at once
+// while the first was still stopping processes. When that was Stop's, the daemon
 // exited there and left its processes running with nothing tracking them
-// (models/races/daemon-stop-race.kdl). ProcessManager.Shutdown runs once, and a
-// second caller waits for that one run.
+// (models/races/daemon-stop-race.kdl). It waits for the first one now, so this
+// finds the processes stopped unless ctx ran out. ProcessManager.Shutdown runs
+// once, and a second caller waits for that one run.
 func (d *Daemon) awaitProcessesStopped(ctx context.Context) error {
 	stopped := make(chan error, 1)
 	go func() { stopped <- d.hub.ProcessManager().Shutdown(ctx) }()
@@ -833,7 +834,7 @@ func (d *Daemon) StopProjectResources(ctx context.Context, projectPath string) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		if _, err := d.hub.ProcessManager().StopByProjectPath(cleanupCtx, projectPath); err != nil {
+		if _, err := d.stopProjectProcesses(cleanupCtx, projectPath); err != nil {
 			debug.Log("daemon", "error stopping processes for project %s: %v", projectPath, err)
 			d.daemonStartupLog("warning", "stop_failed",
 				fmt.Sprintf("error stopping processes for project %s: %v", projectPath, err))

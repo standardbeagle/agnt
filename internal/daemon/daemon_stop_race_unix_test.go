@@ -14,7 +14,7 @@ import (
 )
 
 // The hub stops itself on a SHUTDOWN command while the daemon's own Stop runs.
-// Whichever stops the hub second is answered at once; when that was Stop, the
+// Whichever stopped the hub second was answered at once; when that was Stop, the
 // daemon exited and its scripts ran on. The order of models/races/daemon-stop-race.kdl.
 func TestStop_WaitsForProcessesTheHubIsStopping(t *testing.T) {
 	d := NewForTest(t, DaemonConfig{})

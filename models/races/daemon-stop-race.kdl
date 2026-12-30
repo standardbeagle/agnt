@@ -2,14 +2,14 @@
 // SHUTDOWN command against the daemon's own Stop.
 //
 // The hub answers SHUTDOWN, calls the daemon's callback, and stops itself on the connection's goroutine. The
-// callback wakes the main goroutine, which runs Daemon.Stop, and that stops the hub too. hub.Stop is first come,
-// first served: the second caller is answered at once, while the first is still stopping the managed processes.
+// callback wakes the main goroutine, which runs Daemon.Stop, and that stops the hub too. hub.Stop was first come,
+// first served: the second caller was answered at once, while the first was still stopping the managed processes.
 // When the second was Daemon.Stop, the daemon ran through the rest of its stop and exited within milliseconds,
 // often before a script had been sent SIGTERM. The script, in its own process group, ran on with nothing
 // tracking it.
 //
-// The protection: after hub.Stop, Daemon.Stop waits for the process manager's shutdown
-// (Daemon.awaitProcessesStopped). That shutdown runs once, and a second caller waits for the one run. The wait
+// The protection: a second hub.Stop waits for the first one (go-cli-server), and after it Daemon.Stop waits for
+// the process manager's shutdown (Daemon.awaitProcessesStopped). That shutdown runs once, and a second caller waits for the one run. The wait
 // is bounded by the daemon's stop budget, as the shutdown itself is; that bound is not modelled.
 //
 // The first caller's steps are in vendored go-cli-server, where no pause point can go. Its driver
@@ -43,7 +43,7 @@ machine "Hub" {
 machine "Main" {
     state "Running" initial=#true observe="Daemon.Stop has not reached the hub"
     state "First" observe="Daemon.Stop's hub.Stop came first: it is stopping the managed processes itself"
-    state "Second" observe="Daemon.Stop's hub.Stop came second and was answered at once"
+    state "Second" observe="Daemon.Stop's hub.Stop came second"
     state "Exited" terminal=#true observe="the daemon's process is gone"
     instance "m"
 

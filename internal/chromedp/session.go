@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/chromedp"
 
 	"github.com/standardbeagle/agnt/internal/browserexit"
@@ -160,7 +161,13 @@ func NewSession(config SessionConfig) *AutomationSession {
 		done:   make(chan struct{}),
 		output: browserexit.NewTail(browserexit.DefaultTailBytes),
 		launch: func(ctx context.Context) error {
-			return chromedp.Run(ctx)
+			if !config.Headless {
+				return chromedp.Run(ctx)
+			}
+			// No window has the focus in headless Chrome, and without it
+			// Chrome fires no focus or blur event: a form that saves or
+			// validates on blur would do neither.
+			return chromedp.Run(ctx, emulation.SetFocusEmulationEnabled(true))
 		},
 		navigate: func(ctx context.Context, url string) error {
 			return chromedp.Run(ctx, chromedp.Navigate(url))

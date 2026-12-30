@@ -89,7 +89,7 @@ The crawl run gate precedes mocks lease admission, never the reverse. Callbacks 
 Known limits:
 - `ProcessAutoRestarter.monitorProcess` relaunches a crashed process without `resourceOps`. It relies on its own identity and `monitorCtx` checks, so "one restart, stop or start at a time" does not cover crash restarts.
 - `agnt daemon stop` and `restart` wait up to `DaemonStopBound` (65s with the default grace) for the old process. It counts the time crawl resets have at shutdown (`config.CrawlResetShutdownWindow`, 30s, plus one grace); a new step in the daemon's stop that can take long must be counted in `DaemonShutdownBudget` too. If its pid is reused right after it exits, they wait out the bound and report the daemon as not stopped.
-- go-cli-server's start-up check (`checkExisting`) still kills a daemon that has closed its socket and is still stopping when a new daemon starts in that window (an auto-start during a stop). agnt's own stop, restart, upgrade and overlay reconnect wait for the process instead. The start-up path is upstream: standardbeagle/go-cli-server#4.
+- An auto-start during another daemon's stop gives that daemon 30s to end (go-cli-server's `checkExisting` and `CleanupZombieDaemons`) and then kills it. A stop can take longer (`DaemonStopBound`), so agnt's own stop, restart, upgrade and overlay reconnect wait for the process first.
 
 ## Port-Kill Guard
 

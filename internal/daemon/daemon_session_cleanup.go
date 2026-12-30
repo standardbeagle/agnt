@@ -898,7 +898,7 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 			if !hasOtherSessions {
 				rest, cancelRest := d.stopContext(context.Background())
 				defer cancelRest()
-				stoppedIDs, err := pm.StopByProjectPath(rest, projectPath)
+				stoppedIDs, err := d.stopProjectProcesses(rest, projectPath)
 				if err != nil {
 					debug.Log("daemon", "error stopping processes for project %s: %v", projectPath, err)
 					d.daemonStartupLog("warning", "stop_failed",
