@@ -6,6 +6,7 @@ on:
     - cron: '41 5 * * 0'
   workflow_dispatch:
   push:
+    branches-ignore: ["merge-batch/**"] # the merge queue's: each pull request in it ran this itself
     paths:
       - 'testdata/stacks/**'
       - 'internal/provenance/**'
