@@ -19,6 +19,8 @@
   Windows cannot reach the mocks, the startup log says so.
 
 ### Fixed
+- **Pages in a headless `automation` session get focus and blur events.** The page
+  never had the focus, so a form that saves or validates on blur did neither.
 - **`replaytest` replay names scripts and stylesheets that `base_url` does not
   serve.** The page could keep its recorded text without them and pass in silence.
 - **`snapshot` no longer says "No visual changes detected" of a page that
