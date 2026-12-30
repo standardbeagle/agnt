@@ -9,8 +9,9 @@
 // version only once it holds it. The kernel drops the lock with its holder, so a killed upgrade needs no
 // "is this lock stale?" judgement.
 //
-// Checked by statewalk and TLC only, never driven: the actors are separate processes and the kill is the
-// operating system's. internal/daemonclient's TestUpgradeWaitsForARunningUpgrade,
+// Driven by internal/daemonclient's race driver (../README.md): every upgrade and both daemons are processes
+// of their own, and `killed` is SIGKILL. The daemons answer as agnt's does; they are not agnt's.
+// internal/daemonclient's TestUpgradeWaitsForARunningUpgrade,
 // TestUpgradeIgnoresAKilledUpgradesLockFile and TestAcquireLock_OldLockFileIsNotTakenFromItsHolder force
 // each of the unprotected variant's counterexamples through the real upgrader.
 //

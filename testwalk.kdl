@@ -16,8 +16,6 @@
 // nothing about agnt. This list may only get shorter; testwalk compares it with the merge base, so CI fetches
 // the whole history. A new application model comes with its driver. A model of a design that never will have
 // one says kind="concept" on its model node (models/README.md "What each model proves").
-known-undriven "models/races/upgrade-lock-race.kdl"
-known-undriven "models/races/scheduled-message-race.kdl"
 known-undriven "models/races/daemon-replace-race.kdl"
 
 // The Go tests. The driver runs each package's tests in its own `go test`, one package at a time,
@@ -109,7 +107,8 @@ tier "models-races-unprotected" {
 
 // The race models driven through agnt's real code: the race driver is internal/daemon's test binary
 // built with -tags statewalk, the only build with pause points (internal/seams); scenario-save-race's is
-// internal/tools', flow-stop-race's and design-walk-race's internal/proxy's. Every action releases
+// internal/tools', flow-stop-race's and design-walk-race's internal/proxy's, and
+// upgrade-lock-race's internal/daemonclient's. Every action releases
 // one actor from a pause point and runs it to the next. daemon-replace-race is not driven: its actors
 // are three processes and its breaking step is in vendored go-cli-server (cmd/agnt's
 // TestDaemonRestart_WaitsForTheOldProcessNotJustItsSocket covers the command's side).
@@ -117,6 +116,7 @@ tier "models-races" {
   named-only
   build "go" "test" "-c" "-tags" "statewalk" "-o" "models/out/bin/race-driver" "./internal/daemon"
   build "go" "test" "-c" "-tags" "statewalk" "-o" "models/out/bin/race-driver-tools" "./internal/tools"
+  build "go" "test" "-c" "-tags" "statewalk" "-o" "models/out/bin/race-driver-client" "./internal/daemonclient"
   build "go" "test" "-c" "-tags" "statewalk" "-o" "models/out/bin/race-driver-proxy" "./internal/proxy"
   statewalk "gen" "models/races/proc-restart-race.kdl" "--out" "models/out/gen/races/proc-restart-race"
   statewalk "gen" "models/races/autorestart-stop-race.kdl" "--out" "models/out/gen/races/autorestart-stop-race"
@@ -128,7 +128,9 @@ tier "models-races" {
   statewalk "gen" "models/races/autorestart-prune-race.kdl" "--out" "models/out/gen/races/autorestart-prune-race"
   statewalk "gen" "models/races/daemon-stop-race.kdl" "--out" "models/out/gen/races/daemon-stop-race"
   statewalk "gen" "models/races/proxy-config-race.kdl" "--out" "models/out/gen/races/proxy-config-race"
+  statewalk "gen" "models/races/scheduled-message-race.kdl" "--out" "models/out/gen/races/scheduled-message-race"
   statewalk "gen" "models/races/scenario-save-race.kdl" "--out" "models/out/gen/races/scenario-save-race"
+  statewalk "gen" "models/races/upgrade-lock-race.kdl" "--out" "models/out/gen/races/upgrade-lock-race"
   statewalk "gen" "models/races/flow-stop-race.kdl" "--out" "models/out/gen/races/flow-stop-race"
   statewalk "gen" "models/races/design-walk-race.kdl" "--out" "models/out/gen/races/design-walk-race"
   statewalk "run" "models/races/proc-restart-race.kdl" "models/out/gen/races/proc-restart-race/transitions.feature" "models/out/gen/races/proc-restart-race/pairs.feature" "--driver" "env AGNT_RACE_DRIVER=1 {repo}/models/out/bin/race-driver -test.run=^TestStatewalkRaceDriver$"
@@ -141,7 +143,9 @@ tier "models-races" {
   statewalk "run" "models/races/autorestart-prune-race.kdl" "models/out/gen/races/autorestart-prune-race/transitions.feature" "models/out/gen/races/autorestart-prune-race/pairs.feature" "--driver" "env AGNT_RACE_DRIVER=1 {repo}/models/out/bin/race-driver -test.run=^TestStatewalkRaceDriver$"
   statewalk "run" "models/races/daemon-stop-race.kdl" "models/out/gen/races/daemon-stop-race/transitions.feature" "models/out/gen/races/daemon-stop-race/pairs.feature" "--driver" "env AGNT_RACE_DRIVER=1 {repo}/models/out/bin/race-driver -test.run=^TestStatewalkRaceDriver$"
   statewalk "run" "models/races/proxy-config-race.kdl" "models/out/gen/races/proxy-config-race/transitions.feature" "models/out/gen/races/proxy-config-race/pairs.feature" "--driver" "env AGNT_RACE_DRIVER=1 {repo}/models/out/bin/race-driver -test.run=^TestStatewalkRaceDriver$"
+  statewalk "run" "models/races/scheduled-message-race.kdl" "models/out/gen/races/scheduled-message-race/transitions.feature" "models/out/gen/races/scheduled-message-race/pairs.feature" "--driver" "env AGNT_RACE_DRIVER=1 {repo}/models/out/bin/race-driver -test.run=^TestStatewalkRaceDriver$"
   statewalk "run" "models/races/scenario-save-race.kdl" "models/out/gen/races/scenario-save-race/transitions.feature" "models/out/gen/races/scenario-save-race/pairs.feature" "--driver" "env AGNT_RACE_DRIVER=1 {repo}/models/out/bin/race-driver-tools -test.run=^TestStatewalkRaceDriver$"
+  statewalk "run" "models/races/upgrade-lock-race.kdl" "models/out/gen/races/upgrade-lock-race/transitions.feature" "models/out/gen/races/upgrade-lock-race/pairs.feature" "--driver" "env AGNT_RACE_DRIVER=1 {repo}/models/out/bin/race-driver-client -test.run=^TestStatewalkRaceDriver$"
   statewalk "run" "models/races/flow-stop-race.kdl" "models/out/gen/races/flow-stop-race/transitions.feature" "models/out/gen/races/flow-stop-race/pairs.feature" "--driver" "env AGNT_RACE_DRIVER=1 {repo}/models/out/bin/race-driver-proxy -test.run=^TestStatewalkRaceDriver$"
   statewalk "run" "models/races/design-walk-race.kdl" "models/out/gen/races/design-walk-race/transitions.feature" "models/out/gen/races/design-walk-race/pairs.feature" "models/out/gen/races/design-walk-race/refusals.feature" "--driver" "env AGNT_RACE_DRIVER=1 {repo}/models/out/bin/race-driver-proxy -test.run=^TestStatewalkRaceDriver$"
 }

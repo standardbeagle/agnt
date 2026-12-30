@@ -17,6 +17,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/protocol"
 
 	"github.com/standardbeagle/agnt/internal/debug"
+	"github.com/standardbeagle/agnt/internal/seams"
 	"golang.org/x/sync/semaphore"
 )
 
@@ -544,6 +545,9 @@ func (s *Scheduler) deliverTask(task *ScheduledTask) {
 	}
 	defer conn.Close()
 
+	if seams.Enabled {
+		seams.At("scheduler.deliver.claimed")
+	}
 	// The state file says so before the message goes out: a daemon that finds
 	// it still pending there would type it again.
 	task.sending.Store(true)
@@ -552,6 +556,9 @@ func (s *Scheduler) deliverTask(task *ScheduledTask) {
 			s.putOff(task, fmt.Sprintf("not sent yet, because a restart could then send it twice: %v", err))
 			return
 		}
+	}
+	if seams.Enabled {
+		seams.At("scheduler.deliver.recorded")
 	}
 	if s.ctx.Err() != nil {
 		s.requeue(task)
