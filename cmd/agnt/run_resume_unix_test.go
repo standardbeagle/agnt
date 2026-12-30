@@ -143,7 +143,7 @@ func startAgntRun(t *testing.T, token string, flags ...string) *testTerminal {
 		t.Skip("spawns the agnt binary")
 	}
 	projectDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(projectDir, ".agnt.kdl"), []byte("// test project\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(projectDir, ".agnt.kdl"), []byte(runTestConfig), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	master, slave := openRunTestPTY(t)
@@ -154,11 +154,12 @@ func startAgntRun(t *testing.T, token string, flags ...string) *testTerminal {
 		}
 	}
 	args := append([]string{"run", "--no-autostart", "--session", "resume-test"}, flags...)
-	tt.cmd = exec.Command(findAgntBinary(t), append(args, "--", os.Args[0], "-test.run=^TestFakeResumeAgent$")...)
+	bin := findAgntBinary(t)
+	tt.cmd = exec.Command(bin, append(args, "--", os.Args[0], "-test.run=^TestFakeResumeAgent$")...)
 	tt.cmd.Dir = projectDir
 	// Never this session's own token: agnt would sign with it.
-	tt.cmd.Env = append(progresume.DropToken(os.Environ()),
-		"XDG_STATE_HOME="+t.TempDir(), "TERM=xterm-256color", fakeAgentEnv+"="+tt.dir)
+	tt.cmd.Env = append(startRunTestDaemon(t, bin, progresume.DropToken(os.Environ())),
+		"TERM=xterm-256color", fakeAgentEnv+"="+tt.dir)
 	if token != "" {
 		tt.cmd.Env = append(tt.cmd.Env, progresume.TokenEnv+"="+token)
 	}
