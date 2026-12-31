@@ -11,6 +11,11 @@ Your AI coding assistant restyles a section. The tests pass and the linter is ha
 
 CSS changes cascade. A `font-size` bump in a base class reaches every heading; a padding change on a shared button class overflows a fixed-height nav bar on one page. By the time a designer notices, the commit is weeks back. Cloud services (Chromatic, Percy) catch it in CI, minutes later; local diff tools need config and upkeep. Either way, a red overlay says pixels changed, not why or whether it matters.
 
+{/* Film, ready to show once it is published (see demos/visual-regression.md). Import DemoVideo from '@site/src/components/DemoVideo' above, then:
+<DemoVideo src="/video/visual-regression.webm" poster="/img/visual-regression-poster.webp" captions="/video/visual-regression.vtt" label="Claude takes a baseline of four pages, makes the times on the home page bigger, and compares: the ticket page changed too, and its seat number is gone. After the fix only the home page is different." />
+*[See what else moved](/demos/visual-regression): one style changed, and agnt finds the other page that moved.*
+*/}
+
 ## The loop with agnt
 
 agnt checks the rendered page at three points: while a change is proposed, when it ships, and against a stored baseline.
@@ -34,17 +39,18 @@ First, the proxy must be running so screenshots can be captured from the browser
 proxy {action: "start", id: "app", target_url: "http://localhost:3000"}
 ```
 
-Then capture the baseline. `snapshot {action: "screenshot"}` writes a PNG of the proxy's current page and returns its path, which `baseline` accepts as `screenshot_path`:
+Then capture the baseline. `snapshot {action: "screenshot"}` writes a PNG of the proxy's current page. Read its `file_path` from `proxylog`, and give it to `baseline` as `screenshot_path`:
 
 ```json
 snapshot {action: "screenshot", proxy_id: "app", name: "homepage"}
-// → path to the PNG
+proxylog {proxy_id: "app", types: ["screenshot"], limit: 1}
+// → file_path of the PNG
 
 snapshot {
   action: "baseline",
   name: "before-button-restyle",
   pages: [
-    {url: "/", viewport: {width: 1920, height: 1080}, screenshot_path: "<path from screenshot>"},
+    {url: "/", viewport: {width: 1920, height: 1080}, screenshot_path: "<file_path>"},
     {url: "/dashboard", viewport: {width: 1920, height: 1080}, screenshot_path: "<path>"}
   ]
 }
