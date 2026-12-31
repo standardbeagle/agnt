@@ -10,18 +10,11 @@ edit: frames with auto layout, text, images, icons and the CSS variables it
 uses. agnt builds the layers from the page's HTML and CSS, so a flex row becomes
 a horizontal auto layout and a grid becomes a grid. Sending one component is free.
 
-{/* Film, ready to publish. Take this comment away in the change that drops `draft` from
-demos/send-to-figma.md and pins its media; the import goes below the front matter.
-
-import DemoVideo from '@site/src/components/DemoVideo';
-
-<DemoVideo
-  src="/video/send-to-figma.webm"
-  poster="/img/send-to-figma-poster.webp"
-  label="Demo: a berth card from a running app arrives in Figma as editable layers" />
-
-[What happens in the film](../../demos/send-to-figma.md)
-*/}
+{/* The film goes here in the change that publishes it (demos/send-to-figma.md loses its draft flag, its media
+is pinned): import DemoVideo from @site/src/components/DemoVideo below the front matter, src
+/video/send-to-figma.webm, poster /img/send-to-figma-poster.webp, label "Demo: a berth card from a running app
+arrives in Figma as editable layers", and under it a link to ../../demos/send-to-figma.md named "What happens in
+the film". */}
 
 You need:
 

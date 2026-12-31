@@ -5,7 +5,6 @@ draft: true
 description: Send a component from your running app to Figma with agnt. It arrives as layers a designer can edit, with auto layout, text, images, icons and CSS variables, and one component is free.
 ---
 
-import DemoVideo from '@site/src/components/DemoVideo';
 import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # The real card, in Figma
@@ -15,10 +14,9 @@ difference, but you can't edit a screenshot. **Send to Figma** takes the
 component your app really renders and builds it in your design file as layers:
 auto layout frames, text, images, icons and your CSS variables.
 
-<DemoVideo
-  src="/video/send-to-figma.webm"
-  poster="/img/send-to-figma-poster.webp"
-  label="Demo: TODO_LABEL" />
+{/* The player goes here once the film is approved and its media is pinned: import DemoVideo from
+@site/src/components/DemoVideo, src /video/send-to-figma.webm, poster /img/send-to-figma-poster.webp,
+label: TODO_LABEL */}
 
 *Narrated, TODO_TIME. Overfall is a made-up site where sailors book a berth for the night.*
 
