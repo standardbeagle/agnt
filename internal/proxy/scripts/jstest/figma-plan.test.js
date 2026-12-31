@@ -847,6 +847,18 @@ it('reports visible settings that used to be ignored', () => {
   const props = plan(n).limits.map((l) => l.property);
   expect(props).toEqual(expect.arrayContaining(Object.keys(extra)));
 });
+it('lists what a canvas and an icon lose, not what the browser sets on them by itself', () => {
+  // What Chrome computes for a 300 x 60 <canvas> and an <svg> with `flex: none`.
+  const canvas = el({ 'overflow-x': 'clip', 'overflow-y': 'clip' }, [], {
+    tag: 'canvas', placeholder: true, extra: { 'aspect-ratio': 'auto 300 / 60', 'overflow-clip-margin': 'content-box' }
+  });
+  const icon = el({ 'flex-shrink': '0' }, [], { tag: 'svg', svg: '<svg xmlns="http://www.w3.org/2000/svg"/>' });
+  const lost = (...nodes) => plan(row(nodes)).limits.filter((l) => nodes.some((n) => n.id === l.node)).map((l) => l.property);
+  expect(lost(canvas, icon)).toEqual([]);
+  // The same settings still count where the page wrote them or the layer could follow them.
+  canvas.declared = { 'aspect-ratio': { value: 'auto 5 / 1' }, 'overflow-clip-margin': { value: 'content-box' } };
+  expect(lost(canvas, el({ 'flex-shrink': '0' })).sort()).toEqual(['aspect-ratio', 'flex-shrink', 'overflow-clip-margin']);
+});
 it('keeps order distinct from reversal, frozen positions and positioned stacking', () => {
   const first = el({ order: '2' });
   const second = el();
