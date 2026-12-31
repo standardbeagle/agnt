@@ -11,7 +11,7 @@ const LANE = 800;
 const order = (s, id) => s.orders.find((o) => o.order === id);
 const receipts = (s, id) => s.mail.filter((m) => m.subject === `Your receipt for order ${id}`).length;
 const sends = (s, event) => s.deliveries.filter((x) => x.event_id === event && x.state === 'delivered' && x.status === 200).length;
-const terminal = (d, on) => d.page.evaluate((x) => { document.getElementById('__mk_term').style.transform = x ? 'none' : 'translateX(-110%)'; }, on);
+const terminal = (d, on) => d.page.evaluate((x) => { const t = document.getElementById('__mk_term').style; t.transform = x ? 'none' : 'translateX(-102%)'; t.boxShadow = x ? '0 0 40px #0007' : 'none'; }, on);
 const row = (d, id) => d.cf().locator('#list tr', {hasText: id});
 
 // The kitchen's list as the page shows it, not only as the server has it.
@@ -27,11 +27,11 @@ const tell = async (d, text) => {
 };
 
 // Pays for the order the page has open; resolves to its id once it is packed.
-const pay = async (d) => {
+const pay = async (d, {delay = 34} = {}) => {
   const f = d.cf();
   for (const [name, value] of [['number', '4242 4242 4242 4242'], ['exp', '12 / 34'], ['cvc', '123']]) {
     await d.click(f.locator(`[data-agnt-mock] [name=${name}]`));
-    await d.page.keyboard.type(value, {delay: 34});
+    await d.page.keyboard.type(value, {delay});
   }
   const waiting = (await state()).orders[0];
   if (waiting.boxes_sent !== 0) throw new Error('the open order is packed before it is paid: ' + JSON.stringify(waiting));
@@ -64,7 +64,7 @@ export async function setup(d) {
   await d.page.evaluate(([src, w, z]) => {
     const t = document.createElement('iframe');
     t.id = '__mk_term'; t.name = '__mk_term'; t.src = src;
-    t.style.cssText = `position:fixed;left:0;top:0;width:${w / z}px;height:100%;border:0;background:#0b0e14;z-index:2147483647;transform:translateX(-110%);transition:transform .45s cubic-bezier(.2,.8,.2,1);box-shadow:0 0 40px #0007;`;
+    t.style.cssText = `position:fixed;left:0;top:0;width:${w / z}px;height:100%;border:0;background:#0b0e14;z-index:2147483647;transform:translateX(-102%);transition:transform .45s cubic-bezier(.2,.8,.2,1);`;
     document.documentElement.appendChild(t);
   }, [TTY, LANE, d.uiZoom]);
   await d.page.frameLocator('#__mk_term').locator('.xterm-screen').waitFor({timeout: 15000});
@@ -136,7 +136,7 @@ export default async function run(d) {
   await d.cf().evaluate(() => location.reload());
   await d.sleep(500);
   await d.cf().waitForSelector('[data-agnt-mock]', {timeout: 8000});
-  const two = await pay(d);
+  const two = await pay(d, {delay: 18});
   if (two.id === one.id || two.event === one.event) throw new Error('the second payment is not a new one');
   await terminal(d, true);
   await again(d, 'Now send this one twice too', two, 1, 1);
@@ -144,7 +144,7 @@ export default async function run(d) {
 
   d.beat('single');
   const vo8 = sayOver(d, 'n8');
-  await d.label(row(d, two.id), 'sent twice · still 1 box', {tone: 'good', side: 'top', only: true});
+  await d.label(row(d, two.id), '1 box', {tone: 'good', side: 'right', only: true});
   await vo8;
   const end = await state();
   if (order(end, two.id).boxes_sent !== 1 || order(end, one.id).boxes_sent !== 2 || receipts(end, two.id) !== 1) throw new Error('the counts changed after the check: ' + JSON.stringify(end.orders));
@@ -153,6 +153,9 @@ export default async function run(d) {
 
   d.beat('limits');
   const vo9 = sayOver(d, 'n9');
+  await d.clearLabels();
+  await terminal(d, false);
+  await d.sleep(500);
   await d.badge('A mock is not the provider', 'Before launch, test in Stripe’s own sandbox too', {mode: 'stamp', at: 'bottom', holdMs: 6000, sfx: false});
   await vo9;
 

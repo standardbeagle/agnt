@@ -44,10 +44,12 @@ const history = [];
 let status = '', input = '', drawn = false;
 const footer = () => {
   const rule = c.dim + '─'.repeat(cols()) + c.o;
-  return `${status}\n${rule}\n${c.dim}>${c.o} ${input.replace(/\s+/g, ' ').slice(-(cols() - 4))}\n${rule}`;
+  const typed = input.replace(/\s+/g, ' ').slice(-(cols() - 4));
+  // The cursor ends after what is typed, not after the lower rule.
+  return `${status}\n${rule}\n${c.dim}>${c.o} ${typed}\n${rule}\r\x1b[1A\x1b[${2 + typed.length}C`;
 };
 const paint = (text) => {
-  out((drawn ? '\r\x1b[3A\x1b[J' : '') + (text === undefined ? '' : text + '\n') + footer());
+  out((drawn ? '\r\x1b[2A\x1b[J' : '') + (text === undefined ? '' : text + '\n') + footer());
   drawn = true;
 };
 const print = (text) => { history.push(text); paint(text); };
@@ -64,7 +66,7 @@ async function handle(msg, rx) {
   log({msg, rx});
   print(`${c.y}> ${wrap(msg, Math.max(40, cols() - 4)).join('\n  ')}${c.o}`);
   if (/webhook again|twice too/.test(msg)) {
-    await spin('Asking agnt which webhooks it sent', 1300);
+    await spin('Asking agnt which webhooks it sent', /too/.test(msg) ? 300 : 1300);
     const {deliveries} = await mocks({action: 'log', service: 'stripe'});
     const first = deliveries.find((x) => x.type === 'payment_intent.succeeded');
     if (first?.state !== 'delivered') throw new Error('no delivered payment webhook to send again');

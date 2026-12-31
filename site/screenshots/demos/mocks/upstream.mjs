@@ -126,7 +126,7 @@ exec env -i ${Object.entries(worldEnv).map(([k, v]) => `${k}='${v}'`).join(' ')}
 // No status line, no prefix in play.
 fs.writeFileSync(path.join(W, 'tmux.conf'), 'set -g status off\nset -g default-terminal "tmux-256color"\nset -g escape-time 0\nset -g window-size latest\n');
 execFileSync('bash', ['-c', `env -i ${Object.entries(worldEnv).map(([k, v]) => `${k}='${v}'`).join(' ')} tmux -S ${W}/tmux.sock -f ${W}/tmux.conf new-session -d -s main -x 52 -y 36 'agnt run claude'`], {cwd: PROJECT, stdio: 'inherit'});
-run(ttyd, ['-i', 'lo', '-p', String(TTY_PORT), '-W', '-w', PROJECT,
+run(ttyd, ['-i', '127.0.0.1', '-p', String(TTY_PORT), '-W', '-w', PROJECT,
   '-t', 'fontSize=17', '-t', `theme=${theme}`, '-t', 'disableLeaveAlert=true', '-t', 'disableResizeOverlay=true',
   path.join(W, 'shell.sh')], {stdio: ['ignore', 'ignore', 'ignore']});
 
