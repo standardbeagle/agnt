@@ -2,7 +2,6 @@
 id: mocks
 title: "Paid once. Packed twice."
 description: "A bakery's checkout works with a test card. agnt, standing in for Stripe on your machine, delivers the same webhook again and the shop packs two boxes. Your AI fixes it, and the next payment is packed once."
-draft: true
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
@@ -17,14 +16,12 @@ agnt runs stand-ins for Stripe, email and SMS services on your own machine, so
 you can go through a whole checkout without an account at any of them, and then
 see what your app does when that happens.
 
-{/* DEMO VIDEO: goes here once site/static/video/mocks.webm is published.
 <DemoVideo
-  src=/video/mocks.webm
+  src="/video/mocks.webm"
   poster="/img/mocks-poster.webp"
   label="Demo: a made-up bakery sells a bread box. A test card pays through agnt's stand-in for Stripe, the kitchen's list shows one box, and the receipt appears in agnt's Outbox. agnt sends the same payment webhook again and the list shows two boxes. The AI adds one line to the webhook code. A new payment, with its webhook also sent twice, stays at one box and one receipt." />
-*/}
 
-*Narrated. The bakery and its bug were made for the film.*
+*1:45, narrated. The bakery and its bug were made for the film.*
 
 **At a glance**
 
