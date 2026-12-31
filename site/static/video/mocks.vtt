@@ -1,0 +1,161 @@
+WEBVTT
+
+00:00:02.201 --> 00:00:04.250
+This is a little bakery's online shop.
+
+00:00:04.250 --> 00:00:05.544
+You pay for a bread box,
+
+00:00:05.544 --> 00:00:07.323
+the kitchen packs it, and you get
+
+00:00:07.323 --> 00:00:09.102
+a receipt by email. It all works,
+
+00:00:09.402 --> 00:00:10.971
+as long as every message
+
+00:00:10.971 --> 00:00:12.344
+arrives exactly once.
+
+00:00:12.886 --> 00:00:14.559
+agnt wraps your AI coding tools,
+
+00:00:14.559 --> 00:00:15.971
+and gives them an augmented
+
+00:00:15.971 --> 00:00:17.017
+view of the browser.
+
+00:00:17.017 --> 00:00:18.952
+It can also run stand-ins for Stripe,
+
+00:00:18.952 --> 00:00:20.573
+email and text message services
+
+00:00:20.573 --> 00:00:22.351
+on your own machine, so there's no
+
+00:00:22.351 --> 00:00:24.024
+account to open while you build.
+
+00:00:24.579 --> 00:00:26.054
+So let's buy some bread.
+
+00:00:26.054 --> 00:00:27.836
+The card form with the dashed
+
+00:00:27.836 --> 00:00:29.741
+border is agnt's, not Stripe's,
+
+00:00:29.741 --> 00:00:32.076
+and it takes Stripe's usual test card.
+
+00:00:32.076 --> 00:00:33.919
+You press Pay, no money moves,
+
+00:00:33.919 --> 00:00:36.193
+and the kitchen gets one box to pack.
+
+00:00:36.740 --> 00:00:38.850
+The receipt went to a stand-in as well,
+
+00:00:38.850 --> 00:00:40.744
+so instead of landing in somebody's
+
+00:00:40.744 --> 00:00:42.909
+inbox, it's right here in agnt's Outbox.
+
+00:00:45.673 --> 00:00:47.042
+Now, Stripe tells the shop
+
+00:00:47.042 --> 00:00:48.622
+about a payment with a message
+
+00:00:48.622 --> 00:00:50.466
+called a webhook, and its docs warn
+
+00:00:50.466 --> 00:00:52.256
+that the same one can occasionally
+
+00:00:52.256 --> 00:00:53.889
+arrive twice. So you ask Claude
+
+00:00:53.889 --> 00:00:55.627
+to have agnt send that one again.
+
+00:00:56.177 --> 00:00:57.331
+And there it is.
+
+00:00:57.631 --> 00:00:59.937
+Rae paid once, and the kitchen's packing
+
+00:00:59.937 --> 00:01:02.128
+two boxes. That's a lot of free bread.
+
+00:01:02.684 --> 00:01:04.820
+You ask Claude to fix it. It reads
+
+00:01:04.820 --> 00:01:07.333
+the webhook code and finds that the shop
+
+00:01:07.333 --> 00:01:09.155
+packs a box every time Stripe
+
+00:01:09.155 --> 00:01:11.228
+says "paid". So it adds one line:
+
+00:01:11.228 --> 00:01:13.741
+if the order's already paid, stop there.
+
+00:01:14.268 --> 00:01:15.892
+To see if that really worked,
+
+00:01:15.892 --> 00:01:17.012
+you buy another box,
+
+00:01:17.012 --> 00:01:18.973
+with a new payment and a new order.
+
+00:01:18.973 --> 00:01:20.261
+Then you have agnt send
+
+00:01:20.261 --> 00:01:21.773
+that webhook twice as well.
+
+00:01:24.048 --> 00:01:24.865
+This time
+
+00:01:25.165 --> 00:01:26.370
+it's still one box,
+
+00:01:26.370 --> 00:01:27.956
+and Rae gets one receipt.
+
+00:01:28.522 --> 00:01:30.412
+A stand-in isn't the real provider,
+
+00:01:30.412 --> 00:01:31.654
+so test in Stripe's own
+
+00:01:31.654 --> 00:01:33.274
+sandbox too before you launch.
+
+00:01:33.274 --> 00:01:35.002
+The basic Stripe, email and text
+
+00:01:35.002 --> 00:01:36.892
+message stand-ins are free. Sending
+
+00:01:36.892 --> 00:01:38.836
+a webhook twice is part of agnt Pro.
+
+00:01:39.385 --> 00:01:40.016
+agnt.
+
+00:01:40.266 --> 00:01:42.047
+They paid once. Pack it...
+
+00:01:42.583 --> 00:01:43.400
+once.
+
