@@ -407,3 +407,43 @@ func TestCrawlDriver_InitialRefusalRestoresAnonymousView(t *testing.T) {
 	require.Equal(t, []string{"member", "/cart", "anon", "/cart"}, env.visits)
 	require.Empty(t, d.active.persona)
 }
+
+// lateCrawlEnv is an app that draws only once its first request is answered.
+type lateCrawlEnv struct {
+	*fakeCrawlEnv
+	drawn crawlPage
+	quiet error
+}
+
+func (e *lateCrawlEnv) SignIn(context.Context, string) error { return nil }
+func (e *lateCrawlEnv) Navigate(context.Context, string) error {
+	e.view = crawlPage{Address: "/cart", Route: "/loading", Found: 1}
+	return nil
+}
+func (e *lateCrawlEnv) WaitQuiet(context.Context, time.Duration) error {
+	e.view = e.drawn
+	return e.quiet
+}
+func (e *lateCrawlEnv) Step(context.Context, string, crawlmodel.Step) error { return nil }
+
+func TestCrawlDriver_WaitsForTheAppToDraw(t *testing.T) {
+	d, fake := testCrawlDriver(t)
+	env := &lateCrawlEnv{fakeCrawlEnv: fake, drawn: fake.view}
+	d.env = env
+	d.bindings.Roles = map[string]crawlmodel.Role{"customer": {Persona: "member"}}
+	d.bindings.Machines["Cart"].Actions["add"] = crawlmodel.Action{Steps: []crawlmodel.Step{{Control: new("Add")}}}
+	observe := func() string {
+		return d.drive(t.Context(), proto.Request{Op: "observe", Machine: "Cart", Instance: "cart"}).State
+	}
+	resetDriver(t, d)
+	require.Equal(t, "Empty", observe())
+	// The precondition is read after the sign-in's page load.
+	reply := d.drive(t.Context(), proto.Request{Op: "perform", Role: "customer", Machine: "Cart", Instance: "cart", Action: "add"})
+	require.Equal(t, "done", reply.Result, "%+v", reply)
+	// A page that is never quiet is read as it is; another error is a fault.
+	env.quiet = context.DeadlineExceeded
+	resetDriver(t, d)
+	require.Equal(t, "Empty", observe())
+	env.quiet = errors.New("browser gone")
+	require.Equal(t, "fault", d.drive(t.Context(), proto.Request{Op: "reset", Fixture: "empty"}).Result)
+}

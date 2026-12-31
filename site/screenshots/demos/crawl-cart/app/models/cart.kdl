@@ -1,0 +1,46 @@
+// What a customer can do with the cart, and what the page should then show.
+model "cart"
+fixture "empty-cart"
+actor "customer" role="customer"
+
+machine "Cart" {
+    state "Empty" initial=#true
+    state "InCart"
+    state "WithCode"
+    state "Removed"
+    state "RemovedWithCode"
+    state "Ordered" terminal=#true
+    instance "cart"
+    field "total" type="int" initial=0 observe="the Total line, in cents"
+
+    action "add-tea" {
+        roles "customer"
+        move from="Empty" to="InCart" { set "total" 2400; }
+        move from="Removed" to="InCart" { set "total" 2400; }
+        move from="RemovedWithCode" to="WithCode" { set "total" 1900; }
+        control "Add to cart" adapter="ui"
+    }
+    action "use-code" {
+        roles "customer"
+        move from="InCart" to="WithCode" { set "total" 1900; }
+        control "Use code" adapter="ui"
+    }
+    action "remove-tea" {
+        roles "customer"
+        move from="InCart" to="Removed" { set "total" 0; }
+        move from="WithCode" to="RemovedWithCode" { set "total" 0; }
+        control "Remove" adapter="ui"
+    }
+    action "undo" {
+        roles "customer"
+        move from="Removed" to="InCart" { set "total" 2400; }
+        move from="RemovedWithCode" to="WithCode" { set "total" 1900; }
+        control "Undo" adapter="ui"
+    }
+    action "check-out" {
+        roles "customer"
+        move from="InCart" to="Ordered"
+        move from="WithCode" to="Ordered"
+        control "Check out" adapter="ui"
+    }
+}

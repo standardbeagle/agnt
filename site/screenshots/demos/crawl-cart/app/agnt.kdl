@@ -1,0 +1,29 @@
+scripts {
+    shop {
+        run "npm run dev"
+        autostart true
+        ports 18922
+    }
+    empty-cart {
+        run "npm run empty-cart"
+    }
+    reset {
+        run "npm run reset"
+    }
+}
+
+proxies {
+    shop {
+        url "http://localhost:18922"
+        listen-port 18923
+        autostart true
+    }
+}
+
+// This copy of the shop may be broken freely
+crawl {
+    breakable true
+    no-sign-in true
+    seeds "empty-cart"
+    reset "reset"
+}

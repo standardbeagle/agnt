@@ -1,0 +1,181 @@
+{
+  "name": "crawl-cart",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "env": {
+    "UPSTREAM_PORT": 18920
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:18920/ready",
+    "upstreamReadyMs": 90000,
+    "stopGraceMs": 30000
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "hook",
+      "type": "coldopen",
+      "from": "cart",
+      "at": "mark:beat:tries+5.2",
+      "dur": 2.2,
+      "text": "Your cart works. Until somebody hits undo.",
+      "push": 1.05
+    },
+    {
+      "id": "cart",
+      "type": "browser",
+      "url": "http://127.0.0.1:18920/app",
+      "script": "./segments/cart.mjs",
+      "endAt": "mark:tagline+0.3",
+      "keep": [
+        [
+          "start",
+          "mark:w1-a"
+        ],
+        [
+          "mark:w1-b",
+          "mark:w2-a"
+        ],
+        [
+          "mark:w2-b",
+          "end"
+        ]
+      ]
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt Pro · crawl",
+      "title": "The order nobody clicked.",
+      "chip": "agnt crawl run",
+      "sub": "Write down what people can do in your app. agnt goes through it in a real browser and shows you the steps that break it.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n0",
+        "text": "Here's a little online tea shop. You put the tea in your cart, you type in a discount code, and the total comes down to nineteen dollars. <#0.2#> It works, and that's how everybody tests it."
+      },
+      {
+        "id": "n1",
+        "beat": "people",
+        "text": "But people don't shop in a straight line. They take things out, they change their minds, and they hit undo. And you're never going to click through all of that by hand."
+      },
+      {
+        "id": "n2",
+        "beat": "agnt",
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. And with agnt Pro, it can do that clicking for you."
+      },
+      {
+        "id": "n3",
+        "beat": "model",
+        "text": "It works from a short file, which lists what somebody can do in the cart, and what the page should show afterwards."
+      },
+      {
+        "id": "n3b",
+        "text": "So say you've used the code, and you remove the tea, and then you undo that. The code should still count, and the total should be nineteen dollars again."
+      },
+      {
+        "id": "n4",
+        "beat": "run",
+        "text": "Now you ask Claude to run it. agnt opens a real browser and clicks through the shop, and it empties the cart before every try. It really does press everything, so only run it on a local copy that you don't mind breaking."
+      },
+      {
+        "id": "n5",
+        "beat": "tries",
+        "text": "That's thirty-five tries, planned to cover every step in the file, and every two steps that can follow each other."
+      },
+      {
+        "id": "n5b",
+        "text": "And four of them went wrong."
+      },
+      {
+        "id": "n6",
+        "beat": "steps",
+        "text": "All four break in the same place. You add the tea, use the code, remove the tea, and undo. The total should be nineteen dollars, but the page says fourteen."
+      },
+      {
+        "id": "n7",
+        "beat": "hand",
+        "text": "And now that you've got the steps, you can do it yourself. Add the tea, and use the code."
+      },
+      {
+        "id": "n7a",
+        "text": "Then take the tea out again, and undo that."
+      },
+      {
+        "id": "n7b",
+        "text": "There it is. The code's in there twice, so the shop just gave away another five dollars, and nothing on the page tells you that it's wrong."
+      },
+      {
+        "id": "n8",
+        "beat": "fix",
+        "text": "So you tell Claude to fix it. Undo was adding the code to a cart that still had it, so it only takes one line. Then Claude runs the very same tries again."
+      },
+      {
+        "id": "n9",
+        "beat": "pass",
+        "text": "And this time, all thirty-five of them pass.",
+        "minimax": {
+          "emotion": "happy"
+        }
+      },
+      {
+        "id": "n10",
+        "beat": "again",
+        "text": "So when you remove the tea and undo it, you're back at nineteen dollars.",
+        "minimax": {
+          "emotion": "happy"
+        }
+      },
+      {
+        "id": "n11",
+        "text": "It only checks what's in that file, so when your cart learns something new, you add it there too.",
+        "minimax": {
+          "emotion": "calm"
+        }
+      },
+      {
+        "id": "n12a",
+        "text": "agnt. <#0.15#> It tries the order that nobody..."
+      },
+      {
+        "id": "n12",
+        "at": "card-outro+0.05",
+        "text": "clicked.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  },
+  "lint": {
+    "strict": true
+  }
+}

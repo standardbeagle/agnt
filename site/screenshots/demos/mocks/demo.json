@@ -1,0 +1,139 @@
+{
+  "name": "mocks",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "env": {
+    "UPSTREAM_PORT": 18970
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:18970/ready",
+    "upstreamReadyMs": 90000,
+    "stopGraceMs": 30000
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "hook",
+      "type": "coldopen",
+      "from": "shop",
+      "at": "mark:beat:double+1.2",
+      "dur": 2.2,
+      "text": "Paid once. Packed twice.",
+      "push": 1.05
+    },
+    {
+      "id": "shop",
+      "type": "browser",
+      "url": "http://127.0.0.1:18970/app",
+      "script": "./segments/shop.mjs",
+      "endAt": "mark:tagline+0.3"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · mock services",
+      "title": "They paid once. Pack it once.",
+      "chip": "Stripe · email · SMS",
+      "sub": "agnt runs stand-ins for Stripe, email and SMS on your own machine.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n0",
+        "text": "This is a little bakery's online shop. You pay for a bread box, the kitchen packs it, and you get a receipt by email. It all works, <#0.2#> as long as every message arrives exactly once."
+      },
+      {
+        "id": "n1",
+        "beat": "agnt",
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. It can also run stand-ins for Stripe, email and text message services on your own machine, so there's no account to open while you build."
+      },
+      {
+        "id": "n2",
+        "beat": "pay",
+        "text": "So let's buy some bread. The card form with the dashed border is agnt's, not Stripe's, and it takes Stripe's usual test card. You press Pay, no money moves, and the kitchen gets one box to pack."
+      },
+      {
+        "id": "n3",
+        "beat": "receipt",
+        "text": "The receipt went to a stand-in as well, so instead of landing in somebody's inbox, it's right here in agnt's Outbox."
+      },
+      {
+        "id": "n4",
+        "beat": "again",
+        "text": "Now, Stripe tells the shop about a payment with a message called a webhook, and its docs warn that the same one can occasionally arrive twice. So you ask Claude to have agnt send that one again."
+      },
+      {
+        "id": "n5",
+        "beat": "double",
+        "text": "And there it is. <#0.2#> Rae paid once, and the kitchen's packing two boxes. That's a lot of free bread."
+      },
+      {
+        "id": "n6",
+        "beat": "fix",
+        "text": "You ask Claude to fix it. It reads the webhook code and finds that the shop packs a box every time Stripe says \"paid\". So it adds one line: if the order's already paid, stop there."
+      },
+      {
+        "id": "n7",
+        "beat": "second",
+        "text": "To see if that really worked, you buy another box, with a new payment and a new order. Then you have agnt send that webhook twice as well."
+      },
+      {
+        "id": "n8",
+        "beat": "single",
+        "text": "This time <#0.2#> it's still one box, and Rae gets one receipt.",
+        "minimax": {
+          "emotion": "happy"
+        }
+      },
+      {
+        "id": "n9",
+        "beat": "limits",
+        "text": "A stand-in isn't the real provider, so test in Stripe's own sandbox too before you launch. The basic Stripe, email and text message stand-ins are free. Sending a webhook twice is part of agnt Pro.",
+        "minimax": {
+          "emotion": "calm"
+        }
+      },
+      {
+        "id": "n10a",
+        "text": "agnt. <#0.15#> They paid once. Pack it..."
+      },
+      {
+        "id": "n10",
+        "at": "card-outro+0.05",
+        "text": "once.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  },
+  "lint": {
+    "strict": true
+  }
+}

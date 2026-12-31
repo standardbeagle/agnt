@@ -84,3 +84,25 @@ test('the engine brings its own faces, so every machine sets the same type', () 
   if (process.platform === 'linux') { assert.equal(env.FONTCONFIG_FILE, file); assert.ok(fs.existsSync(file)); }
   assert.match(LOOK.mark, /^#[0-9a-f]{6}$/);
 });
+
+test('a frame taller than wide puts the picture above the words', () => {
+  const box = (html, sel) => Object.fromEntries([...html.match(new RegExp(`\\.${sel} \\{([^}]*)`))[1].matchAll(/(left|top|bottom|width|height):(\d+)px/g)].map(([, k, v]) => [k, Number(v)]));
+  const seg = {...card, cta: {url: 'example.com/a-page'}}, tall = {width: 1080, height: 1350, band: 100};
+  for (const s of [seg, {...seg, chip: 'F → A'}]) {
+    const html = cardMotionHTML(s, tall, undefined, {fromImg: 'data:x'});
+    const pic = box(html, 'frame'), copy = box(html, 'copy');
+    assert.ok(copy.top > pic.top + pic.height, 'the words start under the picture');
+    assert.ok(copy.width > 900, 'and have the whole width');
+    assert.ok(1350 - 100 - copy.bottom - copy.top > 250, 'with room for the line');
+  }
+  const wide = cardMotionHTML(seg, {width: 1920, height: 1080, band: 100}, undefined, {fromImg: 'data:x'});
+  assert.equal(box(wide, 'copy').top, 0);
+  assert.ok(box(wide, 'copy').width < box(wide, 'frame').left);
+});
+
+test('an address alone in the bar is large and fits it', () => {
+  const px = (cta) => Number(cardMotionHTML({...card, cta}, view).match(/\.url \{ font-size:(\d+)px/)[1]);
+  assert.equal(px({url: 'github.com/x'}), 58);
+  assert.ok(px({url: 'dev.standardbeagle.com/statewalk/every-order'}) < 58);
+  assert.equal(px({cmd: 'npx x', url: 'github.com/x'}), 24);
+});
