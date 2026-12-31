@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -36,6 +37,78 @@ type crawlSummary struct {
 		Refusals    struct{ Covered, Total int }
 		Items       struct{ Transitions, Refusals []struct{ Status string } }
 	} `json:"coverage"`
+	Failures []crawlFailure `json:"failures"`
+}
+
+// crawlFailure is one way the app and its model disagree, or one step the
+// driver could not make, with the fewest steps any scenario took to reach it.
+type crawlFailure struct {
+	Kind       string          `json:"kind"`
+	Message    string          `json:"message"`
+	At         string          `json:"at"`
+	Steps      []string        `json:"steps"`
+	Mismatches []crawlMismatch `json:"mismatches"`
+	Scenarios  int             `json:"scenarios"`
+}
+
+type crawlMismatch struct {
+	Instance string `json:"instance"`
+	Expected string `json:"expected"`
+	Observed string `json:"observed"`
+}
+
+// crawlFailures groups the failed scenarios of a statewalk run. Pairs of steps
+// overlap, so one fault usually fails several scenarios.
+func crawlFailures(report []byte) ([]crawlFailure, error) {
+	var run struct {
+		Scenarios []struct {
+			Outcome string
+			Failure struct {
+				Kind, Message, At  string
+				Path, ShortestPath []string
+				Mismatches         []crawlMismatch
+			}
+		}
+	}
+	if err := json.Unmarshal(report, &run); err != nil {
+		return nil, err
+	}
+	failures := []crawlFailure{}
+	for _, s := range run.Scenarios {
+		if s.Outcome != "fail" && s.Outcome != "error" {
+			continue
+		}
+		f := s.Failure
+		steps := f.ShortestPath
+		if len(steps) == 0 { // Statewalk shortens no path to a driver fault.
+			steps = f.Path
+		}
+		i := slices.IndexFunc(failures, func(g crawlFailure) bool {
+			return g.Kind == f.Kind && g.Message == f.Message && g.At == f.At && slices.Equal(g.Mismatches, f.Mismatches)
+		})
+		if i < 0 {
+			i = len(failures)
+			failures = append(failures, crawlFailure{Kind: f.Kind, Message: f.Message, At: f.At, Steps: steps, Mismatches: f.Mismatches})
+		}
+		failures[i].Scenarios++
+		if len(steps) < len(failures[i].Steps) {
+			failures[i].Steps = steps
+		}
+	}
+	return failures, nil
+}
+
+func (f crawlFailure) print(out io.Writer) {
+	fmt.Fprintf(out, "%s in %d scenario(s): %s\n", f.Kind, f.Scenarios, f.Message)
+	for n, step := range f.Steps {
+		fmt.Fprintf(out, "  %d. %s\n", n+1, step)
+	}
+	if f.At != "" && !slices.Contains(f.Steps, f.At) {
+		fmt.Fprintln(out, "  at", f.At)
+	}
+	for _, m := range f.Mismatches {
+		fmt.Fprintf(out, "  %s: expected %s, observed %s\n", m.Instance, m.Expected, m.Observed)
+	}
 }
 
 func (s crawlSummary) code() int {
@@ -152,6 +225,9 @@ func (o Options) Run(ctx context.Context, socket string, out, log io.Writer) int
 			if !o.JSON {
 				s, t, r := summary.Summary, summary.Coverage.Transitions, summary.Coverage.Refusals
 				fmt.Fprintf(out, "%s: %d passed, %d failed, %d errors, %d not checked. Transitions %d/%d (noSurface %d), refusals %d/%d\n", name, s.Passed, s.Failed, s.Errors, s.NotChecked, t.Covered, t.Total, t.NoSurface, r.Covered, r.Total)
+				for _, f := range summary.Failures {
+					f.print(out)
+				}
 			}
 			status, e := c.CrawlStatus(f, id)
 			if e != nil {
@@ -226,6 +302,10 @@ func (o Options) model(ctx context.Context, log io.Writer, exe, driver, project,
 		return summary, 2
 	}
 	if err := json.Unmarshal(data, &summary); err != nil {
+		fmt.Fprintln(log, err)
+		return summary, 2
+	}
+	if summary.Failures, err = crawlFailures(data); err != nil {
 		fmt.Fprintln(log, err)
 		return summary, 2
 	}

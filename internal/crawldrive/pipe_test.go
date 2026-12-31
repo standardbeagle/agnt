@@ -90,6 +90,9 @@ machine "Cart" {
 		if code != 1 || summary.Summary.Failed == 0 || summary.Summary.Errors != 0 {
 			t.Fatalf("exit %d, summary %+v: %s", code, summary, log.String())
 		}
+		if len(summary.Failures) == 0 || summary.Failures[0].Kind != "state-mismatch" || summary.Failures[0].At == "" {
+			t.Fatalf("the summary does not say what failed: %+v", summary.Failures)
+		}
 		for _, path := range []string{"features/tiny/transitions.feature", "tiny.coverage.json", "tiny.junit.xml"} {
 			if _, err := os.Stat(filepath.Join(dest, path)); err != nil {
 				t.Fatal(err)
@@ -126,5 +129,37 @@ func TestRunSummary(t *testing.T) {
 		if got := summary.code(); got != tc.code {
 			t.Errorf("%+v: %d", tc, got)
 		}
+	}
+}
+
+func TestCrawlFailures(t *testing.T) {
+	const mismatch = `"kind":"data-mismatch","message":"the data differs","mismatches":[{"instance":"cart.total","expected":"1900","observed":"1400"}]`
+	report := `{"scenarios":[
+		{"outcome":"pass","failure":null},
+		{"outcome":"not_checked","failure":{"kind":"unsupported","message":"no surface"}},
+		{"outcome":"fail","failure":{` + mismatch + `,"at":"undo","path":["add","code","remove","undo"],"shortestPath":["add","remove","undo","code","remove","undo"]}},
+		{"outcome":"fail","failure":{` + mismatch + `,"at":"undo","path":[],"shortestPath":["add","code","remove","undo"]}},
+		{"outcome":"error","failure":{"kind":"driver-fault","message":"control missing","at":"add","mismatches":[],"path":["open"],"shortestPath":[]}}
+	]}`
+	failures, err := crawlFailures([]byte(report))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	for _, f := range failures {
+		f.print(&out)
+	}
+	want := `data-mismatch in 2 scenario(s): the data differs
+  1. add
+  2. code
+  3. remove
+  4. undo
+  cart.total: expected 1900, observed 1400
+driver-fault in 1 scenario(s): control missing
+  1. open
+  at add
+`
+	if out.String() != want {
+		t.Fatalf("got:\n%s", out.String())
 	}
 }
