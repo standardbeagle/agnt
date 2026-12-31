@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your ticket · Nightjar Observatory</title>
+<link rel="stylesheet" href="/nightjar.css">
+</head>
+<body class="ticketpage">
+<header>
+  <a class="brand" href="/">Nightjar Observatory</a>
+  <nav><a href="/">Tonight</a><a href="/ticket" aria-current="page">Your ticket</a><a href="/visit">Getting here</a><a href="/join">Join</a></nav>
+</header>
+<main>
+  <h1>Your ticket</h1>
+  <p>Show this at the gate. The path is dark, so arrive a little early.</p>
+  <section class="ticket" aria-label="Ticket">
+    <div class="ticket__main">
+      <h2>Saturn Night</h2>
+      <div class="facts">
+        <div class="fact"><span>Gate opens</span><b class="time">8:30 pm</b></div>
+        <div class="fact"><span>Starts</span><b class="time">9:10 pm</b></div>
+        <div class="fact"><span>Dome</span><b>East</b></div>
+        <div class="fact" id="seat"><span>Seat</span><b>F12</b></div>
+      </div>
+    </div>
+    <div class="ticket__stub"><img src="/dome.svg" width="260" height="125" alt=""><b>Admit one</b><span>No. 0418</span></div>
+  </section>
+</main>
+<script>document.fonts.ready.then(function(){return Promise.all([].map.call(document.images,function(i){return i.decode()}))}).then(function(){document.body.dataset.ready="1"})</script>
+</body>
+</html>

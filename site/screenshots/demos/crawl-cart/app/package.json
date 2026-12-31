@@ -1,0 +1,10 @@
+{
+  "name": "kettle-lane",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch server.mjs",
+    "empty-cart": "node data.mjs empty",
+    "reset": "node data.mjs empty"
+  }
+}

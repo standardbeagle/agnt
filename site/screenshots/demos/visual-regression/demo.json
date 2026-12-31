@@ -1,0 +1,52 @@
+{
+  "name": "visual-regression",
+  "viewport": {"width": 1920, "height": 1080},
+  "capture": {"scale": 2, "slow": 1.6},
+  "output": {"width": 2560, "height": 1440},
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {"strict": true},
+  "env": {"PROXY_ID": "nightjar", "PROXY_PORT": 18652, "UPSTREAM_PORT": 18650},
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:18650/",
+    "proxy": {"id": "nightjar", "target": "http://127.0.0.1:18650", "port": 18652, "path": "./out/live"}
+  },
+  "brand": {"image": "../../assets/sb-logo-light.png", "position": "band", "width": 150, "opacity": 0.6},
+  "segments": [
+    {"id": "pages", "type": "browser", "script": "./segments/pages.mjs", "endAt": "mark:tagline+0.08"},
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · visual regression",
+      "title": "See what else moved.",
+      "chip": "Pages that differ · 2 → 1",
+      "sub": "Ask Claude: “Take a baseline before you change this.”",
+      "cta": {"cmd": "npx @standardbeagle/agnt", "url": "github.com/standardbeagle/agnt"}
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {"model": "speech-2.8-hd", "speed": 1.15, "pitch": -1, "timbre": -10},
+    "segments": [
+      {"id": "n1", "text": "This is the website of a little observatory, and it needs one small change. The times in tonight's list are hard to read, so you ask Claude to make them bigger. <#0.25#> What could go wrong?"},
+      {"id": "n2", "beat": "agnt", "text": "Well, let's find out. agnt wraps your AI coding tools, and gives them an augmented view of the browser."},
+      {"id": "n3", "beat": "baseline", "text": "So before Claude touches anything, it uses agnt to take a baseline. That's a picture of each of the four pages, the way they look right now."},
+      {"id": "n4", "beat": "edit", "text": "Then it makes the change, which is one number in the stylesheet. And that looks great! You could read those times from the back of the room. <#0.2#> So it's tempting to stop here."},
+      {"id": "n5", "beat": "again", "text": "But Claude takes the four pictures again, and agnt compares them with the baseline."},
+      {"id": "n5b", "beat": "report", "text": "The home page is different, and that's what you asked for. <#0.25#> But the ticket page is different too. It's only about half a percent, but nobody asked for that."},
+      {"id": "n6", "beat": "picture", "text": "This is the difference picture that agnt saves, and everything in red has changed. The ticket shows its times in the same style, so they got bigger here as well."},
+      {"id": "n6b", "beat": "seat", "text": "And they've pushed the seat number <#0.2#> right off the ticket. It's a tiny difference, and now you've got a visitor in a very dark room, with no idea where to sit."},
+      {"id": "n7", "beat": "fix", "text": "So Claude narrows it down. The shared style goes back to the size it was, and only the list on the home page gets the bigger times."},
+      {"id": "n8", "beat": "clean", "text": "Then it takes the four pictures one last time, and agnt compares them with that same baseline."},
+      {"id": "n8a", "beat": "back", "text": "The ticket matches its baseline, and the seat number's back where it belongs.", "minimax": {"emotion": "happy"}},
+      {"id": "n8b", "beat": "only", "text": "And the only page that's different now is the one you wanted to change."},
+      {"id": "n9", "text": "agnt. <#0.4#> See what else..."},
+      {"id": "n10", "at": "card-outro+0.05", "text": "moved.", "minimax": {"vol": 1.4}}
+    ]
+  }
+}

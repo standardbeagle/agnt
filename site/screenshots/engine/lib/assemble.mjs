@@ -358,8 +358,15 @@ const SUB_STYLES = {
   band: 'FontName=agnt Caption,FontSize=17.5,PrimaryColour=&H00FFFFFF,BorderStyle=1,Outline=0,Shadow=0,Alignment=2,MarginL=62,MarginR=62,MarginV=4',
   top: 'FontName=DejaVu Sans,FontSize=8.5,PrimaryColour=&H00FFFFFF,BorderStyle=4,BackColour=&H90101317,Outline=0,Shadow=0,Alignment=8,MarginV=14',
 };
+// In a frame taller than wide the band is too narrow for three things: it holds
+// the captions alone, set in proportion to its width.
+const isTall = (view) => view?.height > view?.width;
 const subStyleFor = (spec) => {
   const k = spec.narration?.captionLayout || (spec.captionBand ? 'band' : 'bottom');
+  if (k === 'band' && isTall(spec.viewport)) {
+    const size = (17.5 * spec.viewport.width / spec.viewport.height).toFixed(1);
+    return SUB_STYLES.band.replace('FontSize=17.5', `FontSize=${size}`).replace('MarginL=62,MarginR=62', 'MarginL=14,MarginR=14');
+  }
   if (!SUB_STYLES[k]) throw new Error(`narration.captionLayout invalid: '${k}' (use ${Object.keys(SUB_STYLES).join(', ')})`);
   return SUB_STYLES[k];
 };
@@ -498,7 +505,7 @@ export const buildFinalMuxArgs = (spec, {silent, out, srtPath}, opts) => {
   const {voiced, totalDur, view, demoDir, fileExists = fs.existsSync, cardRanges = [], wordmark = null, audio = null} = opts;
   const band = view.band || 0;
   const k = view.k || 1;
-  const brand = resolveBrand(spec.brand, demoDir, fileExists, band, k);
+  const brand = resolveBrand(spec.brand, demoDir, fileExists, isTall(spec.viewport) ? 0 : band, k);
   const VIDEO = finalVideoArgs(view);
   // A cards-only brand with no cards on the timeline has nowhere to go.
   const brandOn = brand && (brand.mode === 'band' || cardRanges.length > 0);
@@ -792,7 +799,7 @@ const assembleWith = async (spec, {demoDir, workDir, outDir}, browsers) => {
   // of those skips it, so `--assemble-only` on plain takes needs no browser.
   const brandName = spec.cardBrand?.name || DEFAULT_CARD_BRAND.name;
   const nameRe = new RegExp(`\\b${brandName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
-  const wantWordmark = spec.wordmark !== false && view.band > 0 && (spec.narration?.segments || []).length > 0;
+  const wantWordmark = spec.wordmark !== false && view.band > 0 && !isTall(view) && (spec.narration?.segments || []).length > 0;
   const needBrowser = spec.segments.some((s) => s.type === 'card' || (s.type === 'coldopen' && s.text)) || wantWordmark;
   let browser = null, pg = null;
   if (needBrowser) {

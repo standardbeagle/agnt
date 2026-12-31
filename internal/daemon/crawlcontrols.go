@@ -137,9 +137,6 @@ func crawlFind(ctx context.Context, scope, name string, s crawlmodel.Step) (cdp.
 		if len(matches) == 0 {
 			cause = errControlMissing
 		}
-		if s.Control == nil {
-			cause = errors.New("field lookup failed")
-		}
 		return 0, false, fmt.Errorf("%w: %q matched %d elements", cause, name, len(matches))
 	}
 	n := matches[0]

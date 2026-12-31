@@ -4,6 +4,7 @@ title: "Mock services"
 description: "Run stand-ins for Stripe, PayPal, email and SMS services on your machine, write your own, and check what your app does when they fail."
 ---
 
+import DemoVideo from '@site/src/components/DemoVideo';
 import LiveDemo from '@site/src/components/LiveDemo';
 
 # Mock services
@@ -25,6 +26,13 @@ Pay with a test card, then have agnt deliver the same webhook twice and see
 what the shop packs.
 
 </LiveDemo>
+
+<DemoVideo
+  src="/video/mocks.webm"
+  poster="/img/mocks-poster.webp"
+  label="A bakery's payment webhook is delivered twice and the shop packs two boxes. The AI adds one line, and the next payment, also delivered twice, is packed once." />
+
+*Full story: [Paid once. Packed twice.](/demos/mocks).*
 
 ## Turn it on
 
@@ -624,7 +632,8 @@ agnt Pro (the `advanced_testing` capability): the other payment gateways
 payment (setup intents, coupons, subscriptions, invoices, disputes and the
 other operations the coverage page marks Pro), the simulated failures
 (declining test cards, the bounce test addresses such as `inactive.agnt.test`),
-injecting faults and running playbooks. A Pro request on the free tier is
+injecting faults, sending a webhook again (`redeliver`), holding webhooks back,
+and running playbooks. A Pro request on the free tier is
 refused with 402 and says so. The license is read on every request: once Pro
 is removed, a request an installed fault would hit is refused with 402 too,
 never answered as if the fault were gone.

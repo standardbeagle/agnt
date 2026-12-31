@@ -1942,8 +1942,9 @@
     if (k === 'unicode-bidi' && v === 'isolate' && c.display !== 'inline' && !own) return true;
     if (k === '-webkit-locale' && !own && !/uppercase|lowercase|capitalize/.test(c['text-transform'])) return true;
     if (k === 'appearance' && v === 'auto' && !own && (n.field || n.tag === 'button')) return true;
-    if (k === 'overflow-clip-margin' && v === 'content-box' && (kind === 'image' || kind === 'vector') && !own)
-      return true;
+    // The browser itself clips a canvas, video, image or drawing to its box, at its own proportions.
+    if (k === 'overflow-clip-margin' && v === 'content-box' && kind !== 'frame' && kind !== 'inline' && !own) return true;
+    if (k === 'aspect-ratio' && /^auto ./.test(v) && !own) return true;
     if (k === 'background-position' && c['background-position-x'] && c['background-position-y']) return true;
     if (kind === 'vector') {
       // The drawing already carries the resolved paint and stroke of every shape.
@@ -1951,7 +1952,9 @@
     }
     if (kind !== 'frame' && kind !== 'inline' && TEXT_ONLY.test(k)) return true;
     if (kind === 'inline' && k === 'box-sizing') return true;
-    if (/^overflow-[xy]$/.test(k) && kind === 'vector') return true;
+    if (/^overflow-[xy]$/.test(k) && (kind === 'vector' || kind === 'placeholder')) return true;
+    // A drawing keeps its size in Figma, so it never shrinks.
+    if (k === 'flex-shrink' && v === '0' && kind === 'vector') return true;
     if (/^list-style/.test(k) && (c.display !== 'list-item' || v === 'none')) return true;
     if (n.field && !n.field.placeholder && n.field.blanked && TEXT_ONLY.test(k)) return true;
     var line = /flex/.test(c.display) && !/^wrap/.test(c['flex-wrap'] || '');
