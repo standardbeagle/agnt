@@ -1,0 +1,215 @@
+WEBVTT
+
+00:00:00.050 --> 00:00:01.199
+This card came straight
+
+00:00:01.199 --> 00:00:02.249
+out of a running app.
+
+00:00:02.499 --> 00:00:04.547
+And in Figma, you can edit all of it.
+
+00:00:05.001 --> 00:00:06.605
+This is Overfall. It's where
+
+00:00:06.605 --> 00:00:08.610
+sailors find a berth for the night,
+
+00:00:08.610 --> 00:00:10.214
+and this card is pretty much
+
+00:00:10.214 --> 00:00:12.162
+the whole product: a little chart,
+
+00:00:12.162 --> 00:00:14.282
+the price, and how deep the water is.
+
+00:00:15.434 --> 00:00:16.680
+It didn't start out like
+
+00:00:16.680 --> 00:00:18.081
+this. The design file still
+
+00:00:18.081 --> 00:00:19.430
+has last spring's version.
+
+00:00:19.430 --> 00:00:20.935
+Since then the team has added
+
+00:00:20.935 --> 00:00:22.441
+the depths, and a tide chart,
+
+00:00:22.441 --> 00:00:24.309
+and moved the price up to the top...
+
+00:00:24.609 --> 00:00:26.901
+and nobody went back to update the file.
+
+00:00:26.901 --> 00:00:27.875
+Nobody ever does.
+
+00:00:28.300 --> 00:00:30.130
+So now the designer's about to redesign
+
+00:00:30.130 --> 00:00:31.772
+a card that doesn't exist any more.
+
+00:00:31.772 --> 00:00:33.320
+You could send them a screenshot,
+
+00:00:33.570 --> 00:00:34.459
+but you can't nudge
+
+00:00:34.459 --> 00:00:35.769
+the padding on a screenshot.
+
+00:00:36.189 --> 00:00:38.181
+That's where agnt comes in. It wraps
+
+00:00:38.181 --> 00:00:40.173
+your AI coding tools, and gives them
+
+00:00:40.173 --> 00:00:41.999
+an augmented view of the browser.
+
+00:00:41.999 --> 00:00:43.493
+And it can send a component
+
+00:00:43.493 --> 00:00:45.098
+from your real page to Figma.
+
+00:00:45.518 --> 00:00:47.275
+Pick the card, open Design,
+
+00:00:47.275 --> 00:00:48.901
+and choose Send to Figma.
+
+00:00:50.034 --> 00:00:51.478
+Before anything leaves,
+
+00:00:51.478 --> 00:00:53.237
+agnt shows you what's going:
+
+00:00:53.237 --> 00:00:54.744
+every layer, every word,
+
+00:00:54.744 --> 00:00:56.063
+the chart, the icons,
+
+00:00:56.063 --> 00:00:58.386
+and the CSS variables your code uses.
+
+00:00:58.788 --> 00:01:00.558
+It also tells you what won't make
+
+00:01:00.558 --> 00:01:02.113
+it. Figma can't run a canvas,
+
+00:01:02.113 --> 00:01:03.400
+so that tide chart turns
+
+00:01:03.400 --> 00:01:05.276
+into a grey box. A video would too,
+
+00:01:05.276 --> 00:01:06.885
+and hover effects stay behind.
+
+00:01:07.297 --> 00:01:08.534
+Then you paste the link
+
+00:01:08.534 --> 00:01:10.308
+to your design file, and send it.
+
+00:01:13.129 --> 00:01:14.570
+Your AI does the building.
+
+00:01:14.570 --> 00:01:16.399
+For that it needs Figma's own MCP
+
+00:01:16.399 --> 00:01:18.061
+server connected, and you need
+
+00:01:18.061 --> 00:01:19.890
+a Full seat on a paid Figma plan.
+
+00:01:20.401 --> 00:01:22.948
+And here it is, next to the old design.
+
+00:01:22.948 --> 00:01:25.495
+Same words, same colours, same spacing.
+
+00:01:25.495 --> 00:01:27.128
+And this isn't a picture.
+
+00:01:27.576 --> 00:01:28.678
+Look at the layers.
+
+00:01:28.678 --> 00:01:30.650
+Those are the names from the code:
+
+00:01:30.650 --> 00:01:32.913
+berth details, berth head, berth facts.
+
+00:01:32.913 --> 00:01:35.059
+So designer and developer are finally
+
+00:01:35.059 --> 00:01:36.741
+talking about the same thing.
+
+00:01:38.994 --> 00:01:41.704
+Now the padding. Eighteen feels tight,
+
+00:01:41.954 --> 00:01:43.257
+so let's try thirty-two.
+
+00:01:43.257 --> 00:01:45.048
+And everything inside moves over,
+
+00:01:45.048 --> 00:01:46.785
+the way it would in the browser,
+
+00:01:46.785 --> 00:01:48.468
+because the card's real flexbox
+
+00:01:48.468 --> 00:01:49.934
+came across as auto layout.
+
+00:01:50.879 --> 00:01:52.215
+The pink is linked too.
+
+00:01:52.215 --> 00:01:53.494
+It's the note variable
+
+00:01:53.494 --> 00:01:54.656
+from the stylesheet,
+
+00:01:54.656 --> 00:01:55.818
+not just a hex code.
+
+00:01:56.865 --> 00:01:58.658
+And beside the card, agnt leaves
+
+00:01:58.658 --> 00:02:00.732
+a list of everything that didn't map,
+
+00:02:00.732 --> 00:02:02.918
+so that grey box won't surprise anyone.
+
+00:02:03.977 --> 00:02:05.782
+Sending one component is free.
+
+00:02:05.782 --> 00:02:07.286
+So the next time the file
+
+00:02:07.286 --> 00:02:08.730
+and the app don't match,
+
+00:02:09.030 --> 00:02:10.997
+send the real one. agnt.
+
+00:02:11.247 --> 00:02:13.074
+Your real component, in...
+
+00:02:14.283 --> 00:02:14.914
+Figma.
+

@@ -1,0 +1,52 @@
+/* Overfall: guest berths for visiting boats. The palette is a paper sea
+   chart's: buff land, blue shallows, white deep water, magenta for notes. */
+@font-face { font-family: "Barlow"; font-weight: 500; src: url(barlow-500.woff2) format("woff2"); }
+@font-face { font-family: "Barlow"; font-weight: 700; src: url(barlow-700.woff2) format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 700; src: url(barlow-condensed-700.woff2) format("woff2"); }
+
+:root {
+  --ink: #16323f;
+  --ink-soft: #4a6470;
+  --paper: #ffffff;
+  --shallows: #d5eaf2;
+  --land: #f4e6bf;
+  --note: #a3195b;
+  --line: #b9d3de;
+  --gap-card: 14px;
+}
+
+* { box-sizing: border-box; margin: 0; }
+body { background: var(--shallows); color: var(--ink); font: 500 15px/20px "Barlow", sans-serif; }
+
+.top { display: flex; align-items: center; gap: 36px; height: 56px; padding: 0 40px; background: var(--ink); color: var(--paper); }
+.wordmark { color: inherit; font: 700 26px/1 "Barlow Condensed", sans-serif; text-decoration: none; }
+.top nav { display: flex; gap: 22px; }
+.top nav a { color: #c5dbe4; text-decoration: none; }
+.top nav a[aria-current] { color: var(--paper); box-shadow: 0 2px 0 var(--land); }
+.boat { margin-left: auto; color: #c5dbe4; }
+
+main { max-width: 1200px; margin: 0 auto; padding: 18px 40px 32px; }
+.intro { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 14px; }
+h1 { font: 700 32px/36px "Barlow Condensed", sans-serif; }
+.intro p { color: var(--ink-soft); }
+
+#berths { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+
+.berth-card { display: flex; flex-direction: column; background: var(--paper); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.berth-chart { display: block; width: 100%; height: 124px; object-fit: cover; }
+.berth-details { display: flex; flex-direction: column; gap: var(--gap-card); padding: 18px; }
+.berth-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.berth-name { font: 700 24px/26px "Barlow Condensed", sans-serif; }
+.berth-side { color: var(--ink-soft); }
+.berth-price { font: 700 24px/26px "Barlow Condensed", sans-serif; color: var(--note); }
+.berth-facts { display: flex; gap: 8px; padding: 0; list-style: none; }
+.berth-fact { display: flex; align-items: center; gap: 6px; padding: 5px 9px; background: var(--shallows); border-radius: 4px; font-size: 14px; line-height: 18px; }
+.berth-fact svg { flex: none; width: 16px; height: 16px; }
+.berth-tide { display: flex; flex-direction: column; gap: 6px; }
+.berth-tide-head { display: flex; justify-content: space-between; font-size: 14px; line-height: 18px; }
+.berth-tide-head span:last-child { color: var(--ink-soft); }
+.berth-tide canvas { display: block; width: 100%; height: 56px; }
+.berth-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.berth-book { padding: 10px 22px; border: 0; border-radius: 4px; background: var(--note); color: var(--paper); font: 700 15px/20px "Barlow", sans-serif; cursor: pointer; }
+.berth-book:hover { background: #82124a; }
+.berth-book:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }

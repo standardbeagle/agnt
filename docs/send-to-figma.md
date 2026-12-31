@@ -5,6 +5,8 @@ edit: frames with auto layout, text, images, icons and the CSS variables it
 uses. agnt builds the layers from the page's HTML and CSS, so a flex row becomes
 a horizontal auto layout and a grid becomes a grid. Sending one component is free.
 
+[Watch it (narrated)](https://dev.standardbeagle.com/agnt/demos/send-to-figma)
+
 You need:
 
 - **your app open through agnt** (the proxy address in agnt's status bar), and

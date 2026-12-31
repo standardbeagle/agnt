@@ -88,6 +88,7 @@ Plan a page, change the look, or adjust what's already there, in the browser.
 | [Design it where it lives.](./board-on-page.md) | Plan a new page inside your running app, at its real width. Claude builds it with components you already have | 1:52 |
 | [Design it with your AI, in the browser.](./hifi-design.md) | Grey boxes become a ferry timetable you'd book from: your photo, a working link, then your brand's look from Claude | 1:52 |
 | [Design one card. Change them all.](./redesign-component.md) | You can picture the card, but words won't get it to your AI. Redesign one copy by hand; all six cards change in the source | 2:37 |
+| [The real card, in Figma](./send-to-figma.md) | The design file still shows last spring's card. Send the one your app renders to Figma as editable layers, then change its padding there | 2:17 |
 | [Every look a component can take](./component-states.md) | Hover text that all but vanishes, buttons with no keyboard focus. agnt draws all 137 component states, and Claude fixes both | 2:17 |
 | [Four pixels off](./design-library.md) | A tidy seven-page site hides 14 spacing slips. agnt's design library (Pro) puts each beside the usual spacing, and Claude fixes them all | 1:31 |
 | [Every font. Every button.](./design-library-walk.md) | A four-page booking app looks consistent, yet draws its buttons seven ways. agnt's design library (Pro) names each one, and Claude gets them down to two | 1:34 |
