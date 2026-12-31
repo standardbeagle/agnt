@@ -379,7 +379,8 @@ right. Name the cause in two or three words; a bare value means nothing alone.
 A long result is set smaller until it fits its plate.
 `"drift": true` leans further into the picture while the card holds; `"large":
 true` sets a bigger `sub`; `"dissolve": false` starts with the picture already
-in its frame; `"animate": false` renders a still. Nothing is drawn in the
+in its frame; `"animate": false` renders a still. A `cta` with a `url` and no `cmd` shows the address large. In a
+frame taller than wide the picture stands above the words. Nothing is drawn in the
 caption band. Closing cards default to 3 s (`lint.maxOutro`).
 
 **Cold open** segment — a flash-forward that starts on motion:

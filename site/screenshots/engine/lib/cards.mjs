@@ -25,14 +25,25 @@ export const SUB_MIN_SEC = 4;
 // docks under the frame. Nothing sits in the bottom caption band.
 // `still` (seg.animate:false) and dissolve:false start with the picture already
 // in its frame. All motion is CSS, keyed off `.go`.
+// A frame taller than wide is laid out on a narrower page, so its type comes
+// out larger, with the picture above the words instead of beside them.
 export const cardMotionHTML = (seg, view, brand = DEFAULT_CARD_BRAND, {fromImg = null, still = seg.animate === false} = {}) => {
-  const H = Math.round(view.height * 1440 / view.width);
-  const bandPx = Math.round((view.band || 0) * 1440 / view.width);
+  const tall = view.height > view.width;
+  const W = tall ? 1080 : 1440;
+  const H = Math.round(view.height * W / view.width);
+  const bandPx = Math.round((view.band || 0) * W / view.width);
   const S = H - bandPx;                       // the picture area above the band
   const cta = seg.cta || null;
   const slab = cta?.cmd || cta?.url ? 104 : 0, foot = slab ? slab + 40 : 0;  // the command bar, and the room it takes
-  const picW = 700, picH = Math.round(picW * S / 1440), picX = 1440 - picW - 92, picY = Math.round((S - foot - picH) / 2) - (seg.chip ? 40 : 0);
-  const k = picW / 1440;
+  const picW = tall ? (seg.chip ? 480 : 580) : 700, picH = Math.round(picW * S / W);
+  const picX = tall ? 88 : W - picW - 92, picY = tall ? 64 : Math.round((S - foot - picH) / 2) - (seg.chip ? 40 : 0);
+  const k = picW / W;
+  // Where the words may stand: under the picture, or left of it.
+  const wordsTop = tall && fromImg ? picY + picH + (seg.chip ? 160 : 24) : 0;
+  const wordsW = tall || !fromImg ? W - 144 : picX - 72 - 56;
+  // An address alone in the bar is what the card is for: it is set as large as a command, or as the bar allows
+  // (about half an em a letter in this face).
+  const urlPx = cta?.url && !cta.cmd ? Math.min(58, Math.floor((W - 164 - 80) / (.53 * cta.url.length))) : 24;
   const n = seg.title.length;
   const size = fromImg ? (n <= 20 ? 96 : n <= 34 ? 78 : 62) : (n <= 34 ? 116 : 92);
   const moves = !still && seg.dissolve !== false && fromImg;
@@ -45,11 +56,11 @@ export const cardMotionHTML = (seg, view, brand = DEFAULT_CARD_BRAND, {fromImg =
   const chipHTML = seg.chip ? `<div class="chip">${tick}${result.length === 1 ? `<span>${escapeHTML(cause)}</span><b>${escapeHTML(result[0])}</b>` : escapeHTML(seg.chip)}</div>` : '';
   const chipPx = Math.min(50, Math.floor(1160 / Math.max(1, (seg.chip || '').length)));
   const sub = seg.sub && (seg.dur || 3) >= SUB_MIN_SEC;
-  return `<!DOCTYPE html><html style="zoom:${(view.width / 1440).toFixed(4)}"><head><meta charset="utf-8"><style>
+  return `<!DOCTYPE html><html style="zoom:${(view.width / W).toFixed(4)}"><head><meta charset="utf-8"><style>
   * { box-sizing:border-box; }
-  body { margin:0; width:1440px; height:${H}px; overflow:hidden; background:${LOOK.deep}; color:${LOOK.pine}; font-family:${LOOK.ui}; }
+  body { margin:0; width:${W}px; height:${H}px; overflow:hidden; background:${LOOK.deep}; color:${LOOK.pine}; font-family:${LOOK.ui}; }
   .stage { position:absolute; left:0; right:0; top:0; bottom:${bandPx}px; overflow:hidden; background:${LOOK.mint}; }
-  .copy { position:absolute; left:72px; top:0; bottom:${foot}px; width:${fromImg ? picX - 72 - 56 : 1296}px;
+  .copy { position:absolute; left:72px; top:${wordsTop}px; bottom:${foot}px; width:${wordsW}px;
           display:flex; flex-direction:column; justify-content:center; }
   .brand { display:flex; align-items:center; gap:16px; font:800 70px/1 ${LOOK.display}; letter-spacing:-.03em; }
   .brand small { font:600 25px/1.15 ${LOOK.ui}; letter-spacing:0; color:${LOOK.fern}; margin:10px 0 0 6px; }
@@ -59,10 +70,10 @@ export const cardMotionHTML = (seg, view, brand = DEFAULT_CARD_BRAND, {fromImg =
           display:flex; align-items:center; justify-content:space-between; gap:32px; white-space:nowrap; }
   .cmd { font:700 ${cta?.url && !fromImg ? 48 : 58}px/1 ${LOOK.mono}; letter-spacing:-.035em; color:#fff; }
   .cmd b { color:${LOOK.mark}; margin-right:.45em; }
-  .url { font-size:24px; font-weight:600; color:${LOOK.mint}; }
-  .pic { position:absolute; left:0; top:0; width:1440px; height:${S}px; overflow:hidden; z-index:2; transform-origin:0 0; box-shadow:0 0 0 ${(3 / k).toFixed(1)}px ${LOOK.pine};
+  .url { font-size:${urlPx}px; font-weight:600; color:${LOOK.mint}; }
+  .pic { position:absolute; left:0; top:0; width:${W}px; height:${S}px; overflow:hidden; z-index:2; transform-origin:0 0; box-shadow:0 0 0 ${(3 / k).toFixed(1)}px ${LOOK.pine};
          transform:translate(${picX}px,${picY}px) scale(${k.toFixed(5)}); }
-  .pic img { position:absolute; left:0; top:0; width:1440px; height:${H}px; }
+  .pic img { position:absolute; left:0; top:0; width:${W}px; height:${H}px; }
   .frame { position:absolute; left:${picX}px; top:${picY}px; width:${picW}px; height:${picH}px; z-index:3; }
   .corner { position:absolute; display:block; }
   .chip { position:absolute; left:0; top:${picH + 36}px; width:${picW}px; height:92px; display:flex; align-items:center; gap:18px; padding:0 26px 3px 22px; background:${LOOK.tones.good.fill}; color:#fff;
