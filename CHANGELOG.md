@@ -31,6 +31,9 @@
 - **A missing field counts as a missing control in `agnt crawl run`.** With
   `absent_is_refusal`, a step that fills in a field the page no longer has is a
   refusal, as for a button, and not a driver fault.
+- **The panel's tabs no longer run under its buttons.** With both an outbox and
+  mocks, the narrow panel drew **More** under the panel-position button. Tabs that
+  do not fit now sit behind More.
 - **A daemon that is still stopping gets time to finish.** A client that started
   the next daemon in that moment killed it halfway, and scripts it had not stopped
   yet ran on. The start now waits up to 30 seconds for the old one. Replacing a

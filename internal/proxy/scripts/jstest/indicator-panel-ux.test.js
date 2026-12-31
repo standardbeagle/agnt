@@ -47,6 +47,39 @@ describe('panel presentation', { timeout: 30_000 }, () => {
     expect(more.getAttribute('aria-selected')).toBe('false');
   });
 
+  it('moves the tabs that do not fit behind More, last one first, and back when there is room', async () => {
+    rt = await loadIndicator({ role: 'chrome' });
+    const { ind, root, window } = rt;
+    ind.togglePanel(true);
+    const strip = header(root).querySelector('[role="tablist"]');
+    const menu = root.querySelector('.__devtool-tab-more-menu');
+    const more = root.getElementById('__devtool-tab-more');
+    const shown = () => labels([...strip.children].filter((el) => el.getAttribute('role') === 'tab' && !el.hidden));
+    // jsdom has no layout: every tab and More are 60 wide, the strip as given.
+    let room = 360;
+    Object.defineProperty(strip, 'clientWidth', { get: () => room });
+    Object.defineProperty(strip, 'scrollWidth', { get: () => 60 * (shown().length + 1) });
+    window.__devtool_outbox.state = () => ({ active: true, unread: 1 });
+    window.__devtool_mocks.state = () => ({ active: true, unsupported: 0 });
+    const sync = () => ['outbox', 'mocks'].forEach((n) => window.document.dispatchEvent(new window.CustomEvent('devtool:' + n)));
+    sync();
+    expect(shown()).toEqual(['Message', 'Errors', 'Network', 'Outbox', 'Mocks']);
+
+    room = 250;
+    sync();
+    expect(shown()).toEqual(['Message', 'Errors', 'Network']);
+    expect(labels(menu.querySelectorAll('[role="tab"]')).slice(0, 3)).toEqual(['Outbox', 'Mocks', 'Overview']);
+    more.click();
+    root.getElementById('__devtool-tab-mocks').click();
+    expect(labels([more])).toEqual(['Mocks']);
+    expect(more.getAttribute('aria-selected')).toBe('true');
+
+    room = 360;
+    sync();
+    expect(shown()).toEqual(['Message', 'Errors', 'Network', 'Outbox', 'Mocks']);
+    expect(labels([more])).toEqual(['More']);
+  });
+
   it('puts the capture actions and Send in the composer, the other tools behind Tools — all still named buttons', async () => {
     rt = await loadIndicator({ role: 'chrome' });
     const { ind, root } = rt;
