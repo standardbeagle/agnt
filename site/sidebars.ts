@@ -79,6 +79,7 @@ const sidebars: SidebarsConfig = {
             'demos/design-library',
             'demos/design-library-walk',
             'demos/direct-edit',
+            'demos/send-to-figma',
           ],
         },
         {
