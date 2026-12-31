@@ -1768,6 +1768,7 @@
     closeBtn.onclick = function(e) { e.stopPropagation(); togglePanel(false); };
     header.appendChild(closeBtn);
 
+    if (typeof ResizeObserver === 'function') new ResizeObserver(fitTabs).observe(header);
     return header;
   }
 
@@ -1959,6 +1960,26 @@
     return tabBar;
   }
 
+  // Tabs that do not fit the panel's width go behind More, last one first, so
+  // no label is drawn over the buttons beside the strip. Runs when a tab or its
+  // badge changes and when the panel is resized.
+  function fitTabs() {
+    var more = getInMount('__devtool-tab-more');
+    if (!more) return;
+    var wrap = more.parentNode, bar = wrap.parentNode, menu = wrap.querySelector('.__devtool-tab-more-menu');
+    if (!menu.hidden) return; // the person is choosing from it
+    var focused = bar.getRootNode().activeElement;
+    var tabs = TABS.filter(function(t) { return t.primary; }).map(function(t) { return getInMount('__devtool-tab-' + t.id); });
+    tabs.forEach(function(tab) { if (tab.parentNode !== bar) bar.insertBefore(tab, wrap); });
+    syncMoreTab(state.activeTab);
+    var shown = tabs.filter(function(tab) { return !tab.hidden; });
+    while (shown.length > 1 && bar.scrollWidth > bar.clientWidth) {
+      menu.insertBefore(shown.pop(), menu.firstChild);
+      syncMoreTab(state.activeTab);
+    }
+    if (focused && focused !== bar.getRootNode().activeElement && bar.contains(focused)) (menu.contains(focused) ? more : focused).focus({ preventScroll: true });
+  }
+
   // The More button names the overflow view that is showing, so the header
   // always says where you are.
   function syncMoreTab(tabId) {
@@ -1966,7 +1987,8 @@
     if (!moreBtn) return;
     var info = null;
     for (var i = 0; i < TABS.length; i++) if (TABS[i].id === tabId) info = TABS[i];
-    var inMore = !!(info && !info.primary);
+    var tab = info && getInMount('__devtool-tab-' + tabId);
+    var inMore = !!(tab && tab.parentNode !== moreBtn.parentNode.parentNode);
     var label = moreBtn.querySelector('.__devtool-tab-more-label');
     if (label) label.textContent = inMore ? info.label : 'More';
     moreBtn.setAttribute('aria-selected', String(inMore));
@@ -2172,6 +2194,7 @@
         updateTabBadge(perfTab, '●', color);
       }
     }
+    fitTabs();
   }
 
   function updateTabBadge(tabElement, content, color) {
