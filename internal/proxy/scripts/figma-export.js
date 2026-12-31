@@ -155,7 +155,11 @@
       add(
         body,
         'strong',
-        plan.stats.nodes + ' layers · ' + result.images.length + ' images · ' + vectors.length + ' inline SVGs',
+        [[plan.stats.nodes, 'layer'], [result.images.length, 'image'], [vectors.length, 'inline SVG']]
+          .map(function (count) {
+            return count[0] + ' ' + count[1] + (count[0] === 1 ? '' : 's');
+          })
+          .join(' · '),
         'display:block'
       );
       if (plan.limits.length) {
