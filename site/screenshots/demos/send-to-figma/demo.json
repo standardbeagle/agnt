@@ -14,7 +14,7 @@
   },
   "brand": {"image": "../../assets/sb-logo-light.png", "position": "band", "width": 150, "opacity": 0.6},
   "segments": [
-    {"id": "hook", "type": "coldopen", "from": "figma", "at": "mark:beat:layers", "dur": 5, "text": "Your real card. Editable in Figma.", "push": 1.015, "seed": 14},
+    {"id": "hook", "type": "coldopen", "from": "figma", "at": "mark:beat:padding+2.8", "dur": 5, "text": "Your real card. Editable in Figma.", "push": 1.015, "seed": 14},
     {"id": "send", "type": "browser", "script": "./segments/send.mjs"},
     {"id": "figma", "type": "browser", "raw": true, "url": "http://127.0.0.1:8941/figma", "contentFrame": "top", "script": "./segments/figma.mjs", "endAt": "mark:tagline+0.08"},
     {"id": "card-outro", "type": "card", "dur": 3, "title": "Your real component, in Figma.", "sub": "Editable layers, not a screenshot. One component at a time is free.", "cta": {"cmd": "npx @standardbeagle/agnt", "url": "github.com/standardbeagle/agnt"}}
@@ -39,7 +39,7 @@
       {"id": "f3", "beat": "padding", "text": "Now the padding. Eighteen feels tight, <#0.15#> so let's try thirty-two. And everything inside moves over, the way it would in the browser, because the card's real flexbox came across as auto layout."},
       {"id": "f4", "beat": "colour", "text": "The pink is linked too. It's the note variable from the stylesheet, not just a hex code."},
       {"id": "f5", "beat": "notes", "text": "And beside the card, agnt leaves a list of everything that didn't map, so that grey box won't surprise anyone."},
-      {"id": "f6", "beat": "end", "text": "Sending one component is free. So the next time the file and the app don't match, <#0.2#> send the real one. agnt. <#0.15#> Your real component, in..."},
+      {"id": "f6", "beat": "free", "text": "Sending one component is free. So the next time the file and the app don't match, <#0.2#> send the real one. agnt. <#0.15#> Your real component, in..."},
       {"id": "f7", "at": "card-outro+0.05", "text": "Figma.", "minimax": {"vol": 1.4}}
     ]
   }

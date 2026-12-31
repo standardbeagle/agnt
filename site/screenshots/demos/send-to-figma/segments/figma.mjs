@@ -8,6 +8,8 @@
 //           take needs a new build in Figma and a new clip.
 //   shots   {name: [from, to]} in clip seconds. Each plays with its line and
 //           holds its last frame until the line ends.
+//   views   {name: [[at, x, y, width, ms], ...]}: camera moves, `at` seconds
+//           into the shot, to that part of the clip (1440 units wide, 16:9).
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -25,10 +27,15 @@ export async function setup(d) {
 }
 
 export default async function run(d) {
-  const {shots} = d.prep;
+  const {shots, views} = d.prep;
   // Play a shot; resolves when its last frame is up.
-  const play = (name) => d.cf().evaluate(([from, to]) => new Promise((done) => {
+  const play = (name) => d.cf().evaluate(([[from, to], moves]) => new Promise((done) => {
     const v = document.querySelector('video');
+    for (const [at, x, y, w, ms] of moves) setTimeout(() => {
+      const k = 1440 / w;
+      v.style.transition = `transform ${ms}ms cubic-bezier(.45,0,.2,1)`;
+      v.style.transform = `translate(${(-x / 14.4) * k}%, ${(-y / 8.1) * k}%) scale(${k})`;
+    }, at * 1000);
     const go = () => {
       v.play();
       const tick = () => { if (v.currentTime >= to) { v.pause(); done(); } else requestAnimationFrame(tick); };
@@ -36,12 +43,13 @@ export default async function run(d) {
     };
     if (Math.abs(v.currentTime - from) < 0.05) go();
     else { v.onseeked = () => { v.onseeked = null; go(); }; v.currentTime = from; }
-  }), shots[name]);
+  }), [shots[name], views[name] || []]);
   for (const [id, shot] of [['f1', 'beside'], ['f2', 'layers'], ['f3', 'padding'], ['f4', 'colour'], ['f5', 'notes']]) {
     d.beat(shot);
     const said = d.say(id, {wait: false, breathMs: 260}), played = play(shot);
     await Promise.all([said, played]);
   }
+  d.beat('free');
   const last = d.say('f6', {wait: false, breathMs: 0});
   await play('end');
   await last;
