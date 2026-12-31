@@ -67,7 +67,7 @@ async function film(d) {
 
   // ── One small request.
   const vo1 = d.say('n1', {wait: false}), at1 = during('n1');
-  await d.push('main', {scale: 1.05, ms: 6000});
+  await d.push('main', {from: '.list', scale: 1.05, ms: 2600});
   await at1(0.38);
   await d.label('.list', 'times are hard to read', {tone: 'warn', side: 'bottom'});
   await vo1;
