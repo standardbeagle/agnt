@@ -2,14 +2,14 @@
 sidebar_position: 12
 ---
 
+import DemoVideo from '@site/src/components/DemoVideo';
+
 # snapshot
 
 Capture and compare visual snapshots for regression testing. Take a baseline set of screenshots, make changes, then compare — `snapshot` computes per-page pixel diffs and flags regressions against a threshold.
 
-{/* Film, ready to show once it is published (see demos/visual-regression.md). Import DemoVideo from '@site/src/components/DemoVideo' above, then:
 <DemoVideo src="/video/visual-regression.webm" poster="/img/visual-regression-poster.webp" captions="/video/visual-regression.vtt" label="Claude takes a baseline of four pages, makes the times on the home page bigger, and compares: the ticket page changed too, and its seat number is gone. After the fix only the home page is different." />
 *[See what else moved](/demos/visual-regression): one style changed, and agnt finds the other page that moved.*
-*/}
 
 ## Synopsis
 

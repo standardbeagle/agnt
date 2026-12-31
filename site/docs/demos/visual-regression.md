@@ -2,7 +2,6 @@
 id: visual-regression
 title: "See what else moved"
 description: A small style change makes the times on a home page easier to read, and pushes the seat number off a ticket on another page. agnt's snapshot tool compares four pages with their baseline and finds it.
-draft: true
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
