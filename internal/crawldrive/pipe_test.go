@@ -137,9 +137,9 @@ func TestCrawlFailures(t *testing.T) {
 	report := `{"scenarios":[
 		{"outcome":"pass","failure":null},
 		{"outcome":"not_checked","failure":{"kind":"unsupported","message":"no surface"}},
-		{"outcome":"fail","failure":{` + mismatch + `,"at":"undo","path":["add","code","remove","undo"],"shortestPath":["add","remove","undo","code","remove","undo"]}},
-		{"outcome":"fail","failure":{` + mismatch + `,"at":"undo","path":[],"shortestPath":["add","code","remove","undo"]}},
-		{"outcome":"error","failure":{"kind":"driver-fault","message":"control missing","at":"add","mismatches":[],"path":["open"],"shortestPath":[]}}
+		{"outcome":"fail","failure":{` + mismatch + `,"at":"pairs.feature:72: Do undo","path":["add","code","remove","undo"],"shortestPath":["add","remove","undo","code","remove","undo"]}},
+		{"outcome":"fail","failure":{` + mismatch + `,"at":"transitions.feature:76: Do undo","path":[],"shortestPath":["add","code","remove","undo"]}},
+		{"outcome":"error","failure":{"kind":"driver-fault","message":"control missing","at":"pairs.feature:9: Do add","mismatches":[],"path":["open"],"shortestPath":[]}}
 	]}`
 	failures, err := crawlFailures([]byte(report))
 	if err != nil {

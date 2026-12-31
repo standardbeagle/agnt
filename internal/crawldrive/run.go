@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -57,6 +58,10 @@ type crawlMismatch struct {
 	Observed string `json:"observed"`
 }
 
+// featureLine is where a scenario's file has the step. The same step fails on
+// another line in every scenario, and the files are generated.
+var featureLine = regexp.MustCompile(`^\S+\.feature:\d+: (Do )?`)
+
 // crawlFailures groups the failed scenarios of a statewalk run. Pairs of steps
 // overlap, so one fault usually fails several scenarios.
 func crawlFailures(report []byte) ([]crawlFailure, error) {
@@ -83,12 +88,13 @@ func crawlFailures(report []byte) ([]crawlFailure, error) {
 		if len(steps) == 0 { // Statewalk shortens no path to a driver fault.
 			steps = f.Path
 		}
+		at := featureLine.ReplaceAllString(f.At, "")
 		i := slices.IndexFunc(failures, func(g crawlFailure) bool {
-			return g.Kind == f.Kind && g.Message == f.Message && g.At == f.At && slices.Equal(g.Mismatches, f.Mismatches)
+			return g.Kind == f.Kind && g.Message == f.Message && g.At == at && slices.Equal(g.Mismatches, f.Mismatches)
 		})
 		if i < 0 {
 			i = len(failures)
-			failures = append(failures, crawlFailure{Kind: f.Kind, Message: f.Message, At: f.At, Steps: steps, Mismatches: f.Mismatches})
+			failures = append(failures, crawlFailure{Kind: f.Kind, Message: f.Message, At: at, Steps: steps, Mismatches: f.Mismatches})
 		}
 		failures[i].Scenarios++
 		if len(steps) < len(failures[i].Steps) {
