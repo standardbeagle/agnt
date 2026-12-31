@@ -129,6 +129,7 @@ your app sends.
 | Demo | What it covers | Length |
 |------|----------------|--------|
 | [Check the fix, then check everything](./release-gate.md) | Claude fixes two phone bugs and both rechecks pass. One look at the whole page finds the new bug the fix caused | 1:29 |
+| [See what else moved](./visual-regression.md) | Claude makes the times on a home page bigger, and it looks right. Comparing with a baseline shows the ticket page changed too, and lost its seat number | 1:34 |
 | [Record once. Replay offline.](./replay-testing.md) | Checkout tests break when a server does. Replay testing (Pro) runs one with every server off, and still catches a real crash | 1:46 |
 | [Read your app's email](./outbox-email.md) | An order email greets a template placeholder and misspells Total. Mark the mistakes on the email, and Claude fixes the template | 1:21 |
 | [The order nobody clicked](./crawl-cart.md) | A shop cart passes the usual clicks. `agnt crawl run` (Pro) tries 35 scenarios and prints the four steps that charge $14 instead of $19; Claude fixes one line | 1:58 |

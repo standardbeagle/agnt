@@ -1,0 +1,48 @@
+@font-face{font-family:"Rethink Sans";src:url(/rethink-sans.woff2) format("woff2");font-weight:400 800}
+:root{--ink:#16233b;--soft:#51607a;--sky:#dfe8ee;--card:#fff;--line:#b9c7d2;--lamp:#f4c542}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{min-height:100vh;background:var(--sky);color:var(--ink);font:400 21px/1.4 "Rethink Sans",sans-serif}
+header{height:76px;padding:0 48px;display:flex;align-items:center;justify-content:space-between;background:var(--ink);color:#fff}
+header a{color:#fff;text-decoration:none}
+.brand{font-size:24px;font-weight:800}
+nav{display:flex;gap:32px;font-size:19px}
+nav a{padding:6px 0;border-bottom:3px solid transparent}
+nav a[aria-current]{border-color:var(--lamp)}
+main{padding:36px 48px 0}
+h1{margin:0 0 6px;font-size:50px;line-height:1.1;font-weight:800;letter-spacing:-.02em}
+h2{margin:0 0 8px;font-size:30px;line-height:1.15;font-weight:700}
+main>p,.sky>p{margin:0;color:var(--soft)}
+
+/* Times, wherever they appear */
+.time{font-size:24px;font-weight:600;line-height:1.2;white-space:nowrap}
+
+/* Tonight */
+.split{display:flex;gap:48px}
+.sky{width:520px}
+.sky img{display:block;margin-top:30px;border-radius:14px}
+.list{flex:1;background:var(--card);border-radius:14px;padding:8px 32px}
+.row{display:flex;align-items:center;height:112px;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.row .time{width:210px}
+.what{color:var(--soft)}
+.what b{display:block;color:var(--ink);font-size:26px;line-height:1.2}
+
+/* Ticket */
+.ticket{display:flex;width:1000px;height:340px;margin:44px auto 0;border-radius:18px;overflow:hidden;background:var(--card)}
+.ticket__main{width:640px;padding:46px 48px;overflow:hidden}
+.ticket h2{font-size:74px;font-weight:800;letter-spacing:-.03em;margin-bottom:44px}
+.facts{display:flex;gap:88px}
+.fact{flex:none;font-size:24px}
+.fact span{display:block;font-size:19px;color:var(--soft)}
+.fact b{display:block;line-height:1.2;white-space:nowrap}
+.ticket__stub{flex:1;padding:46px 40px;background:var(--lamp);border-left:4px dashed var(--ink)}
+.ticket__stub img{display:block;border-radius:10px;margin-bottom:28px}
+.ticket__stub b,.ticket__stub span{display:block}
+.ticket__stub b{font-size:30px}
+
+/* Getting here, Join */
+.ways{display:flex;gap:28px;margin-top:44px}
+.way{flex:1;height:290px;padding:34px;border-radius:14px;background:var(--card)}
+.way p{margin:0;color:var(--soft)}
+.way strong{display:block;margin-top:28px;font-size:30px}

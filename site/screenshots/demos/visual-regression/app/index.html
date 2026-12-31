@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tonight · Nightjar Observatory</title>
+<link rel="stylesheet" href="/nightjar.css">
+</head>
+<body class="tonight">
+<header>
+  <a class="brand" href="/">Nightjar Observatory</a>
+  <nav><a href="/" aria-current="page">Tonight</a><a href="/ticket">Your ticket</a><a href="/visit">Getting here</a><a href="/join">Join</a></nav>
+</header>
+<main class="split">
+  <section class="sky">
+    <h1>Clear skies tonight</h1>
+    <p>Four things worth staying up for. Bring a coat.</p>
+    <img src="/dome.svg" width="520" height="250" alt="The observatory dome, open under the stars">
+  </section>
+  <section class="list" aria-label="Tonight's list">
+    <div class="row"><span class="time">9:10 pm</span><span class="what"><b>Saturn</b>Rings wide open</span></div>
+    <div class="row"><span class="time">9:45 pm</span><span class="what"><b>The Moon</b>Craters along the edge</span></div>
+    <div class="row"><span class="time">10:30 pm</span><span class="what"><b>Orion Nebula</b>Where stars are being born</span></div>
+    <div class="row"><span class="time">11:15 pm</span><span class="what"><b>Jupiter</b>Four moons in a line</span></div>
+  </section>
+</main>
+<script>document.fonts.ready.then(function(){return Promise.all([].map.call(document.images,function(i){return i.decode()}))}).then(function(){document.body.dataset.ready="1"})</script>
+</body>
+</html>
