@@ -248,3 +248,14 @@ test('wordmark never spoken: one branch of the looped image, no nullsink', () =>
     assert.match(g, /\[wmdim\]overlay=40:main_h-100\+\(100-overlay_h\)\/2:shortest=1/);
   }
 });
+
+test('in a frame taller than wide the band holds the captions alone', () => {
+  const tall = {width: 1080, height: 1350};
+  const {argv} = buildFinalMuxArgs(
+    {viewport: tall, captionBand: 100, narration: {segments: []}, brand: {image: 'logo.png', position: 'band'}},
+    {silent: 's.webm', out: 'o.webm', srtPath: 'c.srt'},
+    {voiced: NARR, totalDur: 12.5, view: {...tall, fps: 25, band: 100}, demoDir: '/demo', fileExists: alwaysExists, cardRanges: [[10, 12.5]]});
+  const g = argv[argv.indexOf('-filter_complex') + 1];
+  assert.match(g, /FontSize=14\.0,.*MarginL=14,MarginR=14/);
+  assert.match(g, /\[logo\]overlay=main_w-overlay_w-32:32:enable='between\(t,10\.000,12\.500\)'/);
+});

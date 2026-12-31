@@ -299,7 +299,8 @@ there is one, otherwise placed in that corner on cards only). The product
 wordmark (`agnt`, or `cardBrand.name`) sits dim in the band's left slot and
 turns full strength while a caption containing the name is on screen, so the
 name is always visible when it is spoken (the voice says agnt as "agent").
-It clears for a card, which carries the wordmark itself. A narration that never says the name keeps it dim throughout. `"wordmark": false` turns it off.
+It clears for a card, which carries the wordmark itself. A narration that never says the name keeps it dim throughout. `"wordmark": false` turns it off. In a frame
+taller than wide the band holds the captions alone: no wordmark, and the logo shows on cards.
 
 **Captions.** When the tagline breaks over the cut to a card ("agnt. Give your AI" / "eyes."), the caption before the cut carries the whole sentence and nothing is burned in under the card; the `.vtt` keeps the spoken timing. Band captions are set in the engine's caption face (Instrument Sans at weight 650, `agnt Caption`), about 34 px tall on a 1920 frame, centred between
 the wordmark and logo slots, one line at a time (`captionMaxChars`, default 40
