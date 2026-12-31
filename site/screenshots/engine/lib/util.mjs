@@ -79,6 +79,15 @@ export const engineLaunch = (scale, timeout) => {
 export const frameScale = (spec) => (spec?.output ? spec.output.width / 1920 : 1);
 export const scalePx = (n, k = 1) => (k === 1 ? n : Math.round(n * k));
 
+// A frame taller than wide.
+export const isTall = (view) => view?.height > view?.width;
+
+// Seconds as a caption time: hh:mm:ss.mmm (WebVTT), or with ',' (SRT).
+export const cueTime = (t, sep = '.') => {
+  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = (t % 60).toFixed(3).padStart(6, '0');
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${s.replace('.', sep)}`;
+};
+
 // Inside a booked fleet run (fleet-run / `fleet-run hold`) ffmpeg must stay
 // within the cores the run booked: FLEET_RUN_CORES caps the encoder threads.
 // It goes just before the output path, the last argument.

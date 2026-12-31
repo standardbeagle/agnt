@@ -17,7 +17,7 @@ const KEEP_ENDPOINT = /^(start|end|mark:[A-Za-z0-9_:-]+(?:[+-][0-9.]+)?)$/;
 //   "<seg-id>" | "<seg-id>+<seconds>" | "<seg-id>+end"
 //   | "<seg-id>+mark:<name>[+|-<seconds>]"   (e.g. a walkthrough "step:2" mark)
 const NARRATION_ANCHOR = /^([A-Za-z0-9_-]+)(?:\+(?:end|[0-9.]+|mark:[A-Za-z0-9_:-]+(?:[+-][0-9.]+)?))?$/;
-// Brand overlay positions, mirrored from lib/assemble.mjs BRAND_POS.
+// Brand overlay positions, mirrored from lib/render-ffmpeg.mjs BRAND_POSITIONS.
 // 'band' / 'cards' are the placements; the corners are legacy names (moved into
 // the band when there is one, otherwise shown on cards only).
 const BRAND_POSITIONS = ['band', 'cards', 'top-right', 'top-left', 'bottom-right', 'bottom-left'];

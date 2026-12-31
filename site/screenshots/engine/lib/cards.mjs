@@ -1,5 +1,5 @@
 // The pages the engine renders itself: title and closing cards, the band's
-// wordmark, cold-open type. Pure HTML builders; assemble.mjs records them.
+// wordmark, cold-open type. Pure HTML builders; render-ffmpeg.mjs records them.
 import {LOOK, markSVG} from './look.mjs';
 
 // The wordmark on a card. spec.cardBrand ({name, sub}) sets it for demos of
