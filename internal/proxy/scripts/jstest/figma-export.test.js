@@ -149,6 +149,13 @@ it('shows the exact SVGs sent as images with their labels and sizes', async () =
     sent.map((layer) => [layer.name, 'data:image/svg+xml,' + encodeURIComponent(layer.svg)])
   );
 });
+it('counts one layer, image or SVG in the singular', async () => {
+  const { dialog } = await open(null, true, (plan) => {
+    plan.root = { id: 'root', name: 'Icon', w: 8, h: 8, svg: '<svg/>' };
+    plan.stats.nodes = 1;
+  });
+  expect(dialog.querySelector('strong').textContent).toBe('1 layer · 0 images · 1 inline SVG');
+});
 it('marks the scrolling review and says the list goes to Figma', async () => {
   const { dialog } = await open();
   const section = dialog.querySelector('section');
