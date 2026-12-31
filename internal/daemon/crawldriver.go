@@ -243,10 +243,23 @@ func (d *crawlDriver) reset(ctx context.Context, fixture string) proto.Reply {
 		return proto.Fault(err.Error())
 	}
 	d.stage("navigate " + f.Start)
-	if err := d.env.Navigate(ctx, f.Start); err != nil {
+	if err := d.open(ctx, f.Start); err != nil {
 		return proto.Fault(err.Error())
 	}
 	return proto.OK()
+}
+
+// open loads a page and waits until the app has drawn it. An app that draws
+// after a request is still empty when the document has loaded. A page that never
+// goes quiet is read as it is, as in settle.
+func (d *crawlDriver) open(ctx context.Context, path string) error {
+	if err := d.env.Navigate(ctx, path); err != nil {
+		return err
+	}
+	if err := d.env.WaitQuiet(ctx, 10*time.Second); err != nil && !errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	return ctx.Err()
 }
 
 func (d *crawlDriver) perform(ctx context.Context, q proto.Request) proto.Reply {
@@ -317,7 +330,7 @@ func (d *crawlDriver) perform(ctx context.Context, q proto.Request) proto.Reply 
 			if err := d.env.SignIn(ctx, persona); err != nil {
 				return proto.Fault(err.Error())
 			}
-			if err := d.env.Navigate(ctx, at); err != nil {
+			if err := d.open(ctx, at); err != nil {
 				return proto.Fault(err.Error())
 			}
 			d.active.persona = persona
@@ -346,7 +359,7 @@ func (d *crawlDriver) perform(ctx context.Context, q proto.Request) proto.Reply 
 						if err := d.env.SignIn(ctx, "anon"); err != nil {
 							return proto.Fault(err.Error())
 						}
-						if err := d.env.Navigate(ctx, d.bindings.Fixtures[d.active.Fixture].Start); err != nil {
+						if err := d.open(ctx, d.bindings.Fixtures[d.active.Fixture].Start); err != nil {
 							return proto.Fault(err.Error())
 						}
 					}

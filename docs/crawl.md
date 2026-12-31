@@ -37,7 +37,8 @@ and `--no-confirm` to skip confirmation replays.
    bindings against `statewalk contract` at hello.
 5. The daemon ends the final scenario, stops Chrome, removes its profile,
    releases the lease and pins, and writes the run record. The CLI prints
-   counts, the run ID and the seed. Use the same seed to replay mock IDs.
+   counts, each distinct failure with the steps that reach it, the run ID and
+   the seed. Use the same seed to replay mock IDs.
 
 Declaring `breakable true` means the operator considers the environment
 disposable and isolated. agnt cannot verify
@@ -157,7 +158,9 @@ cookies. Use `anon` for cleared state or a persona name to sign in first.
 Before the first scenario the daemon checks the receipt, runs the reset
 hook and resets mocks to the run seed. Each reset records the outbox cursor
 and mock time, clears browser storage, runs the fixture seed within
-`seed-timeout` and loads `start` signed out. Scripts must exit zero.
+`seed-timeout` and loads `start` signed out. Scripts must exit zero. After
+loading a page the driver waits, for up to 10 seconds, until no request is in
+flight and the page has not changed for 500 ms.
 
 The first actor action and each change of persona clear storage. For a
 signed-in role the driver posts the persona and client to dev-oidc, follows
@@ -171,7 +174,8 @@ The driver returns to `at`, the last observed URL or the fixture start.
 
 Before clicking, the driver must identify exactly one state. A missing or
 ambiguous control faults the step. A disabled control or a missing control
-with `absent_is_refusal` gives an uncoded refusal. For an initial probe
+with `absent_is_refusal` gives an uncoded refusal. A missing field counts as a
+missing control. For an initial probe
 with no predicted changes, if the first control is missing or disabled
 after lazy sign-in, the driver returns to the signed-out fixture before
 statewalk checks for changes. A newly matching machine `refusals` DOM
@@ -216,6 +220,17 @@ Under `.agnt/crawl/runs/<run_id>/` look for
   instance initial states, so an observe before the first expect for that
   instance stages nothing.
 - `profile/` only while Chrome is running.
+
+The CLI prints each distinct failure once, with the number of scenarios it
+failed and the fewest steps any of them took to it. `--json` has the same list
+under `models[].failures`.
+
+```text
+data-mismatch in 2 scenario(s): the observed data differs from the model
+  1. add cart by buyer
+  2. undo cart by buyer
+  cart.total: expected 1900, observed 1400
+```
 
 Statewalk reports passed, failed, error and not-checked scenarios, failure
 paths and replay results, plus transition, pair and refusal coverage. The
