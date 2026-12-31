@@ -2,9 +2,14 @@
 sidebar_position: 12
 ---
 
+import DemoVideo from '@site/src/components/DemoVideo';
+
 # snapshot
 
 Capture and compare visual snapshots for regression testing. Take a baseline set of screenshots, make changes, then compare — `snapshot` computes per-page pixel diffs and flags regressions against a threshold.
+
+<DemoVideo src="/video/visual-regression.webm" poster="/img/visual-regression-poster.webp" captions="/video/visual-regression.vtt" label="Claude takes a baseline of four pages, makes the times on the home page bigger, and compares: the ticket page changed too, and its seat number is gone. After the fix only the home page is different." />
+*[See what else moved](/demos/visual-regression): one style changed, and agnt finds the other page that moved.*
 
 ## Synopsis
 
@@ -19,7 +24,7 @@ snapshot {action: "list"}
 
 | Action | Description |
 |--------|-------------|
-| `screenshot` | Capture the current page of a running proxy (writes a PNG, returns the path) |
+| `screenshot` | Capture the current page of a running proxy (writes a PNG; read its path from `proxylog`) |
 | `baseline` | Create a named baseline from a set of screenshots |
 | `compare` | Compare current screenshots against a baseline and report diffs |
 | `list` | List all available baselines |
@@ -33,7 +38,7 @@ snapshot {action: "list"}
 | `action` | string | all | One of the actions above |
 | `name` | string | baseline / compare / delete / get; optional for screenshot | Baseline or screenshot name |
 | `baseline` | string | compare | Baseline name to compare against |
-| `pages` | array | baseline / compare | Pages: `[{url, viewport, screenshot_path \| screenshot_data}]`. `screenshot_path` takes the path the `screenshot` action returned; `screenshot_data` takes a base64 PNG |
+| `pages` | array | baseline / compare | Pages: `[{url, viewport, screenshot_path \| screenshot_data}]`. `screenshot_path` takes the file path `proxylog` gives for the screenshot; `screenshot_data` takes a base64 PNG |
 | `diff_threshold` | float | compare | Diff sensitivity 0.0–1.0 (default 0.01) |
 | `proxy_id` | string | screenshot | Proxy whose current page to capture (preferred) |
 | `id` | string | screenshot | Alias for `proxy_id` |
@@ -50,19 +55,24 @@ snapshot {action: "screenshot", proxy_id: "dev", name: "homepage", full_page: tr
 snapshot {action: "screenshot", proxy_id: "dev", selector: ".header"}
 ```
 
-The `screenshot` action requires daemon mode (it routes through the daemon's proxy session). It writes a PNG and returns its path.
+The `screenshot` action requires daemon mode (it routes through the daemon's proxy session). It writes a PNG, and `proxylog` holds its path:
+
+```json
+proxylog {proxy_id: "dev", types: ["screenshot"], limit: 1}   // → file_path
+```
 
 ## Baseline / Compare Workflow
 
 ```json
-// 1. Capture the page, then store it as a baseline
-snapshot {action: "screenshot", proxy_id: "dev", name: "home"}   // → PNG path
+// 1. Capture the page, read the file's path, then store it as a baseline
+snapshot {action: "screenshot", proxy_id: "dev", name: "home"}
+proxylog {proxy_id: "dev", types: ["screenshot"], limit: 1}      // → file_path
 snapshot {action: "baseline", name: "before-refactor",
-  pages: [{url: "/", viewport: {width: 1920, height: 1080}, screenshot_path: "<path>"}]}
+  pages: [{url: "/", viewport: {width: 1920, height: 1080}, screenshot_path: "<file_path>"}]}
 
 // 2. After changes, capture again and compare
 snapshot {action: "compare", baseline: "before-refactor",
-  pages: [{url: "/", viewport: {width: 1920, height: 1080}, screenshot_path: "<new path>"}]}
+  pages: [{url: "/", viewport: {width: 1920, height: 1080}, screenshot_path: "<new file_path>"}]}
 ```
 
 Comparison reports per-page `diff_percentage`, a saved diff-image path, and a summary:
