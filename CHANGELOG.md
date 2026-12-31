@@ -18,7 +18,19 @@
   program a script starts now gets the addresses of the mocks and the outbox. If
   Windows cannot reach the mocks, the startup log says so.
 
+### Changed
+- **`agnt crawl run` says which steps fail.** It printed only counts, and the
+  steps were in the run's files. Each distinct failure is now printed with the
+  steps that reach it, and what was expected and seen. `--json` has the same
+  list.
+
 ### Fixed
+- **`agnt crawl run` waits until the app has drawn its page.** It read the page
+  as soon as the document had loaded, so an app that draws after a request
+  failed scenarios that were right.
+- **A missing field counts as a missing control in `agnt crawl run`.** With
+  `absent_is_refusal`, a step that fills in a field the page no longer has is a
+  refusal, as for a button, and not a driver fault.
 - **The panel's tabs no longer run under its buttons.** With both an outbox and
   mocks, the narrow panel drew **More** under the panel-position button. Tabs that
   do not fit now sit behind More.

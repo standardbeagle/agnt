@@ -207,6 +207,28 @@ func TestCrawlDriver_MissingControlIsFaultNotRefusal(t *testing.T) {
 	require.Equal(t, new(true), reply.Uncoded)
 }
 
+// A field that is gone, such as the box of a discount code already used, is a
+// missing control like a button that is gone.
+func TestCrawlDriver_MissingFieldIsMissingControl(t *testing.T) {
+	d, _ := chromeCrawl(t, "", false)
+	m := d.bindings.Machines["Cart"]
+	for _, absent := range []bool{false, true} {
+		m.Actions["add"] = crawlmodel.Action{Steps: []crawlmodel.Step{{Fill: new("Discount code"), Value: new("TEA5")}}, AbsentIsRefusal: absent}
+		reply := chromePerform(t, d, "visitor")
+		require.Contains(t, reply.Message, "Discount code")
+		require.Equal(t, map[bool]string{false: "fault", true: "refused"}[absent], reply.Result)
+	}
+}
+
+func TestCrawlDriver_ResetWaitsForAPageDrawnLater(t *testing.T) {
+	d, _ := chromeCrawl(t, `<script>setTimeout(()=>document.body.insertAdjacentHTML("beforeend","<p id=late>Drawn</p>"),300)</script>`, false)
+	m := d.bindings.Machines["Cart"]
+	m.States = map[string]crawlmodel.State{"Empty": {DOM: &crawlmodel.Predicate{Present: []string{"#late"}}}}
+	d.bindings.Machines["Cart"] = m
+	resetDriver(t, d)
+	require.Equal(t, "Empty", chromeObserve(t, d).State)
+}
+
 func TestCrawlDriver_DisabledControlIsUncodedRefusal(t *testing.T) {
 	d, _ := chromeCrawl(t, `<button disabled onclick="window.clicks++" id="add">Add</button>`, false)
 	for i := range 2 {
