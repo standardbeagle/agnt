@@ -1,0 +1,200 @@
+WEBVTT
+
+00:00:02.201 --> 00:00:03.783
+Here's a little online tea shop.
+
+00:00:03.783 --> 00:00:05.217
+You put the tea in your cart,
+
+00:00:05.217 --> 00:00:06.601
+you type in a discount code,
+
+00:00:06.601 --> 00:00:07.788
+and the total comes down
+
+00:00:07.788 --> 00:00:08.777
+to nineteen dollars.
+
+00:00:09.077 --> 00:00:10.218
+It works, and that's
+
+00:00:10.218 --> 00:00:11.531
+how everybody tests it.
+
+00:00:12.057 --> 00:00:13.828
+But people don't shop in a straight
+
+00:00:13.828 --> 00:00:15.194
+line. They take things out,
+
+00:00:15.194 --> 00:00:16.409
+they change their minds,
+
+00:00:16.409 --> 00:00:17.320
+and they hit undo.
+
+00:00:17.320 --> 00:00:18.888
+And you're never going to click
+
+00:00:18.888 --> 00:00:20.305
+through all of that by hand.
+
+00:00:20.835 --> 00:00:22.591
+agnt wraps your AI coding tools,
+
+00:00:22.591 --> 00:00:24.347
+and gives them an augmented view
+
+00:00:24.347 --> 00:00:26.212
+of the browser. And with agnt Pro,
+
+00:00:26.212 --> 00:00:27.968
+it can do that clicking for you.
+
+00:00:28.510 --> 00:00:29.916
+It works from a short file,
+
+00:00:29.916 --> 00:00:31.218
+which lists what somebody
+
+00:00:31.218 --> 00:00:32.676
+can do in the cart, and what
+
+00:00:32.676 --> 00:00:34.343
+the page should show afterwards.
+
+00:00:34.873 --> 00:00:36.290
+So say you've used the code,
+
+00:00:36.290 --> 00:00:37.453
+and you remove the tea,
+
+00:00:37.453 --> 00:00:39.073
+and then you undo that. The code
+
+00:00:39.073 --> 00:00:40.742
+should still count, and the total
+
+00:00:40.742 --> 00:00:42.412
+should be nineteen dollars again.
+
+00:00:42.966 --> 00:00:44.741
+Now you ask Claude to run it. agnt
+
+00:00:44.741 --> 00:00:46.360
+opens a real browser and clicks
+
+00:00:46.360 --> 00:00:48.030
+through the shop, and it empties
+
+00:00:48.030 --> 00:00:49.388
+the cart before every try.
+
+00:00:49.388 --> 00:00:51.059
+It really does press everything,
+
+00:00:51.059 --> 00:00:52.625
+so only run it on a local copy
+
+00:00:52.625 --> 00:00:54.139
+that you don't mind breaking.
+
+00:00:54.700 --> 00:00:56.139
+That's thirty-five tries,
+
+00:00:56.139 --> 00:00:57.694
+planned to cover every step
+
+00:00:57.694 --> 00:00:59.536
+in the file, and every two steps
+
+00:00:59.536 --> 00:01:01.090
+that can follow each other.
+
+00:01:01.639 --> 00:01:03.280
+And four of them went wrong.
+
+00:01:03.830 --> 00:01:05.779
+All four break in the same place.
+
+00:01:05.779 --> 00:01:07.552
+You add the tea, use the code,
+
+00:01:07.552 --> 00:01:09.028
+remove the tea, and undo.
+
+00:01:09.028 --> 00:01:11.214
+The total should be nineteen dollars,
+
+00:01:11.214 --> 00:01:12.809
+but the page says fourteen.
+
+00:01:13.363 --> 00:01:15.339
+And now that you've got the steps,
+
+00:01:15.339 --> 00:01:16.675
+you can do it yourself.
+
+00:01:16.675 --> 00:01:18.418
+Add the tea, and use the code.
+
+00:01:18.971 --> 00:01:20.530
+Then take the tea out again,
+
+00:01:20.530 --> 00:01:21.309
+and undo that.
+
+00:01:22.739 --> 00:01:24.761
+There it is. The code's in there twice,
+
+00:01:24.761 --> 00:01:26.524
+so the shop just gave away another
+
+00:01:26.524 --> 00:01:28.443
+five dollars, and nothing on the page
+
+00:01:28.443 --> 00:01:29.791
+tells you that it's wrong.
+
+00:01:30.334 --> 00:01:32.559
+So you tell Claude to fix it. Undo was
+
+00:01:32.559 --> 00:01:34.666
+adding the code to a cart that still
+
+00:01:34.666 --> 00:01:36.949
+had it, so it only takes one line. Then
+
+00:01:36.949 --> 00:01:39.174
+Claude runs the very same tries again.
+
+00:01:39.723 --> 00:01:40.461
+And this time,
+
+00:01:40.461 --> 00:01:41.991
+all thirty-five of them pass.
+
+00:01:42.524 --> 00:01:44.409
+So when you remove the tea and undo
+
+00:01:44.409 --> 00:01:46.348
+it, you're back at nineteen dollars.
+
+00:01:46.908 --> 00:01:48.633
+It only checks what's in that file,
+
+00:01:48.633 --> 00:01:50.556
+so when your cart learns something new,
+
+00:01:50.556 --> 00:01:51.591
+you add it there too.
+
+00:01:52.119 --> 00:01:52.832
+agnt.
+
+00:01:53.082 --> 00:01:55.013
+It tries the order that nobody...
+
+00:01:55.583 --> 00:01:56.180
+clicked.
+

@@ -2,7 +2,6 @@
 id: crawl-cart
 title: "The order nobody clicked"
 description: A shop cart works the way everybody tests it. agnt goes through a written list of what a customer can do, in a real browser, and finds the order that charges the wrong total.
-draft: true
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
@@ -15,13 +14,10 @@ order. `agnt crawl run` takes a short file that says what a person can do in
 your app and what the page should show afterwards, works through it in a real
 browser, and prints the steps that break the app.
 
-{/* The film goes here once site/static/video/crawl-cart.webm is published.
-The media check reads quoted paths, so put the quotes round src back then.
 <DemoVideo
-  src=/video/crawl-cart.webm
+  src="/video/crawl-cart.webm"
   poster="/img/crawl-cart-poster.webp"
   label="Demo: a made-up tea shop's cart takes a discount code and shows 19 dollars. A file lists what a customer can do in the cart. The AI runs agnt crawl run, which makes 35 tries in a real browser. Four fail, all in the same place: add the tea, use the code, remove the tea, undo. The total is 14 dollars, not 19, because the code is in the cart twice. The AI changes one line, and the same 35 tries pass." />
-*/}
 
 *Narrated. The shop and its fault were made for the film. The wait during both runs is cut out: each takes a minute or two.*
 
