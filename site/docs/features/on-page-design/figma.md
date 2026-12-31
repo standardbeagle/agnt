@@ -3,6 +3,8 @@ title: Send a component to Figma
 description: "Send a component from your running app to Figma as editable layers, built from the page's real HTML and CSS rather than a screenshot."
 ---
 
+import DemoVideo from '@site/src/components/DemoVideo';
+
 # Send a component to Figma
 
 Hand a designer the component your app really renders, as Figma layers they can
@@ -10,11 +12,12 @@ edit: frames with auto layout, text, images, icons and the CSS variables it
 uses. agnt builds the layers from the page's HTML and CSS, so a flex row becomes
 a horizontal auto layout and a grid becomes a grid. Sending one component is free.
 
-{/* The film goes here in the change that publishes it (demos/send-to-figma.md loses its draft flag, its media
-is pinned): import DemoVideo from @site/src/components/DemoVideo below the front matter, src
-/video/send-to-figma.webm, poster /img/send-to-figma-poster.webp, label "Demo: a berth card from a running app
-arrives in Figma as editable layers", and under it a link to ../../demos/send-to-figma.md named "What happens in
-the film". */}
+<DemoVideo
+  src="/video/send-to-figma.webm"
+  poster="/img/send-to-figma-poster.webp"
+  label="Demo: a berth card from a running app arrives in Figma as editable layers" />
+
+[What happens in the film](../../demos/send-to-figma.md)
 
 You need:
 

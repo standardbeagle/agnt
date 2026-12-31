@@ -1,10 +1,10 @@
 ---
 id: send-to-figma
 title: "The real card, in Figma"
-draft: true
 description: Send a component from your running app to Figma with agnt. It arrives as layers a designer can edit, with auto layout, text, images, icons and CSS variables, and one component is free.
 ---
 
+import DemoVideo from '@site/src/components/DemoVideo';
 import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # The real card, in Figma
@@ -14,9 +14,10 @@ difference, but you can't edit a screenshot. **Send to Figma** takes the
 component your app really renders and builds it in your design file as layers:
 auto layout frames, text, images, icons and your CSS variables.
 
-{/* The player goes here once the film is approved and its media is pinned: import DemoVideo from
-@site/src/components/DemoVideo, src /video/send-to-figma.webm, poster /img/send-to-figma-poster.webp,
-label: "Demo: a berth booking page shows three cards with a small chart, a price, the depth and tonight's tide. The design file's older card has a photo box and no tide. In agnt's panel, Inspect picks the North Quay 14 card and Design, Send to Figma opens a review: 36 layers, with a list of what is not carried over. The link of a design file is pasted, blurred, and the request is sent to Claude's session. In Figma, the new card stands beside the old one. The Layers panel shows berth-details, berth-head and berth-facts. The padding of berth-details goes from 18 to 32: the title, facts, tide box and button move in and the card grows. The price's fill reads color/note. A frame beside the card lists what did not map, starting with the canvas, which is an empty grey box." */}
+<DemoVideo
+  src="/video/send-to-figma.webm"
+  poster="/img/send-to-figma-poster.webp"
+  label="Demo: a berth booking page shows three cards with a small chart, a price, the depth and tonight's tide. The design file's older card has a photo box and no tide. In agnt's panel, Inspect picks the North Quay 14 card and Design, Send to Figma opens a review: 36 layers, with a list of what is not carried over. The link of a design file is pasted, blurred, and the request is sent to Claude's session. In Figma, the new card stands beside the old one. The Layers panel shows berth-details, berth-head and berth-facts. The padding of berth-details goes from 18 to 32: the title, facts, tide box and button move in and the card grows. The price's fill reads color/note. A frame beside the card lists what did not map, starting with the canvas, which is an empty grey box." />
 
 *Narrated, 2:17. Overfall is a made-up site where sailors book a berth for the night.*
 

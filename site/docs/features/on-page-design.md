@@ -517,6 +517,8 @@ why. Your AI gets the same explanation with the edit.
 
 - [Design one card. Change them all.](../demos/redesign-component.md):
   Redesign, from one card to all six
+- [The real card, in Figma](../demos/send-to-figma.md): one component sent to
+  Figma as editable layers.
 - [Direct edit](../demos/direct-edit.md): the style editor and resize handles,
   with the change written into the source.
 - [Drag to resize](../demos/drag-resize.md) and
