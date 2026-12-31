@@ -52,7 +52,7 @@ The clock of the machine is trusted. Turning it back makes an ended license work
 
 | Capability | Pro | Always free |
 |---|---|---|
-| `advanced_testing` | `replaytest` record, replay, compare, refine, explore, edit; `mocks` run and fault; the Pro mock services; `agnt ci run` | `replaytest` list, show, stop, cancel, undo; the other `mocks` actions; the basic Stripe, email and SMS mocks; your own mocks |
+| `advanced_testing` | `replaytest` record, replay, compare, refine, explore, edit; `mocks` run and fault, and its events `redeliver`, `webhooks_hold`, `webhooks_release` and `advance_time`; the Pro mock services; `agnt ci run` | `replaytest` list, show, stop, cancel, undo; the other `mocks` actions; the basic Stripe, email and SMS mocks; your own mocks |
 | `whole_site` | `flow` start and status; `crawl` verify; `design_library` crawl of a whole site and record of the pages a person walks (both need `component_extract` too) | `flow` stop, list, report, compare; `crawl` check |
 | `component_extract` | the design library | one component with its states and fonts; stop, list and compare; summary and export of a saved library. Without a license `status` says only that a recording runs, and on which proxy |
 | `analysis_report` | nothing asks for it yet | |
