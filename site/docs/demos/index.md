@@ -131,10 +131,7 @@ your app sends.
 | [Check the fix, then check everything](./release-gate.md) | Claude fixes two phone bugs and both rechecks pass. One look at the whole page finds the new bug the fix caused | 1:29 |
 | [Record once. Replay offline.](./replay-testing.md) | Checkout tests break when a server does. Replay testing (Pro) runs one with every server off, and still catches a real crash | 1:46 |
 | [Read your app's email](./outbox-email.md) | An order email greets a template placeholder and misspells Total. Mark the mistakes on the email, and Claude fixes the template | 1:21 |
-
-{/* Goes into the table above once the film is published:
 | [Paid once. Packed twice.](./mocks.md) | Stripe can send a webhook twice. agnt does it on your machine, a bakery packs two boxes for one payment, and Claude fixes it | 1:45 |
-*/}
 
 ## Remote work
 

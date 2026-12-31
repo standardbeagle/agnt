@@ -4,6 +4,7 @@ title: "Mock services"
 description: "Run stand-ins for Stripe, PayPal, email and SMS services on your machine, write your own, and check what your app does when they fail."
 ---
 
+import DemoVideo from '@site/src/components/DemoVideo';
 import LiveDemo from '@site/src/components/LiveDemo';
 
 # Mock services
@@ -26,15 +27,12 @@ what the shop packs.
 
 </LiveDemo>
 
-{/* DEMO VIDEO: goes here once site/static/video/mocks.webm is published, with
-import DemoVideo from '@site/src/components/DemoVideo'; at the top.
 <DemoVideo
-  src=/video/mocks.webm
+  src="/video/mocks.webm"
   poster="/img/mocks-poster.webp"
   label="A bakery's payment webhook is delivered twice and the shop packs two boxes. The AI adds one line, and the next payment, also delivered twice, is packed once." />
 
 *Full story: [Paid once. Packed twice.](/demos/mocks).*
-*/}
 
 ## Turn it on
 
