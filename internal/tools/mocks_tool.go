@@ -40,8 +40,8 @@ type MocksOutput struct {
 	LicenseWarning string                 `json:"license_warning,omitempty"`
 }
 
-// RegisterMocksTool registers the mocks MCP tool. Everything is free except
-// run and adding a fault, which need mocks.PlaybookCapability.
+// RegisterMocksTool registers the mocks MCP tool. It checks the license for
+// run and adding a fault; the mocks themselves refuse the Pro events.
 func RegisterMocksTool(server *mcp.Server, lic *license.Manager, dt *DaemonTools) {
 	addLenientTool(server, &mcp.Tool{
 		Name: "mocks",
@@ -136,7 +136,7 @@ func validateMocksInput(in MocksInput) error {
 // mocksGate is the refusal of a mocks action.
 func mocksGate(action, is string) proGate {
 	return proGate{Action: "mocks " + action, Is: is, Capability: mocks.PlaybookCapability,
-		Free: "Free: the basic Stripe mock, the email and SMS mocks, your own mocks, `event` and `playbooks`; the other gateways and the simulated failures are Pro too."}
+		Free: "Free: the basic Stripe mock, the email and SMS mocks, your own mocks, the log and the list of playbooks; the other gateways, the simulated failures, sending a webhook again, holding webhooks back and moving the clock are Pro too."}
 }
 
 func makeMocksHandler(lic *license.Manager, dt *DaemonTools) func(context.Context, *mcp.CallToolRequest, MocksInput) (*mcp.CallToolResult, MocksOutput, error) {
