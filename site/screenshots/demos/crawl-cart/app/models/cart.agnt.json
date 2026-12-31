@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "model": "cart",
+  "roles": {"customer": {"persona": "anon"}},
+  "fixtures": {"empty-cart": {"seed": "empty-cart", "start": "/"}},
+  "machines": {
+    "Cart": {
+      "instances": {"cart": {"at": "/"}},
+      "states": {
+        "Empty": {"dom": {"present": "#nothing", "absent": ["#undo", "#ordered"]}},
+        "InCart": {"dom": {"present": [".line", "#code-form"], "absent": ".code"}},
+        "WithCode": {"dom": {"present": [".line", ".code", "#check-out"]}},
+        "Removed": {"dom": {"present": "#undo", "absent": ".code"}},
+        "RemovedWithCode": {"dom": {"present": ["#undo", ".code"]}},
+        "Ordered": {"dom": {"present": "#ordered"}}
+      },
+      "fields": {"total": {"dom": {"text": "#total", "parse": "money-minor"}}},
+      "actions": {
+        "add-tea": {"steps": [{"control": "Add to cart", "role": "button"}], "absent_is_refusal": true},
+        "use-code": {"steps": [{"fill": "Discount code", "value": "TEA5"}, {"control": "Use code", "role": "button"}], "absent_is_refusal": true},
+        "remove-tea": {"steps": [{"control": "Remove", "role": "button"}], "absent_is_refusal": true},
+        "undo": {"steps": [{"control": "Undo", "role": "button"}], "absent_is_refusal": true},
+        "check-out": {"steps": [{"control": "Check out", "role": "button"}], "absent_is_refusal": true}
+      }
+    }
+  }
+}
