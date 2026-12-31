@@ -1,0 +1,167 @@
+WEBVTT
+
+00:00:00.001 --> 00:00:01.021
+This is the website
+
+00:00:01.021 --> 00:00:02.308
+of a little observatory,
+
+00:00:02.308 --> 00:00:03.918
+and it needs one small change.
+
+00:00:03.918 --> 00:00:05.099
+The times in tonight's
+
+00:00:05.099 --> 00:00:06.279
+list are hard to read,
+
+00:00:06.279 --> 00:00:08.318
+so you ask Claude to make them bigger.
+
+00:00:08.668 --> 00:00:09.938
+What could go wrong?
+
+00:00:11.242 --> 00:00:12.411
+Well, let's find out.
+
+00:00:12.411 --> 00:00:14.192
+agnt wraps your AI coding tools,
+
+00:00:14.192 --> 00:00:15.695
+and gives them an augmented
+
+00:00:15.695 --> 00:00:16.808
+view of the browser.
+
+00:00:17.353 --> 00:00:19.141
+So before Claude touches anything,
+
+00:00:19.141 --> 00:00:20.823
+it uses agnt to take a baseline.
+
+00:00:20.823 --> 00:00:22.716
+That's a picture of each of the four
+
+00:00:22.716 --> 00:00:24.556
+pages, the way they look right now.
+
+00:00:25.161 --> 00:00:26.395
+Then it makes the change,
+
+00:00:26.395 --> 00:00:28.270
+which is one number in the stylesheet.
+
+00:00:28.270 --> 00:00:30.047
+And that looks great! You could read
+
+00:00:30.047 --> 00:00:31.922
+those times from the back of the room.
+
+00:00:32.222 --> 00:00:34.270
+So it's tempting to stop here.
+
+00:00:34.806 --> 00:00:36.069
+But Claude takes the four
+
+00:00:36.069 --> 00:00:37.281
+pictures again, and agnt
+
+00:00:37.281 --> 00:00:38.897
+compares them with the baseline.
+
+00:00:39.441 --> 00:00:40.763
+The home page is different,
+
+00:00:40.763 --> 00:00:42.232
+and that's what you asked for.
+
+00:00:42.582 --> 00:00:44.645
+But the ticket page is different too.
+
+00:00:44.645 --> 00:00:46.373
+It's only about half a percent,
+
+00:00:46.373 --> 00:00:47.822
+but nobody asked for that.
+
+00:00:48.366 --> 00:00:49.475
+This is the difference
+
+00:00:49.475 --> 00:00:50.684
+picture that agnt saves,
+
+00:00:50.684 --> 00:00:52.397
+and everything in red has changed.
+
+00:00:52.397 --> 00:00:54.312
+The ticket shows its times in the same
+
+00:00:54.312 --> 00:00:56.277
+style, so they got bigger here as well.
+
+00:00:56.856 --> 00:00:58.637
+And they've pushed the seat number
+
+00:00:58.937 --> 00:01:00.093
+right off the ticket.
+
+00:01:00.093 --> 00:01:01.358
+It's a tiny difference,
+
+00:01:01.358 --> 00:01:02.899
+and now you've got a visitor
+
+00:01:02.899 --> 00:01:04.000
+in a very dark room,
+
+00:01:04.000 --> 00:01:05.431
+with no idea where to sit.
+
+00:01:05.968 --> 00:01:07.321
+So Claude narrows it down.
+
+00:01:07.321 --> 00:01:08.415
+The shared style goes
+
+00:01:08.415 --> 00:01:09.664
+back to the size it was,
+
+00:01:09.664 --> 00:01:11.174
+and only the list on the home
+
+00:01:11.174 --> 00:01:12.579
+page gets the bigger times.
+
+00:01:13.123 --> 00:01:14.924
+Then it takes the four pictures
+
+00:01:14.924 --> 00:01:16.783
+one last time, and agnt compares
+
+00:01:16.783 --> 00:01:18.468
+them with that same baseline.
+
+00:01:19.018 --> 00:01:20.650
+The ticket matches its baseline,
+
+00:01:20.650 --> 00:01:21.720
+and the seat number's
+
+00:01:21.720 --> 00:01:22.842
+back where it belongs.
+
+00:01:23.482 --> 00:01:25.176
+And the only page that's different
+
+00:01:25.176 --> 00:01:26.969
+now is the one you wanted to change.
+
+00:01:28.564 --> 00:01:29.242
+agnt.
+
+00:01:29.742 --> 00:01:30.675
+See what else...
+
+00:01:31.116 --> 00:01:31.747
+moved.
+
