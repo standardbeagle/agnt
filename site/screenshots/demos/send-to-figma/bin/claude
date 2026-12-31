@@ -1,0 +1,37 @@
+#!/usr/bin/env node
+// The send-to-figma demo's stand-in for the coding tool, installed as `claude`
+// on the take's PATH and started by the real `agnt run claude`. agnt types the
+// panel's message into this terminal; it logs the message word for word to
+// $DE_AI_LOG, so the take can check what arrived. It builds nothing: the real
+// export is built in Figma afterwards by a signed-in Claude, step by step
+// through figma_export.
+import fs from 'node:fs';
+
+if (process.argv[2] === 'mcp') process.exit(0); // agnt run asks `claude mcp get`
+
+const log = (o) => fs.appendFileSync(process.env.DE_AI_LOG, JSON.stringify({at: Date.now(), ...o}) + '\n');
+const out = (s) => process.stdout.write(s.replace(/\n/g, '\r\n'));
+let input = '', drawn = false;
+// The input box between two rules is the frame agnt reads to see whether a
+// typed message was submitted.
+const paint = (text) => {
+  const cols = process.stdout.columns || 100, rule = '─'.repeat(cols);
+  out((drawn ? '\r\x1b[2A\x1b[J' : '') + (text === undefined ? '' : text + '\n') + `${rule}\n> ${input.replace(/\s+/g, ' ').slice(-(cols - 4))}\n${rule}`);
+  drawn = true;
+};
+paint('Claude  ready');
+log({started: true});
+process.stdin.setRawMode?.(true);
+process.stdin.setEncoding('utf8');
+let buf = '';
+process.stdin.on('data', (d) => {
+  for (const ch of d) {
+    if (ch === '\x03') { process.stdin.setRawMode?.(false); process.exit(0); }
+    if (ch === '\r') {
+      const msg = buf.trim();
+      buf = ''; input = '';
+      if (msg) { log({msg}); paint('> ' + msg.split('\n')[0]); } else paint();
+    } else buf += ch;
+  }
+  input = buf; paint();
+});

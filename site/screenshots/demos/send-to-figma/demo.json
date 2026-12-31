@@ -1,0 +1,46 @@
+{
+  "name": "send-to-figma",
+  "viewport": {"width": 1920, "height": 1080},
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {"strict": true},
+  "env": {"PROXY_ID": "demo-send-to-figma", "PROXY_PORT": 18941, "UPSTREAM_PORT": 8941, "PORT": "8941"},
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8941/",
+    "proxy": {"id": "demo-send-to-figma", "target": "http://127.0.0.1:8941", "port": 18941}
+  },
+  "brand": {"image": "../../assets/sb-logo-light.png", "position": "band", "width": 150, "opacity": 0.6},
+  "segments": [
+    {"id": "hook", "type": "coldopen", "from": "figma", "at": "mark:beat:layers", "dur": 5, "text": "Your real card. Editable in Figma.", "push": 1.015, "seed": 14},
+    {"id": "send", "type": "browser", "script": "./segments/send.mjs"},
+    {"id": "figma", "type": "browser", "raw": true, "url": "http://127.0.0.1:8941/figma", "contentFrame": "top", "script": "./segments/figma.mjs", "endAt": "mark:tagline+0.08"},
+    {"id": "card-outro", "type": "card", "dur": 3, "title": "Your real component, in Figma.", "sub": "Editable layers, not a screenshot. One component at a time is free.", "cta": {"cmd": "npx @standardbeagle/agnt", "url": "github.com/standardbeagle/agnt"}}
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {"model": "speech-2.8-hd", "speed": 1.15, "pitch": -1, "timbre": -10},
+    "segments": [
+      {"id": "hook", "at": "hook+0.05", "text": "This card came straight out of a running app. <#0.15#> And in Figma, you can edit all of it."},
+      {"id": "s1", "text": "This is Overfall. It's where sailors find a berth for the night, and this card is pretty much the whole product: a little chart, the price, and how deep the water is."},
+      {"id": "s2", "text": "It didn't start out like this. The design file still has last spring's version. Since then the team has added the depths, and a tide chart, and moved the price up to the top... <#0.2#> and nobody went back to update the file. Nobody ever does."},
+      {"id": "s3", "text": "So now the designer's about to redesign a card that doesn't exist any more. You could send them a screenshot, <#0.15#> but you can't nudge the padding on a screenshot."},
+      {"id": "s4", "text": "That's where agnt comes in. It wraps your AI coding tools, and gives them an augmented view of the browser. And it can send a component from your real page to Figma."},
+      {"id": "s5", "text": "Pick the card, open Design, and choose Send to Figma."},
+      {"id": "s6", "beat": "review", "text": "Before anything leaves, agnt shows you what's going: every layer, every word, the chart, the icons, and the CSS variables your code uses."},
+      {"id": "s7", "beat": "limits", "text": "It also tells you what won't make it. Figma can't run a canvas, so that tide chart turns into a grey box. A video would too, and hover effects stay behind.", "minimax": {"emotion": "calm"}},
+      {"id": "s8", "beat": "link", "text": "Then you paste the link to your design file, and send it."},
+      {"id": "s9", "beat": "sent", "text": "Your AI does the building. For that it needs Figma's own MCP server connected, and you need a Full seat on a paid Figma plan."},
+      {"id": "f1", "beat": "beside", "text": "And here it is, next to the old design. Same words, same colours, same spacing. And this isn't a picture."},
+      {"id": "f2", "beat": "layers", "text": "Look at the layers. Those are the names from the code: berth details, berth head, berth facts. So designer and developer are finally talking about the same thing."},
+      {"id": "f3", "beat": "padding", "text": "Now the padding. Eighteen feels tight, <#0.15#> so let's try thirty-two. And everything inside moves over, the way it would in the browser, because the card's real flexbox came across as auto layout."},
+      {"id": "f4", "beat": "colour", "text": "The pink is linked too. It's the note variable from the stylesheet, not just a hex code."},
+      {"id": "f5", "beat": "notes", "text": "And beside the card, agnt leaves a list of everything that didn't map, so that grey box won't surprise anyone."},
+      {"id": "f6", "beat": "end", "text": "Sending one component is free. So the next time the file and the app don't match, <#0.2#> send the real one. agnt. <#0.15#> Your real component, in..."},
+      {"id": "f7", "at": "card-outro+0.05", "text": "Figma.", "minimax": {"vol": 1.4}}
+    ]
+  }
+}
