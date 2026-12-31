@@ -97,7 +97,7 @@ const sidebars: SidebarsConfig = {
           type: 'category',
           label: 'Testing',
           collapsed: true,
-          items: ['demos/release-gate', 'demos/replay-testing', 'demos/outbox-email', 'demos/mocks'],
+          items: ['demos/release-gate', 'demos/replay-testing', 'demos/outbox-email', 'demos/mocks', 'demos/crawl-cart'],
         },
         {
           type: 'category',

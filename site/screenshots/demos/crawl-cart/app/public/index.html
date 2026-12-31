@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Breakfast tea | Kettle Lane</title>
+<link rel="icon" href="/tea.svg">
+<style>
+  @font-face { font-family: Shop; src: url(/shop-400.woff2) format("woff2"); font-weight: 400; }
+  @font-face { font-family: Shop; src: url(/shop-900.woff2) format("woff2"); font-weight: 900; }
+  :root { --red: #c8402f; --deep: #8a2418; --ink: #2b1a14; --line: #e6cfa6; --cream: #fbe9c6; --leaf: #2f5d46; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff9ec; color: var(--ink); font: 18px/1.45 Shop, "Trebuchet MS", sans-serif; }
+  header { padding: 20px 48px; background: var(--red); color: #fff; font-size: 26px; font-weight: 900; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 440px); gap: 56px; padding: 40px 48px; max-width: 1180px; }
+  .tea { display: flex; gap: 32px; align-items: center; }
+  .tea img { width: 200px; flex: none; }
+  h1 { font-size: 40px; line-height: 1.05; margin: 0 0 10px; }
+  .tea p { margin: 0 0 18px; }
+  .price { font-size: 28px; font-weight: 900; }
+  button { padding: 12px 22px; border: 0; border-radius: 6px; background: var(--red); color: #fff; font: inherit; font-weight: 900; cursor: pointer; }
+  button:hover { background: var(--deep); }
+  .tea #in-cart { margin: 0; height: 50px; line-height: 50px; font-weight: 900; color: var(--leaf); }
+  [hidden] { display: none !important; }
+  button:focus-visible, input:focus-visible { outline: 3px solid var(--leaf); outline-offset: 2px; }
+  button.quiet { padding: 6px 12px; background: none; color: var(--deep); text-decoration: underline; }
+  #cart { background: var(--cream); border-radius: 10px; padding: 26px 28px; align-self: start; min-height: 330px; display: flex; flex-direction: column; }
+  h2 { font-size: 26px; margin: 0 0 12px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  .code { color: var(--leaf); font-weight: 900; }
+  .total { margin-top: auto; border-top: 2px solid var(--ink); font-size: 26px; font-weight: 900; }
+  form { display: flex; align-items: end; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); }
+  label { flex: 1; min-width: 0; font-weight: 900; }
+  input { display: block; width: 100%; margin-top: 4px; padding: 11px 12px; font: inherit; color: inherit; background: #fff; border: 1px solid #a58a63; border-radius: 6px; }
+  #check-out { width: 100%; margin-top: 10px; }
+  #ordered { margin: 0 0 8px; font-weight: 900; color: var(--leaf); }
+</style>
+</head>
+<body>
+<header>Kettle Lane</header>
+<main>
+  <section class="tea" aria-label="Tea">
+    <img src="/tea.svg" alt="A red tin of breakfast tea">
+    <div>
+      <h1>Breakfast tea</h1>
+      <p>Strong, malty and good with milk. 250 g tin.</p>
+      <p class="price">$24.00</p>
+      <button id="add">Add to cart</button>
+      <p id="in-cart" hidden>In your cart</p>
+    </div>
+  </section>
+  <section id="cart" aria-label="Your cart"></section>
+</main>
+<script>
+  const box = document.getElementById('cart'), add = document.getElementById('add'), inCart = document.getElementById('in-cart');
+  const money = (cents) => (cents < 0 ? '-' : '') + '$' + (Math.abs(cents) / 100).toFixed(2);
+  const draw = (c) => {
+    const full = c.items.length > 0;
+    add.hidden = full;
+    inCart.hidden = !full;
+    box.innerHTML = `<h2>${c.ordered ? 'Your order' : 'Your cart'}</h2>`
+      + (c.ordered ? '<p id="ordered" role="status">Thank you! Your tea is on its way.</p>' : '')
+      + (!full && !c.removed ? '<p id="nothing">Nothing in here yet.</p>' : '')
+      + (c.removed ? '<div class="row"><span>You removed the tea.</span><button class="quiet" id="undo" data-do="undo">Undo</button></div>' : '')
+      + c.items.map((i) => `<div class="row line"><span>${i.name}</span><span>${money(i.price)}</span>${c.ordered ? '' : '<button class="quiet" data-do="remove">Remove</button>'}</div>`).join('')
+      + c.codes.map((d) => `<div class="row code"><span>Code ${d.name}${full ? '' : ' is saved for your cart'}</span>${full ? `<span>${money(-d.off)}</span>` : ''}</div>`).join('')
+      + (full && !c.codes.length && !c.ordered ? '<form id="code-form"><label>Discount code <input name="code" autocomplete="off" required></label><button>Use code</button></form>' : '')
+      + `<div class="row total"><span>Total</span><span id="total">${money(c.total)}</span></div>`
+      + (full && !c.ordered ? '<button id="check-out" data-do="checkout">Check out</button>' : '');
+  };
+  const act = async (name, body) => {
+    const r = await fetch('/api/cart/' + name, {method: 'POST', body});
+    if (r.ok) draw(await r.json());
+  };
+  add.addEventListener('click', () => act('add'));
+  box.addEventListener('click', (e) => { const b = e.target.closest('[data-do]'); if (b) act(b.dataset.do); });
+  box.addEventListener('submit', (e) => { e.preventDefault(); act('code', new FormData(e.target).get('code')); });
+  fetch('/api/cart').then((r) => r.json()).then(draw);
+</script>
+</body>
+</html>
