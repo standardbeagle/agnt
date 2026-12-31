@@ -15,6 +15,10 @@ Repeat `--model` to select several models. With no selection, agnt uses every
 `--deadline 300` for the per-request deadline in seconds (300 by default),
 and `--no-confirm` to skip confirmation replays.
 
+<!-- When the film is published, add here:
+Film: [The order nobody clicked](https://dev.standardbeagle.com/agnt/demos/crawl-cart)
+-->
+
 ## What happens
 
 1. The CLI checks statewalk's version. The daemon admits one run per project.
