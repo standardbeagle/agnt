@@ -15,6 +15,7 @@ import (
 // SEC-PROBE starts a run and returns at once; SEC-STATUS follows it; SEC-CANCEL
 // stops it within about a second and the cancelled report is kept.
 func TestSecProbe_StartStatusCancel(t *testing.T) {
+	t.Parallel()
 	d, client, _ := newBootedDaemonWithClient(t)
 	release := make(chan struct{})
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

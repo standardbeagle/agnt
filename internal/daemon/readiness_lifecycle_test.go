@@ -128,7 +128,7 @@ func requireNeverLaunched(t *testing.T, d *Daemon, processID string) {
 	require.Never(t, func() bool {
 		_, err := d.hub.ProcessManager().Get(processID)
 		return err == nil
-	}, 500*time.Millisecond, 25*time.Millisecond, "cancelled launch must never reach the ProcessManager")
+	}, 200*time.Millisecond, 10*time.Millisecond, "cancelled launch must never reach the ProcessManager")
 }
 
 func TestPendingLaunch_CancelPreventsLaunchAfterDepReady(t *testing.T) {

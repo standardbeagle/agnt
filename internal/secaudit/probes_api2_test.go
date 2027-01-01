@@ -6,13 +6,14 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/bubble"
 )
 
 // A value stored and reflected back in a JSON (non-HTML) response is not a
@@ -20,7 +21,7 @@ import (
 // guard, which the vulnerable/twin fixtures (both HTML) cannot.
 func TestStoredXSS_JSONReflectionIsNotAFinding(t *testing.T) {
 	var stored string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := bubble.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "POST" {
 			b := make([]byte, 4096)
 			n, _ := r.Body.Read(b)
@@ -55,35 +56,37 @@ func jsonQuote(s string) string {
 // findings and rollup carry direct_no_session; a check that never ran leaves
 // the field empty.
 func TestExercisedAs_DirectSenderByDefault(t *testing.T) {
-	srv := httptest.NewServer(vulnerableApp())
-	defer srv.Close()
-	rep := Run(context.Background(), loopbackTarget(t, srv), sampleEndpoints(), Config{Consent: Consent{StateChanging: true}})
+	bubble.Test(t, func(t *testing.T) {
+		srv := bubble.Serve(t, vulnerableApp())
+		defer srv.Close()
+		rep := Run(context.Background(), loopbackTarget(t, srv), sampleEndpoints(), Config{Consent: Consent{StateChanging: true}})
 
-	sawDirect := false
-	for _, f := range rep.Findings {
-		if f.Side != "api" || f.Status == StatusNotTested {
-			continue
+		sawDirect := false
+		for _, f := range rep.Findings {
+			if f.Side != "api" || f.Status == StatusNotTested {
+				continue
+			}
+			if f.ExercisedAs != ExercisedDirectNoSession {
+				t.Errorf("api finding %s exercised_as=%q, want %q", f.Check, f.ExercisedAs, ExercisedDirectNoSession)
+			}
+			sawDirect = true
 		}
-		if f.ExercisedAs != ExercisedDirectNoSession {
-			t.Errorf("api finding %s exercised_as=%q, want %q", f.Check, f.ExercisedAs, ExercisedDirectNoSession)
+		if !sawDirect {
+			t.Fatal("no api finding to check exercised_as on")
 		}
-		sawDirect = true
-	}
-	if !sawDirect {
-		t.Fatal("no api finding to check exercised_as on")
-	}
-	for _, c := range rep.Checks {
-		if c.Status == StatusFound || c.Status == StatusPassed {
-			if c.ExercisedAs == "" {
-				t.Errorf("check %s ran (%s) but exercised_as is empty", c.Check, c.Status)
+		for _, c := range rep.Checks {
+			if c.Status == StatusFound || c.Status == StatusPassed {
+				if c.ExercisedAs == "" {
+					t.Errorf("check %s ran (%s) but exercised_as is empty", c.Check, c.Status)
+				}
 			}
 		}
-	}
+	})
 }
 
 func gqlProbe(t *testing.T, path, respBody string, status int) (found, passed, tested bool) {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := bubble.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(respBody))
 	}))
@@ -136,7 +139,7 @@ func TestGraphQL_NonGraphQLEndpointNotTested(t *testing.T) {
 func TestDoubleSubmit_BurstRespectsConcurrencyCap(t *testing.T) {
 	var inflight, maxSeen int32
 	var mu sync.Mutex
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := bubble.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cur := atomic.AddInt32(&inflight, 1)
 		mu.Lock()
 		if cur > maxSeen {
@@ -169,7 +172,7 @@ func TestDoubleSubmit_BurstRespectsConcurrencyCap(t *testing.T) {
 // burst's attempts actually reaches the server.
 func TestDoubleSubmit_BurstBoundedByRequestCap(t *testing.T) {
 	var hits int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := bubble.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		atomic.AddInt32(&hits, 1)
 		_, _ = w.Write([]byte(`{"ok":true}`))
 	}))
@@ -189,7 +192,7 @@ func TestDoubleSubmit_BurstBoundedByRequestCap(t *testing.T) {
 // never verifies the HMAC: it decodes the payload and trusts it, so a
 // tampered claim with the original (now wrong) signature is accepted.
 func TestJWT_AcceptsTamperedClaimWithoutVerifying(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := bubble.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		parts := strings.Split(tok, ".")
 		if len(parts) != 3 || parts[2] == "" {
@@ -263,7 +266,7 @@ func TestMassAssignment_FormAndMultipartEncodings(t *testing.T) {
 		{"drops unknown fields", false, StatusPassed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			srv := bubble.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				raw, _ := io.ReadAll(r.Body)
 				kv, ok := decodeFormBody(r.Header.Get("Content-Type"), raw)
 				if !ok { // JSON: always drop unknown fields here
@@ -320,7 +323,7 @@ func TestMassAssignEncodings_CoversThreeEncodings(t *testing.T) {
 // treated as a literal string) is not flagged — size/response differences
 // against an unrelated baseline are not used.
 func TestNoSQL_SameResultForBothConditionsIsNotAFinding(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := bubble.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Always returns a substantial list, regardless of the operator.
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"results":["a","b","c","d","e"]}`))
@@ -339,7 +342,7 @@ func TestNoSQL_SameResultForBothConditionsIsNotAFinding(t *testing.T) {
 // NoSQL: a boolean-selecting server ($ne returns data, $eq returns none) is
 // flagged.
 func TestNoSQL_BooleanDifferentialIsAFinding(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := bubble.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if strings.Contains(r.URL.RawQuery, "$ne") {
 			_, _ = w.Write([]byte(`{"results":["admin@x","root@x","everyone"]}`))
@@ -362,7 +365,7 @@ func TestNoSQL_BooleanDifferentialIsAFinding(t *testing.T) {
 // never evaluated) is NOT a finding — the marker is the product, which the
 // payload never carries.
 func TestCommandInjection_ReflectedExpressionIsNotAFinding(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := bubble.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Echoes the raw query back (reflection) but runs no shell.
 		_, _ = w.Write([]byte("you searched for: " + r.URL.RawQuery))
 	}))
@@ -390,7 +393,7 @@ func findingFor(st *runState, check string) *Finding {
 // not reported (the confirm-twice gate).
 func TestNoSQL_NonReproducedDifferentialIsNotAFinding(t *testing.T) {
 	var n int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := bubble.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		i := atomic.AddInt32(&n, 1)
 		// Requests 1($ne),2($eq) show a differential; 3,4 are constant.
@@ -447,7 +450,7 @@ func TestNoteIfCreated(t *testing.T) {
 
 func TestCleanupCreated(t *testing.T) {
 	var deleted []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := bubble.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "DELETE" {
 			deleted = append(deleted, r.URL.Path)
 			if strings.HasPrefix(r.URL.Path, "/api/nodelete/") {

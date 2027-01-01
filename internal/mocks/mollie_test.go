@@ -35,6 +35,7 @@ func (r *rig) molHook() string {
 }
 
 func TestMollie(t *testing.T) {
+	t.Parallel() // the refund or debit settles in real time, over real sockets
 	r := newRig(t, "mollie")
 	hook := r.set.Server("mollie").cfg.Webhook
 	create := func(value string) map[string]any {

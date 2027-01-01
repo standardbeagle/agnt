@@ -84,7 +84,10 @@ type directTransport struct {
 }
 
 func newDirectTransport(target *Target) *directTransport {
-	baseDialer := &net.Dialer{Timeout: 5 * time.Second}
+	connect := target.dial
+	if connect == nil {
+		connect = (&net.Dialer{Timeout: 5 * time.Second}).DialContext
+	}
 	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
 		_, port, err := net.SplitHostPort(addr)
 		if err != nil {
@@ -98,7 +101,7 @@ func newDirectTransport(target *Target) *directTransport {
 				lastErr = &ErrTargetRefused{Target: ip.String(), Reason: "non-private dial target"}
 				continue
 			}
-			c, err := baseDialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+			c, err := connect(ctx, network, net.JoinHostPort(ip.String(), port))
 			if err == nil {
 				return c, nil
 			}

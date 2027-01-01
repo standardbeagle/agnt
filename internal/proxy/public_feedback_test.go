@@ -132,6 +132,7 @@ func TestFeedbackThreadsRevisionAndRemoteAddr(t *testing.T) {
 // record. The real *publish.FeedbackStore is wired as the sink to prove the
 // construction path.
 func TestRevokedShareRejectsWriteAgainstRealStore(t *testing.T) {
+	t.Parallel()
 	clk := time.Unix(1_700_000_000, 0).UTC()
 	store, err := publish.NewFeedbackStore(t.TempDir(), publish.FeedbackLimits{
 		RatePerMinute: 10, Burst: 5, MaxBodyBytes: 4096, MaxRowsPerShare: 500, RetentionDays: 90,

@@ -5,9 +5,6 @@ name: macOS Tests
 # them: the Linux and Windows jobs only type-check darwin through the
 # cross-compile check. This job executes the suite on a real Mac.
 #
-# -p 1 for the same reason as the Linux job: parallel `./...` fails on
-# cross-package port and socket contention.
-#
 # Hosted macOS machines are few and shared by all our repositories: a pull request runs this once, at the merge (merge.yml).
 # To try a branch earlier, start this workflow by hand on it.
 
@@ -17,7 +14,7 @@ on:
 
 jobs:
   test:
-    name: go vet + go test -p 1 ./... (macOS)
+    name: go vet + go test -p 4 ./... (macOS)
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -32,5 +29,5 @@ jobs:
       - name: Vet
         run: go vet ./...
 
-      - name: Test (serial packages)
-        run: go test -p 1 -count=1 ./...
+      - name: Test
+        run: go test -p 4 -count=1 ./...

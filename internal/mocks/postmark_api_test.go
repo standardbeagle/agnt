@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/standardbeagle/agnt/internal/testutil/bubble"
 	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
@@ -368,6 +369,7 @@ func TestPostmarkL1L2Limits(t *testing.T) {
 
 // L3: Postmark's documented size limits: 10 MB a message, 50 MB a batch.
 func TestPostmarkL3SizeLimits(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, "postmark")
 	big := strings.Repeat("x", 10<<20)
 	if p := r.postmark("POST", "/email", `{"From":"shop@example.com","To":"a@example.com","Subject":"s","TextBody":"`+big+`"}`); p.Code != 413 {
@@ -737,18 +739,20 @@ func TestPostmarkSuppressionPrecedence(t *testing.T) {
 
 // W3, W4: a delayed release does not outlive a reset.
 func TestPostmarkDelayedReleaseEndsWithReset(t *testing.T) {
-	r := newRig(t, "postmark")
-	r.set.Trigger("postmark", "webhooks_hold", nil)
-	r.pmSend("a@example.com")
-	if _, err := r.set.Trigger("postmark", "webhooks_release", map[string]any{"delay_seconds": 0.2}); err != nil {
-		t.Fatal(err)
-	}
-	r.set.Reset(0)
-	select {
-	case <-r.got:
-		t.Fatal("a webhook released after a reset was sent")
-	case <-time.After(500 * time.Millisecond):
-	}
+	bubble.Test(t, func(t *testing.T) {
+		r := newRig(t, "postmark")
+		r.set.Trigger("postmark", "webhooks_hold", nil)
+		r.pmSend("a@example.com")
+		if _, err := r.set.Trigger("postmark", "webhooks_release", map[string]any{"delay_seconds": 0.2}); err != nil {
+			t.Fatal(err)
+		}
+		r.set.Reset(0)
+		select {
+		case <-r.got:
+			t.Fatal("a webhook released after a reset was sent")
+		case <-time.After(500 * time.Millisecond):
+		}
+	})
 }
 
 // W5: an event being retried does not hold back the next one.

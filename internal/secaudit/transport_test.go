@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/standardbeagle/agnt/internal/testutil/bubble"
 )
 
 // fakePage answers the way a page's fetch would, and records each script.
@@ -26,7 +27,7 @@ func (f *fakePage) ExecInPage(_ context.Context, script string) (string, error) 
 
 func pageClient(t *testing.T, consent Consent, page *fakePage) *client {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	srv := bubble.Serve(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	t.Cleanup(srv.Close)
 	cl := newClient(loopbackTarget(t, srv), Budget{}, consent)
 	cl.page = &PageTransport{Exec: page}
@@ -105,7 +106,7 @@ func TestPageSender_SendsOneLabelledFetch(t *testing.T) {
 }
 
 func TestPageSender_NoPageMeansNotSent(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	srv := bubble.Serve(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer srv.Close()
 	cl := newClient(loopbackTarget(t, srv), Budget{}, Consent{})
 	defer cl.close()
@@ -117,7 +118,7 @@ func TestPageSender_NoPageMeansNotSent(t *testing.T) {
 // A caller cannot overwrite the label, on either sender.
 func TestClient_LabelCannotBeReplaced(t *testing.T) {
 	var got atomic.Value
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := bubble.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got.Store(r.Header.Get(ProbeLabelHeader))
 	}))
 	defer srv.Close()

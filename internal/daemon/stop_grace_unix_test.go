@@ -23,7 +23,7 @@ import (
 // savingServer stands in for a dev server with unsaved work: on SIGTERM it takes
 // a moment, writes $SAVED and exits. The moment is longer than the deadline the
 // tests below give the caller, so a stop that is cut short loses the file.
-const savingServer = `trap 'sleep 0.4; echo done > "$SAVED"; exit 0' TERM; echo ready > "$READY"; while :; do sleep 0.05; done`
+const savingServer = `trap 'sleep 0.2; echo done > "$SAVED"; exit 0' TERM; echo ready > "$READY"; while :; do sleep 0.05; done`
 
 func startSavingServer(t *testing.T, d *Daemon, id, projectPath string) (proc *goprocess.ManagedProcess, saved string) {
 	t.Helper()
@@ -71,7 +71,7 @@ func TestEveryStopLetsADevServerSave(t *testing.T) {
 			project := normalizePath(t.TempDir())
 			proc, saved := startSavingServer(t, d, makeProcessID(project, "web"), project)
 			// A caller that is in a hurry, or has gone, does not cost the program its grace.
-			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+			ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 			defer cancel()
 			stop(ctx, d, proc)
 			require.True(t, proc.IsDone(), "the stop returned while the program still ran")
@@ -157,7 +157,7 @@ func TestHookOutOfTimeMaySave(t *testing.T) {
 	dir := t.TempDir()
 	saved := filepath.Join(dir, "saved")
 	cfg := hookTestScriptConfig(map[string]string{"SAVED": saved, "READY": filepath.Join(dir, "ready")})
-	err := runLifecycleHookWithTimeout(500*time.Millisecond, 30*time.Second, savingServer, "web", "stop", cfg, dir, 0)
+	err := runLifecycleHookWithTimeout(300*time.Millisecond, 30*time.Second, savingServer, "web", "stop", cfg, dir, 0)
 	require.ErrorContains(t, err, "timeout")
 	assert.FileExists(t, saved, "the hook was killed before it had saved")
 }

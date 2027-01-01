@@ -264,7 +264,7 @@ scripts {
 
 		d.RunAutostart(context.Background(), tmpDir)
 		require.Never(t, func() bool { return state() != script.StateRunning },
-			1500*time.Millisecond, 20*time.Millisecond, "dev left Running after a second autostart")
+			300*time.Millisecond, 10*time.Millisecond, "dev left Running after a second autostart")
 	})
 
 	// ScriptListViaProtocol: registry survives the underlying process

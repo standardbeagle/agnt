@@ -10,24 +10,25 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/bubble"
 )
 
 // hookSink is a loopback app that records the webhooks it is sent.
 func hookSink(t *testing.T) (*httptest.Server, chan *http.Request, chan []byte) {
 	t.Helper()
 	got, body := make(chan *http.Request, 20), make(chan []byte, 20)
-	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+	web := bubble.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		b, _ := io.ReadAll(q.Body)
 		got <- q
 		body <- b
 	}))
-	t.Cleanup(web.Close)
 	return web, got, body
 }
 
 func openWith(t *testing.T, c ServiceConfig) *Set {
 	t.Helper()
-	set, err := Open(Options{NoListen: true, Seed: 1, Services: []ServiceConfig{c}, Warn: func(n, m string) { t.Errorf("%s: %s", n, m) }, Advanced: func() bool { return true }})
+	set, err := Open(Options{listen: bubble.Listen(t), dial: bubble.Dial(t), NoListen: true, Seed: 1, Services: []ServiceConfig{c}, Warn: func(n, m string) { t.Errorf("%s: %s", n, m) }, Advanced: func() bool { return true }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,35 +90,37 @@ func TestWebhookBasicAuth(t *testing.T) {
 // only the record types it subscribes to. The log says why the rest went
 // nowhere.
 func TestWebhookEventsSubscribed(t *testing.T) {
-	web, got, body := hookSink(t)
-	set := openWith(t, ServiceConfig{Name: "postmark", Webhook: web.URL + "/hook", Events: []string{"bounce", "SpamComplaint"}})
-	pmSendTo(t, set, "rae@example.com")
-	pmSendTo(t, set, pmBounceAddr)
-	select {
-	case <-got:
-		if b := <-body; !strings.Contains(string(b), `"RecordType":"Bounce"`) {
-			t.Errorf("first webhook sent: %s", b)
+	bubble.Test(t, func(t *testing.T) {
+		web, got, body := hookSink(t)
+		set := openWith(t, ServiceConfig{Name: "postmark", Webhook: web.URL + "/hook", Events: []string{"bounce", "SpamComplaint"}})
+		pmSendTo(t, set, "rae@example.com")
+		pmSendTo(t, set, pmBounceAddr)
+		select {
+		case <-got:
+			if b := <-body; !strings.Contains(string(b), `"RecordType":"Bounce"`) {
+				t.Errorf("first webhook sent: %s", b)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("no bounce webhook")
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("no bounce webhook")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := set.hooks.settle(ctx); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case q := <-got:
-		t.Errorf("an unsubscribed event was sent: %s %s", q.URL, <-body)
-	default:
-	}
-	var skipped bool
-	for _, d := range set.Deliveries("", 10) {
-		if d.Type == "Delivery" {
-			skipped = d.State == "not_subscribed"
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := set.hooks.settle(ctx); err != nil {
+			t.Fatal(err)
 		}
-	}
-	if !skipped {
-		t.Errorf("the log does not say the Delivery event was not subscribed: %+v", set.Deliveries("", 10))
-	}
+		select {
+		case q := <-got:
+			t.Errorf("an unsubscribed event was sent: %s %s", q.URL, <-body)
+		default:
+		}
+		var skipped bool
+		for _, d := range set.Deliveries("", 10) {
+			if d.Type == "Delivery" {
+				skipped = d.State == "not_subscribed"
+			}
+		}
+		if !skipped {
+			t.Errorf("the log does not say the Delivery event was not subscribed: %+v", set.Deliveries("", 10))
+		}
+	})
 }

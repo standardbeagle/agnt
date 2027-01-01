@@ -8,6 +8,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/standardbeagle/agnt/internal/testutil/bubble"
 )
 
 // site is the vulnerable app or its fixed twin. They serve the same routes.
@@ -62,7 +64,7 @@ func site(vulnerable bool) http.Handler {
 
 func runSite(t *testing.T, vulnerable bool) *APIReport {
 	t.Helper()
-	srv := httptest.NewServer(site(vulnerable))
+	srv := bubble.Serve(t, site(vulnerable))
 	defer srv.Close()
 	// The burst takes the first admitted GET.
 	eps := append([]Endpoint{{Method: "GET", Path: "/api/data?burst=1"}}, sampleEndpoints()...)
@@ -77,37 +79,39 @@ var provenElsewhere = map[string]string{
 }
 
 func TestRegistry_EveryCheckHasAHoleAndAQuietTwin(t *testing.T) {
-	bad, good := runSite(t, true), runSite(t, false)
-	status := func(r *APIReport, id string) CheckOutcome {
-		for _, c := range r.Checks {
-			if c.Check == id {
-				return c
+	bubble.Test(t, func(t *testing.T) {
+		bad, good := runSite(t, true), runSite(t, false)
+		status := func(r *APIReport, id string) CheckOutcome {
+			for _, c := range r.Checks {
+				if c.Check == id {
+					return c
+				}
+			}
+			return CheckOutcome{}
+		}
+		for _, c := range Checks {
+			if c.Engine == "browser" {
+				continue // proven in the jstest tier; see TestBrowserChecks_RegistryMatchesShippedJS
+			}
+			if provenElsewhere[c.ID] != "" {
+				continue
+			}
+			if got := status(bad, c.ID); got.Status != StatusFound {
+				t.Errorf("%s did not find its planted hole: %+v", c.ID, got)
+			}
+			// Passed, not merely quiet: not_tested on the twin would prove nothing.
+			if got := status(good, c.ID); got.Status != StatusPassed {
+				t.Errorf("%s on the fixed twin: %+v %+v", c.ID, got, findingsByCheck(good, c.ID))
 			}
 		}
-		return CheckOutcome{}
-	}
-	for _, c := range Checks {
-		if c.Engine == "browser" {
-			continue // proven in the jstest tier; see TestBrowserChecks_RegistryMatchesShippedJS
-		}
-		if provenElsewhere[c.ID] != "" {
-			continue
-		}
-		if got := status(bad, c.ID); got.Status != StatusFound {
-			t.Errorf("%s did not find its planted hole: %+v", c.ID, got)
-		}
-		// Passed, not merely quiet: not_tested on the twin would prove nothing.
-		if got := status(good, c.ID); got.Status != StatusPassed {
-			t.Errorf("%s on the fixed twin: %+v %+v", c.ID, got, findingsByCheck(good, c.ID))
-		}
-	}
+	})
 }
 
 // A server that really dies mid-run: it closes its listener and connections
 // when it sees a quote.
 func TestRun_ReportsTheRequestThatKilledTheServer(t *testing.T) {
 	var srv *httptest.Server
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv = bubble.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Query().Get("q"), "'") {
 			_ = srv.Listener.Close()
 			panic(http.ErrAbortHandler)

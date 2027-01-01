@@ -41,11 +41,10 @@ func post(t *testing.T, url, body string, hdr ...string) (int, string) {
 func TestMocks_AdvancedGateIsLiveAtTheDaemon(t *testing.T) {
 	var advanced atomic.Bool // the operator's licence; starts off (free tier).
 	d := NewForTest(t, DaemonConfig{
-		SocketPath:            shortSockPath(t),
-		MaxClients:            4,
-		WriteTimeout:          2 * time.Second,
-		StartupMonitorTimeout: 150 * time.Millisecond,
-		Advanced:              advanced.Load,
+		SocketPath:   shortSockPath(t),
+		MaxClients:   4,
+		WriteTimeout: 2 * time.Second,
+		Advanced:     advanced.Load,
 	})
 	dir := normalizePath(t.TempDir())
 	require.True(t, d.applyMocks(dir, outboxConfig(t, "mocks {\n services {\n stripe\n paypal\n}\n}")))
@@ -91,11 +90,10 @@ func TestMocks_AdvancedGateIsLiveAtTheDaemon(t *testing.T) {
 // unrecoverable-crash cases run in a child process in internal/mocks.)
 func TestMocks_HostileGraphQLDoesNotTakeDownTheDaemon(t *testing.T) {
 	d := NewForTest(t, DaemonConfig{
-		SocketPath:            shortSockPath(t),
-		MaxClients:            4,
-		WriteTimeout:          2 * time.Second,
-		StartupMonitorTimeout: 150 * time.Millisecond,
-		Advanced:              func() bool { return true },
+		SocketPath:   shortSockPath(t),
+		MaxClients:   4,
+		WriteTimeout: 2 * time.Second,
+		Advanced:     func() bool { return true },
 	})
 	dir := normalizePath(t.TempDir())
 	require.True(t, d.applyMocks(dir, outboxConfig(t, "mocks {\n services {\n braintree\n}\n}")))
@@ -122,11 +120,10 @@ func TestMocks_HostileGraphQLDoesNotTakeDownTheDaemon(t *testing.T) {
 func TestMocks_FaultOverTheHub(t *testing.T) {
 	var advanced atomic.Bool
 	d := NewForTest(t, DaemonConfig{
-		SocketPath:            shortSockPath(t),
-		MaxClients:            4,
-		WriteTimeout:          2 * time.Second,
-		StartupMonitorTimeout: 150 * time.Millisecond,
-		Advanced:              advanced.Load,
+		SocketPath:   shortSockPath(t),
+		MaxClients:   4,
+		WriteTimeout: 2 * time.Second,
+		Advanced:     advanced.Load,
 	})
 	dir := normalizePath(t.TempDir())
 	require.True(t, d.applyMocks(dir, outboxConfig(t, "mocks {\n services {\n stripe\n}\n}")))

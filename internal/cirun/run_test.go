@@ -77,7 +77,8 @@ ci {
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, dir, ".agnt/mocks/app.json", string(app))
+	// The app answers at once, so a playbook need not give it the 5 s of a real one.
+	write(t, dir, ".agnt/mocks/app.json", strings.Replace(string(app), `"wait_seconds": 5`, `"wait_seconds": 1`, 1))
 	if err := config.SetProjectAllowed(dir, true); err != nil {
 		t.Fatal(err)
 	}
@@ -211,6 +212,9 @@ func TestRunThatCannotStart(t *testing.T) {
 	})
 }
 
+// It takes over 5 s: five whole runs of agnt ci in real time, one after the
+// other, each with its own daemon, mocks and app. This is the one place where
+// playbooks run as a user's do; internal/mocks runs them all on a test clock.
 func TestRunPlaybooks(t *testing.T) {
 	bin := proofApp(t)
 	const two = "scripts \"app\"\nready \"/healthz\"\nplaybooks {\nwebhook-duplicate seed=2\nwebhook-forged seed=4\n}\n"

@@ -111,6 +111,9 @@ func TestShellQuote(t *testing.T) {
 // version-mismatch auto-upgrade path and eating the E2E test's deadline.
 // Building fresh guarantees the subprocess and its self-spawned daemon
 // always agree on version.
+//
+// The first test that asks for it pays for the build, which is mostly linking
+// and can take over 5 s on a busy machine.
 func findAgntBinary(t *testing.T) string {
 	builtAgntBinaryOnce.Do(func() {
 		wd, err := os.Getwd()

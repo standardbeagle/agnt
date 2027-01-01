@@ -32,7 +32,7 @@ func build(t *testing.T, root, out string, args ...string) {
 // them there, so the check cannot pass by looking for the wrong thing.
 func TestNormalBuildHasNoSeams(t *testing.T) {
 	if testing.Short() {
-		t.Skip("builds agnt three times")
+		t.Skip("builds agnt four times")
 	}
 	root := repoRoot(t)
 	points, err := Points(root)
@@ -42,31 +42,29 @@ func TestNormalBuildHasNoSeams(t *testing.T) {
 	if len(points) == 0 {
 		t.Fatal("no seams.At call found in the sources: the scan is broken or every point is gone")
 	}
-	dir := t.TempDir()
-
+	// Four real links of agnt, side by side. They share go's build cache, so
+	// with a warm one this is link time, which is why it may take over 5 s.
 	for name, args := range map[string][]string{
 		"dev (make build)":     {"-tags", "agntdev"},
 		"release (-s -w)":      {"-ldflags", "-s -w", "-trimpath"},
 		"go install (default)": nil,
+		"statewalk":            {"-tags", "statewalk"},
 	} {
-		bin := filepath.Join(dir, "agnt-"+filepath.Base(name[:3]))
-		build(t, root, bin, args...)
-		f, err := Inspect(bin, points)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !f.Empty() {
-			t.Errorf("%s build carries seams: %s", name, f)
-		}
-	}
-
-	seamed := filepath.Join(dir, "agnt-statewalk")
-	build(t, root, seamed, "-tags", "statewalk")
-	f, err := Inspect(seamed, points)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(f.Points) != len(points) || len(f.Symbols) == 0 {
-		t.Errorf("the statewalk build should carry every point %v and seams symbols; found %s", points, f)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			bin := filepath.Join(t.TempDir(), "agnt")
+			build(t, root, bin, args...)
+			f, err := Inspect(bin, points)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if name == "statewalk" {
+				if len(f.Points) != len(points) || len(f.Symbols) == 0 {
+					t.Errorf("the statewalk build should carry every point %v and seams symbols; found %s", points, f)
+				}
+			} else if !f.Empty() {
+				t.Errorf("%s build carries seams: %s", name, f)
+			}
+		})
 	}
 }

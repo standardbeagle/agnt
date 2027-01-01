@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/standardbeagle/agnt/internal/testutil/bubble"
 	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
@@ -105,9 +106,8 @@ func openAppOn(t *testing.T, h http.HandlerFunc, gw string) *Set {
 		app = strings.Replace(app, `"refund":`, `"complete": {"method": "POST", "path": "/success/{order}"}, "refund":`, 1)
 	}
 	write(t, dir, AppFile, app)
-	web := httptest.NewServer(h)
-	t.Cleanup(web.Close)
-	set, err := Open(Options{ProjectDir: dir, App: web.URL, Services: []ServiceConfig{{Name: gw, Webhook: web.URL + "/hook/" + gw}, {Name: "resend", Webhook: web.URL + "/hook/resend"}}, Advanced: func() bool { return true }})
+	web := bubble.Serve(t, h)
+	set, err := Open(Options{listen: bubble.Listen(t), dial: bubble.Dial(t), ProjectDir: dir, App: web.URL, Services: []ServiceConfig{{Name: gw, Webhook: web.URL + "/hook/" + gw}, {Name: "resend", Webhook: web.URL + "/hook/resend"}}, Advanced: func() bool { return true }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,12 +132,15 @@ func TestNoCheckPassesWithoutEvidence(t *testing.T) {
 				gw = gws[0]
 			}
 			t.Run(name+"/"+p.ID, func(t *testing.T) {
-				rep := play(t, openAppOn(t, h, gw), p.ID, 3)
-				for _, c := range rep.Checks {
-					if c.Result == "passed" {
-						t.Errorf("%q passed for an app that does nothing right:\n%s", c.Name, dump(rep))
+				t.Parallel()
+				bubble.Test(t, func(t *testing.T) {
+					rep := play(t, openAppOn(t, h, gw), p.ID, 3)
+					for _, c := range rep.Checks {
+						if c.Result == "passed" {
+							t.Errorf("%q passed for an app that does nothing right:\n%s", c.Name, dump(rep))
+						}
 					}
-				}
+				})
 			})
 		}
 	}
@@ -160,16 +163,19 @@ func TestChecksNeedEvidence(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.playbook+"/"+c.bug, func(t *testing.T) {
-			rep := play(t, openShop(t, false, c.bug), c.playbook, 7)
-			for _, k := range rep.Checks {
-				if k.Name == c.check {
-					if k.Result != c.want || k.Why == "" {
-						t.Errorf("%q is %s, want %s with a reason:\n%s", c.check, k.Result, c.want, dump(rep))
+			t.Parallel()
+			bubble.Test(t, func(t *testing.T) {
+				rep := play(t, openShop(t, false, c.bug), c.playbook, 7)
+				for _, k := range rep.Checks {
+					if k.Name == c.check {
+						if k.Result != c.want || k.Why == "" {
+							t.Errorf("%q is %s, want %s with a reason:\n%s", c.check, k.Result, c.want, dump(rep))
+						}
+						return
 					}
-					return
 				}
-			}
-			t.Errorf("%q was not reported:\n%s", c.check, dump(rep))
+				t.Errorf("%q was not reported:\n%s", c.check, dump(rep))
+			})
 		})
 	}
 }
@@ -420,34 +426,35 @@ func TestOriginNullIsRefused(t *testing.T) {
 
 // After a reset, an event that was waiting to be sent again is not.
 func TestNoRetryAfterReset(t *testing.T) {
-	var mu sync.Mutex
-	tries := 0
-	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		mu.Lock()
-		tries++
-		mu.Unlock()
-		w.WriteHeader(500)
-	}))
-	t.Cleanup(web.Close)
-	set, err := Open(Options{NoListen: true, Services: []ServiceConfig{{Name: "stripe", Webhook: web.URL}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(set.Close)
-	set.hooks.retry = []time.Duration{400 * time.Millisecond, 400 * time.Millisecond} // no worker runs yet
-	set.hooks.Emit(&Event{ID: "evt_1", Service: "stripe", Type: "x", URL: web.URL})
-	wait.Until(t, "first webhook attempt", func() bool {
+	bubble.Test(t, func(t *testing.T) {
+		var mu sync.Mutex
+		tries := 0
+		web := bubble.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			mu.Lock()
+			tries++
+			mu.Unlock()
+			w.WriteHeader(500)
+		}))
+		set, err := Open(Options{listen: bubble.Listen(t), dial: bubble.Dial(t), NoListen: true, Services: []ServiceConfig{{Name: "stripe", Webhook: web.URL}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(set.Close)
+		set.hooks.retry = []time.Duration{400 * time.Millisecond, 400 * time.Millisecond} // no worker runs yet
+		set.hooks.Emit(&Event{ID: "evt_1", Service: "stripe", Type: "x", URL: web.URL})
+		wait.Until(t, "first webhook attempt", func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return tries == 1
+		})
+		set.Reset(0)
+		time.Sleep(1200 * time.Millisecond)
 		mu.Lock()
 		defer mu.Unlock()
-		return tries == 1
+		if tries != 1 {
+			t.Errorf("%d attempts: a retry went out after the reset", tries)
+		}
 	})
-	set.Reset(0)
-	time.Sleep(1200 * time.Millisecond)
-	mu.Lock()
-	defer mu.Unlock()
-	if tries != 1 {
-		t.Errorf("%d attempts: a retry went out after the reset", tries)
-	}
 }
 
 // PayPal scopes a request id to the kind of call: the same id on a create

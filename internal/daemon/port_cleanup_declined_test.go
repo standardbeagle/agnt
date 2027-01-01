@@ -155,17 +155,19 @@ func TestStartScript_EADDRINUSERetryKeepsOutputCallback(t *testing.T) {
 	// No t.Parallel(): starts real processes.
 	d, _, tmpDir := newHubProcTestDaemon(t)
 	marker := filepath.Join(tmpDir, "first-attempt-done")
+	d.config.StartupMonitorTimeout = 500 * time.Millisecond // the first attempt has to fail inside it
+	port := ephemeralPort(t)                                // nothing holds it, so the recovery has nothing to wait for
 
 	// First run reports EADDRINUSE and exits; the retry prints a line and stays up.
 	var cfg config.ScriptConfig
 	if os.PathSeparator == '\\' {
 		// No quotes around the path: Go escapes them on the way to cmd.exe and
 		// cmd does not unescape. shortTempDir paths carry no spaces.
-		cfg.Run = fmt.Sprintf(`if exist %s (echo retry-output-line & ping -n %d 127.0.0.1 >nul) else (echo.>%s & echo Error: listen EADDRINUSE: address already in use :::1 1>&2 & exit 1)`,
-			marker, stayAliveSeconds+1, marker)
+		cfg.Run = fmt.Sprintf(`if exist %s (echo retry-output-line & ping -n %d 127.0.0.1 >nul) else (echo.>%s & echo Error: listen EADDRINUSE: address already in use :::%d 1>&2 & exit 1)`,
+			marker, stayAliveSeconds+1, marker, port)
 	} else {
-		cfg.Run = fmt.Sprintf(`if [ -e '%s' ]; then echo retry-output-line; sleep %d; else : > '%s'; echo 'Error: listen EADDRINUSE: address already in use :::1' >&2; exit 1; fi`,
-			marker, stayAliveSeconds, marker)
+		cfg.Run = fmt.Sprintf(`if [ -e '%s' ]; then echo retry-output-line; sleep %d; else : > '%s'; echo 'Error: listen EADDRINUSE: address already in use :::%d' >&2; exit 1; fi`,
+			marker, stayAliveSeconds, marker, port)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -204,13 +206,15 @@ func TestStartScript_EADDRINUSERetryKeepsIncidentOwner(t *testing.T) {
 	// No t.Parallel(): starts real processes.
 	d, _, tmpDir := newHubProcTestDaemon(t)
 	marker := filepath.Join(tmpDir, "first-attempt-done")
+	d.config.StartupMonitorTimeout = 500 * time.Millisecond // the first attempt has to fail inside it
+	port := ephemeralPort(t)                                // nothing holds it, so the recovery has nothing to wait for
 	var cfg config.ScriptConfig
 	if os.PathSeparator == '\\' {
-		cfg.Run = fmt.Sprintf(`if exist %s (echo retry-output-line & ping -n %d 127.0.0.1 >nul) else (echo.>%s & echo Error: listen EADDRINUSE: address already in use :::1 1>&2 & exit 1)`,
-			marker, stayAliveSeconds+1, marker)
+		cfg.Run = fmt.Sprintf(`if exist %s (echo retry-output-line & ping -n %d 127.0.0.1 >nul) else (echo.>%s & echo Error: listen EADDRINUSE: address already in use :::%d 1>&2 & exit 1)`,
+			marker, stayAliveSeconds+1, marker, port)
 	} else {
-		cfg.Run = fmt.Sprintf(`if [ -e '%s' ]; then echo retry-output-line; sleep %d; else : > '%s'; echo 'Error: listen EADDRINUSE: address already in use :::1' >&2; exit 1; fi`,
-			marker, stayAliveSeconds, marker)
+		cfg.Run = fmt.Sprintf(`if [ -e '%s' ]; then echo retry-output-line; sleep %d; else : > '%s'; echo 'Error: listen EADDRINUSE: address already in use :::%d' >&2; exit 1; fi`,
+			marker, stayAliveSeconds, marker, port)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

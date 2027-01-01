@@ -50,7 +50,7 @@
 # allowlist that would drift.
 #
 # USAGE
-#   scripts/check-tree-clean.sh            # default: 2 runs of `go test -p 1 -v ./...`
+#   scripts/check-tree-clean.sh            # default: 2 runs of `go test -p 4 -v ./...`
 #   TREE_CLEAN_RUNS=1 scripts/check-tree-clean.sh
 #   TREE_CLEAN_TEST_CMD='go test -p 1 ./cmd/agnt/...' scripts/check-tree-clean.sh
 #
@@ -65,15 +65,14 @@
 set -uo pipefail
 
 RULE_DOC=".claude/rules/testing-parallel-package-flakes.md"
-# Default mirrors `make test` (go test -p 1 -v ./...) with one addition: -count=1.
-#   -p 1     matches the repo's serial-package contract (avoids cross-package
-#            port contention — see the same rule doc).
+# Default mirrors `make test` (go test -p 4 -v ./...) with one addition: -count=1.
+#   -p 4     the suite runs four packages at a time, as CI does.
 #   -v       makes per-test SKIP lines countable (false-clean visibility).
 #   -count=1 DEFEATS THE TEST CACHE. Without it, the second idempotency run is
 #            served from cache, never re-executes, and therefore can neither
 #            leak nor prove the tree survives a real second run — silently
 #            gutting subtlety #2. A cached run is not a run.
-TEST_CMD="${TREE_CLEAN_TEST_CMD:-go test -p 1 -count=1 -v ./...}"
+TEST_CMD="${TREE_CLEAN_TEST_CMD:-go test -p 4 -count=1 -v ./...}"
 RUNS="${TREE_CLEAN_RUNS:-2}"
 
 # porcelain: tracked changes + untracked-but-NOT-ignored files. Used ONLY for the

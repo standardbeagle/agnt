@@ -21,6 +21,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/bubble"
 )
 
 // vulnerableApp is a synthetic dev app with one planted hole per probe class.
@@ -443,6 +445,7 @@ func loopbackTarget(t *testing.T, srv *httptest.Server) *Target {
 	if len(tgt.IPs) == 0 || !isPrivateProbeIP(tgt.IPs[0]) {
 		t.Fatalf("expected loopback IP, got %v", tgt.IPs)
 	}
+	tgt.dial = bubble.Dial(t)
 	return tgt
 }
 
@@ -471,43 +474,47 @@ func findingsByCheck(rep *APIReport, check string) []Finding {
 }
 
 func TestProbe_VulnerableAppFindsEveryHole(t *testing.T) {
-	srv := httptest.NewServer(vulnerableApp())
-	defer srv.Close()
-	tgt := loopbackTarget(t, srv)
+	bubble.Test(t, func(t *testing.T) {
+		srv := bubble.Serve(t, vulnerableApp())
+		defer srv.Close()
+		tgt := loopbackTarget(t, srv)
 
-	// State-change consent on so POST /api/items is sent for the verbose-error hole.
-	cfg := Config{Consent: Consent{StateChanging: true}}
-	rep := Run(context.Background(), tgt, sampleEndpoints(), cfg)
+		// State-change consent on so POST /api/items is sent for the verbose-error hole.
+		cfg := Config{Consent: Consent{StateChanging: true}}
+		rep := Run(context.Background(), tgt, sampleEndpoints(), cfg)
 
-	for _, check := range []string{"missing-auth", "sql-injection", "path-traversal", "template-injection", "verbose-errors", "cors", "jwt", "jwt-weak-key", "stored-xss", "graphql-introspection", "double-submit"} {
-		if len(findingsByCheck(rep, check)) == 0 {
-			t.Errorf("vulnerable app: expected a %q finding, got none. checks=%+v", check, rep.Checks)
+		for _, check := range []string{"missing-auth", "sql-injection", "path-traversal", "template-injection", "verbose-errors", "cors", "jwt", "jwt-weak-key", "stored-xss", "graphql-introspection", "double-submit"} {
+			if len(findingsByCheck(rep, check)) == 0 {
+				t.Errorf("vulnerable app: expected a %q finding, got none. checks=%+v", check, rep.Checks)
+			}
 		}
-	}
-	if rep.ServerDied != "" {
-		t.Errorf("server should not have died: %s", rep.ServerDied)
-	}
+		if rep.ServerDied != "" {
+			t.Errorf("server should not have died: %s", rep.ServerDied)
+		}
+	})
 }
 
 func TestProbe_SecureTwinStaysQuiet(t *testing.T) {
-	srv := httptest.NewServer(secureApp())
-	defer srv.Close()
-	tgt := loopbackTarget(t, srv)
+	bubble.Test(t, func(t *testing.T) {
+		srv := bubble.Serve(t, secureApp())
+		defer srv.Close()
+		tgt := loopbackTarget(t, srv)
 
-	cfg := Config{Consent: Consent{StateChanging: true}}
-	rep := Run(context.Background(), tgt, sampleEndpoints(), cfg)
+		cfg := Config{Consent: Consent{StateChanging: true}}
+		rep := Run(context.Background(), tgt, sampleEndpoints(), cfg)
 
-	for _, check := range []string{"missing-auth", "sql-injection", "path-traversal", "template-injection", "verbose-errors", "cors", "jwt", "jwt-weak-key", "stored-xss", "graphql-introspection", "double-submit"} {
-		if fs := findingsByCheck(rep, check); len(fs) != 0 {
-			t.Errorf("secure twin: expected no %q finding, got %d: %+v", check, len(fs), fs)
+		for _, check := range []string{"missing-auth", "sql-injection", "path-traversal", "template-injection", "verbose-errors", "cors", "jwt", "jwt-weak-key", "stored-xss", "graphql-introspection", "double-submit"} {
+			if fs := findingsByCheck(rep, check); len(fs) != 0 {
+				t.Errorf("secure twin: expected no %q finding, got %d: %+v", check, len(fs), fs)
+			}
 		}
-	}
+	})
 }
 
 // The budget ceiling is enforced live: a tiny request cap stops the run.
 func TestProbe_RequestCapStopsRun(t *testing.T) {
 	var count int
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := bubble.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		count++
 		_, _ = w.Write([]byte("{}"))
 	}))
@@ -524,30 +531,32 @@ func TestProbe_RequestCapStopsRun(t *testing.T) {
 // Every probe request carries the label header so a dev server can tell probe
 // traffic apart from real traffic.
 func TestProbe_LabelsEveryRequest(t *testing.T) {
-	seen := make(chan bool, 1)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get(ProbeLabelHeader) == "" {
-			select {
-			case seen <- false:
-			default:
+	bubble.Test(t, func(t *testing.T) {
+		seen := make(chan bool, 1)
+		srv := bubble.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get(ProbeLabelHeader) == "" {
+				select {
+				case seen <- false:
+				default:
+				}
 			}
+			_, _ = w.Write([]byte("{}"))
+		}))
+		defer srv.Close()
+		tgt := loopbackTarget(t, srv)
+		Run(context.Background(), tgt, sampleEndpoints(), Config{})
+		select {
+		case <-seen:
+			t.Fatal("a probe request was sent without the label header")
+		default:
 		}
-		_, _ = w.Write([]byte("{}"))
-	}))
-	defer srv.Close()
-	tgt := loopbackTarget(t, srv)
-	Run(context.Background(), tgt, sampleEndpoints(), Config{})
-	select {
-	case <-seen:
-		t.Fatal("a probe request was sent without the label header")
-	default:
-	}
+	})
 }
 
 // Server-death detection: once the server stops accepting connections after a
 // prior success, the run stops and names the dead server.
 func TestProbe_DetectsServerDeath(t *testing.T) {
-	srv := httptest.NewServer(vulnerableApp())
+	srv := bubble.Serve(t, vulnerableApp())
 	tgt := loopbackTarget(t, srv)
 
 	// First prime one success, then close the server and probe a fresh target

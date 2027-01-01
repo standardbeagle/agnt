@@ -78,7 +78,7 @@ type AlertScannerConfig struct {
 //
 // Three forces set how long the scanner coalesces before flushing to the agent:
 //
-//   - defaultBatchWindow (3s): the anti-churn window for ordinary output
+//   - DefaultBatchWindow (3s): the anti-churn window for ordinary output
 //     (warnings/info). Coalescing a noisy log stream over a few seconds keeps
 //     the agent from being churned one line at a time. This is the value
 //     NewAlertScanner falls back to when the caller sets no BatchWindow, and the
@@ -104,7 +104,7 @@ type AlertScannerConfig struct {
 // mid-response). Protected/error matches still route through the same dedup and
 // overload-throttle path; only the flush TIMING scales with severity.
 const (
-	defaultBatchWindow   = 3 * time.Second
+	DefaultBatchWindow   = 3 * time.Second
 	protectedBatchWindow = 150 * time.Millisecond
 	errorBatchWindow     = 250 * time.Millisecond
 )
@@ -277,7 +277,7 @@ func AlertScannerConfigFromAlerts(cfg *config.AlertsConfig, onInvalidPattern fun
 func NewAlertScanner(cfg AlertScannerConfig) *AlertScanner {
 	batchWindow := cfg.BatchWindow
 	if batchWindow == 0 {
-		batchWindow = defaultBatchWindow
+		batchWindow = DefaultBatchWindow
 	}
 	dedupeWindow := cfg.DedupeWindow
 	if dedupeWindow == 0 {

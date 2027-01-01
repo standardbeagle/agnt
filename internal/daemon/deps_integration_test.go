@@ -68,14 +68,14 @@ func hasReadyEvent(events []AutostartProgress, script, dep string) bool {
 func TestDepsIntegration(t *testing.T) {
 	clusterDir := t.TempDir()
 	// newDaemon routes through NewForTest: skips host-global startup ops and,
-	// crucially here, sets StartupMonitorTimeout to 200ms so a successful start
+	// crucially here, sets a short StartupMonitorTimeout so a successful start
 	// is not serialized behind a 3s crash-watch window.
 	d := newDaemon(t, clusterDir)
 	// The daemon's socket is in a short directory of newDaemon's choosing, not
 	// under clusterDir: ask the daemon where it is listening.
 	sockPath := d.config.SocketPath
 
-	// client_starts_after_server_url: "server" prints a URL after ~1s (URL
+	// client_starts_after_server_url: "server" prints a URL after ~0.3s (URL
 	// detection is the readiness signal), then stays alive; "client" depends on
 	// "server". Because "server" declares `ports`, its readiness is NOT signalled
 	// immediately — the only thing that can release the client's wait is the URL
@@ -87,7 +87,7 @@ func TestDepsIntegration(t *testing.T) {
 		writeConfig(t, dir, fmt.Sprintf(`
 scripts {
     server {
-        run "sleep 1 && echo Listening on http://localhost:%[1]d && sleep %[3]d"
+        run "sleep 0.3 && echo Listening on http://localhost:%[1]d && sleep %[3]d"
         autostart true
         ports %[2]d
     }
@@ -156,8 +156,8 @@ scripts {
 
 		// Generous liveness ceiling, not a latency budget: catches a regression
 		// that reinstates a multi-second monitor block on every start, which is
-		// far from this value. The 200ms monitor window + ~1s URL delay lands
-		// well under a second-and-change in practice.
+		// far from this value. The start watch and the URL's 0.3s land well under
+		// a second in practice.
 		assert.Less(t, elapsed.Seconds(), 10.0,
 			"autostart should complete promptly once semantics are correct, took %v", elapsed)
 

@@ -6,7 +6,6 @@ import (
 	"html"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +15,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/standardbeagle/agnt/internal/testutil/bubble"
 )
 
 // mutationApp is one small API in two builds: vulnerable accepts every
@@ -122,7 +123,7 @@ func mt(kind MutationKind, method, path, param string) MutationTest {
 func runMutationsAgainst(t *testing.T, secure bool, consent Consent, tests ...MutationTest) (*APIReport, int32, int32) {
 	t.Helper()
 	var hits, unlabelled atomic.Int32
-	srv := httptest.NewServer(mutationApp(secure, &hits, &unlabelled))
+	srv := bubble.Serve(t, mutationApp(secure, &hits, &unlabelled))
 	t.Cleanup(srv.Close)
 	rep := Run(context.Background(), loopbackTarget(t, srv), mutationEndpoints(), Config{Consent: consent, Mutations: tests})
 	return rep, hits.Load(), unlabelled.Load()
@@ -141,33 +142,35 @@ func outcomeOf(t *testing.T, rep *APIReport, id string) MutationResult {
 
 // Each runnable kind fails against its hole and passes against the twin.
 func TestMutationTests_EachKindHasAHoleAndAQuietTwin(t *testing.T) {
-	tests := []MutationTest{
-		mt(MutMethodChange, "GET", "/api/profile", ""),
-		mt(MutMassAssign, "POST", "/api/items", "role"),
-		mt(MutForceState, "POST", "/api/items", "status"),
-		mt(MutTypeConfusion, "POST", "/api/items", "qty"),
-		mt(MutNegativeValue, "POST", "/api/items", "qty"),
-		mt(MutMalformedBody, "POST", "/api/items", ""),
-		mt(MutInjection, "GET", "/api/find", "q"),
-		mt(MutRemoveAuth, "GET", "/api/me", ""),
-		mt(MutReplayToken, "POST", "/api/redeem", ""),
-	}
-	consent := Consent{StateChanging: true}
-	vuln, _, _ := runMutationsAgainst(t, false, consent, tests...)
-	sec, _, _ := runMutationsAgainst(t, true, consent, tests...)
-	for _, tc := range tests {
-		v, s := outcomeOf(t, vuln, tc.ID), outcomeOf(t, sec, tc.ID)
-		require.Equal(t, MutationFailed, v.Outcome, "%s against the hole: %+v", tc.Kind, v)
-		require.Equal(t, MutationPassed, s.Outcome, "%s against the twin: %+v", tc.Kind, s)
-		require.NotEmpty(t, v.Judged, "%s states no rule", tc.Kind)
-	}
-	require.Empty(t, vuln.Checks, "a mutation-test run must not report the baseline checks as not tested")
+	bubble.Test(t, func(t *testing.T) {
+		tests := []MutationTest{
+			mt(MutMethodChange, "GET", "/api/profile", ""),
+			mt(MutMassAssign, "POST", "/api/items", "role"),
+			mt(MutForceState, "POST", "/api/items", "status"),
+			mt(MutTypeConfusion, "POST", "/api/items", "qty"),
+			mt(MutNegativeValue, "POST", "/api/items", "qty"),
+			mt(MutMalformedBody, "POST", "/api/items", ""),
+			mt(MutInjection, "GET", "/api/find", "q"),
+			mt(MutRemoveAuth, "GET", "/api/me", ""),
+			mt(MutReplayToken, "POST", "/api/redeem", ""),
+		}
+		consent := Consent{StateChanging: true}
+		vuln, _, _ := runMutationsAgainst(t, false, consent, tests...)
+		sec, _, _ := runMutationsAgainst(t, true, consent, tests...)
+		for _, tc := range tests {
+			v, s := outcomeOf(t, vuln, tc.ID), outcomeOf(t, sec, tc.ID)
+			require.Equal(t, MutationFailed, v.Outcome, "%s against the hole: %+v", tc.Kind, v)
+			require.Equal(t, MutationPassed, s.Outcome, "%s against the twin: %+v", tc.Kind, s)
+			require.NotEmpty(t, v.Judged, "%s states no rule", tc.Kind)
+		}
+		require.Empty(t, vuln.Checks, "a mutation-test run must not report the baseline checks as not tested")
+	})
 }
 
 // mass-assignment accepted without any echo cannot be judged: not tested,
 // never passed.
 func TestMutationTests_MassAssignWithoutEchoIsNotTested(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
+	srv := bubble.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
 	t.Cleanup(srv.Close)
 	tc := mt(MutMassAssign, "POST", "/api/x", "role")
 	rep := Run(context.Background(), loopbackTarget(t, srv), []Endpoint{{Method: "POST", Path: "/api/x", SampleBody: `{"name":"x"}`}},
@@ -178,7 +181,7 @@ func TestMutationTests_MassAssignWithoutEchoIsNotTested(t *testing.T) {
 // A body at the cap is handled by both builds here, so oversized-body passes;
 // it fails only on a server error, which the hole below gives.
 func TestMutationTests_OversizedBodyFailsOnServerError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := bubble.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		if len(raw) > 1024 {
 			w.WriteHeader(500)
@@ -225,7 +228,7 @@ func TestMutationTests_GuardsAndNotTestedReasons(t *testing.T) {
 // not tested, never "passed".
 func TestMutationTests_RemoveAuthWithoutCredentialIsNotTested(t *testing.T) {
 	var hits, unl atomic.Int32
-	srv := httptest.NewServer(mutationApp(true, &hits, &unl))
+	srv := bubble.Serve(t, mutationApp(true, &hits, &unl))
 	t.Cleanup(srv.Close)
 	tc := mt(MutRemoveAuth, "GET", "/api/me", "")
 	rep := Run(context.Background(), loopbackTarget(t, srv), []Endpoint{{Method: "GET", Path: "/api/me"}}, Config{Mutations: []MutationTest{tc}})

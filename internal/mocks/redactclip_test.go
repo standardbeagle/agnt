@@ -19,7 +19,7 @@ func TestRedactClipMatchesFullRedaction(t *testing.T) {
 	}
 	for _, at := range []int{0, maxLogged - 30, maxLogged - 5, maxLogged + 10} {
 		for name, needle := range map[string]string{"card": card, "secret": "key=" + secret} {
-			s := strings.Repeat("x ", at/2) + needle + " " + strings.Repeat("y ", 600000)
+			s := strings.Repeat("x ", at/2) + needle + " " + strings.Repeat("y ", maxLogged+redactMargin)
 			got, want := redactClip(s, maxLogged), clip(redact(s), maxLogged)
 			if got != want {
 				t.Errorf("%s at %d: redactClip differs from clip(redact(s))", name, at)
@@ -31,6 +31,35 @@ func TestRedactClipMatchesFullRedaction(t *testing.T) {
 	}
 	if got := redactClip(strings.Repeat("é", maxLogged), 100); !strings.HasSuffix(got, "…") || strings.ContainsRune(got, '�') {
 		t.Errorf("a cut inside a multi-byte rune: %q", got)
+	}
+}
+
+// matchLiveKey skips a text without the mark, so a pattern without it would
+// never be tried.
+func TestEveryLiveKeyPatternHasTheMark(t *testing.T) {
+	for name, re := range liveKeyPatterns {
+		if !strings.Contains(re.String(), liveKeyMark) {
+			t.Errorf("%s: %s does not hold %q", name, re, liveKeyMark)
+		}
+	}
+}
+
+// redact skips secretRe for a text without a mark, so each kind of credential
+// has to hold one.
+func TestEverySecretHasAMark(t *testing.T) {
+	tail := strings.Repeat("a1", 16)
+	kinds := []string{"sk_test_", "rk_test_", "sk_live_", "rk_live_", "pk_live_", "pdl_live_apikey_", "whsec_", "SG.", "A21AA", "re_abcd_", "key-", "live_"}
+	for _, kind := range kinds {
+		secret := kind + tail
+		if secretRe.FindString(secret) != secret {
+			t.Errorf("%s is no credential: the list of this test is out of date", kind)
+		}
+		if got := redact("is " + secret); strings.Contains(got, tail) {
+			t.Errorf("%s stays readable: %s", kind, got)
+		}
+	}
+	if n := strings.Count(secretRe.String(), "|"); n != 10 {
+		t.Errorf("secretRe changed (%d bars, not 10): add the new kind to this test and its mark to secretMarks", n)
 	}
 }
 

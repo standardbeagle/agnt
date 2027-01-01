@@ -78,13 +78,13 @@ func TestTunnelStart_URLWaitTimesOutAndRetiresTunnel(t *testing.T) {
 	d, c := newRoutableTestClient(t)
 	// Long enough for the re-exec'd provider to have printed its line on a
 	// loaded host (the error quotes it), far short of the 60s default.
-	d.tunnelURLTimeout = 5 * time.Second
+	d.tunnelURLTimeout = time.Second
 
 	silent := fakeTunnelProvider(t, "silent")
 	_, err := tunnelStartWithin(t, c, protocol.TunnelStartConfig{ID: "stuck", Provider: "cloudflare", LocalPort: 3000, BinaryPath: silent}, 20*time.Second)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "[timeout]")
-	assert.Contains(t, err.Error(), "printed no public URL within 5s")
+	assert.Contains(t, err.Error(), "printed no public URL within 1s")
 	assert.Contains(t, err.Error(), "state starting")
 	assert.Contains(t, err.Error(), "still registering with the edge", "the provider's last output is quoted")
 	assert.Contains(t, err.Error(), "the tunnel was stopped")

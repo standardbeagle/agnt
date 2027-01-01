@@ -58,7 +58,7 @@ func TestAlertScanner_ErrorSeverityUsesShortWindow(t *testing.T) {
 	require.Equal(t, 1, fts.Count(), "one batch timer scheduled")
 	assert.Equal(t, errorBatchWindow, fts.timers[0].deadline,
 		"error-severity alert flushes at the short window, not the 3s default")
-	assert.Less(t, errorBatchWindow, defaultBatchWindow,
+	assert.Less(t, errorBatchWindow, DefaultBatchWindow,
 		"error window must be strictly shorter than the anti-churn default")
 }
 
@@ -81,7 +81,7 @@ func TestAlertScanner_WarningKeepsFullWindow(t *testing.T) {
 	scanner.Inject(warnMatch(0))
 
 	require.Equal(t, 1, fts.Count(), "one batch timer scheduled")
-	assert.Equal(t, defaultBatchWindow, fts.timers[0].deadline,
+	assert.Equal(t, DefaultBatchWindow, fts.timers[0].deadline,
 		"warning-severity alert keeps the full anti-churn window")
 }
 

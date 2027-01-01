@@ -65,14 +65,17 @@ func NewForTest(t *testing.T, cfg DaemonConfig) *Daemon {
 	// health first: a process that announces a serving URL in its own output now
 	// returns via the positive-readiness early exit (see monitorStartupFailure in
 	// startup_resilience.go). Test processes are typically bare `sleep 60` with no
-	// such signal, so they would still block the full window. A short window keeps
-	// early-crash detection intact (the monitor polls every 100ms, so an
-	// immediate `exit 1` is still caught on the first tick) while cutting the
-	// healthy-start wait for those URL-less test processes to a couple of ticks.
-	// Tests that specifically need a longer crash-watch set StartupMonitorTimeout
-	// explicitly in their cfg.
+	// such signal, so they would still block the full window. A test that is about
+	// a start that fails, or about what happens during the watch, sets its own.
 	if cfg.StartupMonitorTimeout == 0 {
-		cfg.StartupMonitorTimeout = 200 * time.Millisecond
+		cfg.StartupMonitorTimeout = 50 * time.Millisecond
+	}
+	if cfg.periods == (periods{}) {
+		cfg.periods = periods{
+			urlScan: 25 * time.Millisecond, socketCheck: 100 * time.Millisecond, idleCheck: 20 * time.Millisecond,
+			swallowSweep: 25 * time.Millisecond, crashCheck: 20 * time.Millisecond, starting: 250 * time.Millisecond,
+			alertBatch: 150 * time.Millisecond, autoRestart: 200 * time.Millisecond,
+		}
 	}
 	// Keep the durable publish store hermetic: every test daemon gets its own
 	// temp dir so publish state never touches the real ~/.local/state path and

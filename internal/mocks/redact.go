@@ -76,15 +76,26 @@ func liveKey(h http.Header, query string, body []byte) string {
 	return livePrefix(findLiveKey(h, query, body))
 }
 
+// liveKeyMark is in every live key. Looking for it first spares a request
+// without one the patterns, which are slow on a large body.
+const liveKeyMark = "live_"
+
+func matchLiveKey(s string) string {
+	if !strings.Contains(s, liveKeyMark) {
+		return ""
+	}
+	return liveKeyRe.FindString(s)
+}
+
 func findLiveKey(h http.Header, query string, body []byte) string {
 	if user, pass, ok := (&http.Request{Header: h}).BasicAuth(); ok {
-		if m := liveKeyRe.FindString(user + " " + pass); m != "" {
+		if m := matchLiveKey(user + " " + pass); m != "" {
 			return m
 		}
 	}
 	for _, values := range h {
 		for _, v := range values {
-			if m := liveKeyRe.FindString(v); m != "" {
+			if m := matchLiveKey(v); m != "" {
 				return m
 			}
 		}
@@ -95,16 +106,16 @@ func findLiveKey(h http.Header, query string, body []byte) string {
 				n, _ := strconv.ParseUint(v[4:], 16, 8)
 				return string(rune(n))
 			})
-			if m := liveKeyRe.FindString(unescaped); m != "" {
+			if m := matchLiveKey(unescaped); m != "" {
 				return m
 			}
 		}
 		if decoded, err := url.QueryUnescape(s); err == nil {
-			if m := liveKeyRe.FindString(decoded); m != "" {
+			if m := matchLiveKey(decoded); m != "" {
 				return m
 			}
 		}
-		if m := liveKeyRe.FindString(s); m != "" {
+		if m := matchLiveKey(s); m != "" {
 			return m
 		}
 	}
@@ -137,15 +148,49 @@ func onlyDigits(s string) string {
 
 // redact removes credentials, security codes, and anything that looks like a
 // card number and is not a published test card.
+//
+// The patterns take seconds on a mail of some megabytes, so each runs only on
+// a text that has what every match of it needs.
 func redact(s string) string {
-	s = digitsRe.ReplaceAllStringFunc(s, func(m string) string {
-		if cardIn(m) {
-			return "[card number removed]"
+	if hasDigits(s, 13) {
+		s = digitsRe.ReplaceAllStringFunc(s, func(m string) string {
+			if cardIn(m) {
+				return "[card number removed]"
+			}
+			return m
+		})
+	}
+	if hasDigits(s, 3) {
+		s = cvcRe.ReplaceAllString(s, "${1}***")
+	}
+	if hasSecretMark(s) {
+		s = secretRe.ReplaceAllString(s, "${1}${2}${3}${4}…")
+	}
+	return s
+}
+
+// hasDigits says whether s holds at least n digits, anywhere.
+func hasDigits(s string, n int) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= '0' && s[i] <= '9' {
+			if n--; n == 0 {
+				return true
+			}
 		}
-		return m
-	})
-	s = cvcRe.ReplaceAllString(s, "${1}***")
-	return secretRe.ReplaceAllString(s, "${1}${2}${3}${4}…")
+	}
+	return false
+}
+
+// secretMarks holds, for each alternative of secretRe, a text every match has.
+var secretMarks = []string{"_test_", "live_", "whsec_", "SG.", "A21AA", "re_", "key-"}
+
+func hasSecretMark(s string) bool {
+	for _, mark := range secretMarks {
+		if strings.Contains(s, mark) {
+			return true
+		}
+	}
+	return false
 }
 
 // cardIn says whether a run of digits holds a card number that is not a

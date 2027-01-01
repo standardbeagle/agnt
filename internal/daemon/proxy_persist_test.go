@@ -145,6 +145,7 @@ func TestStoppedProxyIsNotRestored(t *testing.T) {
 // stopped once the grace runs out; one whose project has a session again is
 // kept.
 func TestRestoredProxyIsReapedOnlyWhenUnclaimed(t *testing.T) {
+	t.Parallel()
 	t.Run("unclaimed", func(t *testing.T) {
 		w := newPersistWorld(t)
 		d1, c1 := w.daemon(t, time.Minute)

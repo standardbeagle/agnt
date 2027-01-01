@@ -23,7 +23,7 @@ func TestProcStop_ExitedProcessCancelsPendingAutoRestart(t *testing.T) {
 	id := makeProcessID(dir, "crasher")
 	cmd, args := failExec()
 
-	const restartDelay = 2 * time.Second
+	const restartDelay = 500 * time.Millisecond
 	cfg := DefaultAutoRestartConfig()
 	cfg.Enabled = true
 	cfg.MaxRestarts = 5
@@ -52,7 +52,7 @@ func TestProcStop_ExitedProcessCancelsPendingAutoRestart(t *testing.T) {
 
 	assert.False(t, d.autoRestarter.IsRegistered(id), "PROC STOP must cancel the pending auto-restart")
 	wait.Until(t, "the proxy kept for the restart to go", func() bool { return len(scriptProxyIDs(d, id)) == 0 })
-	time.Sleep(restartDelay + time.Second)
+	time.Sleep(restartDelay + 200*time.Millisecond) // nothing may happen: there is no event for it
 	assert.Empty(t, startupEvents(d, id, "restarted"), "a stopped process must not be relaunched")
 	t.Cleanup(func() { _ = d.hub.ProcessManager().Stop(context.Background(), id) })
 }

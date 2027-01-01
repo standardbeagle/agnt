@@ -526,7 +526,7 @@ func (d *Daemon) createWithRetry(cfg proxy.ProxyConfig, timeout time.Duration) (
 		if err == nil || errors.Is(err, proxy.ErrProxyExists) || d.ctx.Err() != nil || !time.Now().Before(deadline) {
 			return server, err
 		}
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(portPoll)
 	}
 }
 

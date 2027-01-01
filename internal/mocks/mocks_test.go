@@ -24,6 +24,9 @@ import (
 
 	"github.com/standardbeagle/agnt/internal/outbox"
 	"github.com/standardbeagle/agnt/internal/proxy"
+	"github.com/standardbeagle/agnt/internal/testutil/bubble"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // rig runs services without listeners and records the webhooks they send.
@@ -46,13 +49,12 @@ func newFreeRig(t *testing.T, names ...string) *rig { return newRigWith(t, false
 func newRigWith(t *testing.T, advanced bool, names ...string) *rig {
 	t.Helper()
 	r := &rig{t: t, got: make(chan *http.Request, 100), body: make(chan []byte, 100), adv: advanced}
-	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+	web := bubble.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		b, _ := io.ReadAll(q.Body)
 		r.got <- q
 		r.body <- b
 	}))
-	t.Cleanup(web.Close)
-	o := Options{ProjectDir: t.TempDir(), App: web.URL, Seed: 1, Sent: func(m outbox.Message) { r.mail = append(r.mail, m) }, Warn: func(n, m string) { t.Errorf("%s: %s", n, m) }, Advanced: func() bool { return r.adv }}
+	o := Options{listen: bubble.Listen(t), dial: bubble.Dial(t), ProjectDir: t.TempDir(), App: web.URL, Seed: 1, Sent: func(m outbox.Message) { r.mail = append(r.mail, m) }, Warn: func(n, m string) { t.Errorf("%s: %s", n, m) }, Advanced: func() bool { return r.adv }}
 	for _, n := range names {
 		o.Services = append(o.Services, ServiceConfig{Name: n, Webhook: web.URL + "/hook"})
 	}
@@ -657,9 +659,10 @@ func TestWebhookSignatures(t *testing.T) {
 		}
 		// A callback to somewhere else is not called.
 		r.must(r.do("twilio", "POST", "/2010-04-01/Accounts/AC1/Messages.json", "To=%2B15551234567&From=%2B15005550006&Body=hi&StatusCallback=http://127.0.0.1:1/x", "Authorization", basic), 201)
-		if d := r.set.hooks.Deliveries("twilio", 1)[0]; d.State != "no_url" {
-			t.Error(d)
-		}
+		// The first message's webhooks are logged after the app has them.
+		wait.Until(t, "the log to say that the callback has no URL", func() bool {
+			return slices.ContainsFunc(r.set.hooks.Deliveries("twilio", 10), func(d Delivery) bool { return d.State == "no_url" })
+		})
 	})
 }
 
