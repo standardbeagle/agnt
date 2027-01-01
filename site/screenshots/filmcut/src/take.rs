@@ -1,0 +1,134 @@
+//! A recorded take: the captured pictures of a screencast, or a VP8/VP9 video.
+use crate::codec::{jpeg_dimensions, read_jpeg, Decoder};
+use crate::picture::Picture;
+use crate::webm;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+enum Kind {
+    /// One JPEG file for each picture.
+    Pictures(Vec<PathBuf>),
+    /// `shown` holds the packet of each picture; `next` is the first packet not decoded yet.
+    Video { file: webm::Reader, decoder: Decoder, shown: Vec<usize>, next: usize },
+}
+
+pub struct Take {
+    name: String,
+    kind: Kind,
+    /// When each picture appears, in microseconds.
+    pub starts: Vec<u64>,
+    pub end: u64,
+    /// The picture that is in memory.
+    current: Option<(usize, (usize, usize))>,
+    picture: Picture,
+}
+
+impl Take {
+    pub fn open(path: &Path) -> Result<Self, String> {
+        let name = path.display().to_string();
+        let at = |e: String| format!("{name}: {e}");
+        let (kind, starts, end) = if path.extension().is_some_and(|e| e == "ffconcat") {
+            let (list, end) = read_list(&fs::read_to_string(path).map_err(|e| at(e.to_string()))?).map_err(at)?;
+            let dir = path.parent().unwrap_or(Path::new("."));
+            let (files, starts) = list.into_iter().map(|(f, t)| (dir.join(f), t)).unzip();
+            (Kind::Pictures(files), starts, end)
+        } else {
+            let file = webm::Reader::open(path).map_err(at)?;
+            let shown: Vec<usize> = (0..file.blocks.len()).filter(|i| file.blocks[*i].shown).collect();
+            let starts = shown.iter().map(|i| file.blocks[*i].us).collect();
+            let end = file.end_us;
+            (Kind::Video { decoder: Decoder::new(file.vp9).map_err(at)?, file, shown, next: 0 }, starts, end)
+        };
+        Ok(Take { name, kind, starts, end, current: None, picture: Picture::default() })
+    }
+
+    /// The picture on screen at `us`: the last one that has begun.
+    pub fn index_at(&self, us: u64) -> usize {
+        self.starts.partition_point(|s| *s <= us).saturating_sub(1)
+    }
+
+    /// The size a picture is shown at when it has to fit into w x h.
+    pub fn read(&mut self, index: usize, room: (usize, usize)) -> Result<&Picture, String> {
+        if self.current != Some((index, room)) {
+            self.load(index, room).map_err(|e| format!("{}: picture {index}: {e}", self.name))?;
+            self.current = Some((index, room));
+        }
+        Ok(&self.picture)
+    }
+
+    fn load(&mut self, index: usize, room: (usize, usize)) -> Result<(), String> {
+        match &mut self.kind {
+            Kind::Pictures(files) => {
+                let f = &files[index];
+                let jpeg = fs::read(f).map_err(|e| format!("{}: {e}", f.display()))?;
+                read_jpeg(&jpeg, fit(jpeg_dimensions(&jpeg)?, room), &mut self.picture)
+            }
+            Kind::Video { file, decoder, shown, next } => {
+                let want = shown[index];
+                // Start at the key picture before it, unless decoding on from here is shorter.
+                let key = (0..=want).rev().find(|i| file.blocks[*i].key).unwrap_or(0);
+                if *next > want || *next < key {
+                    *next = key;
+                }
+                while *next <= want {
+                    let data = file.data(file.blocks[*next]).map_err(|e| e.to_string())?;
+                    // A packet may repeat the picture before it, so every one is kept.
+                    decoder.packet(&data, true, &mut self.picture)?;
+                    *next += 1;
+                }
+                if self.picture.w == 0 {
+                    return Err("the video starts without a picture".into());
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+/// The largest even size with the proportions of `own` that fits into `room`.
+pub fn fit(own: (usize, usize), room: (usize, usize)) -> (usize, usize) {
+    let k = (room.0 as f64 / own.0 as f64).min(room.1 as f64 / own.1 as f64);
+    let side = |own: usize, room: usize| (((own as f64 * k / 2.).round() * 2.) as usize).clamp(2, room);
+    (side(own.0, room.0), side(own.1, room.1))
+}
+
+/// (file, start in microseconds) of each entry of an ffconcat list, and the end of the list.
+fn read_list(script: &str) -> Result<(Vec<(String, u64)>, u64), String> {
+    let (mut list, mut t, mut file) = (vec![], 0u64, None::<String>);
+    for (n, l) in script.lines().enumerate() {
+        if let Some(f) = l.strip_prefix("file ") {
+            let f = f.trim();
+            let f = f.strip_prefix('\'').and_then(|f| f.strip_suffix('\'')).unwrap_or(f);
+            file = Some(f.replace("'\\''", "'"));
+        } else if let Some(d) = l.strip_prefix("duration ") {
+            let s = d.trim().parse::<f64>().ok().filter(|s| *s >= 0.).ok_or(format!("line {}: bad duration {d}", n + 1))?;
+            list.push((file.take().ok_or(format!("line {}: duration without a file", n + 1))?, t));
+            t += (s * 1e6).round() as u64;
+        }
+    }
+    if list.is_empty() {
+        Err("no pictures in the list".into())
+    } else {
+        Ok((list, t))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_engines_list() {
+        let s = "ffconcat version 1.0\nfile 'a.jpg'\noption framerate 1000\nduration 0.500000\nfile 'it'\\''s.jpg'\nduration 1.000000\nfile 'it'\\''s.jpg'\n";
+        assert_eq!(read_list(s).unwrap(), (vec![("a.jpg".into(), 0), ("it's.jpg".into(), 500_000)], 1_500_000));
+        assert!(read_list("ffconcat version 1.0\n").is_err());
+        assert!(read_list("duration 1\n").is_err());
+    }
+
+    #[test]
+    fn a_take_fits_its_room_and_keeps_its_shape() {
+        assert_eq!(fit((3840, 1960), (1920, 980)), (1920, 980));
+        assert_eq!(fit((3840, 1960), (2560, 1307)), (2560, 1306));
+        assert_eq!(fit((1000, 1000), (1920, 980)), (980, 980));
+    }
+}
