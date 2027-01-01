@@ -4,12 +4,13 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/bubble"
 )
 
 const (
@@ -319,51 +320,53 @@ func TestPaddleProration(t *testing.T) {
 		{"prorated_next_billing_period", "", "2500"}, {"full_next_billing_period", "", "3000"}, {"do_not_bill", "", "2000"},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
-			r := newRig(t, "paddle")
-			path, _ := r.pdStart(pdGood, "week")
-			price := r.pdPrice("2000", "external", "week")
-			r.pdAdvance("84h")
-			body := pdReplace(price, tc.mode)
-			before := r.pdData("GET", path, "")
-			hooks := r.set.hooks
-			hooks.mu.Lock()
-			count := len(hooks.kept)
-			hooks.mu.Unlock()
-			prev := r.pdData("PATCH", path+"/preview", body)
-			hooks.mu.Lock()
-			after := len(hooks.kept)
-			hooks.mu.Unlock()
-			if count != after || !reflect.DeepEqual(before, r.pdData("GET", path, "")) || len(r.pdTxns()) != 1 {
-				t.Fatal("preview changed state")
-			}
-			if str(dig(prev, "immediate_transaction", "details", "totals", "grand_total")) != tc.now || dig(prev, "next_transaction", "details", "totals", "grand_total") != tc.next || dig(prev, "recurring_transaction_details", "totals", "grand_total") != "2000" {
-				t.Fatal(prev)
-			}
-			if strings.HasPrefix(tc.mode, "prorated") && (dig(prev, "update_summary", "credit", "amount") != "-500" || dig(prev, "update_summary", "charge", "amount") != "1000") {
-				t.Fatal(prev["update_summary"])
-			}
-			sub := r.pdData("PATCH", path, body)
-			if dig(asList(sub["items"])[0], "price", "id") != price {
-				t.Fatal(sub)
-			}
-			n := 1
-			if tc.now != "" {
-				n++
-				tx := r.pdCheckTx(n, tc.now, "completed")
-				if tx["origin"] != "subscription_update" {
-					t.Fatal(tx)
+			bubble.Test(t, func(t *testing.T) {
+				r := newRig(t, "paddle")
+				path, _ := r.pdStart(pdGood, "week")
+				price := r.pdPrice("2000", "external", "week")
+				r.pdAdvance("84h")
+				body := pdReplace(price, tc.mode)
+				before := r.pdData("GET", path, "")
+				hooks := r.set.hooks
+				hooks.mu.Lock()
+				count := len(hooks.kept)
+				hooks.mu.Unlock()
+				prev := r.pdData("PATCH", path+"/preview", body)
+				hooks.mu.Lock()
+				after := len(hooks.kept)
+				hooks.mu.Unlock()
+				if count != after || !reflect.DeepEqual(before, r.pdData("GET", path, "")) || len(r.pdTxns()) != 1 {
+					t.Fatal("preview changed state")
 				}
-				if tc.mode == "prorated_immediately" {
-					lines := asList(dig(tx, "details", "line_items"))
-					if dig(lines[0], "quantity") != float64(-1) || dig(lines[0], "totals", "total") != "-500" || dig(lines[1], "totals", "total") != "1000" || dig(lines[1], "proration", "billing_period") == nil || dig(lines[0], "proration", "rate") != dig(lines[1], "proration", "rate") {
+				if str(dig(prev, "immediate_transaction", "details", "totals", "grand_total")) != tc.now || dig(prev, "next_transaction", "details", "totals", "grand_total") != tc.next || dig(prev, "recurring_transaction_details", "totals", "grand_total") != "2000" {
+					t.Fatal(prev)
+				}
+				if strings.HasPrefix(tc.mode, "prorated") && (dig(prev, "update_summary", "credit", "amount") != "-500" || dig(prev, "update_summary", "charge", "amount") != "1000") {
+					t.Fatal(prev["update_summary"])
+				}
+				sub := r.pdData("PATCH", path, body)
+				if dig(asList(sub["items"])[0], "price", "id") != price {
+					t.Fatal(sub)
+				}
+				n := 1
+				if tc.now != "" {
+					n++
+					tx := r.pdCheckTx(n, tc.now, "completed")
+					if tx["origin"] != "subscription_update" {
 						t.Fatal(tx)
 					}
+					if tc.mode == "prorated_immediately" {
+						lines := asList(dig(tx, "details", "line_items"))
+						if dig(lines[0], "quantity") != float64(-1) || dig(lines[0], "totals", "total") != "-500" || dig(lines[1], "totals", "total") != "1000" || dig(lines[1], "proration", "billing_period") == nil || dig(lines[0], "proration", "rate") != dig(lines[1], "proration", "rate") {
+							t.Fatal(tx)
+						}
+					}
 				}
-			}
-			r.pdAdvance("84h")
-			r.pdCheckTx(n+1, tc.next, "completed")
-			r.pdAdvance("7d")
-			r.pdCheckTx(n+2, "2000", "completed")
+				r.pdAdvance("84h")
+				r.pdCheckTx(n+1, tc.next, "completed")
+				r.pdAdvance("7d")
+				r.pdCheckTx(n+2, "2000", "completed")
+			})
 		})
 	}
 }
@@ -403,40 +406,42 @@ func TestPaddleChangeFailureAndCredit(t *testing.T) {
 }
 
 func TestPaddleTax(t *testing.T) {
-	r := newRig(t, "paddle")
-	for _, v := range []object{{"tax_rate": 0.2}, {"tax_rate": "-0.1"}, {"account_tax_mode": "bad"}, {"dunning_end": "bad"}, {"other": "setting"}} {
-		if _, err := r.set.Trigger("paddle", "settings", v); err == nil {
-			t.Fatal(v)
+	bubble.Test(t, func(t *testing.T) {
+		r := newRig(t, "paddle")
+		for _, v := range []object{{"tax_rate": 0.2}, {"tax_rate": "-0.1"}, {"account_tax_mode": "bad"}, {"dunning_end": "bad"}, {"other": "setting"}} {
+			if _, err := r.set.Trigger("paddle", "settings", v); err == nil {
+				t.Fatal(v)
+			}
 		}
-	}
-	if _, err := r.set.Trigger("paddle", "settings", object{"account_tax_mode": "internal", "tax_rate": "0.2"}); err != nil {
-		t.Fatal(err)
-	}
-	_, tx := r.pdStart(pdGood, "week")
-	tot := asMap(dig(tx, "details", "totals"))
-	if tot["subtotal"] != "1083" || tot["tax"] != "217" || tot["grand_total_tax"] != "217" || tot["grand_total"] != "1300" || tot["balance"] != "0" {
-		t.Fatal(tot)
-	}
-	lines := asList(dig(tx, "details", "line_items"))
-	if dig(lines[0], "totals", "tax") != "167" || dig(lines[1], "totals", "tax") != "50" || dig(asList(dig(tx, "details", "tax_rates_used"))[0], "tax_rate") != "0.2" {
-		t.Fatal(lines)
-	}
-	r.pdAdvance("7d")
-	if dig(r.pdCheckTx(2, "1000", "completed"), "details", "adjusted_totals", "tax") != "167" {
-		t.Fatal("renewal tax")
-	}
-	r.pdHookFor(r.set.Server("paddle").prov.(*paddle).secret, "transaction.completed")
-	adj := r.pdData("POST", "/adjustments", fmt.Sprintf(`{"action":"refund","type":"full","reason":"test","transaction_id":%q}`, tx["id"]))
-	if dig(adj, "totals", "tax") != "217" || dig(adj, "totals", "total") != "1300" {
-		t.Fatal(adj)
-	}
-	r.pdHookFor(r.set.Server("paddle").prov.(*paddle).secret, "adjustment.updated")
-	if dig(r.pdData("GET", "/transactions/"+str(tx["id"]), ""), "details", "adjusted_totals", "tax") != "0" {
-		t.Fatal("tax still due")
-	}
-	r.set.Reset(1)
-	r.pdStart(pdGood, "week")
-	r.pdCheckTx(1, "1250", "completed")
+		if _, err := r.set.Trigger("paddle", "settings", object{"account_tax_mode": "internal", "tax_rate": "0.2"}); err != nil {
+			t.Fatal(err)
+		}
+		_, tx := r.pdStart(pdGood, "week")
+		tot := asMap(dig(tx, "details", "totals"))
+		if tot["subtotal"] != "1083" || tot["tax"] != "217" || tot["grand_total_tax"] != "217" || tot["grand_total"] != "1300" || tot["balance"] != "0" {
+			t.Fatal(tot)
+		}
+		lines := asList(dig(tx, "details", "line_items"))
+		if dig(lines[0], "totals", "tax") != "167" || dig(lines[1], "totals", "tax") != "50" || dig(asList(dig(tx, "details", "tax_rates_used"))[0], "tax_rate") != "0.2" {
+			t.Fatal(lines)
+		}
+		r.pdAdvance("7d")
+		if dig(r.pdCheckTx(2, "1000", "completed"), "details", "adjusted_totals", "tax") != "167" {
+			t.Fatal("renewal tax")
+		}
+		r.pdHookFor(r.set.Server("paddle").prov.(*paddle).secret, "transaction.completed")
+		adj := r.pdData("POST", "/adjustments", fmt.Sprintf(`{"action":"refund","type":"full","reason":"test","transaction_id":%q}`, tx["id"]))
+		if dig(adj, "totals", "tax") != "217" || dig(adj, "totals", "total") != "1300" {
+			t.Fatal(adj)
+		}
+		r.pdHookFor(r.set.Server("paddle").prov.(*paddle).secret, "adjustment.updated")
+		if dig(r.pdData("GET", "/transactions/"+str(tx["id"]), ""), "details", "adjusted_totals", "tax") != "0" {
+			t.Fatal("tax still due")
+		}
+		r.set.Reset(1)
+		r.pdStart(pdGood, "week")
+		r.pdCheckTx(1, "1250", "completed")
+	})
 }
 
 func TestPaddlePriceValidation(t *testing.T) {
@@ -453,31 +458,34 @@ func TestPaddlePriceValidation(t *testing.T) {
 }
 
 func TestPaddleDeadline(t *testing.T) {
-	var calls atomic.Int32
-	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
-		switch calls.Add(1) {
-		case 1:
-			time.Sleep(5500 * time.Millisecond)
-		case 2:
-			w.WriteHeader(204)
+	bubble.Test(t, func(t *testing.T) {
+		var calls atomic.Int32
+		web := bubble.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+			switch calls.Add(1) {
+			case 1:
+				time.Sleep(5500 * time.Millisecond)
+			case 2:
+				w.WriteHeader(204)
+			default:
+				time.Sleep(time.Millisecond) // an answer takes some time
+			}
+		}))
+		r := newRig(t, "paddle")
+		srv := r.set.Server("paddle")
+		srv.cfg.Webhook = web.URL
+		h := r.set.hooks
+		h.retry = []time.Duration{time.Millisecond, time.Millisecond}
+		r.pdData("POST", "/products", `{"name":"test","tax_category":"saas"}`)
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		if err := h.settle(ctx); err != nil {
+			t.Fatal(err)
 		}
-	}))
-	defer web.Close()
-	r := newRig(t, "paddle")
-	srv := r.set.Server("paddle")
-	srv.cfg.Webhook = web.URL
-	h := r.set.hooks
-	h.retry = []time.Duration{time.Millisecond, time.Millisecond}
-	r.pdData("POST", "/products", `{"name":"test","tax_category":"saas"}`)
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	defer cancel()
-	if err := h.settle(ctx); err != nil {
-		t.Fatal(err)
-	}
-	d := h.Deliveries("paddle", 3)
-	if len(d) != 3 || d[2].State != "failed" || d[2].AnswerMS < 4900 || d[2].AnswerMS > 5500 || d[1].State != "refused" || d[0].State != "delivered" || d[0].AnswerMS <= 0 {
-		t.Fatal(d)
-	}
+		d := h.Deliveries("paddle", 3)
+		if len(d) != 3 || d[2].State != "failed" || d[2].AnswerMS < 4900 || d[2].AnswerMS > 5500 || d[1].State != "refused" || d[0].State != "delivered" || d[0].AnswerMS <= 0 {
+			t.Fatal(d)
+		}
+	})
 }
 
 func TestPaddleScheduledResumeAndRemoval(t *testing.T) {

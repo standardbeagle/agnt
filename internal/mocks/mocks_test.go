@@ -24,6 +24,7 @@ import (
 
 	"github.com/standardbeagle/agnt/internal/outbox"
 	"github.com/standardbeagle/agnt/internal/proxy"
+	"github.com/standardbeagle/agnt/internal/testutil/bubble"
 )
 
 // rig runs services without listeners and records the webhooks they send.
@@ -46,13 +47,12 @@ func newFreeRig(t *testing.T, names ...string) *rig { return newRigWith(t, false
 func newRigWith(t *testing.T, advanced bool, names ...string) *rig {
 	t.Helper()
 	r := &rig{t: t, got: make(chan *http.Request, 100), body: make(chan []byte, 100), adv: advanced}
-	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+	web := bubble.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		b, _ := io.ReadAll(q.Body)
 		r.got <- q
 		r.body <- b
 	}))
-	t.Cleanup(web.Close)
-	o := Options{ProjectDir: t.TempDir(), App: web.URL, Seed: 1, Sent: func(m outbox.Message) { r.mail = append(r.mail, m) }, Warn: func(n, m string) { t.Errorf("%s: %s", n, m) }, Advanced: func() bool { return r.adv }}
+	o := Options{listen: bubble.Listen(t), dial: bubble.Dial(t), ProjectDir: t.TempDir(), App: web.URL, Seed: 1, Sent: func(m outbox.Message) { r.mail = append(r.mail, m) }, Warn: func(n, m string) { t.Errorf("%s: %s", n, m) }, Advanced: func() bool { return r.adv }}
 	for _, n := range names {
 		o.Services = append(o.Services, ServiceConfig{Name: n, Webhook: web.URL + "/hook"})
 	}

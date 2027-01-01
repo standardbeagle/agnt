@@ -9,22 +9,22 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/bubble"
 )
 
 // shop is a small made-up store: the app under test for every playbook. With
 // no bugs it does everything right. Each bug is one common mistake.
 type shop struct {
-	mu         sync.Mutex
+	mu         bubble.Mutex
 	bugs       map[string]bool
 	stripeURL  string
 	mailURL    string
@@ -67,7 +67,7 @@ type shopOrder struct {
 }
 
 func newShop(bugs ...string) *shop {
-	s := &shop{bugs: map[string]bool{}, orders: map[string]*shopOrder{}, byPI: map[string]string{}, seen: map[string]bool{}, plan: "none", paidInv: map[string]bool{}, client: &http.Client{Timeout: 8 * time.Second}}
+	s := &shop{mu: bubble.NewMutex(), bugs: map[string]bool{}, orders: map[string]*shopOrder{}, byPI: map[string]string{}, seen: map[string]bool{}, plan: "none", paidInv: map[string]bool{}, client: &http.Client{Timeout: 8 * time.Second}}
 	for _, b := range bugs {
 		s.bugs[b] = true
 	}
@@ -93,7 +93,7 @@ func (s *shop) call(method, u string, body io.Reader, hdr map[string]string) (in
 		}
 		if hdr["Idempotency-Key"] != "" && s.bugs["new_key_looks_secret"] {
 			// Different keys that the log, which hides secrets, shows alike.
-			req.Header.Set("Idempotency-Key", fmt.Sprintf("key-%032x", time.Now().UnixNano()))
+			req.Header.Set("Idempotency-Key", fmt.Sprintf("key-%032x", try+1))
 		}
 		var resp *http.Response
 		if resp, err = s.client.Do(req); err != nil {
@@ -606,8 +606,8 @@ func openShopOn(t *testing.T, gw string, bugs ...string) *Set {
 	write(t, dir, ".agnt/mocks/app.json", app)
 	write(t, dir, ".agnt/mocks/stripe.json", `{"prices": [{"id": "price_plan", "unit_amount": 900, "currency": "usd", "product_name": "Plan", "interval": "month"}]}`)
 	s := newShop(bugs...)
-	web := httptest.NewServer(s)
-	t.Cleanup(web.Close)
+	web := bubble.Serve(t, s)
+	s.client.Transport = bubble.Transport(t)
 	services := []ServiceConfig{{Name: "stripe", Webhook: web.URL + "/hook/stripe"}, {Name: "resend", Webhook: web.URL + "/hook/resend"}}
 	if s.bugs["via_ses"] {
 		services[1] = ServiceConfig{Name: "ses", Webhook: web.URL + "/hook/ses"}
@@ -617,7 +617,7 @@ func openShopOn(t *testing.T, gw string, bugs ...string) *Set {
 	}
 	// Playbooks are Pro (advanced_testing), and they drive the Pro mocks
 	// (PayPal, subscriptions, bounce injection), so the harness grants it.
-	set, err := Open(Options{ProjectDir: dir, App: web.URL, Services: services, Advanced: func() bool { return true }, Warn: func(n, m string) { t.Errorf("%s: %s", n, m) }})
+	set, err := Open(Options{listen: bubble.Listen(t), dial: bubble.Dial(t), ProjectDir: dir, App: web.URL, Services: services, Advanced: func() bool { return true }, Warn: func(n, m string) { t.Errorf("%s: %s", n, m) }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -670,26 +670,35 @@ func TestPlaybooksPassAGoodShop(t *testing.T) {
 		pb := playbook{PlaybookInfo: p}
 		if gws := pb.gateways(); gws == nil || slices.Contains(gws, "stripe") {
 			t.Run(p.ID, func(t *testing.T) {
-				if rep := play(t, openShop(t, false), p.ID, 42); rep.Result != "passed" {
-					t.Errorf("%s", dump(rep))
-				}
+				t.Parallel()
+				bubble.Test(t, func(t *testing.T) {
+					if rep := play(t, openShop(t, false), p.ID, 42); rep.Result != "passed" {
+						t.Errorf("%s", dump(rep))
+					}
+				})
 			})
 		}
 		for _, gw := range []string{"paddle", "mollie"} {
 			if slices.Contains(pb.gateways(), gw) {
 				t.Run(p.ID+"/"+gw, func(t *testing.T) {
-					if rep := play(t, openShopOn(t, gw), p.ID, 42); rep.Result != "passed" {
-						t.Errorf("%s", dump(rep))
-					}
+					t.Parallel()
+					bubble.Test(t, func(t *testing.T) {
+						if rep := play(t, openShopOn(t, gw), p.ID, 42); rep.Result != "passed" {
+							t.Errorf("%s", dump(rep))
+						}
+					})
 				})
 			}
 		}
 		if strings.Contains(p.Services, "paypal") {
 			t.Run(p.ID+"/paypal", func(t *testing.T) {
-				rep := play(t, openShop(t, true), p.ID, 42)
-				if rep.Result != "passed" {
-					t.Errorf("%s", dump(rep))
-				}
+				t.Parallel()
+				bubble.Test(t, func(t *testing.T) {
+					rep := play(t, openShop(t, true), p.ID, 42)
+					if rep.Result != "passed" {
+						t.Errorf("%s", dump(rep))
+					}
+				})
 			})
 		}
 	}
@@ -765,25 +774,28 @@ func TestPlaybooksCatchTheirBug(t *testing.T) {
 		}
 		covered[id] = true
 		t.Run(c.playbook+"/"+c.bug, func(t *testing.T) {
-			rep := play(t, openShopOn(t, gw, strings.Split(c.bug, ",")...), id, 7)
-			if gw == "paddle" && slices.Contains([]string{"renewal-retry-recovers", "dunning-canceled", "cancel-at-period-end", "subscription-webhooks-replayed", "pause-resume", "upgrade-prorated", "tax-total", "charge-timeout-retry", "refund-too-much", "refund-fails-later"}, id) {
-				if rep.Result != "failed" {
-					t.Fatalf("expected a failed run: %s", dump(rep))
-				}
-				// One mistake can invalidate multiple observations of the
-				// same transition. Each expected failure has its own case.
-				for _, k := range rep.Checks {
-					if k.Result == "failed" && !slices.Contains(paddleBugCases, struct{ playbook, bug, check string }{c.playbook, c.bug, k.Name}) {
-						t.Errorf("unexpected failure %q: %s", k.Name, dump(rep))
+			t.Parallel()
+			bubble.Test(t, func(t *testing.T) {
+				rep := play(t, openShopOn(t, gw, strings.Split(c.bug, ",")...), id, 7)
+				if gw == "paddle" && slices.Contains([]string{"renewal-retry-recovers", "dunning-canceled", "cancel-at-period-end", "subscription-webhooks-replayed", "pause-resume", "upgrade-prorated", "tax-total", "charge-timeout-retry", "refund-too-much", "refund-fails-later"}, id) {
+					if rep.Result != "failed" {
+						t.Fatalf("expected a failed run: %s", dump(rep))
+					}
+					// One mistake can invalidate multiple observations of the
+					// same transition. Each expected failure has its own case.
+					for _, k := range rep.Checks {
+						if k.Result == "failed" && !slices.Contains(paddleBugCases, struct{ playbook, bug, check string }{c.playbook, c.bug, k.Name}) {
+							t.Errorf("unexpected failure %q: %s", k.Name, dump(rep))
+						}
 					}
 				}
-			}
-			for _, k := range rep.Checks {
-				if k.Name == c.check && k.Result == "failed" && k.Why != "" {
-					return
+				for _, k := range rep.Checks {
+					if k.Name == c.check && k.Result == "failed" && k.Why != "" {
+						return
+					}
 				}
-			}
-			t.Errorf("%q did not fail:\n%s", c.check, dump(rep))
+				t.Errorf("%q did not fail:\n%s", c.check, dump(rep))
+			})
 		})
 	}
 	for _, p := range Playbooks() {

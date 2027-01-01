@@ -14,6 +14,7 @@ import (
 // SEPA Direct Debit and iDEAL, the billing portal, product and price edits,
 // and subscription item changes with proration.
 func TestStripeDeepening(t *testing.T) {
+	t.Parallel() // the refund or debit settles in real time, over real sockets
 	r := newRig(t, "stripe")
 
 	t.Run("coupon validation", func(t *testing.T) {

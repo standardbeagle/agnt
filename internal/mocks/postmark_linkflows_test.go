@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/standardbeagle/agnt/internal/testutil/bubble"
 	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
@@ -31,41 +32,45 @@ func pmEventTypes(t *testing.T, r *rig, id any) []string {
 // R1: a bounce is reported after the send, not with it. Until then the
 // message is Sent with no bounce, and the address still takes mail.
 func TestPostmarkBounceArrivesLater(t *testing.T) {
-	r := newRig(t, "postmark")
-	r.pmBounceAfter(400 * time.Millisecond)
-	first := r.pmSend("hardbounce@bounce-testing.postmarkapp.com")
-	if b := pmList(t, r.postmark("GET", "/bounces?count=10&offset=0", ""), "Bounces"); len(b) != 0 {
-		t.Fatalf("the bounce is reported with the send: %v", b)
-	}
-	if ev := pmEventTypes(t, r, first["MessageID"]); slices.Contains(ev, "Bounced") {
-		t.Fatalf("the message shows a bounce before the wait: %v", ev)
-	}
-	second := r.pmSend("hardbounce@bounce-testing.postmarkapp.com") // accepted: not inactive yet
-	if h := r.pmHook("Bounce"); h["MessageID"] != first["MessageID"] && h["MessageID"] != second["MessageID"] {
-		t.Fatalf("the bounce is for one of the sends: %v", h)
-	}
-	wait.Until(t, "first Postmark bounce", func() bool {
-		return slices.Contains(pmEventTypes(t, r, first["MessageID"]), "Bounced")
+	bubble.Test(t, func(t *testing.T) {
+		r := newRig(t, "postmark")
+		r.pmBounceAfter(400 * time.Millisecond)
+		first := r.pmSend("hardbounce@bounce-testing.postmarkapp.com")
+		if b := pmList(t, r.postmark("GET", "/bounces?count=10&offset=0", ""), "Bounces"); len(b) != 0 {
+			t.Fatalf("the bounce is reported with the send: %v", b)
+		}
+		if ev := pmEventTypes(t, r, first["MessageID"]); slices.Contains(ev, "Bounced") {
+			t.Fatalf("the message shows a bounce before the wait: %v", ev)
+		}
+		second := r.pmSend("hardbounce@bounce-testing.postmarkapp.com") // accepted: not inactive yet
+		if h := r.pmHook("Bounce"); h["MessageID"] != first["MessageID"] && h["MessageID"] != second["MessageID"] {
+			t.Fatalf("the bounce is for one of the sends: %v", h)
+		}
+		wait.Until(t, "first Postmark bounce", func() bool {
+			return slices.Contains(pmEventTypes(t, r, first["MessageID"]), "Bounced")
+		})
+		if ev := pmEventTypes(t, r, first["MessageID"]); !slices.Contains(ev, "Bounced") {
+			t.Fatalf("after the wait the message shows its bounce: %v", ev)
+		}
+		if p := r.postmark("POST", "/email", `{"From":"shop@example.com","To":"hardbounce@bounce-testing.postmarkapp.com","Subject":"s","TextBody":"t"}`); p.Code != 422 || p.JSON["ErrorCode"] != float64(406) {
+			t.Fatalf("after the bounce the address is inactive: %d %s", p.Code, p.Raw)
+		}
 	})
-	if ev := pmEventTypes(t, r, first["MessageID"]); !slices.Contains(ev, "Bounced") {
-		t.Fatalf("after the wait the message shows its bounce: %v", ev)
-	}
-	if p := r.postmark("POST", "/email", `{"From":"shop@example.com","To":"hardbounce@bounce-testing.postmarkapp.com","Subject":"s","TextBody":"t"}`); p.Code != 422 || p.JSON["ErrorCode"] != float64(406) {
-		t.Fatalf("after the bounce the address is inactive: %d %s", p.Code, p.Raw)
-	}
 }
 
 // A reset in the wait drops the pending bounce: it belongs to a run that is
 // gone.
 func TestPostmarkResetDropsAPendingBounce(t *testing.T) {
-	r := newRig(t, "postmark")
-	r.pmBounceAfter(200 * time.Millisecond)
-	r.pmSend("hardbounce@bounce-testing.postmarkapp.com")
-	r.set.Reset(0)
-	time.Sleep(500 * time.Millisecond)
-	if b := pmList(t, r.postmark("GET", "/bounces?count=10&offset=0", ""), "Bounces"); len(b) != 0 {
-		t.Fatalf("a bounce from before the reset was recorded after it: %v", b)
-	}
+	bubble.Test(t, func(t *testing.T) {
+		r := newRig(t, "postmark")
+		r.pmBounceAfter(200 * time.Millisecond)
+		r.pmSend("hardbounce@bounce-testing.postmarkapp.com")
+		r.set.Reset(0)
+		time.Sleep(500 * time.Millisecond)
+		if b := pmList(t, r.postmark("GET", "/bounces?count=10&offset=0", ""), "Bounces"); len(b) != 0 {
+			t.Fatalf("a bounce from before the reset was recorded after it: %v", b)
+		}
+	})
 }
 
 // A delivered message can bounce later: the Delivery webhook, then the
