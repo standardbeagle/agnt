@@ -10,6 +10,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {buildFinalMuxArgs} from '../lib/assemble.mjs';
+import {concatScript, encodeFrameList} from '../lib/screencast.mjs';
+import {checkVideoRange, normalize} from '../lib/util.mjs';
 
 const have = (bin) => spawnSync(bin, ['-version'], {stdio: 'ignore'}).status === 0;
 const have2 = (bin) => spawnSync('which', [bin], {stdio: 'ignore'}).status === 0;
@@ -99,6 +101,24 @@ check(rSil.encodeCount === 1 && rSil.path === 'silent-brand', 'silent+brand buil
 ff(rSil.argv);
 const [sr, sg, sb] = sampleColor(outSil);
 check(sr > 180 && sg < 80 && sb > 180, `silent brand pixels magenta at top-right (rgb ${sr},${sg},${sb})`);
+
+// --- 4. captured JPEG frames end in video range, whatever this ffmpeg does ---
+const frames = path.join(work, 'frames');
+fs.mkdirSync(frames);
+ff(['-f', 'lavfi', '-i', 'testsrc=size=640x400:rate=5', '-t', '1', '-pix_fmt', 'yuvj420p', path.join(frames, '%d.jpg')]);
+fs.writeFileSync(path.join(frames, 'frames.ffconcat'), concatScript([1, 2, 3, 4, 5].map((n) => ({file: `${n}.jpg`, us: 200000}))));
+const inVideoRange = (file) => { try { checkVideoRange(file); return true; } catch (e) { console.log(`  ${e.message}`); return false; } };
+const take = path.join(work, 'take.webm'), mezz = path.join(work, 'mezz.webm');
+await encodeFrameList(path.join(frames, 'frames.ffconcat'), take, {width: 320, height: 200, fps: 25, codec: ['-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-pix_fmt', 'yuv420p']});
+check(inVideoRange(take), 'a video of captured frames is in video range');
+// A take in full range, as an earlier engine could leave it.
+const full = path.join(work, 'full.webm');
+ff(['-i', take, '-vf', 'scale=out_range=pc', '-color_range', 'pc', '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-pix_fmt', 'yuv420p', full]);
+let refused = false;
+try { checkVideoRange(full); } catch { refused = true; }
+check(refused, 'a film in full range is refused');
+await normalize(full, mezz, {width: 320, height: 220, fps: 25, band: 20, hq: true});
+check(inVideoRange(mezz), 'a full-range take becomes a video-range segment');
 
 fs.rmSync(work, {recursive: true, force: true});
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nall integration checks passed');

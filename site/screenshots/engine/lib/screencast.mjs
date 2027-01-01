@@ -202,11 +202,12 @@ export const writeFrameList = ({frames, dir, t0, slow = 1, startMs, endMs}) => {
 };
 
 // One video of a frame list: constant `fps`, scaled to width x height (lanczos)
-// when given, written beside `out` and renamed into place.
+// when given, in video range (a JPEG is in full range, and ffmpeg 8 would keep
+// that), written beside `out` and renamed into place.
 export const encodeFrameList = async (list, out, {width, height, fps = TAKE_FPS, codec = null} = {}) => {
   const tmp = out.replace(/(\.\w+)$/, '.part$1');
   await ffAsync(['-f', 'concat', '-safe', '0', '-i', list, '-an',
-    '-vf', `fps=${fps}${width ? `,scale=${width}:${height}:flags=lanczos` : ''}`, '-t', frameListDur(list).toFixed(6),
+    '-vf', `fps=${fps},scale=${width ? `${width}:${height}:flags=lanczos:` : ''}out_range=tv`, '-t', frameListDur(list).toFixed(6),
     ...(codec || takeCodec()), tmp]);
   fs.renameSync(tmp, out);
 };

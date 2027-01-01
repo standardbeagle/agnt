@@ -8,7 +8,7 @@ import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {resolveSayAnchor, speakIds, spokenText} from './narration.mjs';
-import {cueTime, engineLaunch, frameScale, isTall, raiseHint, readyWaits, ffReport, probeDur, readJSON, writeJSON, ttsKey} from './util.mjs';
+import {checkVideoRange, cueTime, engineLaunch, frameScale, isTall, raiseHint, readyWaits, ffReport, probeDur, readJSON, writeJSON, ttsKey} from './util.mjs';
 import {DEFAULT_CARD_BRAND} from './cards.mjs';
 import {minimaxSettings, runMiniMaxTTS, stripPauses} from './tts-minimax.mjs';
 import {audioSettings, ensureAudioAssets, tidySfx} from './audio.mjs';
@@ -582,6 +582,7 @@ const assembleWith = async (spec, {demoDir, workDir, outDir}, browsers) => {
   const out = path.join(outDir, spec.name + '.webm');
   if (voiced.length) fs.writeFileSync(path.join(outDir, spec.name + '.vtt'), vtt);
   await renderer.finish(film, out);
+  checkVideoRange(out);
   console.log('assembled', out, totalDur.toFixed(1) + 's' + (voiced.length ? '' : ' (silent)'));
   return {out, vtt: voiced.length ? path.join(outDir, spec.name + '.vtt') : null, findings};
 };

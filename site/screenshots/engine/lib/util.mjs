@@ -27,7 +27,7 @@ export const mezzKey = (takeFastKey, seg, view) => sha256([
   String(seg.trimSeconds ?? ''),
   String(view.width), String(view.height), String(view.fps), String(view.band ?? ''),
   ...(view.hq ? ['hq'] : []),
-  BAND_COLOR,
+  BAND_COLOR, 'tv',
 ]);
 
 // Cheap content identity for a take file: size + mtime. Re-recording a take
@@ -112,14 +112,23 @@ export const ffReport = (args) => runGroup('ffmpeg', ['-hide_banner', '-nostats'
 export const probeDur = (f) =>
   parseFloat(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f]).toString());
 
+// A film is published in video range, whichever ffmpeg or renderer made it.
+export const checkVideoRange = (file, probe = (f) => execFileSync('ffprobe',
+  ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=color_range', '-of', 'csv=p=0', f]).toString().trim()) => {
+  const range = probe(file);
+  if (range !== 'tv') throw new Error(`${file}: its colour range is '${range}', not 'tv' (video range); some players do not show it`);
+};
+
 // Re-encode any segment source (vhs webm, playwright webm, card loop) into the
 // uniform mezzanine every segment is concatenated from: vp9, fixed size/fps.
 // With a caption band the take was recorded `band` px short and is pinned to
 // the top, leaving a dark strip at the bottom that only captions use.
 // A hi-res demo (view.hq: capture or output set) keeps the mezzanine visually
 // lossless (crf 16) and downscales the 2x take with lanczos.
+// The picture comes out in video range (levels 16-235): a take made from JPEGs
+// can be in full range, which some players show wrongly or not at all.
 export const normalize = (src, dst, {width, height, fps, band = 0, hq = false}, trimSeconds) => {
-  const sc = hq ? ':flags=lanczos' : '';
+  const sc = (hq ? ':flags=lanczos' : '') + ':out_range=tv';
   return ffAsync(['-i', src, ...(trimSeconds ? ['-t', String(trimSeconds)] : []), '-an',
     '-vf', band
       ? `scale=${width}:${height - band}:force_original_aspect_ratio=decrease${sc},pad=${width}:${height}:(ow-iw)/2:0:color=${BAND_COLOR}`
