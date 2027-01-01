@@ -106,7 +106,6 @@ func newHooks(s *Set) *Hooks {
 	ctx, cancel := context.WithCancel(context.Background())
 	h := &Hooks{set: s, ctx: ctx, cancel: cancel, queues: map[string]chan *Event{}, retry: []time.Duration{time.Second, 5 * time.Second}}
 	h.idle = sync.NewCond(&h.mu)
-	dial := &net.Dialer{Timeout: 5 * time.Second}
 	h.client = &http.Client{
 		Timeout:       15 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -115,7 +114,7 @@ func newHooks(s *Set) *Hooks {
 			// The name was checked when it was configured; the address is
 			// checked now.
 			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-				c, err := dial.DialContext(ctx, network, addr)
+				c, err := s.opts.dial(ctx, network, addr)
 				if err != nil {
 					return nil, err
 				}
