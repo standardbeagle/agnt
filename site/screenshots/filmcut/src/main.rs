@@ -292,7 +292,11 @@ mod tests {
     #[test]
     fn a_finished_film_can_be_a_take_again_and_gives_its_last_picture() {
         let (dir, _) = cut("again");
-        fs::write(dir.join("card.json"), r##"{"width":128,"height":112,"fps":10,"band":16,"ground":"#000000","segments":[{"id":"s","take":"out.webm","cuts":[[0.5,1.3]],"full":true}]}"##).unwrap();
+        fs::write(
+            dir.join("card.json"),
+            r##"{"width":128,"height":112,"fps":10,"band":16,"ground":"#000000","segments":[{"id":"s","take":"out.webm","cuts":[[0.5,1.3]],"full":true}]}"##,
+        )
+        .unwrap();
         let jpg = dir.join("last.jpg");
         run(&["last".into(), dir.join("card.json").display().to_string(), jpg.display().to_string()]).unwrap();
         let mut p = Picture::default();
