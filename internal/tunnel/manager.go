@@ -4,10 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/standardbeagle/agnt/internal/pathutil"
-	"strings"
-	"sync"
 	"sync/atomic"
+
+	"github.com/standardbeagle/agnt/internal/lifecycle"
 )
 
 var (
@@ -21,14 +20,20 @@ var (
 
 // Manager manages tunnel instances.
 type Manager struct {
-	tunnels      sync.Map // map[string]*Tunnel
+	tunnels      *lifecycle.Registry[*Tunnel, TunnelInfo]
 	active       atomic.Int32
 	shuttingDown atomic.Bool
 }
 
 // NewManager creates a new tunnel manager.
 func NewManager() *Manager {
-	return &Manager{}
+	return &Manager{
+		tunnels: lifecycle.NewRegistry(lifecycle.Options[*Tunnel]{
+			NotFound:   ErrTunnelNotFound,
+			Ambiguous:  ErrTunnelAmbiguous,
+			AwaitStops: true,
+		}),
+	}
 }
 
 // Start starts a tunnel for the given proxy.
@@ -120,159 +125,25 @@ func (m *Manager) Get(id string) (*Tunnel, error) {
 // If pathFilter is non-empty, only tunnels with matching Path are considered for fuzzy lookup.
 // Exact matches are always returned regardless of path filter.
 func (m *Manager) GetWithPathFilter(id, pathFilter string) (*Tunnel, error) {
-	// First try exact match (lock-free read) - always works regardless of path
-	if val, ok := m.tunnels.Load(id); ok {
-		return val.(*Tunnel), nil
-	}
-
-	// Normalize path filter for comparison
-	normalizedFilter := pathutil.NormalizeTrailingSlash(pathFilter)
-
-	// Fuzzy match: look for tunnel where the ID contains the search string as a component
-	// Compound ID format: {project-hash}:{tunnel-name}:{host-port}
-	var matches []*Tunnel
-	m.tunnels.Range(func(key, value any) bool {
-		tunnelID := key.(string)
-		tunnel := value.(*Tunnel)
-
-		// If path filter is specified, only consider tunnels in that path
-		if normalizedFilter != "" && normalizedFilter != "." {
-			tunnelPath := pathutil.NormalizeTrailingSlash(tunnel.Path())
-			if tunnelPath != normalizedFilter {
-				return true // Skip this tunnel, continue iteration
-			}
-		}
-
-		// Check if search string matches a component of the compound ID
-		// Split by ":" and check each part
-		parts := strings.Split(tunnelID, ":")
-		for _, part := range parts {
-			if part == id {
-				matches = append(matches, tunnel)
-				break
-			}
-		}
-		return true
-	})
-
-	if len(matches) == 0 {
-		return nil, ErrTunnelNotFound
-	}
-	if len(matches) > 1 {
-		return nil, ErrTunnelAmbiguous
-	}
-	return matches[0], nil
+	return m.tunnels.Find(id, pathFilter)
 }
 
 // List returns information about all tunnels.
 func (m *Manager) List() []TunnelInfo {
-	var infos []TunnelInfo
-	m.tunnels.Range(func(key, value interface{}) bool {
-		tunnel := value.(*Tunnel)
-		info := tunnel.Info()
-		infos = append(infos, info)
-		return true
-	})
-	return infos
+	return m.tunnels.List("")
 }
 
 // ListByPath returns tunnels filtered by project path.
 // If pathFilter is empty, returns all tunnels.
 func (m *Manager) ListByPath(pathFilter string) []TunnelInfo {
-	if pathFilter == "" {
-		return m.List()
-	}
-
-	normalizedFilter := pathutil.NormalizeTrailingSlash(pathFilter)
-	var infos []TunnelInfo
-	m.tunnels.Range(func(key, value interface{}) bool {
-		tunnel := value.(*Tunnel)
-		if pathutil.NormalizeTrailingSlash(tunnel.Path()) == normalizedFilter {
-			infos = append(infos, tunnel.Info())
-		}
-		return true
-	})
-	return infos
+	return m.tunnels.List(pathFilter)
 }
 
 // StopByProjectPath stops all tunnels for a specific project path.
 // This is used for session-scoped cleanup when a client disconnects.
 // Returns the list of stopped tunnel IDs.
 func (m *Manager) StopByProjectPath(ctx context.Context, projectPath string) ([]string, error) {
-	normalizedPath := pathutil.NormalizeTrailingSlash(projectPath)
-	var toStop []*Tunnel
-	m.tunnels.Range(func(key, value any) bool {
-		tunnel := value.(*Tunnel)
-		if pathutil.NormalizeTrailingSlash(tunnel.Path()) == normalizedPath {
-			toStop = append(toStop, tunnel)
-		}
-		return true
-	})
-
-	if len(toStop) == 0 {
-		return nil, nil
-	}
-
-	var stopWg sync.WaitGroup
-	var errMu sync.Mutex
-	var errs []error
-	var stoppedIDs []string
-	var stoppedMu sync.Mutex
-
-	for _, tunnel := range toStop {
-		stopWg.Add(1)
-		go func(t *Tunnel) {
-			defer stopWg.Done()
-			id := t.ID()
-			if err := m.StopExact(ctx, t); err != nil {
-				errMu.Lock()
-				errs = append(errs, err)
-				errMu.Unlock()
-			} else {
-				stoppedMu.Lock()
-				stoppedIDs = append(stoppedIDs, id)
-				stoppedMu.Unlock()
-			}
-		}(tunnel)
-	}
-
-	done := make(chan struct{})
-	go func() {
-		stopWg.Wait()
-		close(done)
-	}()
-
-	var ctxErr error
-	select {
-	case <-done:
-	case <-ctx.Done():
-		ctxErr = ctx.Err()
-		// All per-tunnel Stop calls share this same ctx, so cancellation
-		// unblocks every in-flight goroutine. Wait for them to finish before
-		// reading errs/stoppedIDs — otherwise we'd race their writes.
-		<-done
-	}
-
-	// All writer goroutines have returned (done is closed), so these reads are
-	// race-free without the mutexes; we keep them for clarity and to make the
-	// invariant explicit.
-	errMu.Lock()
-	allErrs := errs
-	errMu.Unlock()
-	stoppedMu.Lock()
-	ids := stoppedIDs
-	stoppedMu.Unlock()
-
-	if ctxErr != nil {
-		if len(allErrs) > 0 {
-			return ids, errors.Join(append(allErrs, ctxErr)...)
-		}
-		return ids, ctxErr
-	}
-	if len(allErrs) > 0 {
-		return ids, errors.Join(allErrs...)
-	}
-	return ids, nil
+	return m.tunnels.StopByProjectPath(ctx, projectPath, m.StopExact)
 }
 
 // ActiveCount returns the number of active tunnels.
@@ -284,74 +155,12 @@ func (m *Manager) ActiveCount() int {
 // Unlike Shutdown, this does NOT set shuttingDown flag, allowing new tunnels
 // to be started afterward. This is used for cleanup when the last client disconnects.
 func (m *Manager) StopAll(ctx context.Context) error {
-	var wg sync.WaitGroup
-	var firstErr error
-	var errMu sync.Mutex
-
-	m.tunnels.Range(func(key, value interface{}) bool {
-		tunnel := value.(*Tunnel)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if err := m.StopExact(ctx, tunnel); err != nil {
-				errMu.Lock()
-				if firstErr == nil {
-					firstErr = err
-				}
-				errMu.Unlock()
-			}
-		}()
-		return true
-	})
-
-	done := make(chan struct{})
-	go func() {
-		wg.Wait()
-		close(done)
-	}()
-
-	select {
-	case <-done:
-		return firstErr
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	_, err := m.tunnels.StopAll(ctx, m.StopExact)
+	return err
 }
 
 // Shutdown stops all tunnels.
 func (m *Manager) Shutdown(ctx context.Context) error {
 	m.shuttingDown.Store(true)
-
-	var wg sync.WaitGroup
-	var firstErr error
-	var errMu sync.Mutex
-
-	m.tunnels.Range(func(key, value interface{}) bool {
-		tunnel := value.(*Tunnel)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if err := m.StopExact(ctx, tunnel); err != nil {
-				errMu.Lock()
-				if firstErr == nil {
-					firstErr = err
-				}
-				errMu.Unlock()
-			}
-		}()
-		return true
-	})
-
-	done := make(chan struct{})
-	go func() {
-		wg.Wait()
-		close(done)
-	}()
-
-	select {
-	case <-done:
-		return firstErr
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	return m.tunnels.Shutdown(ctx, m.StopExact)
 }

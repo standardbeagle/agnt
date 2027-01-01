@@ -14,39 +14,21 @@ import (
 	"github.com/chromedp/chromedp"
 
 	"github.com/standardbeagle/agnt/internal/browserexit"
+	"github.com/standardbeagle/agnt/internal/lifecycle"
 	"github.com/standardbeagle/agnt/internal/platform"
 )
 
 // State represents the automation session state.
-type State uint32
+type State = lifecycle.State
 
 const (
-	StateIdle State = iota
-	StateStarting
-	StateRunning
-	StateStopping
-	StateStopped
-	StateFailed
+	StateIdle     = lifecycle.StateIdle
+	StateStarting = lifecycle.StateStarting
+	StateRunning  = lifecycle.StateRunning
+	StateStopping = lifecycle.StateStopping
+	StateStopped  = lifecycle.StateStopped
+	StateFailed   = lifecycle.StateFailed
 )
-
-func (s State) String() string {
-	switch s {
-	case StateIdle:
-		return "idle"
-	case StateStarting:
-		return "starting"
-	case StateRunning:
-		return "running"
-	case StateStopping:
-		return "stopping"
-	case StateStopped:
-		return "stopped"
-	case StateFailed:
-		return "failed"
-	default:
-		return "unknown"
-	}
-}
 
 // SessionConfig holds automation session configuration.
 type SessionConfig struct {
