@@ -212,6 +212,14 @@ make demo NAME=vhs-spiral DEMOFLAGS=--inspect      # contact sheets for picking 
   stretched, so on film they pass `slow` times faster. Use `d.now()` (film ms)
   for a script's own arithmetic; raw `Date.now()` counts wall time.
   Without these keys nothing about a demo's recording changes.
+- **One-pass renderer** (`AGNT_DEMO_RENDERER=filmcut make demo NAME=<x>`, off by
+  default): the film is cut and encoded once by `filmcut/` (Rust, `make filmcut`),
+  with one picture in memory, instead of ffmpeg encoding takes, trims and the
+  final cut one after another. Hi-DPI takes then stay as their captured frames
+  (`out/.work/<seg>-frames/`), the browser draws captions, wordmark and logo as
+  transparent pictures, and ffmpeg only mixes the sound. `AGNT_FILMCUT=<file>`
+  names another build of the program; a missing program stops the run before
+  anything is recorded. `--assemble-only` works on takes recorded either way.
 - **stagecraft** (browser driver, `lib/stage.mjs`): `d.focus(target, {scale,
   ms})` / `d.unfocus()` push a camera in on a Locator, a content-frame CSS
   selector, or a `{x,y,width,height}` viewport rect (`{frame:'chrome'}` for
@@ -478,6 +486,8 @@ Verify the final-mux graph construction and the real ffmpeg output:
 make demo-engine-test    # unit: constructed ffmpeg argv (overlay, loudnorm, one-encode, inspect geometry)
 make demo-mux-check      # integration: brand pixels + EBU R128 loudness on a fixture
 make demo-inspect-check  # integration: --inspect contact-sheet PNG + read-only over a fixture
+make filmcut-test        # unit: the one-pass renderer (Rust)
+make demo-filmcut-check  # integration: the ci-fixture assembled by filmcut
 make demo-publish-check  # integration: --publish poster/webp geometry + nothing written on failure
 ```
 

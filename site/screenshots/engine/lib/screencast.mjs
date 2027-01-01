@@ -166,24 +166,56 @@ export const startScreencast = async (cdp, {dir, maxWidth, maxHeight, quality = 
   };
 };
 
-// Build the take from recorded frames: the window [startMs, endMs] (film ms;
-// start at the `ready` mark trims the head in the same encode), constant
-// `fps`, scaled to width x height (lanczos), written beside `out` and renamed
-// into place. The frame directory is removed either way.
-export const buildScreencastTake = async ({frames, dir, t0, slow = 1, startMs, endMs, out, width, height, fps = TAKE_FPS, codec = null}) => {
+// --- a take from captured frames ------------------------------------------------
+// Two forms: one near-lossless video (the ffmpeg renderer), or the frames as they
+// came, with the list that says when each shows (filmcut reads them directly).
+const FRAME_LIST = 'frames.ffconcat';
+const framesDir = (workDir, id) => path.join(workDir, id + '-frames');
+
+// Where segment `id`'s recorded take is: its list of frames, else <id>.webm.
+// Recording a take in one form removes the other (see dropOtherForm).
+export const takeFile = (workDir, id, existsSync = fs.existsSync) => {
+  const list = path.join(framesDir(workDir, id), FRAME_LIST);
+  return existsSync(list) ? list : path.join(workDir, id + '.webm');
+};
+export const dropOtherForm = (workDir, id, kept) => {
+  if (kept.endsWith('.webm')) fs.rmSync(framesDir(workDir, id), {recursive: true, force: true});
+  else fs.rmSync(path.join(workDir, id + '.webm'), {force: true});
+};
+
+// Seconds a frame list runs.
+export const frameListDur = (list) => [...fs.readFileSync(list, 'utf8').matchAll(/^duration ([\d.]+)$/gm)].reduce((s, m) => s + parseFloat(m[1]), 0);
+
+// Write the list for the window [startMs, endMs] (film ms; start at the `ready`
+// mark cuts the head) and drop the frames outside it → {list, totalUs, shown}.
+export const writeFrameList = ({frames, dir, t0, slow = 1, startMs, endMs}) => {
+  const film = frames.map((f) => ({file: f.file, tMs: frameFilmMs(f.wallMs, t0, slow)}));
+  const {entries, totalUs} = concatPlan(film, startMs, endMs);
+  const shown = new Set(entries.map((e) => e.file));
+  for (const f of frames) if (!shown.has(f.file)) fs.rmSync(path.join(dir, f.file), {force: true});
+  const list = path.join(dir, FRAME_LIST);
+  fs.writeFileSync(list, concatScript(entries));
+  console.log(`  screencast take: ${frames.length} frames captured, ${entries.length} shown over ${(totalUs / 1e6).toFixed(2)}s ` +
+    `(${(entries.length / (totalUs / 1e6)).toFixed(1)} distinct/s)`);
+  return {list, totalUs, shown: entries.length};
+};
+
+// One video of a frame list: constant `fps`, scaled to width x height (lanczos)
+// when given, written beside `out` and renamed into place.
+export const encodeFrameList = async (list, out, {width, height, fps = TAKE_FPS, codec = null} = {}) => {
+  const tmp = out.replace(/(\.\w+)$/, '.part$1');
+  await ffAsync(['-f', 'concat', '-safe', '0', '-i', list, '-an',
+    '-vf', `fps=${fps}${width ? `,scale=${width}:${height}:flags=lanczos` : ''}`, '-t', frameListDur(list).toFixed(6),
+    ...(codec || takeCodec()), tmp]);
+  fs.renameSync(tmp, out);
+};
+
+// Both in one: recorded frames → a video. The frame directory is removed either way.
+export const buildScreencastTake = async ({frames, dir, t0, slow = 1, startMs, endMs, out, ...form}) => {
   try {
-    const film = frames.map((f) => ({file: f.file, tMs: frameFilmMs(f.wallMs, t0, slow)}));
-    const {entries, totalUs} = concatPlan(film, startMs, endMs);
-    const list = path.join(dir, 'frames.ffconcat');
-    fs.writeFileSync(list, concatScript(entries));
-    const tmp = out.replace(/(\.\w+)$/, '.part$1');
-    await ffAsync(['-f', 'concat', '-safe', '0', '-i', list, '-an',
-      '-vf', `fps=${fps},scale=${width}:${height}:flags=lanczos`, '-t', (totalUs / 1e6).toFixed(6),
-      ...(codec || takeCodec()), tmp]);
-    fs.renameSync(tmp, out);
-    console.log(`  screencast take: ${frames.length} frames captured, ${entries.length} shown over ${(totalUs / 1e6).toFixed(2)}s ` +
-      `(${(entries.length / (totalUs / 1e6)).toFixed(1)} distinct/s)`);
-    return {totalUs, shown: entries.length};
+    const {list, totalUs, shown} = writeFrameList({frames, dir, t0, slow, startMs, endMs});
+    await encodeFrameList(list, out, form);
+    return {totalUs, shown};
   } finally {
     fs.rmSync(dir, {recursive: true, force: true});
   }

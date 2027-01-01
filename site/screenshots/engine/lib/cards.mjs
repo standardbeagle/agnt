@@ -1,6 +1,11 @@
 // The pages the engine renders itself: title and closing cards, the band's
-// wordmark, cold-open type. Pure HTML builders; render-ffmpeg.mjs records them.
+// wordmark, cold-open type, captions. First the pure HTML builders, then the
+// functions that have a browser draw them.
+import fs from 'node:fs';
+import path from 'node:path';
 import {LOOK, markSVG} from './look.mjs';
+import {slowAnimations, slowClock, startScreencast} from './screencast.mjs';
+import {scalePx} from './util.mjs';
 
 // The wordmark on a card. spec.cardBrand ({name, sub}) sets it for demos of
 // other products; without one it stays agnt's.
@@ -136,4 +141,86 @@ export const coldOpenHTML = (text, p = 1) => {
       <div style="flex:none;display:flex;align-items:center;padding:0 30px;background:${LOOK.mark}">${markSVG(74, '#fff')}</div>
       <div style="padding:22px 46px 32px 38px;background:${LOOK.mint};color:${LOOK.pine};font:800 96px/1 ${LOOK.display};letter-spacing:-.035em;
         text-align:left;text-wrap:balance"><span>${lines}</span></div></div></div>`;
+};
+
+// A caption line as libass sets it from an ASS style (render-ffmpeg.mjs
+// SUB_STYLES, the one home of the caption look), so that both renderers show the
+// same. ASS measures in a 384x288 script space; its FontSize is the height of a
+// line, by the font's own Windows metrics, which @font-face is given here.
+const FACES = {'agnt Caption': {up: 0.986, down: 0.35}, 'DejaVu Sans': {up: 0.928, down: 0.236}};
+const assRGBA = (c) => {
+  const [a, b, g, r] = c.slice(2).match(/../g).map((x) => parseInt(x, 16));
+  return `rgba(${r},${g},${b},${(1 - a / 255).toFixed(3)})`;
+};
+const assStyle = (style) => Object.fromEntries(style.split(',').map((kv) => kv.split('=')));
+export const captionHTML = (text, style, view) => {
+  const s = assStyle(style), face = FACES[s.FontName];
+  if (!face) throw new Error(`caption face without metrics: ${s.FontName}`);
+  const em = s.FontSize * view.height / 288 / (face.up + face.down);
+  const room = view.width * (1 - ((+s.MarginL || 10) + (+s.MarginR || 10)) / 384);
+  return `<style>@font-face{font-family:cue;src:local("${s.FontName}");ascent-override:${face.up * 100}%;descent-override:${face.down * 100}%;line-gap-override:0%}</style>
+    <div id="el" style="display:inline-block;max-width:${room.toFixed(1)}px;font:400 ${em.toFixed(2)}px cue;line-height:normal;text-wrap:balance;
+    text-align:${s.Alignment === '1' ? 'left' : 'center'};color:${assRGBA(s.PrimaryColour)}${s.BorderStyle === '4' ? `;background:${assRGBA(s.BackColour)}` : ''}">${escapeHTML(text)}</div>`;
+};
+// Where a caption of w x h px stands on the frame (alignment 1, 2 or 8).
+export const captionAt = (style, view, [w, h]) => {
+  const s = assStyle(style), x = view.width / 384, y = view.height / 288;
+  const left = (+s.MarginL || 10) * x, right = view.width - (+s.MarginR || 10) * x;
+  return {x: Math.round(s.Alignment === '1' ? left : (left + right - w) / 2),
+    y: Math.round(s.Alignment === '8' ? s.MarginV * y : view.height - s.MarginV * y - h)};
+};
+
+// --- drawn by a browser -------------------------------------------------------
+
+// Render an HTML fragment on a transparent page and screenshot its #el box.
+export const renderPNG = async (browser, html, file, dpr = 1, width = 1920) => {
+  const pg = await browser.newPage({viewport: {width, height: 400}, deviceScaleFactor: dpr});
+  await pg.setContent(`<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:transparent}</style></head><body>${html}</body></html>`);
+  await pg.evaluate(() => document.fonts && document.fonts.ready);
+  await pg.waitForTimeout(80);
+  await pg.locator('#el').screenshot({path: file, omitBackground: true});
+  await pg.close();
+  return file;
+};
+
+// Perform an animated card, `slow` times slower than it plays, and capture its
+// pictures → what writeFrameList needs to make a take of them.
+export const captureCard = async (browser, seg, view, brand, fromImg, workDir, slow) => {
+  const size = {width: view.width, height: view.height};
+  const dir = path.join(workDir, seg.id + '-frames');
+  fs.rmSync(dir, {recursive: true, force: true});
+  const ctx = await browser.newContext({viewport: size});
+  if (slow !== 1) await ctx.addInitScript(slowClock, slow);
+  const t0 = Date.now(), dur = seg.dur || 3;
+  const pg = await ctx.newPage();
+  const cdp = await ctx.newCDPSession(pg);
+  await pg.setContent(cardMotionHTML(seg, view, brand, {fromImg}));
+  await pg.evaluate(() => document.fonts && document.fonts.ready);
+  await slowAnimations(ctx, pg, cdp, slow);
+  const rec = await startScreencast(cdp, {dir, maxWidth: size.width, maxHeight: size.height});
+  await pg.waitForTimeout(250);
+  const startMs = (Date.now() - t0) / slow;
+  await pg.evaluate(() => window.__go());
+  await pg.waitForTimeout(Math.round(dur * 1000 * slow) + 200);
+  const frames = await rec.stop();
+  await ctx.close();
+  return {frames, dir, t0, slow, startMs, endMs: startMs + dur * 1000};
+};
+
+// The type of a cold open: one picture for each film frame of its move.
+// It starts on the third frame, and its last picture is held to the cut.
+const COLDOPEN_TYPE_SEC = 0.4, COLDOPEN_LEAD = 2;
+export const renderColdOpenType = async (browser, seg, view, workDir) => {
+  const n = Math.max(2, Math.round(COLDOPEN_TYPE_SEC * view.fps));
+  for (let i = 0; i < n; i++) {
+    await renderPNG(browser, coldOpenHTML(seg.text, (i + 1) / n), path.join(workDir, `${seg.id}-text-${String(i).padStart(3, '0')}.png`), view.k);
+  }
+  return {pattern: path.join(workDir, `${seg.id}-text-%03d.png`), frames: n, lead: COLDOPEN_LEAD};
+};
+// Where that type stands: the y of its top edge, or of its bottom edge.
+export const coldOpenTypeAt = (seg, view) => {
+  const shown = view.height - (view.band || 0), edge = scalePx(48, view.k);
+  if (seg.textAt === 'top') return {top: edge};
+  if (seg.textAt === 'middle') return {top: Math.round(shown * 0.40)};
+  return {bottom: shown - edge};
 };

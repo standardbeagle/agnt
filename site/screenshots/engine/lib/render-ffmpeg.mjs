@@ -5,8 +5,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {cueTime, ffAsync, ffReport, fileFastKey, isTall, mezzKey, normalize, probeDur, scalePx} from './util.mjs';
-import {DEFAULT_CARD_BRAND, cardMotionHTML, coldOpenHTML, wordmarkHTML} from './cards.mjs';
-import {buildScreencastTake, slowAnimations, slowClock, startScreencast, takeCodec} from './screencast.mjs';
+import {DEFAULT_CARD_BRAND, captureCard, cardMotionHTML, coldOpenTypeAt, renderColdOpenType, renderPNG, wordmarkHTML} from './cards.mjs';
+import {buildScreencastTake, encodeFrameList, takeCodec, takeFile} from './screencast.mjs';
 import {parseFreezes} from './pacing.mjs';
 
 // Splice+normalize one take into its mezzanine with a hit skipping the encode.
@@ -71,7 +71,7 @@ const SUB_STYLES = {
 };
 // In a frame taller than wide the band is too narrow for three things: it holds
 // the captions alone, set in proportion to its width.
-const subStyleFor = (spec) => {
+export const subStyleFor = (spec) => {
   const k = spec.narration?.captionLayout || (spec.captionBand ? 'band' : 'bottom');
   if (k === 'band' && isTall(spec.viewport)) {
     const size = (17.5 * spec.viewport.width / spec.viewport.height).toFixed(1);
@@ -107,13 +107,14 @@ const brandXY = (corner, p) => ({
 })[corner];
 export const BRAND_POSITIONS = ['band', 'cards', ...BRAND_CORNERS];
 // Band slot geometry (px on the output frame).
-const BAND_LOGO_W = 150, BAND_LOGO_OPACITY = 0.6, BAND_INSET = 40;
+const BAND_LOGO_W = 150, BAND_LOGO_OPACITY = 0.6;
+export const BAND_INSET = 40;
 
 // Resolve spec.brand into the pieces the overlay needs, or null when absent.
 // A declared brand.image that is missing on disk is a hard error (no silent
 // unbranded output). fileExists is injected so the check is unit-testable.
 // k scales the 1920-frame sizes (brand.width included) to the output frame.
-//   → {image, mode: 'band'|'cards', xy, width, opacity}
+//   → {image, mode: 'band'|'cards', xy, width, opacity, corner (of 'cards'), pad (px)}
 export const resolveBrand = (brand, demoDir, fileExists, band = 0, k = 1) => {
   if (!brand) return null;
   const image = path.resolve(demoDir, brand.image);
@@ -125,10 +126,11 @@ export const resolveBrand = (brand, demoDir, fileExists, band = 0, k = 1) => {
   if (band && position !== 'cards') {
     return {image, mode: 'band', width: scalePx(Math.min(brand.width || BAND_LOGO_W, BAND_LOGO_W), k),
       opacity: Math.min(brand.opacity ?? BAND_LOGO_OPACITY, BAND_LOGO_OPACITY),
+      pad: scalePx(BAND_INSET, k),
       xy: `main_w-overlay_w-${scalePx(BAND_INSET, k)}:main_h-${band}+(${band}-overlay_h)/2`};
   }
   const corner = BRAND_CORNERS.includes(position) ? position : 'top-right';
-  return {image, mode: 'cards', xy: brandXY(corner, scalePx(BRAND_PAD, k)), width: scalePx(brand.width || 220, k), opacity: brand.opacity ?? 0.85};
+  return {image, mode: 'cards', corner, pad: scalePx(BRAND_PAD, k), xy: brandXY(corner, scalePx(BRAND_PAD, k)), width: scalePx(brand.width || 220, k), opacity: brand.opacity ?? 0.85};
 };
 
 // ffmpeg `enable` expression true inside any of the [a, b] ranges.
@@ -315,16 +317,6 @@ const lastFrameDataURL = async (file, workDir, id) => {
   } catch { return null; }
 };
 
-// Render an HTML fragment on a transparent page and screenshot its #el box.
-const renderPNG = async (browser, html, file, dpr = 1) => {
-  const pg = await browser.newPage({viewport: {width: 1920, height: 400}, deviceScaleFactor: dpr});
-  await pg.setContent(`<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:transparent}</style></head><body>${html}</body></html>`);
-  await pg.waitForTimeout(80);
-  await pg.locator('#el').screenshot({path: file, omitBackground: true});
-  await pg.close();
-  return file;
-};
-
 // A still card: one screenshot, held.
 const stillCard = async (browser, seg, view, brand, fromImg, workDir) => {
   const pg = await browser.newPage({viewport: {width: view.width, height: view.height}});
@@ -342,10 +334,15 @@ const stillCard = async (browser, seg, view, brand, fromImg, workDir) => {
 
 // Record an animated card: a short Playwright video of cardMotionHTML, cut to
 // start when the animation starts, normalized like any other segment.
-// A hi-res demo (view.hq) records the card through the screencast instead, at
-// the output size, performed `slow` times slower like the takes.
+// A hi-res demo (view.hq) captures the card's pictures instead, at the output
+// size, performed `slow` times slower like the takes.
 const recordCard = async (browser, seg, view, brand, fromImg, workDir, slow = 1) => {
-  if (view.hq) return recordCardHi(browser, seg, view, brand, fromImg, workDir, slow);
+  if (view.hq) {
+    const file = path.join(workDir, seg.id + '.webm');
+    await buildScreencastTake({...await captureCard(browser, seg, view, brand, fromImg, workDir, slow), out: file, width: view.width, height: view.height, fps: view.fps,
+      codec: ['-c:v', 'libvpx-vp9', '-crf', '16', '-b:v', '0', '-deadline', 'realtime', '-cpu-used', '5', '-row-mt', '1', '-pix_fmt', 'yuv420p']});
+    return file;
+  }
   const ctx = await browser.newContext({viewport: {width: view.width, height: view.height},
     recordVideo: {dir: workDir, size: {width: view.width, height: view.height}}});
   const t0 = Date.now();
@@ -369,42 +366,9 @@ const recordCard = async (browser, seg, view, brand, fromImg, workDir, slow = 1)
   return file;
 };
 
-const recordCardHi = async (browser, seg, view, brand, fromImg, workDir, slow) => {
-  const size = {width: view.width, height: view.height};
-  const dir = path.join(workDir, seg.id + '-frames');
-  fs.rmSync(dir, {recursive: true, force: true});
-  const ctx = await browser.newContext({viewport: size});
-  if (slow !== 1) await ctx.addInitScript(slowClock, slow);
-  const t0 = Date.now(), dur = seg.dur || 3;
-  const pg = await ctx.newPage();
-  const cdp = await ctx.newCDPSession(pg);
-  await pg.setContent(cardMotionHTML(seg, view, brand, {fromImg}));
-  await pg.evaluate(() => document.fonts && document.fonts.ready);
-  await slowAnimations(ctx, pg, cdp, slow);
-  const rec = await startScreencast(cdp, {dir, maxWidth: size.width, maxHeight: size.height});
-  await pg.waitForTimeout(250);
-  const startMs = (Date.now() - t0) / slow;
-  await pg.evaluate(() => window.__go());
-  await pg.waitForTimeout(Math.round(dur * 1000 * slow) + 200);
-  const frames = await rec.stop();
-  await ctx.close();
-  const file = path.join(workDir, seg.id + '.webm');
-  await buildScreencastTake({frames, dir, t0, slow, startMs, endMs: startMs + dur * 1000, out: file, ...size, fps: view.fps,
-    codec: ['-c:v', 'libvpx-vp9', '-crf', '16', '-b:v', '0', '-deadline', 'realtime', '-cpu-used', '5', '-row-mt', '1', '-pix_fmt', 'yuv420p']});
-  return file;
-};
-
 // A cold open: `dur` seconds of another segment's picture starting at `at`
 // (a take mark or seconds), with a slow push-in so the first frame already
 // moves, and one line of type whose plate opens over it (coldOpenHTML).
-const COLDOPEN_TYPE_SEC = 0.4;
-const renderColdOpenType = async (browser, seg, view, workDir) => {
-  const n = Math.max(2, Math.round(COLDOPEN_TYPE_SEC * view.fps));
-  for (let i = 0; i < n; i++) {
-    await renderPNG(browser, coldOpenHTML(seg.text, (i + 1) / n), path.join(workDir, `${seg.id}-text-${String(i).padStart(3, '0')}.png`), view.k);
-  }
-  return {pattern: path.join(workDir, `${seg.id}-text-%03d.png`), frames: n};
-};
 const buildColdOpen = async (seg, src, startSec, textSeq, view, workDir) => {
   const dur = seg.dur || 2;
   const push = seg.push ?? 1.07;
@@ -418,10 +382,9 @@ const buildColdOpen = async (seg, src, startSec, textSeq, view, workDir) => {
   let graph;
   if (textSeq) {
     args.push('-framerate', String(view.fps), '-i', textSeq.pattern);
-    const shown = H - (view.band || 0);
-    const y0 = seg.textAt === 'top' ? String(scalePx(48, view.k)) : seg.textAt === 'middle' ? String(Math.round(shown * 0.40)) : `${shown - scalePx(48, view.k)}-h`;
-    // The type starts on the third frame; its last picture is held to the cut.
-    const lead = 2, hold = Math.max(0, frames - lead - textSeq.frames);
+    const {top, bottom} = coldOpenTypeAt(seg, view);
+    const y0 = top !== undefined ? String(top) : `${bottom}-h`;
+    const {lead} = textSeq, hold = Math.max(0, frames - lead - textSeq.frames);
     graph = `[0:v]${zoom}[bg];[1:v]format=rgba,tpad=start=${lead}:color=black@0:stop=${hold}:stop_mode=clone[tx];` +
       `[bg][tx]overlay=x=(W-w)/2:y=${y0}:eof_action=repeat[v]`;
   } else graph = `[0:v]${zoom}[v]`;
@@ -431,36 +394,42 @@ const buildColdOpen = async (seg, src, startSec, textSeq, view, workDir) => {
   return out;
 };
 
-// The renderer's interface, in the order assembly calls it. A picture is
-// {file, dur}; `film` is what assembly decided: {timeline, totalDur, voiced, cues
+// The renderer's interface, in the order assembly calls it. `openBrowser` starts
+// the browser the first time something has to be drawn. A picture is {file, dur}; `film` is what assembly decided: {timeline, totalDur, voiced, cues
 // (the captions to burn), cardRanges, wordmark ({name, ranges} or null), audio}.
 export const ffmpegRenderer = ({spec, view, demoDir, workDir, cacheDir}) => {
-  const takeFile = (seg) => path.join(workDir, seg.id + '.webm');
+  // A take kept as captured frames (recorded for filmcut) is encoded first.
+  const video = async (seg) => {
+    const take = takeFile(workDir, seg.id), out = path.join(workDir, seg.id + '.webm');
+    if (take !== out) await encodeFrameList(take, out);
+    return out;
+  };
   const picture = (file) => ({file, dur: probeDur(file)});
   const silent = path.join(workDir, 'visual.webm');
   let wordmarkImage = null;
   return {
     // Seconds a recorded take lasts, before any cut.
-    takeDur: (seg) => probeDur(takeFile(seg)),
+    takeDur: async (seg) => probeDur(await video(seg)),
     // A take cut to its keep pieces (null: all of it) and to seg.trimSeconds.
-    take: async (seg, keep) => picture(await cachedMezz(fileFastKey(takeFile(seg)), seg, view,
+    take: async (seg, keep) => picture(await cachedMezz(fileFastKey(await video(seg)), seg, view,
       {cacheDir, mezzOut: path.join(workDir, seg.id + '-mezz.webm')},
       {run: async (mezzOut) => normalize(await spliceTake(seg, keep, workDir, view), mezzOut, view, seg.trimSeconds)})),
     // A card; it closes its frame on the last picture of `prev`, if there is one.
-    card: async (browser, seg, prev) => {
+    card: async (openBrowser, seg, prev) => {
       const fromImg = prev ? await lastFrameDataURL(prev.file, workDir, seg.id) : null;
       const brand = spec.cardBrand || DEFAULT_CARD_BRAND;
+      const browser = await openBrowser();
       return picture(seg.animate === false ? await stillCard(browser, seg, view, brand, fromImg, workDir)
         : await recordCard(browser, seg, view, brand, fromImg, workDir, spec.capture?.slow ?? 1));
     },
     // A cold open: seg.dur seconds of the picture `src` from startSec.
-    coldOpen: async (browser, seg, src, startSec) => {
-      const textSeq = seg.text ? await renderColdOpenType(browser, seg, view, workDir) : null;
+    coldOpen: async (openBrowser, seg, src, startSec) => {
+      const textSeq = seg.text ? await renderColdOpenType(await openBrowser(), seg, view, workDir) : null;
       return picture(await buildColdOpen(seg, src.file, startSec, textSeq, view, workDir));
     },
     // What the browser draws to lie on the film. The last call that needs it.
-    overlays: async (browser, film) => {
-      if (film.wordmark) wordmarkImage = await renderPNG(browser, wordmarkHTML(film.wordmark.name), path.join(workDir, 'wordmark.png'), view.k);
+    overlays: async (openBrowser, film) => {
+      if (film.wordmark) wordmarkImage = await renderPNG(await openBrowser(), wordmarkHTML(film.wordmark.name), path.join(workDir, 'wordmark.png'), view.k);
     },
     // Put the segments together → the spans [a, b] where the picture stands still.
     join: async (film, minFreeze) => {

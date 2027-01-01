@@ -10,6 +10,8 @@ name: Demo Engine Smoke
 #                       narration gating, assembly cache, injection predicates).
 #   * demo-assemble-check — run the committed ci-fixture through
 #                       `--assemble-only` and assert a playable output.
+#   * filmcut-test, demo-filmcut-check — build and test the one-pass renderer, then
+#                       the same fixture assembled by it.
 #   * demo-publish-check — run `--publish`'s real ffmpeg renders on a synthetic
 #                       clip into a temp site and assert the assets.
 #
@@ -58,8 +60,8 @@ jobs:
           cache: 'npm'
           cache-dependency-path: site/package-lock.json
 
-      - name: Install ffmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Install ffmpeg and filmcut's libraries
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg libvpx-dev libturbojpeg0-dev
         timeout-minutes: 10
 
       - name: Install site deps (playwright JS only, no Chrome)
@@ -77,6 +79,14 @@ jobs:
 
       - name: Assembly smoke over the committed fixture (--assemble-only)
         run: make demo-assemble-check
+        timeout-minutes: 10
+
+      - name: filmcut (format, lint, tests)
+        run: make filmcut-test
+        timeout-minutes: 10
+
+      - name: Assembly smoke, rendered by filmcut
+        run: make demo-filmcut-check
         timeout-minutes: 10
 
       - name: Publish check (--publish poster + animated webp, into a temp site)

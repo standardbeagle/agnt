@@ -1,0 +1,129 @@
+// The one-pass renderer: the switch, and the manifest the engine writes for
+// filmcut. A stand-in program answers here; the real one has its own tests, and
+// `make demo-assemble-check` runs both together.
+import './tmp.mjs';
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {chooseRenderer, cutPieces, effortOf, filmOverlays, filmcutRenderer} from '../lib/filmcut.mjs';
+import {ffmpegRenderer, subStyleFor} from '../lib/render-ffmpeg.mjs';
+import {captionAt, captionHTML} from '../lib/cards.mjs';
+import {dropOtherForm, frameListDur, takeFile, writeFrameList} from '../lib/screencast.mjs';
+import {assemble} from '../lib/assemble.mjs';
+import {inspectDemo} from '../lib/inspect.mjs';
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'filmcut-'));
+
+test('AGNT_DEMO_RENDERER picks the renderer; ffmpeg without it', () => {
+  assert.equal(chooseRenderer({}), ffmpegRenderer);
+  assert.equal(chooseRenderer({AGNT_DEMO_RENDERER: 'filmcut', AGNT_FILMCUT: '/x'}, () => true), filmcutRenderer);
+  assert.throws(() => chooseRenderer({AGNT_DEMO_RENDERER: 'flimcut'}), /ffmpeg or filmcut, not 'flimcut'/);
+});
+
+test('a missing program stops the run and says how to get it', () => {
+  assert.throws(() => chooseRenderer({AGNT_DEMO_RENDERER: 'filmcut'}, () => false), /no program at .*filmcut.*make filmcut/);
+  assert.throws(() => chooseRenderer({AGNT_DEMO_RENDERER: 'filmcut', AGNT_FILMCUT: '/gone'}, () => false), /\/gone: AGNT_FILMCUT names it/);
+});
+
+test('cutPieces takes a part of already cut footage', () => {
+  const pieces = [[1, 3], [5, 6], [9, 12]];
+  assert.deepEqual(cutPieces(pieces, 0, Infinity), pieces);
+  assert.deepEqual(cutPieces(pieces, 0, 2.5), [[1, 3], [5, 5.5]], 'a tail trim');
+  assert.deepEqual(cutPieces(pieces, 1, 4), [[2, 3], [5, 6], [9, 10]], 'a cold open over two cuts');
+  assert.deepEqual(cutPieces(pieces, 2, 3), [[5, 6]]);
+});
+
+test('the effort is that of the ffmpeg renderer', () => {
+  assert.deepEqual(effortOf({height: 1080}, {}), {crf: 33, cpuUsed: 5, realtime: true, threads: 4});
+  assert.deepEqual(effortOf({height: 1440, hq: true}, {FLEET_RUN_CORES: '2'}), {crf: 30, cpuUsed: 2, realtime: false, threads: 2});
+});
+
+const VIEW = {width: 1920, height: 1080, fps: 30, band: 100};
+test('overlays: type at the cold open, captions, wordmark and logo in the band', () => {
+  const pic = (file, w, h) => ({file, size: [w, h]});
+  const film = {totalDur: 20, cardRanges: [[17, 20]], cues: [{start: 3, end: 5}], wordmark: {ranges: [[3, 4]]},
+    timeline: [{start: 0, dur: 2, opening: {pictures: [pic('t0', 801, 100), pic('t1', 801, 100)], lead: 2, at: {bottom: 932}}}, {start: 2, dur: 15}]};
+  const style = subStyleFor({captionBand: 100, viewport: VIEW});
+  const o = filmOverlays(film, VIEW, {captions: [pic('c', 600, 66)], style, wordmark: pic('w', 200, 50), logo: pic('l', 150, 40), brand: {mode: 'band', pad: 40, opacity: 0.6}});
+  assert.deepEqual(o, [
+    {picture: 't0', x: 560, y: 832, during: [[2 / 30, 3 / 30]]},
+    {picture: 't1', x: 560, y: 832, during: [[3 / 30, 2]]},
+    {picture: 'c', x: 660, y: 999, during: [[3, 5]]},
+    {picture: 'w', x: 40, y: 1005, during: [[0, 17]], opacity: 0.72},
+    {picture: 'w', x: 40, y: 1005, during: [[3, 4]]},
+    {picture: 'l', x: 1730, y: 1010, during: [[0, 20]], opacity: 0.6},
+  ]);
+  const cards = filmOverlays({...film, timeline: []}, VIEW, {logo: pic('l', 220, 60), brand: {mode: 'cards', corner: 'bottom-left', pad: 32, opacity: 0.85}});
+  assert.deepEqual(cards, [{picture: 'l', x: 32, y: 988, during: [[17, 20]], opacity: 0.85}]);
+});
+
+test('a caption is set as the burned ones are: line height, face, place and box of its style', () => {
+  const band = subStyleFor({captionBand: 100, viewport: VIEW}), bottom = subStyleFor({viewport: VIEW});
+  // 17.5 of 288 script units at 1080 px is a line of 65.6 px: 49.12 px type in this face.
+  assert.match(captionHTML('a < b', band, VIEW), /local\("agnt Caption"\)[\s\S]*font:400 49\.12px[\s\S]*a &lt; b/);
+  assert.doesNotMatch(captionHTML('x', band, VIEW), /background/);
+  assert.match(captionHTML('x', bottom, VIEW), /background:rgba\(23,19,16,0\.373\)/);
+  assert.deepEqual(captionAt(subStyleFor({narration: {captionLayout: 'lower-left'}, viewport: VIEW}), VIEW, [400, 40]), {x: 90, y: 943});
+  assert.equal(captionAt(subStyleFor({narration: {captionLayout: 'top'}, viewport: VIEW}), VIEW, [400, 40]).y, 53);
+});
+
+test('a take is kept as frames or as a video, never both', () => {
+  const dir = tmp(), frames = path.join(dir, 's-frames');
+  fs.mkdirSync(frames);
+  for (const f of ['a.jpg', 'b.jpg', 'c.jpg']) fs.writeFileSync(path.join(frames, f), f);
+  fs.writeFileSync(path.join(dir, 's.webm'), 'old');
+  assert.equal(takeFile(dir, 's'), path.join(dir, 's.webm'));
+  const {list} = writeFrameList({frames: [{file: 'a.jpg', wallMs: 0}, {file: 'b.jpg', wallMs: 600}, {file: 'c.jpg', wallMs: 900}], dir: frames, t0: 0, startMs: 700, endMs: 1700});
+  dropOtherForm(dir, 's', list);
+  assert.equal(takeFile(dir, 's'), list);
+  assert.equal(frameListDur(list), 1);
+  assert.deepEqual(fs.readdirSync(frames).sort(), ['b.jpg', 'c.jpg', 'frames.ffconcat'], 'frames outside the window are gone');
+  assert.equal(fs.existsSync(path.join(dir, 's.webm')), false);
+  const runs = [];
+  inspectDemo({viewport: VIEW, segments: [{id: 's', type: 'browser'}]}, {demoDir: dir, workDir: dir, outDir: path.join(dir, 'out')}, {},
+    {run: (a) => runs.push(a), log: {log() {}, error: assert.fail}});
+  assert.equal(runs[0][1], list, '--inspect reads the frames');
+  dropOtherForm(dir, 's', path.join(dir, 's.webm'));
+  assert.equal(fs.existsSync(frames), false);
+});
+
+test('the whole film goes to filmcut as one manifest', async () => {
+  const dir = tmp(), workDir = path.join(dir, '.work'), outDir = path.join(dir, 'out');
+  fs.mkdirSync(workDir);
+  for (const id of ['a', 'b']) fs.writeFileSync(path.join(workDir, id + '.webm'), 'take');
+  fs.writeFileSync(path.join(workDir, 'b.json'), JSON.stringify({events: [{name: 'x', tMs: 4000}]}));
+  // Every take is 10 s long; a cut one as long as its cuts.
+  const program = path.join(dir, 'filmcut');
+  fs.writeFileSync(program, `#!${process.execPath}
+const fs = require('fs'), [what, file, out] = process.argv.slice(2), film = JSON.parse(fs.readFileSync(file));
+let at = 0;
+const segments = film.segments.map((s) => { const seconds = s.cuts ? s.cuts.reduce((t, [a, b]) => t + b - a, 0) : 10; at += seconds; return {id: s.id, start: at - seconds, seconds}; });
+if (what === 'cut') { fs.writeFileSync(out, 'film'); fs.copyFileSync(file, ${JSON.stringify(path.join(dir, 'seen.json'))}); }
+console.log(JSON.stringify({seconds: at, segments, ...(what === 'cut' ? {still: [[0, 1]], encoded: 3, bytes: 4} : {})}));
+`, {mode: 0o755});
+  const was = {...process.env};
+  Object.assign(process.env, {AGNT_DEMO_RENDERER: 'filmcut', AGNT_FILMCUT: program});
+  try {
+    const spec = {name: 'f', viewport: {width: 640, height: 400}, fps: 25, segments: [
+      {id: 'open', type: 'coldopen', from: 'b', at: 'mark:x', dur: 2},
+      {id: 'a', type: 'browser'},
+      {id: 'b', type: 'browser', keep: [['start', 'mark:x+1'], ['mark:x+3', 'end']], trimSeconds: 7}]};
+    const {out} = await assemble(spec, {demoDir: dir, workDir, outDir});
+    assert.equal(fs.readFileSync(out, 'utf8'), 'film', 'a film without a voice is what filmcut wrote');
+  } finally {
+    for (const k of ['AGNT_DEMO_RENDERER', 'AGNT_FILMCUT']) if (was[k] === undefined) delete process.env[k]; else process.env[k] = was[k];
+  }
+  const take = (id) => path.join(workDir, id + '.webm');
+  const seen = JSON.parse(fs.readFileSync(path.join(dir, 'seen.json'), 'utf8'));
+  assert.deepEqual(seen.segments, [
+    {id: 'open', take: take('b'), cuts: [[4, 5], [7, 8]], push: 1.07},
+    {id: 'a', take: take('a'), cuts: [[0, 10]]},
+    {id: 'b', take: take('b'), cuts: [[0, 5], [7, 9]]},
+  ]);
+  assert.deepEqual([seen.width, seen.height, seen.fps, seen.band, seen.stillSeconds, seen.overlays], [640, 400, 25, 0, 0.6, []]);
+  const timing = JSON.parse(fs.readFileSync(path.join(outDir, 'f.timing.json'), 'utf8'));
+  assert.deepEqual(timing.timeline.map((t) => [t.id, t.start, t.dur]), [['open', 0, 2], ['a', 2, 10], ['b', 12, 7]]);
+  assert.deepEqual(timing.freezes, [[0, 1]], 'the pacing lint gets its still spans from filmcut');
+});
