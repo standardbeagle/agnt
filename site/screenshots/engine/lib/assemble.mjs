@@ -394,7 +394,7 @@ const subStyleFor = (spec) => {
 // word whose spoken words straddle two cues goes to the cue its first spoken
 // word is in. When the counts still disagree the cues keep the voice's
 // spelling and onMismatch says so.
-const cueWords = (text) => text.trim().split(/\s+|(?<=[.!?])(?=[A-Z])/).filter(Boolean);
+const cueWords = (text) => text.trim().split(/\s+|(?<=\S[.!?])(?=[A-Z])/).filter(Boolean);
 export const restoreCueSpelling = (cues, scriptText, onMismatch = () => {}) => {
   const orig = stripPauses(scriptText).trim().split(/\s+/).filter(Boolean);
   // ends[k]: the spoken-word index just past script word k.
