@@ -23,7 +23,7 @@ export const TILE_FPS = 1;
 // Contact-sheet columns (rows follow from the take length).
 export const COLS = 8;
 // Default label font — DejaVu Sans ships on the CI/dev boxes (see SUB_STYLE in
-// assemble.mjs); when absent we fall back to fontconfig resolution (font=...).
+// render-ffmpeg.mjs); when absent we fall back to fontconfig resolution (font=...).
 export const DEFAULT_FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
 
 // Thumbnail cell size for a viewport, preserving aspect ratio.

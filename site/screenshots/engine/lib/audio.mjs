@@ -12,7 +12,7 @@
 //               reveal), tick (a counter step), scratch (a record stopped by
 //               hand: the story changes direction).
 //
-// The mix (lib/assemble.mjs buildFinalMuxArgs) loops the bed under the whole
+// The mix (lib/render-ffmpeg.mjs soundGraph) loops the bed under the whole
 // timeline, ducks it under the voice with a sidechain compressor, and places
 // each effect at the time of the mark that asked for it.
 import fs from 'node:fs';
