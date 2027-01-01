@@ -24,13 +24,6 @@
     window.__devtool_audit_utils.registerFinding(id, selector);
   }
 
-  // Legacy: issue ID counter kept for backward-compat with any callers that don't use the id field.
-  var issueIdCounter = 0;
-  function generateIssueId(type) {
-    issueIdCounter++;
-    return type + '-' + issueIdCounter;
-  }
-
   // Calculate score from issues (start at 100, subtract based on severity)
   function calculateScore(issues) {
     var score = 100;
@@ -632,7 +625,6 @@
   // Overhauled to match action-oriented output schema
   function runBasicAudit(options) {
     options = options || {};
-    issueIdCounter = 0; // Reset ID counter
 
     var fixable = [];
     var informational = [];
@@ -851,75 +843,6 @@
     });
   }
 
-  // --- Compact Response Helpers ---
-  // Helper to truncate strings to reduce token usage
-  function truncateString(str, maxLength) {
-    if (!str || typeof str !== 'string') return str;
-    if (str.length <= maxLength) return str;
-    return str.substring(0, maxLength) + '...';
-  }
-
-  // Helper to shorten CSS selectors - keeps last 2-3 path elements
-  function shortenSelector(selector, maxLength) {
-    if (!selector || typeof selector !== 'string') return selector;
-    if (selector.length <= maxLength) return selector;
-
-    // Split by common CSS selector separators
-    var parts = selector.split(/\s+>\s+|\s+/);
-    if (parts.length <= 2) return truncateString(selector, maxLength);
-
-    // Keep last 3 parts
-    var shortened = parts.slice(-3).join(' > ');
-    if (shortened.length <= maxLength) return '...' + shortened;
-
-    return truncateString(shortened, maxLength);
-  }
-
-  // Helper to compact an issue object based on detail level
-  function compactIssue(issue, options) {
-    var maxHtml = options.maxHtmlLength || 100;
-    var maxSelector = options.maxSelectorLength || 80;
-    var detailLevel = options.detailLevel || 'compact';
-
-    var compact = {
-      type: issue.type,
-      severity: issue.severity,
-      message: truncateString(issue.message, 200)
-    };
-
-    if (issue.selector) {
-      compact.selector = shortenSelector(issue.selector, maxSelector);
-    }
-
-    if (issue.html) {
-      compact.html = truncateString(issue.html, maxHtml);
-    }
-
-    if (issue.impact) compact.impact = issue.impact;
-
-    // Only include helpUrl and wcagTags in full mode
-    if (detailLevel === 'full') {
-      if (issue.helpUrl) compact.helpUrl = issue.helpUrl;
-      if (issue.description) compact.description = issue.description;
-      if (issue.wcagTags) compact.wcagTags = issue.wcagTags;
-    }
-
-    // Include category if present (for fast/comprehensive modes)
-    if (issue.category) compact.category = issue.category;
-
-    return compact;
-  }
-
-  // Sort issues by severity (critical > serious > moderate > minor)
-  function sortIssuesBySeverity(issues) {
-    var severityOrder = { critical: 0, serious: 1, moderate: 2, minor: 3 };
-    return issues.slice().sort(function(a, b) {
-      var aOrder = severityOrder[a.impact] !== undefined ? severityOrder[a.impact] : 4;
-      var bOrder = severityOrder[b.impact] !== undefined ? severityOrder[b.impact] : 4;
-      return aOrder - bOrder;
-    });
-  }
-
   // WCAG reference for common axe rule IDs
   var wcagReferences = {
     'image-alt': '1.1.1',
@@ -1014,7 +937,6 @@
   //   maxExamples: number (default: 3) - max examples per issue type in AI-optimized mode
   function runAxeAudit(options) {
     options = options || {};
-    issueIdCounter = 0; // Reset ID counter
 
     // Default to WCAG 2.1 Level AA
     var level = options.level || 'aa';
@@ -1231,7 +1153,6 @@
   // Overhauled to match action-oriented output schema
   function runFastAudit(options) {
     options = options || {};
-    issueIdCounter = 0; // Reset ID counter
 
     var fixable = [];
     var informational = [];
@@ -1569,7 +1490,6 @@
   // Overhauled to match action-oriented output schema
   function runComprehensiveAudit(options) {
     options = options || {};
-    issueIdCounter = 0; // Reset ID counter
     var level = options.level || 'aa';
     var raw = options.raw === true; // Default: false (AI-optimized format)
     var maxExamples = options.maxExamples || 5;

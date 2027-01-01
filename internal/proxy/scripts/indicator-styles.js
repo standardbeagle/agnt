@@ -470,12 +470,6 @@
       'text-overflow: ellipsis'
     ].join(';'),
 
-    chipIcon: [
-      'flex-shrink: 0',
-      'width: 14px',
-      'height: 14px'
-    ].join(';'),
-
     chipLabel: [
       'white-space: nowrap',
       'overflow: hidden',
