@@ -7,13 +7,15 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/bubble"
 )
 
 // hangingServer answers nothing until the test ends, so only a cancel can end
 // the run early.
 func hangingServer(t *testing.T) *httptest.Server {
 	release := make(chan struct{})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := bubble.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-release:
 		case <-r.Context().Done():
@@ -69,7 +71,7 @@ func (blockingPage) ExecInPage(ctx context.Context, _ string) (string, error) {
 }
 
 func TestCancel_StopsAPageRequest(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	srv := bubble.Serve(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer srv.Close()
 	cl := newClient(loopbackTarget(t, srv), Budget{}, Consent{})
 	cl.page = &PageTransport{Exec: blockingPage{}}
@@ -121,42 +123,44 @@ func TestStartRun_OnePerKey(t *testing.T) {
 // Progress reaches the caller during the run and ends in "done", and counts
 // what it says it counts.
 func TestProgress_Events(t *testing.T) {
-	srv := httptest.NewServer(vulnerableApp())
-	defer srv.Close()
-	var mu sync.Mutex
-	var events []Progress
-	rep := Run(context.Background(), loopbackTarget(t, srv), sampleEndpoints(), Config{
-		Consent: Consent{StateChanging: true},
-		Progress: func(p Progress) {
-			mu.Lock()
-			events = append(events, p)
-			mu.Unlock()
-		},
+	bubble.Test(t, func(t *testing.T) {
+		srv := bubble.Serve(t, vulnerableApp())
+		defer srv.Close()
+		var mu sync.Mutex
+		var events []Progress
+		rep := Run(context.Background(), loopbackTarget(t, srv), sampleEndpoints(), Config{
+			Consent: Consent{StateChanging: true},
+			Progress: func(p Progress) {
+				mu.Lock()
+				events = append(events, p)
+				mu.Unlock()
+			},
+		})
+		mu.Lock()
+		defer mu.Unlock()
+		if len(events) < 3 {
+			t.Fatalf("only %d progress events", len(events))
+		}
+		last := events[len(events)-1]
+		found := 0
+		for _, f := range rep.Findings {
+			if f.Status == StatusFound {
+				found++
+			}
+		}
+		if last.Phase != "done" || last.EndpointsDone != last.EndpointsTotal || last.Requests != rep.RequestsSent || last.Findings != found {
+			t.Fatalf("last event %+v does not match the report (requests %d, findings %d)", last, rep.RequestsSent, found)
+		}
+		sawCurrent := false
+		for _, e := range events {
+			if e.Phase == "endpoints" && e.Current != "" {
+				sawCurrent = true
+			}
+		}
+		if !sawCurrent {
+			t.Error("no event named the endpoint under test")
+		}
 	})
-	mu.Lock()
-	defer mu.Unlock()
-	if len(events) < 3 {
-		t.Fatalf("only %d progress events", len(events))
-	}
-	last := events[len(events)-1]
-	found := 0
-	for _, f := range rep.Findings {
-		if f.Status == StatusFound {
-			found++
-		}
-	}
-	if last.Phase != "done" || last.EndpointsDone != last.EndpointsTotal || last.Requests != rep.RequestsSent || last.Findings != found {
-		t.Fatalf("last event %+v does not match the report (requests %d, findings %d)", last, rep.RequestsSent, found)
-	}
-	sawCurrent := false
-	for _, e := range events {
-		if e.Phase == "endpoints" && e.Current != "" {
-			sawCurrent = true
-		}
-	}
-	if !sawCurrent {
-		t.Error("no event named the endpoint under test")
-	}
 }
 
 // A request that times out on its own is one failed request, not the end of

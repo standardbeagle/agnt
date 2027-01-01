@@ -4,9 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/standardbeagle/agnt/internal/testutil/bubble"
 )
 
 // forwardingPage is a page sender for tests: it pulls the fetch spec the probe
@@ -106,7 +107,7 @@ func idorNoOwnerApp() http.Handler {
 
 func runIDORAt(t *testing.T, h http.Handler, path string) CheckOutcome {
 	t.Helper()
-	srv := httptest.NewServer(h)
+	srv := bubble.Serve(t, h)
 	t.Cleanup(srv.Close)
 	page := &forwardingPage{base: srv.URL, cookie: "session=alice", client: srv.Client()}
 	return idorOutcome(Run(context.Background(), loopbackTarget(t, srv), []Endpoint{{Method: "GET", Path: path}}, Config{Page: page}))
@@ -114,73 +115,79 @@ func runIDORAt(t *testing.T, h http.Handler, path string) CheckOutcome {
 
 // A neighbour owned by the SAME user is not a finding — the owner-diff guard.
 func TestIDOR_SameOwnerNeighbourIsNotAFinding(t *testing.T) {
-	// Observe order #3 (alice); neighbour #2 is bob's (a finding) — so observe
-	// #1 (alice) whose only in-range neighbour #2 is bob's... use #3 whose
-	// neighbours are #2 (bob) and #4 (404). To isolate same-owner, serve a map
-	// where both neighbours share the owner.
-	owners := map[string]string{"5": "alice", "6": "alice"}
-	srv := httptest.NewServer(func() http.Handler {
-		mux := http.NewServeMux()
-		mux.HandleFunc("/api/orders/", func(w http.ResponseWriter, r *http.Request) {
-			if r.Header.Get("Cookie") == "" {
-				w.WriteHeader(401)
-				return
-			}
-			id := strings.TrimPrefix(r.URL.Path, "/api/orders/")
-			owner, ok := owners[id]
-			if !ok {
-				w.WriteHeader(404)
-				return
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"id":` + id + `,"owner":"` + owner + `"}`))
-		})
-		return mux
-	}())
-	defer srv.Close()
-	page := &forwardingPage{base: srv.URL, cookie: "session=alice", client: srv.Client()}
-	got := idorOutcome(Run(context.Background(), loopbackTarget(t, srv), []Endpoint{{Method: "GET", Path: "/api/orders/5"}}, Config{Page: page}))
-	if got.Status == StatusFound {
-		t.Errorf("same-owner neighbour was reported as IDOR: %+v", got)
-	}
+	bubble.Test(t, func(t *testing.T) {
+		// Observe order #3 (alice); neighbour #2 is bob's (a finding) — so observe
+		// #1 (alice) whose only in-range neighbour #2 is bob's... use #3 whose
+		// neighbours are #2 (bob) and #4 (404). To isolate same-owner, serve a map
+		// where both neighbours share the owner.
+		owners := map[string]string{"5": "alice", "6": "alice"}
+		srv := bubble.Serve(t, func() http.Handler {
+			mux := http.NewServeMux()
+			mux.HandleFunc("/api/orders/", func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Cookie") == "" {
+					w.WriteHeader(401)
+					return
+				}
+				id := strings.TrimPrefix(r.URL.Path, "/api/orders/")
+				owner, ok := owners[id]
+				if !ok {
+					w.WriteHeader(404)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"id":` + id + `,"owner":"` + owner + `"}`))
+			})
+			return mux
+		}())
+		defer srv.Close()
+		page := &forwardingPage{base: srv.URL, cookie: "session=alice", client: srv.Client()}
+		got := idorOutcome(Run(context.Background(), loopbackTarget(t, srv), []Endpoint{{Method: "GET", Path: "/api/orders/5"}}, Config{Page: page}))
+		if got.Status == StatusFound {
+			t.Errorf("same-owner neighbour was reported as IDOR: %+v", got)
+		}
+	})
 }
 
 // An object with no ownership field cannot be judged: passed, not found.
 func TestIDOR_NoOwnerFieldIsNotAFinding(t *testing.T) {
-	got := runIDORAt(t, idorNoOwnerApp(), "/api/orders/1")
-	if got.Status == StatusFound {
-		t.Errorf("no-owner-field object reported as IDOR: %+v", got)
-	}
+	bubble.Test(t, func(t *testing.T) {
+		got := runIDORAt(t, idorNoOwnerApp(), "/api/orders/1")
+		if got.Status == StatusFound {
+			t.Errorf("no-owner-field object reported as IDOR: %+v", got)
+		}
+	})
 }
 
 // The observed object carries no owner field but a neighbour does: without a
 // baseline marker to compare, this must not be a finding (the mineHas guard).
 func TestIDOR_NoBaselineOwnerIsNotAFinding(t *testing.T) {
-	srv := httptest.NewServer(func() http.Handler {
-		mux := http.NewServeMux()
-		mux.HandleFunc("/api/orders/", func(w http.ResponseWriter, r *http.Request) {
-			if r.Header.Get("Cookie") == "" {
-				w.WriteHeader(401)
-				return
-			}
-			w.Header().Set("Content-Type", "application/json")
-			switch strings.TrimPrefix(r.URL.Path, "/api/orders/") {
-			case "1":
-				_, _ = w.Write([]byte(`{"id":1,"total":42}`)) // no owner field
-			case "2":
-				_, _ = w.Write([]byte(`{"id":2,"owner":"bob"}`)) // neighbour has one
-			default:
-				w.WriteHeader(404)
-			}
-		})
-		return mux
-	}())
-	defer srv.Close()
-	page := &forwardingPage{base: srv.URL, cookie: "session=alice", client: srv.Client()}
-	got := idorOutcome(Run(context.Background(), loopbackTarget(t, srv), []Endpoint{{Method: "GET", Path: "/api/orders/1"}}, Config{Page: page}))
-	if got.Status == StatusFound {
-		t.Errorf("no baseline owner field: must not be a finding, got %+v", got)
-	}
+	bubble.Test(t, func(t *testing.T) {
+		srv := bubble.Serve(t, func() http.Handler {
+			mux := http.NewServeMux()
+			mux.HandleFunc("/api/orders/", func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Cookie") == "" {
+					w.WriteHeader(401)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				switch strings.TrimPrefix(r.URL.Path, "/api/orders/") {
+				case "1":
+					_, _ = w.Write([]byte(`{"id":1,"total":42}`)) // no owner field
+				case "2":
+					_, _ = w.Write([]byte(`{"id":2,"owner":"bob"}`)) // neighbour has one
+				default:
+					w.WriteHeader(404)
+				}
+			})
+			return mux
+		}())
+		defer srv.Close()
+		page := &forwardingPage{base: srv.URL, cookie: "session=alice", client: srv.Client()}
+		got := idorOutcome(Run(context.Background(), loopbackTarget(t, srv), []Endpoint{{Method: "GET", Path: "/api/orders/1"}}, Config{Page: page}))
+		if got.Status == StatusFound {
+			t.Errorf("no baseline owner field: must not be a finding, got %+v", got)
+		}
+	})
 }
 
 func TestNumericID(t *testing.T) {
@@ -193,7 +200,7 @@ func TestNumericID(t *testing.T) {
 
 func runIDOR(t *testing.T, vulnerable bool) *APIReport {
 	t.Helper()
-	srv := httptest.NewServer(idorApp(vulnerable))
+	srv := bubble.Serve(t, idorApp(vulnerable))
 	t.Cleanup(srv.Close)
 	page := &forwardingPage{base: srv.URL, cookie: "session=alice", client: srv.Client()}
 	// Observed endpoint: alice's own order #1.
@@ -211,29 +218,33 @@ func idorOutcome(r *APIReport) CheckOutcome {
 }
 
 func TestIDOR_FindsAnotherUsersObjectViaThePage(t *testing.T) {
-	bad := idorOutcome(runIDOR(t, true))
-	if bad.Status != StatusFound {
-		t.Errorf("vulnerable IDOR app: want found, got %+v", bad)
-	}
-	if bad.ExercisedAs != ExercisedPageSession {
-		t.Errorf("IDOR finding exercised_as=%q, want %q", bad.ExercisedAs, ExercisedPageSession)
-	}
-	good := idorOutcome(runIDOR(t, false))
-	if good.Status != StatusPassed {
-		t.Errorf("secure twin: want passed, got %+v", good)
-	}
+	bubble.Test(t, func(t *testing.T) {
+		bad := idorOutcome(runIDOR(t, true))
+		if bad.Status != StatusFound {
+			t.Errorf("vulnerable IDOR app: want found, got %+v", bad)
+		}
+		if bad.ExercisedAs != ExercisedPageSession {
+			t.Errorf("IDOR finding exercised_as=%q, want %q", bad.ExercisedAs, ExercisedPageSession)
+		}
+		good := idorOutcome(runIDOR(t, false))
+		if good.Status != StatusPassed {
+			t.Errorf("secure twin: want passed, got %+v", good)
+		}
+	})
 }
 
 // With no page sender, IDOR cannot be judged and is recorded not tested,
 // marked as needing a session.
 func TestIDOR_NoPageIsNotTested(t *testing.T) {
-	srv := httptest.NewServer(idorApp(true))
-	defer srv.Close()
-	rep := Run(context.Background(), loopbackTarget(t, srv), []Endpoint{{Method: "GET", Path: "/api/orders/1"}}, Config{})
-	got := idorOutcome(rep)
-	if got.Status != StatusNotTested || got.ExercisedAs != ExercisedNone {
-		t.Errorf("no-page IDOR: want not_tested/none, got %+v", got)
-	}
+	bubble.Test(t, func(t *testing.T) {
+		srv := bubble.Serve(t, idorApp(true))
+		defer srv.Close()
+		rep := Run(context.Background(), loopbackTarget(t, srv), []Endpoint{{Method: "GET", Path: "/api/orders/1"}}, Config{})
+		got := idorOutcome(rep)
+		if got.Status != StatusNotTested || got.ExercisedAs != ExercisedNone {
+			t.Errorf("no-page IDOR: want not_tested/none, got %+v", got)
+		}
+	})
 }
 
 // cookieAuthApp is a protected resource whose auth is a session cookie (what
@@ -264,19 +275,21 @@ func missingAuthOutcome(r *APIReport) CheckOutcome {
 // comparison. The vulnerable app serves both; the twin serves only with the
 // session cookie.
 func TestMissingAuth_PageSessionComparison(t *testing.T) {
-	run := func(vulnerable bool) CheckOutcome {
-		srv := httptest.NewServer(cookieAuthApp(vulnerable))
-		t.Cleanup(srv.Close)
-		page := &forwardingPage{base: srv.URL, cookie: "session=alice", client: srv.Client()}
-		rep := Run(context.Background(), loopbackTarget(t, srv), []Endpoint{{Method: "GET", Path: "/api/account"}}, Config{Page: page})
-		return missingAuthOutcome(rep)
-	}
-	bad := run(true)
-	if bad.Status != StatusFound || bad.ExercisedAs != ExercisedPageSession {
-		t.Errorf("vulnerable: want found/page_session, got %+v", bad)
-	}
-	good := run(false)
-	if good.Status != StatusPassed || good.ExercisedAs != ExercisedPageSession {
-		t.Errorf("twin: want passed/page_session, got %+v", good)
-	}
+	bubble.Test(t, func(t *testing.T) {
+		run := func(vulnerable bool) CheckOutcome {
+			srv := bubble.Serve(t, cookieAuthApp(vulnerable))
+			t.Cleanup(srv.Close)
+			page := &forwardingPage{base: srv.URL, cookie: "session=alice", client: srv.Client()}
+			rep := Run(context.Background(), loopbackTarget(t, srv), []Endpoint{{Method: "GET", Path: "/api/account"}}, Config{Page: page})
+			return missingAuthOutcome(rep)
+		}
+		bad := run(true)
+		if bad.Status != StatusFound || bad.ExercisedAs != ExercisedPageSession {
+			t.Errorf("vulnerable: want found/page_session, got %+v", bad)
+		}
+		good := run(false)
+		if good.Status != StatusPassed || good.ExercisedAs != ExercisedPageSession {
+			t.Errorf("twin: want passed/page_session, got %+v", good)
+		}
+	})
 }

@@ -43,6 +43,11 @@ type Target struct {
 	// The prober dials these directly so a later DNS answer cannot rebind the
 	// name to a public address between the check and the connection.
 	IPs []net.IP
+
+	// dial connects to an admitted address; nil is this machine's network. A
+	// test sets it. It can't widen what is probed: the guard checks each
+	// address first.
+	dial func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
 // Origin returns the scheme://host the probe paths are appended to.
