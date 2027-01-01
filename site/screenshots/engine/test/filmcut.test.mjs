@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {chooseRenderer, cutPieces, effortOf, filmOverlays, filmcutRenderer} from '../lib/filmcut.mjs';
 import {ffmpegRenderer, subStyleFor} from '../lib/render-ffmpeg.mjs';
 import {captionAt, captionHTML} from '../lib/cards.mjs';
@@ -94,13 +95,14 @@ test('the whole film goes to filmcut as one manifest', async () => {
   fs.mkdirSync(workDir);
   for (const id of ['a', 'b']) fs.writeFileSync(path.join(workDir, id + '.webm'), 'take');
   fs.writeFileSync(path.join(workDir, 'b.json'), JSON.stringify({events: [{name: 'x', tMs: 4000}]}));
-  // Every take is 10 s long; a cut one as long as its cuts.
+  const film = fileURLToPath(new URL('../../demos/ci-fixture/takes/clip-a.webm', import.meta.url));
+  // Every take is 10 s long; a cut one as long as its cuts. The film it "makes" is a real one.
   const program = path.join(dir, 'filmcut');
   fs.writeFileSync(program, `#!${process.execPath}
 const fs = require('fs'), [what, file, out] = process.argv.slice(2), film = JSON.parse(fs.readFileSync(file));
 let at = 0;
 const segments = film.segments.map((s) => { const seconds = s.cuts ? s.cuts.reduce((t, [a, b]) => t + b - a, 0) : 10; at += seconds; return {id: s.id, start: at - seconds, seconds}; });
-if (what === 'cut') { fs.writeFileSync(out, 'film'); fs.copyFileSync(file, ${JSON.stringify(path.join(dir, 'seen.json'))}); }
+if (what === 'cut') { fs.copyFileSync(${JSON.stringify(film)}, out); fs.copyFileSync(file, ${JSON.stringify(path.join(dir, 'seen.json'))}); }
 console.log(JSON.stringify({seconds: at, segments, ...(what === 'cut' ? {still: [[0, 1]], encoded: 3, bytes: 4} : {})}));
 `, {mode: 0o755});
   const was = {...process.env};
@@ -111,7 +113,7 @@ console.log(JSON.stringify({seconds: at, segments, ...(what === 'cut' ? {still: 
       {id: 'a', type: 'browser'},
       {id: 'b', type: 'browser', keep: [['start', 'mark:x+1'], ['mark:x+3', 'end']], trimSeconds: 7}]};
     const {out} = await assemble(spec, {demoDir: dir, workDir, outDir});
-    assert.equal(fs.readFileSync(out, 'utf8'), 'film', 'a film without a voice is what filmcut wrote');
+    assert.ok(fs.readFileSync(out).equals(fs.readFileSync(film)), 'a film without a voice is what filmcut wrote');
   } finally {
     for (const k of ['AGNT_DEMO_RENDERER', 'AGNT_FILMCUT']) if (was[k] === undefined) delete process.env[k]; else process.env[k] = was[k];
   }
