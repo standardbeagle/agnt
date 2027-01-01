@@ -7,6 +7,7 @@
 //   - registerFinding:  shared highlight registry on
 //                       window.__devtool.audit.findingSelectors
 //   - calculateGrade:   ONE canonical grade scale (plain A-F)
+//   - groupFindingsByType: findings by type, a few examples of each
 //   - getSelector / getSelectorPath: compact readable selectors for findings
 //
 // Modules that load before this one (accessibility) must call these lazily
@@ -69,6 +70,28 @@
     return 'F';
   }
 
+  // Findings by type, with at most five examples of each type. A finding's
+  // method+path template (n-plus-one) goes along, so that consumers can derive
+  // a url_pattern that substring-matches every call URL in the group.
+  function groupFindingsByType(findings) {
+    var byType = {};
+    for (var i = 0; i < findings.length; i++) {
+      var finding = findings[i];
+      if (!byType[finding.type]) byType[finding.type] = [];
+      if (byType[finding.type].length < 5) {
+        var entry = {
+          id: finding.id,
+          severity: finding.severity,
+          selector: finding.selector,
+          message: finding.message
+        };
+        if (finding.template) entry.template = finding.template;
+        byType[finding.type].push(entry);
+      }
+    }
+    return byType;
+  }
+
   // Compact readable selector: #id, or tag with up to two classes.
   function auditGetSelector(el) {
     if (!el || !el.tagName) return '';
@@ -117,6 +140,7 @@
     computeFindingID: auditComputeFindingID,
     registerFinding: auditRegisterFinding,
     calculateGrade: auditCalculateGrade,
+    groupFindingsByType: groupFindingsByType,
     getSelector: auditGetSelector,
     getSelectorPath: auditGetSelectorPath,
     mergeThresholds: mergeThresholds

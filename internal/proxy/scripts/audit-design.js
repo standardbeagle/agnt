@@ -178,19 +178,6 @@
       };
     }
 
-    var byType = {};
-    for (var gi = 0; gi < findings.length; gi++) {
-      var gf = findings[gi];
-      if (!byType[gf.type]) byType[gf.type] = [];
-      if (byType[gf.type].length < 5) {
-        byType[gf.type].push({
-          id: gf.id,
-          severity: gf.severity,
-          selector: gf.selector,
-          message: gf.message
-        });
-      }
-    }
     return {
       audit: 'design',
       score: score,
@@ -205,7 +192,7 @@
         info: infoCount,
         totalIssues: findings.length
       },
-      findingsByType: byType
+      findingsByType: window.__devtool_audit_utils.groupFindingsByType(findings)
     };
   }
 
