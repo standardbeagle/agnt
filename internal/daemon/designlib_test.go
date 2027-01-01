@@ -29,8 +29,7 @@ func designDaemon(t *testing.T, lib, site *atomic.Bool) (*Daemon, *daemonclient.
 	t.Helper()
 	d := NewForTest(t, DaemonConfig{
 		SocketPath: shortSockPath(t), MaxClients: 4, WriteTimeout: 2 * time.Second,
-		StartupMonitorTimeout: 150 * time.Millisecond,
-		DesignLibrary:         lib.Load, WholeSite: site.Load,
+		DesignLibrary: lib.Load, WholeSite: site.Load,
 	})
 	c := daemonclient.NewClient(daemonclient.WithSocketPath(d.config.SocketPath))
 	require.NoError(t, c.Connect())

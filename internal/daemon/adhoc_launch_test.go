@@ -149,7 +149,8 @@ func startupLogEntries(t *testing.T, client *daemonclient.Client, projectPath, p
 // the agent's startup log showed an error for a command that worked.
 func TestRun_ZeroExitOneShotIsNotAStartupError(t *testing.T) {
 	// No t.Parallel: starts real processes.
-	_, client, tmpDir := newHubProcTestDaemon(t)
+	d, client, tmpDir := newHubProcTestDaemon(t)
+	d.config.StartupMonitorTimeout = 30 * time.Second // ends at the exit it waits for
 	dir := normalizePath(tmpDir)
 
 	command, args := echoExec("done")

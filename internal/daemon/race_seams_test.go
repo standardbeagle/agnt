@@ -364,7 +364,7 @@ func TestRaceProcStopDuringAutoRestartLaunch(t *testing.T) {
 func procStopDuringAutoRestartLaunch(t *testing.T, stopArg func(id string) string) {
 	w := raceWorldFor(t)
 	defer w.close()
-	d := newDriverDaemon(w, DaemonConfig{StartupMonitorTimeout: 150 * time.Millisecond})
+	d := newDriverDaemon(w, DaemonConfig{})
 	id, path, parked := parkRelaunch(t, w)
 
 	client := raceClient(t, w)
@@ -460,7 +460,7 @@ func TestRaceProjectStopsDuringAutoRestartLaunch(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := raceWorldFor(t)
 			defer w.close()
-			d := newDriverDaemon(w, DaemonConfig{StartupMonitorTimeout: 150 * time.Millisecond})
+			d := newDriverDaemon(w, DaemonConfig{})
 			id, path, parked := parkRelaunch(t, w)
 			if _, err := raceClient(t, w).SessionRegister("s1", "", path, "sh", nil); err != nil {
 				t.Fatal(err)
@@ -496,7 +496,7 @@ func TestRaceProjectStopsDuringAutoRestartLaunch(t *testing.T) {
 func TestRaceAutostartPruneDuringAutoRestartLaunch(t *testing.T) {
 	w := raceWorldFor(t)
 	defer w.close()
-	d := newDriverDaemon(w, DaemonConfig{StartupMonitorTimeout: 150 * time.Millisecond})
+	d := newDriverDaemon(w, DaemonConfig{})
 	id, path, parked := parkRelaunch(t, w)
 	// Without waiting for the relaunch: the other scripts would wait too.
 	d.registerAndStartScripts(context.Background(), &config.AgntConfig{}, path, &AutostartResult{}, nil)
@@ -521,7 +521,7 @@ func TestRaceAutostartPruneDuringAutoRestartLaunch(t *testing.T) {
 func TestRaceAutostartPruneBeforeAutoRestartLaunch(t *testing.T) {
 	w := raceWorldFor(t)
 	defer w.close()
-	d := newDriverDaemon(w, DaemonConfig{StartupMonitorTimeout: 150 * time.Millisecond})
+	d := newDriverDaemon(w, DaemonConfig{})
 	id, path, parked := parkRelaunchAt(t, w, "proc.autorestart.begin")
 	d.registerAndStartScripts(context.Background(), &config.AgntConfig{}, path, &AutostartResult{}, nil)
 	parked.Release()
@@ -550,7 +550,7 @@ func TestRaceReloadDropsProxiesBeforeTheReplacementStarts(t *testing.T) {
 			defer w.close()
 			path := normalizePath(w.root)
 			writeConfig(t, path, reloadProxyConfig)
-			d := newDriverDaemon(w, DaemonConfig{StartupMonitorTimeout: 150 * time.Millisecond})
+			d := newDriverDaemon(w, DaemonConfig{})
 			id := makeProcessID(path, "dev")
 			start := func() {
 				t.Helper()
@@ -996,7 +996,7 @@ func TestRaceProxyReapAgainstReturningSession(t *testing.T) {
 func TestRaceAutostartPruneAfterRestartLookup(t *testing.T) {
 	w := raceWorldFor(t)
 	defer w.close()
-	d := newDriverDaemon(w, DaemonConfig{StartupMonitorTimeout: 150 * time.Millisecond})
+	d := newDriverDaemon(w, DaemonConfig{})
 	id, path, parked := parkRelaunchAt(t, w, "proc.autorestart.begin")
 	defer parked.Release()
 	proc, err := d.hub.ProcessManager().GetByPath(id, path)

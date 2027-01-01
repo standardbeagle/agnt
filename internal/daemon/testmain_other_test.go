@@ -14,6 +14,7 @@ func TestMain(m *testing.M) {
 	if mode := os.Getenv(fakeTunnelProviderEnv); mode != "" {
 		os.Exit(runFakeTunnelProvider(mode))
 	}
+	letMoreTestsWait()
 	requireChrome()
 	os.Exit(m.Run())
 }

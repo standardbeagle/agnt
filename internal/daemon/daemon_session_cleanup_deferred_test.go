@@ -131,7 +131,7 @@ func TestDeferredCleanup_LiveOwnerPreventsReap(t *testing.T) {
 	}))
 
 	d.CleanupSessionResourcesDeferred("live-owner")
-	time.Sleep(450 * time.Millisecond) // cross several ownership poll windows
+	time.Sleep(225 * time.Millisecond) // cross several ownership poll windows
 
 	assert.True(t, stillRunning(exited), "live wrapper owner did not prevent agent pgid reap")
 	_, ok := d.sessionRegistry.Get("live-owner")
@@ -155,7 +155,7 @@ func TestDeferredCleanup_UnknownOwnerPreventsReap(t *testing.T) {
 	}))
 
 	d.CleanupSessionResourcesDeferred("unknown-owner")
-	time.Sleep(350 * time.Millisecond)
+	time.Sleep(175 * time.Millisecond) // past the grace window
 
 	assert.True(t, stillRunning(exited), "unknown owner was treated as proof of wrapper exit")
 	_, ok := d.sessionRegistry.Get("unknown-owner")
@@ -164,7 +164,7 @@ func TestDeferredCleanup_UnknownOwnerPreventsReap(t *testing.T) {
 
 // Reconnect within the grace window cancels the reap.
 func TestDeferredCleanup_NoProjectPath_ReconnectCancelsReap(t *testing.T) {
-	d := newDeferredCleanupDaemon(t, 300*time.Millisecond)
+	d := newDeferredCleanupDaemon(t, 200*time.Millisecond)
 	pgid, exited := startPGIDLeader(t)
 
 	require.NoError(t, d.sessionRegistry.Register(&Session{
@@ -180,7 +180,7 @@ func TestDeferredCleanup_NoProjectPath_ReconnectCancelsReap(t *testing.T) {
 	// The client comes back, as SessionRegister does on reconnect.
 	d.cancelPendingCleanup("reconnector")
 
-	time.Sleep(600 * time.Millisecond) // past the grace window
+	time.Sleep(400 * time.Millisecond) // past the grace window
 	assert.True(t, stillRunning(exited), "reconnect did not cancel the reap")
 	_, ok := d.sessionRegistry.Get("reconnector")
 	assert.True(t, ok, "session unregistered despite reconnecting")
@@ -190,7 +190,7 @@ func TestDeferredCleanup_NoProjectPath_ReconnectCancelsReap(t *testing.T) {
 // reaped only by SESSION-HOST KILL, by the child exiting, or by the startup
 // orphan scan — never by a dropped connection.
 func TestDeferredCleanup_SessionHostIsNeverReaped(t *testing.T) {
-	d := newDeferredCleanupDaemon(t, 200*time.Millisecond)
+	d := newDeferredCleanupDaemon(t, 50*time.Millisecond)
 	pgid, exited := startPGIDLeader(t)
 
 	require.NoError(t, d.sessionRegistry.Register(&Session{
@@ -205,7 +205,7 @@ func TestDeferredCleanup_SessionHostIsNeverReaped(t *testing.T) {
 
 	d.CleanupSessionResourcesDeferred("hosted")
 
-	time.Sleep(500 * time.Millisecond) // well past the grace window
+	time.Sleep(200 * time.Millisecond) // well past the grace window
 	assert.True(t, stillRunning(exited), "session-host pgid reaped on client disconnect")
 	_, ok := d.sessionRegistry.Get("hosted")
 	assert.True(t, ok, "session-host session unregistered on client disconnect")

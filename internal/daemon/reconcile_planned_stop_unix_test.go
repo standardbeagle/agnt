@@ -34,7 +34,7 @@ func TestReconcileStopIsNotReportedAsACrash(t *testing.T) {
 	}, 10*time.Second, 10*time.Millisecond, "the killed process must be recorded as stopped")
 
 	// The relaunch outlives the startup watch, then dies by itself.
-	require.NoError(t, d.StartScriptExplicit(t.Context(), "svc", &config.ScriptConfig{Run: "sleep 1; exit 3"}, dir, nil))
+	require.NoError(t, d.StartScriptExplicit(t.Context(), "svc", &config.ScriptConfig{Run: "sleep 0.4; exit 3"}, dir, nil))
 	require.Eventually(t, func() bool { return lifecycleAlerts() > 0 },
 		10*time.Second, 10*time.Millisecond, "a crash after the relaunch must still be reported")
 	require.Equal(t, 1, lifecycleAlerts(), "only the crash is an error, not agnt's own stop")

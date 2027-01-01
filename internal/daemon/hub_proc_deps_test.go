@@ -234,6 +234,9 @@ func TestStartProcessGroup_DuplicateName(t *testing.T) {
 func TestStartProcessGroup_FiveProcessStack(t *testing.T) {
 	// No t.Parallel(): starts five real sleep processes; PID-reuse kills them under high concurrency.
 	daemon, _, tmpDir := newHubProcTestDaemon(t)
+	// api counts as ready once its start watch is over, and web then launches.
+	// The check that web still waits has to come before that.
+	daemon.config.StartupMonitorTimeout = 500 * time.Millisecond
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

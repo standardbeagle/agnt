@@ -66,7 +66,7 @@ func TestLaunchPortPolicy(t *testing.T) {
 				Command: cmd, Args: args, ExpectedPorts: []int{h.port}}
 			if tc.recovery {
 				// The watch ends at the bind error. The child is this test
-				// binary, which can need longer than the 150 ms default just
+				// binary, which can need longer than the short default just
 				// to start under -race on a loaded runner.
 				d.config.StartupMonitorTimeout = 30 * time.Second
 				cfg.ExpectedPorts = nil
@@ -201,8 +201,12 @@ func TestFindPortListenersSlowAnswer(t *testing.T) {
 
 			require.NoError(t, ln.Close())
 			dialPort = real
-			_, _, err = findPortListeners(t.Context(), port)
-			require.NoError(t, err)
+			// A free port is not reported as held. The look at it is a dial with
+			// a 100 ms limit, which a loaded machine can miss once.
+			wait.Until(t, "the closed port to be seen as free", func() bool {
+				_, _, err = findPortListeners(t.Context(), port)
+				return err == nil
+			})
 		})
 	}
 }

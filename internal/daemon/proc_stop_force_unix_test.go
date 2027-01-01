@@ -21,11 +21,10 @@ func TestProcStop_ForceSkipsGracefulTimeout(t *testing.T) {
 	procCfg := process.DefaultManagerConfig()
 	procCfg.GracefulTimeout = graceful
 	d := NewForTest(t, DaemonConfig{
-		SocketPath:            shortSockPath(t),
-		MaxClients:            4,
-		WriteTimeout:          2 * time.Second,
-		StartupMonitorTimeout: 150 * time.Millisecond,
-		ProcessConfig:         procCfg,
+		SocketPath:    shortSockPath(t),
+		MaxClients:    4,
+		WriteTimeout:  2 * time.Second,
+		ProcessConfig: procCfg,
 	})
 	dir := normalizePath(shortTempDir(t))
 	id := makeProcessID(dir, "stubborn")

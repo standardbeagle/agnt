@@ -840,16 +840,17 @@ func TestResilientClient_AdditionalMethods(t *testing.T) {
 		}
 	})
 
-	// Test TunnelStart (will fail without cloudflared binary, but exercises the code)
+	// Without its provider TunnelStart fails. The path keeps one installed on
+	// this machine from being started.
 	t.Run("TunnelStart", func(t *testing.T) {
 		_, err := rc.TunnelStart(protocol.TunnelStartConfig{
-			ID:        "rc-test-tunnel",
-			Provider:  "cloudflare",
-			LocalPort: 8080,
+			ID:         "rc-test-tunnel",
+			Provider:   "cloudflare",
+			LocalPort:  8080,
+			BinaryPath: filepath.Join(t.TempDir(), "no-cloudflared"),
 		})
-		// Expected to fail - no cloudflared binary
-		if err != nil {
-			t.Logf("TunnelStart error (expected - no cloudflared): %v", err)
+		if err == nil || !strings.Contains(err.Error(), "no-cloudflared") {
+			t.Errorf("TunnelStart without its provider: %v, want an error that names it", err)
 		}
 	})
 }

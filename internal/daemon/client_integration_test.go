@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -166,18 +167,16 @@ func TestClient_TunnelStart(t *testing.T) {
 	t.Parallel()
 	client := newBootedClient(t)
 
-	// Try to start a tunnel (will fail if cloudflared not installed, but should exercise the code)
+	// A provider that is not there, named so that one installed on this
+	// machine is never started.
 	_, err := client.TunnelStart(protocol.TunnelStartConfig{
-		ID:        "test-tunnel",
-		Provider:  "cloudflare",
-		LocalPort: 8080,
+		ID:         "test-tunnel",
+		Provider:   "cloudflare",
+		LocalPort:  8080,
+		BinaryPath: filepath.Join(t.TempDir(), "no-cloudflared"),
 	})
-
-	// We expect either success or an error about cloudflared not being available
-	// The important thing is that the client method is exercised
-	if err != nil {
-		// Check if it's an expected error about missing binary
-		t.Logf("TunnelStart returned expected error: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "no-cloudflared") {
+		t.Fatalf("TunnelStart without its provider: %v, want an error that names it", err)
 	}
 }
 

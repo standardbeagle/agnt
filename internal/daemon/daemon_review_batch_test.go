@@ -26,10 +26,9 @@ import (
 func newReviewBatchDaemon(t *testing.T) *Daemon {
 	t.Helper()
 	return NewForTest(t, DaemonConfig{
-		SocketPath:            shortSockPath(t),
-		MaxClients:            4,
-		WriteTimeout:          2 * time.Second,
-		StartupMonitorTimeout: 150 * time.Millisecond,
+		SocketPath:   shortSockPath(t),
+		MaxClients:   4,
+		WriteTimeout: 2 * time.Second,
 	})
 }
 
@@ -223,6 +222,7 @@ func TestInjectSecretEnv_StoreReadFailureIsVisible(t *testing.T) {
 // without stopping it or watching its exit.
 func TestStartScriptWithRetry_FailedRetryStopsLiveProcess(t *testing.T) {
 	d := newReviewBatchDaemon(t)
+	d.config.StartupMonitorTimeout = 30 * time.Second // ends at the error line, twice
 	dir := normalizePath(shortTempDir(t))
 	id := makeProcessID(dir, "binder")
 

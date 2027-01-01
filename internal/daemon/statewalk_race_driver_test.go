@@ -414,7 +414,7 @@ type crashedDev struct {
 // start starts dev, which exits at once, and registers it for auto-restart. The monitor is run here
 // instead of by Register, so that its points are this actor's; it parks when the restart delay is over.
 func (ab *crashedDev) start(w *raceWorld) error {
-	d := newDriverDaemon(w, DaemonConfig{StartupMonitorTimeout: 150 * time.Millisecond})
+	d := newDriverDaemon(w, DaemonConfig{})
 	ab.path = normalizePath(filepath.Join(w.root, "proj"))
 	_ = os.MkdirAll(ab.path, 0o755)
 	ab.id, ab.new = makeProcessID(ab.path, "dev"), nil
@@ -1154,7 +1154,7 @@ func (xb *reloadProxyBinding) reset(w *raceWorld, fixture string) proto.Reply {
 		return racedriver.Fault("%v", err)
 	}
 	writeConfig(w.t, path, reloadProxyConfig)
-	d := newDriverDaemon(w, DaemonConfig{StartupMonitorTimeout: 150 * time.Millisecond})
+	d := newDriverDaemon(w, DaemonConfig{})
 	*xb = reloadProxyBinding{path: path, id: makeProcessID(path, "dev")}
 	w.unblock = func() {
 		if xb.loop != nil {

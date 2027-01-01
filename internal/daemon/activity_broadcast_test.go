@@ -13,6 +13,8 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // awaitBroadcast re-sends a broadcast each tick until recv yields a value
@@ -321,6 +323,16 @@ func TestActivityBroadcast_MultipleProxies(t *testing.T) {
 }
 
 // TestActivityBroadcast_SpecificProxy tests broadcasting to a specific proxy only.
+// ping closes its channel once the proxy answers. Something has to read conn
+// for that; call ping before the reading starts.
+func ping(t *testing.T, conn *websocket.Conn) <-chan struct{} {
+	t.Helper()
+	answered := make(chan struct{})
+	conn.SetPongHandler(func(string) error { close(answered); return nil })
+	require.NoError(t, conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(5*time.Second)))
+	return answered
+}
+
 func TestActivityBroadcast_SpecificProxy(t *testing.T) {
 	t.Parallel()
 	_, client, _ := newBootedDaemonWithClient(t)
@@ -360,6 +372,7 @@ func TestActivityBroadcast_SpecificProxy(t *testing.T) {
 
 	ws1 := dialWS(listenAddr1)
 	defer ws1.Close()
+	known := ping(t, ws1)
 
 	go func() {
 		for {
@@ -393,6 +406,10 @@ func TestActivityBroadcast_SpecificProxy(t *testing.T) {
 			}
 		}
 	}()
+
+	// The dial returns before the proxy knows the connection. It answers a ping
+	// only from the loop it starts after that.
+	wait.For(t, "target-proxy to know its page", known)
 
 	// Broadcast to specific proxy only
 	if err := client.BroadcastActivity(true, "target-proxy"); err != nil {
@@ -440,6 +457,7 @@ func TestActivityBroadcast_RapidFire(t *testing.T) {
 		return true
 	}, 5*time.Second, 10*time.Millisecond, "failed to connect WebSocket to proxy")
 	defer wsConn.Close()
+	known := ping(t, wsConn)
 
 	var receivedCount atomic.Int32
 	go func() {
@@ -457,6 +475,7 @@ func TestActivityBroadcast_RapidFire(t *testing.T) {
 		}
 	}()
 
+	wait.For(t, "the proxy to know its page", known)
 	// Send rapid activity updates
 	for i := 0; i < 100; i++ {
 		if err := client.BroadcastActivity(i%2 == 0); err != nil {

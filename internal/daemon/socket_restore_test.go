@@ -19,6 +19,7 @@ import (
 // A temp cleaner deletes a running daemon's socket and PID file. The daemon must
 // be reachable again, and say what happened.
 func TestDaemonRestoresADeletedSocket(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(sockdir.Short(t), "d.sock")
 	d := NewForTest(t, DaemonConfig{SocketPath: path})
 	require.True(t, daemonclient.IsRunning(path), "premise")

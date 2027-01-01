@@ -23,7 +23,7 @@ func TestStop_WaitsForProcessesTheHubIsStopping(t *testing.T) {
 	// It takes a moment to end on SIGTERM, so that a Stop that does not wait returns first.
 	proc, err := pm.StartCommand(t.Context(), goprocess.ProcessConfig{
 		ID: "slow-to-stop", ProjectPath: t.TempDir(), Command: "sh",
-		Args: []string{"-c", `trap 'sleep 0.5; exit 0' TERM; echo ready; while :; do sleep 0.05; done`},
+		Args: []string{"-c", `trap 'sleep 0.25; exit 0' TERM; echo ready; while :; do sleep 0.05; done`},
 	})
 	require.NoError(t, err)
 	wait.Until(t, "the script installs its trap", func() bool {

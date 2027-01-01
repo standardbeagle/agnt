@@ -36,9 +36,9 @@ func TestProcRestart_WaitsForAProcessThatIsStopping(t *testing.T) {
 func restartWhileStopping(t *testing.T, restart func(d *Daemon, old *process.ManagedProcess) error) {
 	t.Helper()
 	procCfg := process.DefaultManagerConfig()
-	procCfg.GracefulTimeout = 3 * time.Second
+	procCfg.GracefulTimeout = 200 * time.Millisecond
 	d := NewForTest(t, DaemonConfig{
-		SocketPath: shortSockPath(t), StartupMonitorTimeout: 150 * time.Millisecond, ProcessConfig: procCfg,
+		SocketPath: shortSockPath(t), ProcessConfig: procCfg,
 	})
 	dir := normalizePath(shortTempDir(t))
 	// It ignores SIGTERM, so only the end of the graceful timeout ends it.
@@ -65,4 +65,7 @@ func restartWhileStopping(t *testing.T, restart func(d *Daemon, old *process.Man
 	require.NoError(t, err)
 	require.NotEqual(t, old.PID(), replacement.PID())
 	require.NoError(t, wait.For(t, "the first stop", stopped))
+	// It ignores SIGTERM too: do not wait out its grace at the end of the test.
+	_, err = d.stopProcess(context.Background(), old.ID, dir, stopForce)
+	require.NoError(t, err)
 }

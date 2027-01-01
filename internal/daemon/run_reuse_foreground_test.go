@@ -19,7 +19,7 @@ func TestRun_ReusedProcessHonoursForegroundMode(t *testing.T) {
 	// split commands on `;` and has no `sleep` builtin, so the sh form ran as
 	// one malformed command there and exited 1 at once. `ping -n 2` waits
 	// about a second without needing a console (unlike `timeout`).
-	line := "sleep 1; echo built; exit 3"
+	line := "sleep 0.5; echo built; exit 3"
 	if runtime.GOOS == "windows" {
 		line = "ping -n 2 127.0.0.1 >nul & echo built & exit 3"
 	}
