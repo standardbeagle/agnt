@@ -467,7 +467,8 @@ deps:
 
 # Regenerate a docs demo video (scripted engine: VHS for CLI + Playwright for browser)
 # Usage: make demo NAME=vhs-spiral [DEMOFLAGS=--only=attempt-1]
-demo:
+# Builds filmcut first, unless the film is made with ffmpeg or AGNT_FILMCUT names a build.
+demo: $(if $(AGNT_FILMCUT)$(filter ffmpeg,$(AGNT_DEMO_RENDERER)),,filmcut)
 	cd site/screenshots && node engine/demo.mjs demos/$(NAME) $(DEMOFLAGS)
 
 # Publish a rendered demo into the site (video + poster + animated
@@ -510,24 +511,24 @@ demo-inspect-check:
 demo-publish-check:
 	cd site/screenshots && node engine/test/integration-publish.mjs
 
-# Assembly smoke: run the committed ci-fixture through `--assemble-only` and
+# Assembly smoke with the ffmpeg renderer: run the committed ci-fixture through `--assemble-only` and
 # assert a playable output of the expected duration. ffmpeg + node only — no
 # Chrome, VHS, edge-tts, or daemon. Loud-skips without ffmpeg.
 demo-assemble-check:
-	cd site/screenshots && node engine/test/assemble-smoke.mjs
+	cd site/screenshots && AGNT_DEMO_RENDERER=ffmpeg node engine/test/assemble-smoke.mjs
 
 # The one-pass film renderer (site/screenshots/filmcut, Rust). Needs cargo, a C
-# compiler, libvpx-dev and libturbojpeg0-dev. The engine uses it only under
-# AGNT_DEMO_RENDERER=filmcut.
+# compiler, libvpx-dev and libturbojpeg0-dev. The engine uses it unless
+# AGNT_DEMO_RENDERER=ffmpeg.
 filmcut:
 	cd site/screenshots/filmcut && cargo build --release --locked
 
 filmcut-test:
 	cd site/screenshots/filmcut && cargo fmt --check && cargo clippy --release --all-targets --locked -- -D warnings && cargo test --release --locked
 
-# The same assembly smoke, rendered by filmcut.
+# The same assembly smoke with the default renderer, filmcut.
 demo-filmcut-check: filmcut
-	cd site/screenshots && AGNT_DEMO_RENDERER=filmcut node engine/test/assemble-smoke.mjs
+	cd site/screenshots && env -u AGNT_DEMO_RENDERER node engine/test/assemble-smoke.mjs
 
 # Show help
 help:

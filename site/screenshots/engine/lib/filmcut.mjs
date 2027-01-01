@@ -1,11 +1,12 @@
-// The second renderer: the whole film in one pass. Every take, card and cold open
+// The renderer: the whole film in one pass. Every take, card and cold open
 // stays as it was recorded; filmcut (site/screenshots/filmcut) reads them from one
 // manifest and encodes the film once, with one picture in memory. The browser
 // draws captions, wordmark, logo and cold-open type as transparent pictures, and
 // filmcut lays them on. ffmpeg only mixes the sound.
 //
-// AGNT_DEMO_RENDERER=filmcut turns it on. The program is the one built from this
-// repository (`make filmcut`), or the one AGNT_FILMCUT names.
+// The program is the one built from this repository (`make filmcut`), or the one
+// AGNT_FILMCUT names. AGNT_DEMO_RENDERER=ffmpeg renders with ffmpeg instead
+// (render-ffmpeg.mjs).
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,15 +23,16 @@ const BUILT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..'
 export const filmcutProgram = (env = process.env, existsSync = fs.existsSync) => {
   const file = env.AGNT_FILMCUT || BUILT;
   if (!existsSync(file)) {
-    throw new Error(`AGNT_DEMO_RENDERER=filmcut, but there is no program at ${file}: ` +
-      (env.AGNT_FILMCUT ? 'AGNT_FILMCUT names it' : 'build it with `make filmcut`, or name one with AGNT_FILMCUT'));
+    throw new Error(`films are made with filmcut, but there is no program at ${file}: ` +
+      (env.AGNT_FILMCUT ? 'AGNT_FILMCUT names it' : 'build it with `make filmcut`, or name one with AGNT_FILMCUT') +
+      '. AGNT_DEMO_RENDERER=ffmpeg makes this film without it');
   }
   return file;
 };
 
 // The renderer this run uses (its factory).
 export const chooseRenderer = (env = process.env, existsSync = fs.existsSync) => {
-  const name = env.AGNT_DEMO_RENDERER || 'ffmpeg';
+  const name = env.AGNT_DEMO_RENDERER || 'filmcut';
   if (name === 'ffmpeg') return ffmpegRenderer;
   if (name !== 'filmcut') throw new Error(`AGNT_DEMO_RENDERER is ffmpeg or filmcut, not '${name}'`);
   filmcutProgram(env, existsSync);

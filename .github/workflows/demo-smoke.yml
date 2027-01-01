@@ -9,8 +9,8 @@ name: Demo Engine Smoke
 #   * demo-engine-test — the engine's pure unit tests (schema, final-mux graph,
 #                       narration gating, assembly cache, injection predicates).
 #   * demo-assemble-check — run the committed ci-fixture through
-#                       `--assemble-only` and assert a playable output.
-#   * filmcut-test, demo-filmcut-check — build and test the one-pass renderer, then
+#                       `--assemble-only` and assert a playable output (ffmpeg renderer).
+#   * filmcut-test, demo-filmcut-check — build and test the default renderer, then
 #                       the same fixture assembled by it.
 #   * demo-publish-check — run `--publish`'s real ffmpeg renders on a synthetic
 #                       clip into a temp site and assert the assets.
@@ -77,7 +77,7 @@ jobs:
         run: make demo-engine-test
         timeout-minutes: 10
 
-      - name: Assembly smoke over the committed fixture (--assemble-only)
+      - name: Assembly smoke over the committed fixture, rendered by ffmpeg
         run: make demo-assemble-check
         timeout-minutes: 10
 
@@ -85,7 +85,7 @@ jobs:
         run: make filmcut-test
         timeout-minutes: 10
 
-      - name: Assembly smoke, rendered by filmcut
+      - name: Assembly smoke, rendered by filmcut (the default)
         run: make demo-filmcut-check
         timeout-minutes: 10
 

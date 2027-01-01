@@ -41,6 +41,9 @@ test('assemble cuts a spliced take at its endAt', {skip: !haveFfmpeg && 'ffmpeg 
   fs.writeFileSync(path.join(workDir, 'take.json'), JSON.stringify({events: marks}));
   const spec = {name: 'endat', viewport: {width: 320, height: 180}, fps: 25, audio: false,
     segments: [{id: 'take', type: 'browser', script: './none.mjs', keep, endAt: 'mark:c'}]};
+  const was = process.env.AGNT_DEMO_RENDERER;
+  process.env.AGNT_DEMO_RENDERER = 'ffmpeg';   // filmcut's own tests cover its cuts
+  t.after(() => { if (was === undefined) delete process.env.AGNT_DEMO_RENDERER; else process.env.AGNT_DEMO_RENDERER = was; });
   const {out} = await assemble(spec, {demoDir: dir, workDir, outDir: path.join(dir, 'out')});
   const dur = probeDur(out);
   assert.ok(Math.abs(dur - 5) < 0.15, `spliced take cut at endAt: expected ~5 s, got ${dur.toFixed(2)} s`);

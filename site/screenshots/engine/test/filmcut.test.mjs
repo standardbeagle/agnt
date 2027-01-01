@@ -17,15 +17,16 @@ import {inspectDemo} from '../lib/inspect.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'filmcut-'));
 
-test('AGNT_DEMO_RENDERER picks the renderer; ffmpeg without it', () => {
-  assert.equal(chooseRenderer({}), ffmpegRenderer);
-  assert.equal(chooseRenderer({AGNT_DEMO_RENDERER: 'filmcut', AGNT_FILMCUT: '/x'}, () => true), filmcutRenderer);
+test('AGNT_DEMO_RENDERER picks the renderer; filmcut without it', () => {
+  assert.equal(chooseRenderer({}, () => true), filmcutRenderer);
+  assert.equal(chooseRenderer({AGNT_DEMO_RENDERER: 'filmcut'}, () => true), filmcutRenderer);
+  assert.equal(chooseRenderer({AGNT_DEMO_RENDERER: 'ffmpeg'}, () => false), ffmpegRenderer, 'ffmpeg needs no program');
   assert.throws(() => chooseRenderer({AGNT_DEMO_RENDERER: 'flimcut'}), /ffmpeg or filmcut, not 'flimcut'/);
 });
 
 test('a missing program stops the run and says how to get it', () => {
-  assert.throws(() => chooseRenderer({AGNT_DEMO_RENDERER: 'filmcut'}, () => false), /no program at .*filmcut.*make filmcut/);
-  assert.throws(() => chooseRenderer({AGNT_DEMO_RENDERER: 'filmcut', AGNT_FILMCUT: '/gone'}, () => false), /\/gone: AGNT_FILMCUT names it/);
+  assert.throws(() => chooseRenderer({}, () => false), /no program at .*filmcut.*make filmcut.*AGNT_DEMO_RENDERER=ffmpeg/);
+  assert.throws(() => chooseRenderer({AGNT_FILMCUT: '/gone'}, () => false), /\/gone: AGNT_FILMCUT names it/);
 });
 
 test('cutPieces takes a part of already cut footage', () => {

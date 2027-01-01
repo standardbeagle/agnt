@@ -1,8 +1,8 @@
 # filmcut
 
 Cuts a demo film from its recorded takes in one pass, with one picture in memory.
-The demo engine (`../engine`) writes the manifest and runs it; it is off unless
-`AGNT_DEMO_RENDERER=filmcut` is set.
+The demo engine (`../engine`) writes the manifest and runs it, unless
+`AGNT_DEMO_RENDERER=ffmpeg` is set.
 
 ```bash
 make filmcut          # needs cargo, a C compiler, libvpx-dev and libturbojpeg0-dev
