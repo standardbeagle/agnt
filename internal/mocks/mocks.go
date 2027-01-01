@@ -9,6 +9,7 @@ package mocks
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -237,6 +238,13 @@ type Options struct {
 	// refused, and only the basic happy-path Stripe mock, the user's own mocks
 	// and the mail/SMS catcher work.
 	Advanced func() bool
+
+	// listen and dial are the network the services listen on and the webhooks
+	// and playbooks go out on. Nil is this machine's. They are the only two
+	// ways to it, so a test can put an in-memory one here and run a whole
+	// project in a testing/synctest bubble, where waiting takes no time.
+	listen func(network, addr string) (net.Listener, error)
+	dial   func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
 // Set is one project's mocks.
@@ -367,6 +375,12 @@ func Open(o Options) (*Set, error) {
 			return nil, fmt.Errorf("app: %w", err)
 		}
 	}
+	if o.listen == nil {
+		o.listen = net.Listen
+	}
+	if o.dial == nil {
+		o.dial = (&net.Dialer{Timeout: 5 * time.Second}).DialContext
+	}
 	s := &Set{opts: o, servers: map[string]*Server{}, ids: newIDs(o.Seed)}
 	s.hooks = newHooks(s)
 	for _, c := range o.Services {
@@ -413,10 +427,10 @@ func (s *Set) start(c ServiceConfig) error {
 	srv.faults = proxy.NewChaosEngine(nil)
 	srv.routeFaults()
 	if !s.opts.NoListen {
-		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", c.Port))
+		ln, err := s.opts.listen("tcp", fmt.Sprintf("127.0.0.1:%d", c.Port))
 		if err != nil && c.Port != 0 {
 			taken := err
-			if ln, err = net.Listen("tcp", "127.0.0.1:0"); err == nil {
+			if ln, err = s.opts.listen("tcp", "127.0.0.1:0"); err == nil {
 				s.opts.Warn(c.Name, fmt.Sprintf("port %d is not available (%v); using %s. An app that names port %d in a file does not reach the mock", c.Port, taken, ln.Addr(), c.Port))
 			}
 		}
