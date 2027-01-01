@@ -6,7 +6,8 @@
 // and declares no narration or setup).
 //
 // Loud-skips (exit 0, prints SKIP) when ffmpeg/ffprobe are absent so it is safe
-// to wire into a make target anywhere. Run via `make demo-assemble-check`.
+// to wire into a make target anywhere. Run via `make demo-filmcut-check` (the
+// default renderer) and `make demo-assemble-check` (ffmpeg).
 import {execFileSync, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';

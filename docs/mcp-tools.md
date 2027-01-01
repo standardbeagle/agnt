@@ -465,7 +465,9 @@ Actions:
 - `record` — Start a recording as a **daemon-managed process** (via `PROC RUN`)
   and return a `process_id` immediately. The recording survives and reports like
   any managed script: observe with `proc {action:"output"|"status"}` and stop
-  with `proc {action:"stop"}`. Recordings never auto-restart. Pass
+  with `proc {action:"stop"}`. Recordings never auto-restart. `record` and
+  `assemble` need the `filmcut` program: run `make filmcut` in the checkout once,
+  or the process exits at once and says so. Pass
   `only:"seg1,seg2"` to record specific segments (engine `--only`).
 - `assemble` — Re-mux an already-recorded demo from its segment captures
   (engine `--assemble-only`), also as a managed process returning a `process_id`.
