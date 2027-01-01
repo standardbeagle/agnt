@@ -175,6 +175,11 @@ func NewSession(config SessionConfig) *AutomationSession {
 	}
 }
 
+// browserStartLimit bounds how long Chrome may take to answer after its launch.
+// chromedp's own 20 s is too short on a slow machine: on a hosted build
+// machine some starts ran into it, while runs beside them passed.
+const browserStartLimit = time.Minute
+
 // Start initializes the chromedp session with the allocator configured
 // to route through the agnt proxy.
 func (s *AutomationSession) Start(ctx context.Context) error {
@@ -210,7 +215,7 @@ func (s *AutomationSession) Start(ctx context.Context) error {
 	// itself, never a derived deadline context: chromedp ties the browser
 	// process to the context of the Run that allocates it, so a timeout
 	// context here would kill the browser the moment it was released. The
-	// launch is bounded by chromedp's own websocket-URL read timeout.
+	// launch is bounded by browserStartLimit.
 	if err := s.launch(s.taskCtx); err != nil {
 		s.setState(StateFailed)
 		s.setError(fmt.Errorf("failed to start chromedp session: %w", err))
@@ -532,6 +537,7 @@ func (s *AutomationSession) buildAllocatorOpts(width, height int) []chromedp.Exe
 		// its own is reported with its exit status (monitor).
 		chromedp.ModifyCmdFunc(s.adoptProcess),
 		chromedp.CombinedOutput(s.output),
+		chromedp.WSURLReadTimeout(browserStartLimit),
 	}
 
 	if runtime.GOOS == "darwin" {
