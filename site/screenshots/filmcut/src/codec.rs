@@ -199,6 +199,18 @@ mod tests {
     }
 
     #[test]
+    fn a_jpeg_with_other_colour_planes_is_refused() {
+        let mut jpeg = write_jpeg(Picture::filled(64, 49, [9, 9, 9]), 90).unwrap();
+        // Behind the frame header's marker, length, depth, size and count comes Y's id and its sampling.
+        let y = jpeg.windows(2).position(|m| m == [0xFF, 0xC0]).unwrap() + 11;
+        assert_eq!(jpeg[y], 0x22);
+        for sampling in [0x11, 0x21, 0x12] {
+            jpeg[y] = sampling; // 4:4:4, 4:2:2, 4:4:0
+            assert!(read_jpeg(&jpeg, (64, 49), &mut Picture::default()).unwrap_err().contains("4:2:0"));
+        }
+    }
+
+    #[test]
     fn planes_too_small_for_the_library_are_refused() {
         let jpeg = write_jpeg(Picture::filled(64, 49, [9, 9, 9]), 90).unwrap();
         let (mut small, mut why) = (Picture::filled(64, 49, [0, 0, 0]), Why::new());

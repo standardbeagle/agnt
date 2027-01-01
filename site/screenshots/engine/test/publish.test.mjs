@@ -65,7 +65,7 @@ test('the source is named after demo.json, the published assets after the direct
 
 test('ffmpeg argv: poster is one 960-wide frame at 2s, animation is 8fps 720-wide looping webp', () => {
   const poster = buildPosterArgs('in.webm', 'p.webp');
-  assert.deepEqual(poster.slice(poster.indexOf('-ss')), ['-ss', '2', '-i', 'in.webm', '-frames:v', '1', '-vf', 'scale=960:-2', 'p.webp']);
+  assert.deepEqual(poster.slice(poster.indexOf('-i')), ['-i', 'in.webm', '-frames:v', '1', '-vf', "fps=30,select='gte(t,2)',scale=960:-2", 'p.webp']);
   const anim = buildAnimArgs('in.webm', 'a.webp');
   assert.ok(anim.includes('fps=8,scale=720:-2:flags=lanczos'));
   assert.deepEqual(anim.slice(anim.indexOf('-loop')), ['-loop', '0', '-an', '-c:v', 'libwebp', '-q:v', '70', 'a.webp']);
