@@ -221,7 +221,20 @@ make demo NAME=vhs-spiral DEMOFLAGS=--inspect      # contact sheets for picking 
   names another build of the program; a missing program stops the run before
   anything is recorded. `--assemble-only` with either renderer works on takes
   recorded for filmcut; Hi-DPI takes recorded for ffmpeg are one H.264 video,
-  which filmcut refuses, so record those again.
+  which filmcut refuses, so record those again. Whole runs (recording, browser
+  and assembly), measured 2026-12-31 on 4 booked cores, ffmpeg → filmcut:
+
+  | Film | Peak memory | Processor time | Elapsed |
+  |---|---|---|---|
+  | `drag-resize`, 106 s, 1080p | 862 → 857 MB | 568 → 370 s | 280 → 248 s |
+  | `visual-regression`, 95 s, Hi-DPI to 1440p | 1986 → 1073 MB | 1643 → 239 s | 625 → 275 s |
+  | a 71 s app film, Hi-DPI to 1080p | 826 → 581 MB | 384 → 77 s | 209 → 146 s |
+
+  With filmcut the peak is the recording itself (Chromium), so book 4 cores and
+  2 GB. Book 3 GB with ffmpeg: a film of many kinds of scene at 1440p peaked at
+  2.5 GB. A still part is stored as one long picture: to grab what is on screen
+  at a time, use `-vf "fps=30,select='gte(t,SEC)'"`; `ffmpeg -ss SEC` gives the
+  next picture, up to a second later.
 - **stagecraft** (browser driver, `lib/stage.mjs`): `d.focus(target, {scale,
   ms})` / `d.unfocus()` push a camera in on a Locator, a content-frame CSS
   selector, or a `{x,y,width,height}` viewport rect (`{frame:'chrome'}` for
@@ -455,7 +468,7 @@ make demo-publish NAME=vhs-spiral
 |-------|------|-----|
 | clip | `site/static/video/<name>.webm` | copied verbatim; not committed on `main` (see below) |
 | captions | `site/static/video/<name>.vtt` | copied **only** when an `out/<name>.vtt` sidecar exists; skipped silently for a silent demo |
-| poster | `site/static/img/<name>-poster.webp` | `ffmpeg -ss 2` still, scaled to 960 wide |
+| poster | `site/static/img/<name>-poster.webp` | what is on screen at 2 s, scaled to 960 wide |
 | README/GitHub animation | `site/static/img/<name>-demo.webp` | 8fps, 720 wide, infinite loop |
 
 The source is `out/<demo.json name>.webm`; the published files are named after

@@ -62,9 +62,10 @@ export const publishPaths = ({demoDir, docsSiteDir, dirName, specName}) => {
   };
 };
 
-// Poster: single frame at t=2s, scaled to 960 wide (height auto, even).
+// Poster: what is on screen at t=2s, scaled to 960 wide (height auto, even). Not
+// `-ss 2`: filmcut stores a still part as one long picture, and -ss gives the next.
 export const buildPosterArgs = (src, dst) =>
-  ['-nostdin', '-y', '-v', 'error', '-ss', '2', '-i', src, '-frames:v', '1', '-vf', 'scale=960:-2', dst];
+  ['-nostdin', '-y', '-v', 'error', '-i', src, '-frames:v', '1', '-vf', "fps=30,select='gte(t,2)',scale=960:-2", dst];
 
 // Animated webp for README/GitHub: 8fps, 720 wide, infinite loop, no audio.
 export const buildAnimArgs = (src, dst) =>

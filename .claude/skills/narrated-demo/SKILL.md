@@ -64,9 +64,9 @@ To audition voices or settings, synthesize the same four lines per candidate, le
 
 ## 3. Render and review
 
-- **Render on a runner, never the hub, one demo at a time, booked:** `fleet-run hold --kind job --cores 8 --mem 6G -- node engine/demo.mjs demos/<name>` with `AGNT_DEMO_STRICT=1`. Parallel renders on a loaded box stretch takes and fail the pacing lint. Demos sharing an upstream or proxy port must be serialised (flock the ports).
+- **Render on a runner, never the hub, one demo at a time, booked:** `fleet-run hold --kind job --cores 4 --mem 3G -- node engine/demo.mjs demos/<name>` with `AGNT_DEMO_STRICT=1`. Parallel renders on a loaded box stretch takes and fail the pacing lint. With `AGNT_DEMO_RENDERER=filmcut` (`make filmcut` first) 2G is enough and a Hi-DPI film takes half the time; figures are in `site/screenshots/README.md`. Demos sharing an upstream or proxy port must be serialised (flock the ports).
 - **Strict pacing lint must be clean.** It fails on: silence > 2.5 s, a still cold open, a caption before its beat, an outro card longer than the demo's `maxOutro` (3 s default; a looping README film may want 5 s so the install command reads), a voice line running past the end (`vo-cut`), a line starting over the previous one (`vo-overlap`), and "agent" in narration. Read `out/<name>.timing.txt`; fix the script, not the lint.
-- **Look at it:** a contact sheet (`ffmpeg -i X.webm -vf "fps=12/DUR,scale=640:-1,tile=4x3" -frames:v 1 sheet.jpg`), frames at each new beat (`-ss`), loudness (`-af ebur128`, target −16 LUFS integrated), and the `.vtt`.
+- **Look at it:** a contact sheet (`ffmpeg -i X.webm -vf "fps=12/DUR,scale=640:-1,tile=4x3" -frames:v 1 sheet.jpg`), frames at each new beat (`-vf "fps=30,select='gte(t,SEC)'"`; with filmcut `-ss` gives the next picture), loudness (`-af ebur128`, target −16 LUFS integrated), and the `.vtt`.
 - **Transcribe the finished sound** with a speech recogniser and compare it with the script word for word, above all the tagline. The captions come from the script, so they look right when the voice is wrong.
 - **Show the user,** in their browser through a loopback range-capable static server (video seeking needs HTTP Range; `python -m http.server` stalls). Iterate on their ear: you cannot hear the voice.
 - Update the demo's page in `site/docs/demos/<name>.md` when the story changes.
