@@ -7,7 +7,7 @@ import {TTS_ATTEMPTS, edgeTTSVerdict, retryDelayMs, sleepSync} from './retry.mjs
 import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import {resolveSayAnchor, speakIds, spokenText} from './narration.mjs';
+import {resolveSayAnchor, speakWord, spokenText} from './narration.mjs';
 import {checkVideoRange, cueTime, engineLaunch, frameScale, isTall, raiseHint, readyWaits, ffReport, probeDur, readJSON, writeJSON, ttsKey} from './util.mjs';
 import {DEFAULT_CARD_BRAND} from './cards.mjs';
 import {minimaxSettings, runMiniMaxTTS, stripPauses} from './tts-minimax.mjs';
@@ -299,7 +299,7 @@ export const sayCutInside = (id, dur, timeline, marksById, mapById) => {
 // Rewrite cue text back to the script's spelling ("agnt" is voiced as
 // "agent", "TenantId" as "Tenant I D"). Cues are mapped word for word onto the
 // script: each script word stands for the words the voice said for it
-// (speakIds), so the spoken word counts must agree. MiniMax sometimes drops
+// (speakWord), so the spoken word counts must agree. MiniMax sometimes drops
 // the space after a full stop ("browser.This"), so a cue word is also split
 // where sentence punctuation runs straight into a capital letter (a dot that
 // starts the word, as in ".NET", ends no sentence). A script
@@ -316,7 +316,7 @@ export const restoreCueSpelling = (cues, scriptText, onMismatch = () => {}) => {
   const orig = stripPauses(scriptText).trim().split(/\s+/).filter(Boolean);
   // ends[k]: the spoken-word index just past script word k.
   const ends = [];
-  for (const w of orig) ends.push((ends.at(-1) || 0) + speakIds(w).split(/\s+/).length);
+  for (const w of orig) ends.push((ends.at(-1) || 0) + speakWord(w).split(/\s+/).length);
   const spoken = ends.at(-1) || 0;
   const count = (fn) => cues.reduce((s, c) => s + fn(c.text).length, 0);
   let cueWords = cueWordsWith(CUE_SPLIT);
