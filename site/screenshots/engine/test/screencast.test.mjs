@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {execFileSync} from 'node:child_process';
-import {captureSettings, concatPlan, concatScript, filmClock, filmTimePage, frameFilmMs, slowClock, takeCodecArgs} from '../lib/screencast.mjs';
+import {execFileSync, spawnSync} from 'node:child_process';
+import {buildScreencastTake, captureSettings, concatPlan, concatScript, filmClock, filmTimePage, frameFilmMs, slowClock, takeCodecArgs, TAKE_FPS} from '../lib/screencast.mjs';
 import {outputView} from '../lib/assemble.mjs';
 import {engineLaunch, frameScale, scalePx, ENGINE_CHROMIUM_LAUNCH_OPTIONS} from '../lib/util.mjs';
 import {validateDemoSpec} from '../lib/schema.mjs';
@@ -61,6 +61,22 @@ test('capture and output are opt-in, scaled in one place, and validated', () => 
   }
   assert.match(takeCodecArgs(' V libx264 ').join(' '), /yuv444p.*matroska/);
   assert.match(takeCodecArgs('').join(' '), /libvpx-vp9/);
+});
+
+const haveFfmpeg = ['ffmpeg', 'ffprobe'].every((b) => spawnSync(b, ['-version'], {stdio: 'ignore'}).status === 0);
+// concatScript lists the last picture twice, and ffmpeg 8's fps filter holds the second as long as the first: without the encode's -t
+// this take is 6 s long.
+test('a take is as long as its plan, also after a long still picture', {skip: !haveFfmpeg && 'ffmpeg is not installed'}, async () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'take-length-')), dir = path.join(work, 'frames'), out = path.join(work, 'seg.webm');
+  fs.mkdirSync(dir);
+  for (const color of ['red', 'blue']) {
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=${color}:s=64x36`, '-frames:v', '1', path.join(dir, color + '.jpg')]);
+  }
+  const {totalUs} = await buildScreencastTake({frames: [{file: 'red.jpg', wallMs: 0}, {file: 'blue.jpg', wallMs: 1000}], dir, t0: 0,
+    startMs: 0, endMs: 3500, out, width: 64, height: 36});
+  assert.equal(totalUs, 3500000);
+  const pictures = execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-select_streams', 'v', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', out]);
+  assert.equal(parseInt(pictures, 10), 3.5 * TAKE_FPS);
 });
 
 let chromium = null;
