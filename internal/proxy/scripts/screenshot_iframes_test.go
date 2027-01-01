@@ -5,20 +5,20 @@ import (
 	"testing"
 )
 
-// TestCaptureOncloneSwapsIframeForImage guards the iframe pre-render in both
+// TestCaptureOncloneSwapsIframeForImage guards the iframe pre-render that both
 // capture paths (__devtool.screenshot in api.js and __devtool.snapshot in
-// snapshot-helper.js). html2canvas paints an <iframe> as an empty box, so each
-// path renders the frame's content itself and, in html2canvas's onclone hook,
-// replaces the cloned <iframe> with an <img> of it. Building the <img> without
-// the replaceChild leaves the capture exactly as blank as before; api.js lost
-// that line once while gaining the transform handling.
+// snapshot-helper.js) take from html2canvas-loader.js. html2canvas paints an
+// <iframe> as an empty box, so the frame's content is rendered separately and,
+// in html2canvas's onclone hook, the cloned <iframe> is replaced with an <img>
+// of it. Building the <img> without the replaceChild leaves the capture exactly
+// as blank as before; that line was lost once.
 //
 // Source guard only: the swap itself is proven against a real cloned document
 // in jstest/screenshot-iframes.test.js (make test-js).
 func TestCaptureOncloneSwapsIframeForImage(t *testing.T) {
 	const hookStart = "canvasOpts.onclone = function"
 	const hookEnd = "if (origOnclone)"
-	for _, module := range []string{"api", "snapshot-helper"} {
+	for _, module := range []string{"html2canvas-loader"} {
 		src := moduleScript[module]
 		if src == "" {
 			t.Fatalf("%s module source not embedded", module)

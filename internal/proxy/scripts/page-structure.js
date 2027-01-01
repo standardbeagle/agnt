@@ -561,8 +561,6 @@
     return target.nodeType === 1 ? target : null;
   }
 
-  function sizeOf(r) { return Math.round(r.width) + '×' + Math.round(r.height); }
-
   function elementContext(target) {
     var el = resolveEl(target);
     if (!el) return { error: 'element not found' + (typeof target === 'string' ? ': ' + target : '') };

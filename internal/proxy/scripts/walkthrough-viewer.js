@@ -752,17 +752,6 @@
         return b;
       }
 
-      function focusableInCard() {
-        if (!card) { return []; }
-        var nodes = card.querySelectorAll('button, [tabindex]');
-        var out = [];
-        for (var i = 0; i < nodes.length; i++) {
-          if (nodes[i].getAttribute('tabindex') !== '-1' || nodes[i] === card) { /* include */ }
-          out.push(nodes[i]);
-        }
-        return out;
-      }
-
       function focusCard() {
         // Move focus to the card on show (so the dialog is where keyboard lands).
         if (card && typeof card.focus === 'function') {

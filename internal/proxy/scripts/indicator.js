@@ -3914,54 +3914,6 @@
     }
   }
 
-  // Attachment chip creation
-  function createChip(attachment) {
-    var chip = document.createElement('div');
-    chip.style.cssText = STYLES.chip;
-    chip.dataset.id = attachment.id;
-    chip.style.cursor = 'pointer';
-
-    var icon = document.createElement('span');
-    icon.style.cssText = STYLES.chipIcon;
-    var iconSvg = ICONS.element;
-    if (attachment.type === 'screenshot') iconSvg = ICONS.screenshot;
-    else if (attachment.type === 'sketch') iconSvg = ICONS.sketch;
-    else if (attachment.type === 'audit') iconSvg = ICONS.audit;
-    else if (attachment.type === 'style-edit' || attachment.type === 'style-rule-edit' || attachment.type === 'style-new-rule') iconSvg = ICONS.styleEdit;
-    icon.innerHTML = iconSvg;
-    chip.appendChild(icon);
-
-    var label = document.createElement('span');
-    label.style.cssText = STYLES.chipLabel;
-    label.textContent = attachment.label;
-    chip.appendChild(label);
-
-    var removeBtn = document.createElement('button');
-    removeBtn.style.cssText = STYLES.chipRemove;
-    removeBtn.innerHTML = ICONS.x;
-    removeBtn.setAttribute('aria-label', 'Remove ' + attachment.label);
-    removeBtn.title = 'Remove ' + attachment.label;
-    removeBtn.onclick = function(e) {
-      e.stopPropagation();
-      removeAttachment(attachment.id);
-      hideAttachmentPreview();
-    };
-    removeBtn.onmouseenter = function() { removeBtn.style.color = TOKENS.colors.error; };
-    removeBtn.onmouseleave = function() { removeBtn.style.color = TOKENS.colors.textMuted; };
-    chip.appendChild(removeBtn);
-
-    // Hover preview handlers
-    chip.onmouseenter = function() {
-      var rect = chip.getBoundingClientRect();
-      showAttachmentPreview(attachment, rect);
-    };
-    chip.onmouseleave = function() {
-      hideAttachmentPreview();
-    };
-
-    return chip;
-  }
-
   // addAttachment - now uses reactive store (VanJS)
   // DOM updates automatically via AttachmentAreaComponent
   function addAttachment(type, data) {

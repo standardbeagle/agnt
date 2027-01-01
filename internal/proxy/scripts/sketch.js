@@ -1027,9 +1027,6 @@
     if (ui.openPop && window.__devtoolOverlayStack) window.__devtoolOverlayStack.pop('sketch:popover');
     ui.openPop = null;
   }
-  // Legacy names (the old dock called its More popover the sidebar).
-  function toggleSidebar() { togglePopover('more'); }
-  function hideSidebar() { hidePopovers(); }
 
   // ---- dock placement -------------------------------------------------------
 
