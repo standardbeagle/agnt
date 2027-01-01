@@ -36,7 +36,7 @@ func TestProcRestart_WaitsForAProcessThatIsStopping(t *testing.T) {
 func restartWhileStopping(t *testing.T, restart func(d *Daemon, old *process.ManagedProcess) error) {
 	t.Helper()
 	procCfg := process.DefaultManagerConfig()
-	procCfg.GracefulTimeout = 200 * time.Millisecond
+	procCfg.GracefulTimeout = 500 * time.Millisecond // well past the 100 ms a restart waits by itself
 	d := NewForTest(t, DaemonConfig{
 		SocketPath: shortSockPath(t), ProcessConfig: procCfg,
 	})

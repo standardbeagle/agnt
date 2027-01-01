@@ -171,6 +171,7 @@ func TestDeferredCleanup_NoProjectPath_ReconnectCancelsReap(t *testing.T) {
 		Code:        "reconnector",
 		ProjectPath: "",
 		SessionPGID: pgid,
+		OwnerPID:    exitedOwnerPID(t), // an unknown owner would hold the reap by itself
 		StartedAt:   time.Now(),
 		Status:      SessionStatusActive,
 		LastSeen:    time.Now(),
@@ -198,6 +199,7 @@ func TestDeferredCleanup_SessionHostIsNeverReaped(t *testing.T) {
 		Kind:        SessionKindSessionHost,
 		ProjectPath: "", // exercises the no-project branch, which bypasses doCleanupExact
 		SessionPGID: pgid,
+		OwnerPID:    exitedOwnerPID(t), // an unknown owner would hold the reap by itself
 		StartedAt:   time.Now(),
 		Status:      SessionStatusActive,
 		LastSeen:    time.Now(),
