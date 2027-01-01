@@ -223,7 +223,7 @@ func TestPaletteAutoRepositionWiring(t *testing.T) {
 	}
 	// The scroll listener must use capture (third arg true) so it sees
 	// scroll events from any scrolling ancestor, not just window.
-	if !strings.Contains(paletteJS, "'scroll', state.scrollResizeHandler, true") {
+	if !strings.Contains(paletteJS, "'scroll', paletteState.state.scrollResizeHandler, true") {
 		t.Error("palette scroll listener must use capture=true to catch scrolls on ancestor scrollers, not just window")
 	}
 }
@@ -237,7 +237,7 @@ func TestPaletteDismissAndReshow(t *testing.T) {
 	}
 	// Outside-click dismiss — listener on mousedown so click-on-page-element
 	// dismisses before that element's click handlers fire.
-	if !strings.Contains(paletteJS, "document.addEventListener('mousedown', state.outsideClickHandler)") {
+	if !strings.Contains(paletteJS, "document.addEventListener('mousedown', paletteState.state.outsideClickHandler)") {
 		t.Error("palette must register outside-click dismiss handler on document mousedown")
 	}
 	// Outside-click guard: clicks INSIDE the palette must not dismiss.
@@ -332,7 +332,7 @@ func TestPaletteLiveMutationViaInlineStyle(t *testing.T) {
 	}
 	// Delete is a queued change the AI is told about, previewed without
 	// removing the node (so undo is exact): it never removes the element.
-	if strings.Contains(paletteJS, "removeChild(state.selectedElement)") {
+	if strings.Contains(paletteJS, "removeChild(paletteState.state.selectedElement)") {
 		t.Error("palette delete must queue a removal, not remove the element from the DOM")
 	}
 }
@@ -359,7 +359,7 @@ func TestPaletteDraggable(t *testing.T) {
 	// userMoved gate: repositionToElement returns early when state.userMoved is set.
 	_, reposition, found := strings.Cut(paletteJS, "function repositionToElement() {")
 	guard, _, _ := strings.Cut(reposition, "var bank =")
-	if !found || !strings.Contains(guard, "state.userMoved || state.dragging) return;") {
+	if !found || !strings.Contains(guard, "paletteState.state.userMoved || paletteState.state.dragging) return;") {
 		t.Error("palette repositionToElement must respect userMoved flag so scroll/resize doesn't undo a user drag")
 	}
 }

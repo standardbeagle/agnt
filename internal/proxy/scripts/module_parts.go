@@ -71,6 +71,223 @@ var moduleParts = map[string][]string{
 		"indicator/prefs.js",
 		"indicator.js",
 	},
+	"sketch": {
+		"sketch/ink-colors.js",
+		"sketch/drawing-state.js",
+		"sketch/tool-set.js",
+		"sketch/text-font.js",
+		"sketch/rough-lines.js",
+		"sketch/sketch-elements.js",
+		"sketch/dock.js",
+		"sketch/hints.js",
+		"sketch/snapping.js",
+		"sketch/reading-tags.js",
+		"sketch/text-editing.js",
+		"sketch/voice-notes.js",
+		"sketch/history.js",
+		"sketch/gestures.js",
+		"sketch/keyboard.js",
+		"sketch/page-room.js",
+		"sketch/painting.js",
+		"sketch/page-targets.js",
+		"sketch/description.js",
+		"sketch/picture.js",
+		"sketch/compare.js",
+		"sketch/session.js",
+		"sketch.js",
+	},
+	"design": {
+		"design/design-state.js",
+		"design/variants.js",
+		"design/selection.js",
+		"design/element-context.js",
+		"design/panel-styles.js",
+		"design/panel.js",
+		"design/alternatives-view.js",
+		"design/frame-preview.js",
+		"design/panel-place.js",
+		"design/compare.js",
+		"design/saved-alternatives.js",
+		"design/swap.js",
+		"design/requests.js",
+		"design/page-scheme.js",
+		"design/instant-variants.js",
+		"design/chat.js",
+		"design/ship.js",
+		"design/session.js",
+		"design.js",
+	},
+	"responsive-mode": {
+		"responsive-mode/stage.js",
+		"responsive-mode/settings.js",
+		"responsive-mode/widgets.js",
+		"responsive-mode/geometry.js",
+		"responsive-mode/content-frame.js",
+		"responsive-mode/findings.js",
+		"responsive-mode/requests.js",
+		"responsive-mode/bars.js",
+		"responsive-mode/resize.js",
+		"responsive-mode/ruler.js",
+		"responsive-mode/spill-view.js",
+		"responsive-mode/headline.js",
+		"responsive-mode/compare.js",
+		"responsive-mode/overlays.js",
+		"responsive-mode/cause-cards.js",
+		"responsive-mode/sweep.js",
+		"responsive-mode/session.js",
+		"responsive-mode.js",
+	},
+	"agent-loop": {
+		"agent-loop/shared.js",
+		"agent-loop/settings.js",
+		"agent-loop/loop-state.js",
+		"agent-loop/styles.js",
+		"agent-loop/widgets.js",
+		"agent-loop/incident.js",
+		"agent-loop/incident-card.js",
+		"agent-loop/card-stack.js",
+		"agent-loop/incident-events.js",
+		"agent-loop/verify.js",
+		"agent-loop/chaos.js",
+		"agent-loop/hud-place.js",
+		"agent-loop/hud.js",
+		"agent-loop.js",
+	},
+	"palette": {
+		"palette/shared.js",
+		"palette/palette-state.js",
+		"palette/element-kind.js",
+		"palette/palette-place.js",
+		"palette/edits.js",
+		"palette/palette-controls.js",
+		"palette/palette-card.js",
+		"palette/undo.js",
+		"palette/selection-events.js",
+		"palette.js",
+	},
+	"ui-kit": {
+		"ui-kit/shared.js",
+		"ui-kit/icons.js",
+		"ui-kit/kit-styles.js",
+		"ui-kit/controls.js",
+		"ui-kit/activity.js",
+		"ui-kit/spotlight.js",
+		"ui-kit/activity-frames.js",
+		"ui-kit/stepper.js",
+		"ui-kit/layout.js",
+		"ui-kit/roving.js",
+		"ui-kit/mode-shell.js",
+		"ui-kit.js",
+	},
+	"diagnostics": {
+		"diagnostics/marks.js",
+		"diagnostics/structure-views.js",
+		"diagnostics/text-views.js",
+		"diagnostics/use-views.js",
+		"diagnostics/system-views.js",
+		"diagnostics/diagnose.js",
+		"diagnostics/dom-diff.js",
+		"diagnostics.js",
+	},
+	"design-lib": {
+		"design-lib/shared.js",
+		"design-lib/limits.js",
+		"design-lib/css-values.js",
+		"design-lib/page-fonts.js",
+		"design-lib/element-facts.js",
+		"design-lib/component-kind.js",
+		"design-lib/variables.js",
+		"design-lib/spacing.js",
+		"design-lib/copies.js",
+		"design-lib/selectors.js",
+		"design-lib/rule-states.js",
+		"design-lib/reading.js",
+		"design-lib/settling.js",
+		"design-lib.js",
+	},
+	"responsive": {
+		"responsive/frames.js",
+		"responsive/layout-findings.js",
+		"responsive/iframe-page.js",
+		"responsive/audit-run.js",
+		"responsive/report.js",
+		"responsive/highlight.js",
+		"responsive/constraints.js",
+		"responsive/cause-clusters.js",
+		"responsive/breakpoints.js",
+		"responsive.js",
+	},
+	"accessibility": {
+		"accessibility/scoring.js",
+		"accessibility/names.js",
+		"accessibility/checks.js",
+		"accessibility/basic-audit.js",
+		"accessibility/axe-audit.js",
+		"accessibility/fast-audit.js",
+		"accessibility/comprehensive-audit.js",
+		"accessibility.js",
+	},
+	"transform": {
+		"transform/shared.js",
+		"transform/handle-state.js",
+		"transform/snap.js",
+		"transform/handles.js",
+		"transform/drag.js",
+		"transform/edit-request.js",
+		"transform/revert.js",
+		"transform.js",
+	},
+	"page-structure": {
+		"page-structure/shared.js",
+		"page-structure/kinds.js",
+		"page-structure/box-facts.js",
+		"page-structure/analysis.js",
+		"page-structure/text.js",
+		"page-structure/drawing.js",
+		"page-structure.js",
+	},
+	"outbox": {
+		"outbox/shared.js",
+		"outbox/caught-messages.js",
+		"outbox/widgets.js",
+		"outbox/outbox-tab.js",
+		"outbox/marking.js",
+		"outbox/message-viewer.js",
+		"outbox/outbox-styles.js",
+		"outbox.js",
+	},
+	"audit-quality": {
+		"audit-quality/page-quality.js",
+		"audit-quality/all-audits.js",
+		"audit-quality.js",
+	},
+	"audit-css": {
+		"audit-css/modern-css.js",
+		"audit-css.js",
+	},
+	"audit-security": {
+		"audit-security/external-scripts.js",
+		"audit-security.js",
+	},
+	"mutation": {
+		"mutation/shared.js",
+		"mutation/settings.js",
+		"mutation/highlight.js",
+		"mutation/dom-changes.js",
+		"mutation/rate.js",
+		"mutation/spinners.js",
+		"mutation.js",
+	},
+	"interaction": {
+		"interaction/shared.js",
+		"interaction/settings.js",
+		"interaction/stamps.js",
+		"interaction/targets.js",
+		"interaction/recording.js",
+		"interaction/listeners.js",
+		"interaction/sending.js",
+		"interaction.js",
+	},
 	"style-editor": {
 		"style-editor/parts.js",
 		"style-editor/theme.js",
@@ -124,13 +341,49 @@ var moduleParts = map[string][]string{
 
 //go:embed board.js board/*.js
 //go:embed indicator.js indicator/*.js
+//go:embed sketch.js sketch/*.js
+//go:embed design.js design/*.js
+//go:embed responsive-mode.js responsive-mode/*.js
+//go:embed agent-loop.js agent-loop/*.js
+//go:embed palette.js palette/*.js
+//go:embed ui-kit.js ui-kit/*.js
+//go:embed diagnostics.js diagnostics/*.js
+//go:embed design-lib.js design-lib/*.js
+//go:embed responsive.js responsive/*.js
+//go:embed accessibility.js accessibility/*.js
+//go:embed transform.js transform/*.js
+//go:embed page-structure.js page-structure/*.js
+//go:embed outbox.js outbox/*.js
+//go:embed audit-quality.js audit-quality/*.js
+//go:embed audit-css.js audit-css/*.js
+//go:embed audit-security.js audit-security/*.js
+//go:embed mutation.js mutation/*.js
+//go:embed interaction.js interaction/*.js
 //go:embed style-editor.js style-editor/*.js
 var partFiles embed.FS
 
 // Each module made of parts, joined. The style editor is in on_demand.go.
 var (
-	indicatorJS = joinParts("indicator")
-	boardJS     = joinParts("board")
+	interactionJS    = joinParts("interaction")
+	mutationJS       = joinParts("mutation")
+	auditSecurityJS  = joinParts("audit-security")
+	auditCssJS       = joinParts("audit-css")
+	auditQualityJS   = joinParts("audit-quality")
+	outboxJS         = joinParts("outbox")
+	pageStructureJS  = joinParts("page-structure")
+	transformJS      = joinParts("transform")
+	accessibilityJS  = joinParts("accessibility")
+	responsiveJS     = joinParts("responsive")
+	designLibJS      = joinParts("design-lib")
+	diagnosticsJS    = joinParts("diagnostics")
+	uiKitJS          = joinParts("ui-kit")
+	paletteJS        = joinParts("palette")
+	agentLoopJS      = joinParts("agent-loop")
+	responsiveModeJS = joinParts("responsive-mode")
+	designJS         = joinParts("design")
+	sketchJS         = joinParts("sketch")
+	indicatorJS      = joinParts("indicator")
+	boardJS          = joinParts("board")
 )
 
 // joinParts returns the module as the page receives it: every part, joined.

@@ -13,13 +13,10 @@
 
 import { describe, expect, it } from 'vitest';
 import { JSDOM } from 'jsdom';
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { shipped } from './load-bundle.js';
 
-const SCRIPTS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
-const SHIPPED = ['utils.js', 'page-dom.js', 'audit-utils.js', 'audit-security.js'];
-const SOURCES = SHIPPED.map((f) => readFileSync(join(SCRIPTS_DIR, f), 'utf8'));
+const SHIPPED = ['module-parts.js', 'utils.js', 'page-dom.js', 'audit-utils.js', 'audit-security.js'];
+const SOURCES = SHIPPED.map((f) => shipped(f));
 
 function audit({ html, url = 'https://app.example/', setup }) {
   const dom = new JSDOM(`<!DOCTYPE html><html><head></head><body>${html}</body></html>`, {
@@ -113,7 +110,7 @@ const CASES = {
 // The issue types the shipped file emits: every literal issue type sits right
 // after its `id: generateId(...)` line. Same reading as the Go guard.
 function shippedIssueTypes() {
-  const src = readFileSync(join(SCRIPTS_DIR, 'audit-security.js'), 'utf8');
+  const src = shipped('audit-security.js');
   const re = /generateId\([^)]*\),\s*type:\s*'([a-z-]+)'/g;
   return [...new Set([...src.matchAll(re)].map((m) => m[1]))].sort();
 }

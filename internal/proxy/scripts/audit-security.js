@@ -1,150 +1,13 @@
 // Security audit
-
-(function() {
+window.__devtool_part('audit-security', ['audit-security/external-scripts'], function(externalScripts) {
   'use strict';
 
   // The host page, read only through window.__devtool_page (page-dom.js):
   // the host app's document via __devtool_context, light DOM, agnt's own
   // injection excluded. See TestAuditorsReadThePageThroughPageDom.
   var pageDom = window.__devtool_page;
-
   var utils = window.__devtool_utils;
   var auditUtils = window.__devtool_audit_utils;
-
-  // Helper to check if script is a devtool script (filter from all audits)
-  function isDevtoolScript(script) {
-    // Check src attribute for devtool paths
-    var src = script.getAttribute('src') || '';
-    if (src.indexOf('__devtool') !== -1 || src.indexOf('devtool-mcp') !== -1) return true;
-
-    // Check content for devtool markers
-    var content = script.textContent || '';
-    if (content.indexOf('__devtool') !== -1 &&
-        (content.indexOf('window.__devtool') !== -1 ||
-         content.indexOf('__devtool_core') !== -1 ||
-         content.indexOf('__devtool_utils') !== -1)) return true;
-
-    return false;
-  }
-
-  // === EXTERNAL SAME-ORIGIN SCRIPT PREFETCH ===
-  // auditSecurity() is synchronous (auditAll() consumes its return value
-  // directly), so external script bodies are fetched into a module-level
-  // cache in the background. A caller that can wait (the security_audit
-  // tool, the panel's Security action) waits for the cache with
-  // whenScriptsReady() first; a call made while the fetch is still running
-  // marks its result `provisional` and says so in its note. Same-origin only —
-  // cross-origin script bodies are unreadable from the page and are reported
-  // as a note. This cache is the one reader of script bodies:
-  // audit-security-checks.js reads it too (externalScripts()).
-  var EXT_MAX_FILES = 20;               // cap number of external files fetched
-  var EXT_MAX_BYTES = 4 * 1024 * 1024;  // cap bytes scanned per file (a production bundle is often 0.5-2 MB)
-
-  var externalScan = {
-    state: 'idle',   // idle | loading | done
-    fetched: [],     // { source, selector, content }
-    total: 0,        // same-origin candidates found
-    skipped: 0,      // candidates beyond EXT_MAX_FILES
-    truncated: 0,    // files cut at EXT_MAX_BYTES
-    errors: 0,       // fetch failures
-    crossOrigin: 0   // cross-origin scripts (never fetched)
-  };
-
-  function startExternalScriptPrefetch() {
-    if (externalScan.state !== 'idle') return;
-    externalScan.state = 'loading';
-
-    var candidates = [];
-    try {
-      var origin = window.location.origin;
-      var scriptEls = pageDom.queryAll('script[src]');
-      for (var i = 0; i < scriptEls.length; i++) {
-        var s = scriptEls[i];
-        if (isDevtoolScript(s)) continue;
-        try {
-          var u = new URL(s.src, origin);
-          if (u.origin === origin) {
-            candidates.push({ url: s.src, selector: auditUtils.getSelector(s) });
-          } else {
-            externalScan.crossOrigin++;
-          }
-        } catch (e) {
-          // Invalid URL — skip
-        }
-      }
-    } catch (e) {
-      externalScan.state = 'done';
-      return;
-    }
-
-    externalScan.total = candidates.length;
-    if (candidates.length > EXT_MAX_FILES) {
-      externalScan.skipped = candidates.length - EXT_MAX_FILES;
-      candidates = candidates.slice(0, EXT_MAX_FILES);
-    }
-
-    if (candidates.length === 0 || typeof window.fetch !== 'function') {
-      externalScan.state = 'done';
-      return;
-    }
-
-    var remaining = candidates.length;
-    candidates.forEach(function(c) {
-      window.fetch(c.url, { credentials: 'same-origin' })
-        .then(function(resp) {
-          if (!resp.ok) throw new Error('http ' + resp.status);
-          return resp.text();
-        })
-        .then(function(text) {
-          if (text.length > EXT_MAX_BYTES) {
-            text = text.substring(0, EXT_MAX_BYTES);
-            externalScan.truncated++;
-          }
-          externalScan.fetched.push({ source: c.url, selector: c.selector, content: text });
-        })
-        .catch(function() {
-          externalScan.errors++;
-        })
-        .then(function() {
-          remaining--;
-          if (remaining === 0) scanDone();
-        });
-    });
-  }
-
-  var readyWaiters = [];
-  function scanDone() {
-    externalScan.state = 'done';
-    var w = readyWaiters; readyWaiters = [];
-    for (var i = 0; i < w.length; i++) { try { w[i](); } catch (e) { /* a waiter's own fault */ } }
-  }
-
-  // whenScriptsReady starts the same-origin script fetch if needed and
-  // resolves once it is done, or after timeoutMs (default 10s) — whichever
-  // comes first. It never rejects.
-  function whenScriptsReady(timeoutMs) {
-    startExternalScriptPrefetch();
-    return new Promise(function(resolve) {
-      if (externalScan.state === 'done') { resolve(); return; }
-      var settled = false;
-      function go() { if (!settled) { settled = true; resolve(); } }
-      readyWaiters.push(go);
-      setTimeout(go, timeoutMs > 0 ? timeoutMs : 10000);
-    });
-  }
-
-  // externalScripts is the cache as other readers see it.
-  function externalScripts() {
-    return { units: externalScan.fetched.slice(), pending: externalScan.state === 'loading' };
-  }
-
-  // locate turns a character offset into "line:col" (1-based), so a finding
-  // in a minified one-line bundle still names where it is.
-  function locate(content, index) {
-    var line = 1, last = -1;
-    for (var i = content.indexOf('\n'); i !== -1 && i < index; i = content.indexOf('\n', i + 1)) { line++; last = i; }
-    return line + ':' + (index - last);
-  }
 
   // constantMarkup: the right-hand side of an assignment at `from` is one
   // string literal (no concatenation, no ${}), so no input reaches the sink.
@@ -200,7 +63,7 @@
     var checksRun = [];
 
     // Kick off (or reuse) the external same-origin script cache.
-    startExternalScriptPrefetch();
+    externalScripts.startExternalScriptPrefetch();
 
     // Helper to generate unique IDs — shared FNV-1a hash (audit-utils.js).
     function generateId(type, index) {
@@ -218,7 +81,7 @@
 
     // === SCAN UNITS: inline user scripts + cached same-origin externals ===
     var userScripts = Array.prototype.slice.call(pageDom.queryAll('script')).filter(function(s) {
-      return !isDevtoolScript(s);
+      return !externalScripts.isDevtoolScript(s);
     });
 
     var scanUnits = [];
@@ -232,30 +95,30 @@
         selector: getSelector(suEl)
       });
     }
-    for (var xf = 0; xf < externalScan.fetched.length; xf++) {
-      scanUnits.push(externalScan.fetched[xf]);
+    for (var xf = 0; xf < externalScripts.externalScan.fetched.length; xf++) {
+      scanUnits.push(externalScripts.externalScan.fetched[xf]);
     }
 
     // Coverage note for external scripts (honest about what was NOT scanned).
     var coverageParts = [];
-    var provisional = externalScan.state === 'loading';
+    var provisional = externalScripts.externalScan.state === 'loading';
     if (provisional) {
       coverageParts.push('provisional: same-origin external script fetch in progress (' +
-        externalScan.fetched.length + '/' + Math.min(externalScan.total, EXT_MAX_FILES) +
+        externalScripts.externalScan.fetched.length + '/' + Math.min(externalScripts.externalScan.total, externalScripts.EXT_MAX_FILES) +
         ' cached), so the score covers only what was read — re-run audit for full coverage');
     }
-    if (externalScan.crossOrigin > 0) {
-      coverageParts.push(externalScan.crossOrigin + ' cross-origin script' +
-        (externalScan.crossOrigin > 1 ? 's' : '') + ' not scanned (content unreadable from the page)');
+    if (externalScripts.externalScan.crossOrigin > 0) {
+      coverageParts.push(externalScripts.externalScan.crossOrigin + ' cross-origin script' +
+        (externalScripts.externalScan.crossOrigin > 1 ? 's' : '') + ' not scanned (content unreadable from the page)');
     }
-    if (externalScan.skipped > 0) {
-      coverageParts.push(externalScan.skipped + ' same-origin scripts skipped (cap ' + EXT_MAX_FILES + ' files)');
+    if (externalScripts.externalScan.skipped > 0) {
+      coverageParts.push(externalScripts.externalScan.skipped + ' same-origin scripts skipped (cap ' + externalScripts.EXT_MAX_FILES + ' files)');
     }
-    if (externalScan.truncated > 0) {
-      coverageParts.push(externalScan.truncated + ' files truncated at ' + (EXT_MAX_BYTES / (1024 * 1024)) + 'MB');
+    if (externalScripts.externalScan.truncated > 0) {
+      coverageParts.push(externalScripts.externalScan.truncated + ' files truncated at ' + (externalScripts.EXT_MAX_BYTES / (1024 * 1024)) + 'MB');
     }
-    if (externalScan.errors > 0) {
-      coverageParts.push(externalScan.errors + ' script fetches failed');
+    if (externalScripts.externalScan.errors > 0) {
+      coverageParts.push(externalScripts.externalScan.errors + ' script fetches failed');
     }
     // Reported via the top-level `note` field on every response shape (NOT as
     // an informational finding — audit-side coverage limits must not deduct
@@ -349,7 +212,7 @@
           var why = classify ? classify(unit, m) : '';
           if (why) { if (skipped) skipped[why] = (skipped[why] || 0) + 1; continue; }
           count++;
-          if (locations.length < 5) locations.push(locate(unit.content, m.index));
+          if (locations.length < 5) locations.push(externalScripts.locate(unit.content, m.index));
         }
         if (count > 0) {
           results.push({
@@ -741,7 +604,7 @@
     for (var tps = 0; tps < scriptSources.length; tps++) {
       var scriptEl = scriptSources[tps];
       // Skip devtool scripts
-      if (isDevtoolScript(scriptEl)) continue;
+      if (externalScripts.isDevtoolScript(scriptEl)) continue;
       var src = scriptEl.src;
       try {
         var srcUrl = new URL(src);
@@ -776,7 +639,7 @@
     for (var isn = 0; isn < inlineScripts.length; isn++) {
       var inlineScript = inlineScripts[isn];
       // Skip devtool scripts
-      if (isDevtoolScript(inlineScript)) continue;
+      if (externalScripts.isDevtoolScript(inlineScript)) continue;
       if (!inlineScript.nonce && !inlineScript.hasAttribute('nonce')) {
         scriptsWithoutNonce.push(inlineScript);
       }
@@ -801,7 +664,7 @@
     for (var sri = 0; sri < externalResources.length; sri++) {
       var resource = externalResources[sri];
       // Skip devtool scripts
-      if (resource.tagName === 'SCRIPT' && isDevtoolScript(resource)) continue;
+      if (resource.tagName === 'SCRIPT' && externalScripts.isDevtoolScript(resource)) continue;
       var resourceSrc = resource.src || resource.href;
       try {
         var resourceUrl = new URL(resourceSrc);
@@ -857,7 +720,7 @@
       var regFindings;
       // The same external-script cache this audit scanned, so the two
       // readers never disagree about whether the page's scripts were read.
-      try { regFindings = window.__devtool_audit_security_checks.run({ document: document, window: window, scanUnits: externalScan.fetched, scriptsPending: provisional }) || []; }
+      try { regFindings = window.__devtool_audit_security_checks.run({ document: document, window: window, scanUnits: externalScripts.externalScan.fetched, scriptsPending: provisional }) || []; }
       catch (e) { regFindings = []; }
       for (var rf = 0; rf < regFindings.length; rf++) {
         var find = regFindings[rf];
@@ -1082,10 +945,12 @@
     // auditSecurityWhenReady waits (up to timeoutMs) for the same-origin
     // script fetch, then audits, so the first audit of a page is complete.
     auditSecurityWhenReady: function(options, timeoutMs) {
-      return whenScriptsReady(timeoutMs).then(function() { return auditSecurity(options); });
+      return externalScripts.whenScriptsReady(timeoutMs).then(function() { return auditSecurity(options); });
     },
-    whenScriptsReady: whenScriptsReady,
-    externalScripts: externalScripts,
-    startExternalScripts: startExternalScriptPrefetch
+    whenScriptsReady: externalScripts.whenScriptsReady,
+    externalScripts: externalScripts.externalScripts,
+    startExternalScripts: externalScripts.startExternalScriptPrefetch
   };
-})();
+});
+
+window.__devtool_part.start();

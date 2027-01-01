@@ -3,23 +3,18 @@
 // The files are evaluated verbatim — no module wrapper, no re-implementation —
 // so these tests assert against the exact bytes the proxy injects into a page.
 
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const SCRIPTS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
+import { shipped } from './load-bundle.js';
 
 // Load order matches the injected bundle: utils, then the shared audit
 // helpers, then the audit itself.
-const SHIPPED = ['utils.js', 'page-dom.js', 'audit-utils.js', 'audit-css.js'];
+const SHIPPED = ['module-parts.js', 'utils.js', 'page-dom.js', 'audit-utils.js', 'audit-css.js'];
 
 export function loadAuditScripts() {
   // Each audit run starts from a clean registry so one test's findings can
   // never satisfy another's assertion.
   delete window.__devtool;
   for (const file of SHIPPED) {
-    const src = readFileSync(join(SCRIPTS_DIR, file), 'utf8');
-    new Function(src).call(window);
+    new Function(shipped(file)).call(window);
   }
 }
 
