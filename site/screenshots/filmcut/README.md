@@ -48,6 +48,7 @@ Paths are relative to the manifest. An unknown field is an error.
   durations (what the engine's screencast capture leaves).
 - **cuts**: the parts of the take to show, in its seconds; all of it without them.
 - **push**: zoom slowly in to this scale over the segment.
+- **full**: the take is a picture of the whole frame, band included (a card).
 - **band**: a strip of `ground` at the foot; takes are fitted above it.
 - **overlays**: transparent PNGs laid on 1:1, in order, during the given film seconds.
 

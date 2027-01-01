@@ -112,7 +112,7 @@ export const filmcutRenderer = ({spec, view, demoDir, workDir}) => {
   const silent = path.join(workDir, 'visual.webm');
   const base = {width: view.width, height: view.height, fps: view.fps, band: view.band, ground: BAND_COLOR};
   const manifest = (id, film) => { const f = path.join(workDir, `${id}-film.json`); writeJSON(f, {...base, ...film}); return f; };
-  const segment = ({id, take, cuts, push}) => ({id, take, cuts, push});
+  const segment = ({id, take, cuts, push, full}) => ({id, take, cuts, push, full});
   const ask = (...args) => JSON.parse(execFileSync(program, args, {stdio: ['ignore', 'pipe', 'inherit']}).toString());
   // A piece of the film: its take, the cuts of it, and its length by filmcut's count.
   const piece = (p) => ({...p, file: p.take, dur: ask('measure', manifest(p.id, {segments: [segment(p)]})).seconds});
@@ -146,7 +146,7 @@ export const filmcutRenderer = ({spec, view, demoDir, workDir}) => {
       } else {
         list = writeFrameList(await captureCard(browser, seg, view, brand, fromImg, workDir, spec.capture?.slow ?? 1)).list;
       }
-      return piece({id: seg.id, take: list});
+      return piece({id: seg.id, take: list, full: true});   // a card draws the whole frame, band included
     },
     coldOpen: async (openBrowser, seg, src, startSec) => {
       const p = piece({id: seg.id, take: src.take, cuts: cutPieces(src.cuts, startSec, startSec + (seg.dur || 2)), push: seg.push ?? 1.07});

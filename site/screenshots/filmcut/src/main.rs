@@ -73,12 +73,13 @@ impl Cutter {
             return Ok(false);
         }
         let (w, h) = (self.film.width, self.film.height);
-        let room = (w, h - self.film.band);
+        let band = if self.film.segments[shot.segment].full { 0 } else { self.film.band };
+        let room = (w, h - band);
         let own = self.takes[shot.segment].read(shot.picture, room)?;
         let size = take::fit((own.w, own.h), room);
         let left = ((room.0 - size.0) / 2) & !1;
         // Under a caption band the picture stays at the top.
-        let top = if self.film.band > 0 { 0 } else { ((room.1 - size.1) / 2) & !1 };
+        let top = if band > 0 { 0 } else { ((room.1 - size.1) / 2) & !1 };
         if self.drawn.map(|d| d.0) != Some(shot.segment) || shot.pushed > 0 {
             self.plain = Picture::filled(w, h, self.film.colour()?);
         }
@@ -291,12 +292,13 @@ mod tests {
     #[test]
     fn a_finished_film_can_be_a_take_again_and_gives_its_last_picture() {
         let (dir, _) = cut("again");
-        fs::write(dir.join("card.json"), r##"{"width":128,"height":112,"fps":10,"ground":"#000000","segments":[{"id":"s","take":"out.webm","cuts":[[0.5,1.3]]}]}"##).unwrap();
+        fs::write(dir.join("card.json"), r##"{"width":128,"height":112,"fps":10,"band":16,"ground":"#000000","segments":[{"id":"s","take":"out.webm","cuts":[[0.5,1.3]],"full":true}]}"##).unwrap();
         let jpg = dir.join("last.jpg");
         run(&["last".into(), dir.join("card.json").display().to_string(), jpg.display().to_string()]).unwrap();
         let mut p = Picture::default();
         codec::read_jpeg(&fs::read(&jpg).unwrap(), (128, 112), &mut p).unwrap();
         assert!(luma(&p, 20, 40) > 200 && luma(&p, 60, 40) < 60);
+        assert!(luma(&p, 4, 40) > 200, "a full picture is not fitted above the band");
         fs::remove_dir_all(&dir).unwrap();
     }
 

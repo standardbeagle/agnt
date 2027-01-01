@@ -38,6 +38,9 @@ pub struct Segment {
     /// Push in on the middle of the picture, to this size at the end of the segment.
     #[serde(default)]
     pub push: Option<f64>,
+    /// The take is a picture of the whole frame, band included (a card), not of the room above it.
+    #[serde(default)]
+    pub full: bool,
 }
 
 /// A PNG laid on the film, one of its pixels on one of the film's.
@@ -96,7 +99,7 @@ impl Film {
 
     fn check(&self) -> Result<(), String> {
         // The band may be odd: 100 px at 1080 are 133 px at 1440.
-        if self.width % 2 != 0 || self.height % 2 != 0 || self.width < 16 || self.height < self.band + 16 || self.width.max(self.height) > 8192 {
+        if !self.width.is_multiple_of(2) || !self.height.is_multiple_of(2) || self.width < 16 || self.height < self.band + 16 || self.width.max(self.height) > 8192 {
             return Err(format!("a film of {}x{} with a band of {} is not possible (even sides, up to 8192)", self.width, self.height, self.band));
         }
         if !(1..=120).contains(&self.fps) {
