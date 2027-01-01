@@ -15,7 +15,7 @@ Read `.tman/<alias>.fail.log` (e.g. `.tman/test.fail.log`) at the repo root. Do 
 
 | Signal | Class | Next step |
 |---|---|---|
-| Failed under parallel `go test ./...` only | Cross-package port/socket contention | Rerun under `-p 1`. Green → harness artifact, not a product bug. |
+| Fails in the full suite (`-p 4`), passes alone | Shares a port, socket or file with another package's test, or is short of CPU | Rerun the suite under `-p 1`. Green → give the test its own port, socket or directory; do not serialize the suite. |
 | Fails at 0.00s: `bootstrap failed`, `daemon already running`, `address already in use` | Shared global resource (socket, port, lock file) falling through to a production default | Reproduce with **two concurrent test binaries**. `-p 1` and isolation both hide it. Fix the helper's hermetic default; never widen a deadline. |
 | Empty or missing result for the full deadline | Data-loss race (e.g. fd closed before reader drained) | Add a completion barrier, then lower the deadline. |
 | Late result, ordering/count assertion off | Wall-clock premise | Rewrite the assertion against recorded timestamps (`testing-timing-assertion-flakes.md`). |
