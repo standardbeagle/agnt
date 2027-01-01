@@ -18,6 +18,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/config"
 	"sync"
 	"sync/atomic"
+	"testing"
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/platform"
@@ -381,18 +382,33 @@ var (
 	cloudflareURLPattern = regexp.MustCompile(`https://[a-z0-9-]+\.trycloudflare\.com`)
 )
 
-func (t *Tunnel) startCloudflare(ctx context.Context) error {
+// providerBinary finds the provider's program, or fails the tunnel. A test has
+// to name its own: one that is installed would open a real public address.
+func (t *Tunnel) providerBinary(name string) (string, error) {
 	binary := t.config.BinaryPath
-	if binary == "" {
-		binary = "cloudflared"
+	var err error
+	if binary == "" && testing.Testing() {
+		err = fmt.Errorf("a test must name its own %s (BinaryPath)", name)
+	} else {
+		if binary == "" {
+			binary = name
+		}
+		if _, err = exec.LookPath(binary); err != nil {
+			err = fmt.Errorf("%s not found in PATH: %w", name, err)
+		}
 	}
-
-	// Check if binary exists
-	if _, err := exec.LookPath(binary); err != nil {
-		err = fmt.Errorf("cloudflared not found in PATH: %w", err)
+	if err != nil {
 		t.setState(StateFailed)
 		t.setError(err)
 		t.closeDone()
+		return "", err
+	}
+	return binary, nil
+}
+
+func (t *Tunnel) startCloudflare(ctx context.Context) error {
+	binary, err := t.providerBinary("cloudflared")
+	if err != nil {
 		return err
 	}
 
@@ -613,17 +629,8 @@ var (
 )
 
 func (t *Tunnel) startNgrok(ctx context.Context) error {
-	binary := t.config.BinaryPath
-	if binary == "" {
-		binary = "ngrok"
-	}
-
-	// Check if binary exists
-	if _, err := exec.LookPath(binary); err != nil {
-		err = fmt.Errorf("ngrok not found in PATH: %w", err)
-		t.setState(StateFailed)
-		t.setError(err)
-		t.closeDone()
+	binary, err := t.providerBinary("ngrok")
+	if err != nil {
 		return err
 	}
 
@@ -702,16 +709,8 @@ var tailscaleServeActive = func(ctx context.Context, binary string, port int) bo
 }
 
 func (t *Tunnel) startTailscale(ctx context.Context) error {
-	binary := t.config.BinaryPath
-	if binary == "" {
-		binary = "tailscale"
-	}
-
-	if _, err := exec.LookPath(binary); err != nil {
-		err = fmt.Errorf("tailscale not found in PATH: %w", err)
-		t.setState(StateFailed)
-		t.setError(err)
-		t.closeDone()
+	binary, err := t.providerBinary("tailscale")
+	if err != nil {
 		return err
 	}
 

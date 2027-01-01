@@ -1641,12 +1641,12 @@ func TestHubIntegration_TunnelValidation(t *testing.T) {
 	// Test TUNNEL START (will fail without cloudflared, but exercises error path)
 	t.Run("START_MissingBinary", func(t *testing.T) {
 		_, err := client.Conn().Request("TUNNEL", "START", "val-test-tunnel").WithJSON(map[string]interface{}{
-			"provider":   "cloudflare",
-			"local_port": 8080,
+			"provider":    "cloudflare",
+			"local_port":  8080,
+			"binary_path": filepath.Join(t.TempDir(), "no-cloudflared"),
 		}).JSON()
-		// Expected to fail - no cloudflared binary
-		if err != nil {
-			t.Logf("Tunnel START error (expected - no cloudflared): %v", err)
+		if err == nil || !strings.Contains(err.Error(), "no-cloudflared") {
+			t.Errorf("TUNNEL START without its provider: %v, want an error that names it", err)
 		}
 	})
 
