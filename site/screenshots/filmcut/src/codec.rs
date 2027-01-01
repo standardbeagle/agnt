@@ -8,15 +8,15 @@ struct RawDecoder([u8; 0]);
 struct RawEncoder([u8; 0]);
 extern "C" {
     fn jpeg_size(p: *const u8, n: c_ulong, w: *mut c_int, h: *mut c_int) -> c_int;
-    fn jpeg_read(p: *const u8, n: c_ulong, w: c_int, h: c_int, planes: *const *mut u8, err: *mut c_char) -> c_int;
-    fn jpeg_write(planes: *const *const u8, w: c_int, h: c_int, quality: c_int, out: *mut *mut u8, n: *mut c_ulong, err: *mut c_char) -> c_int;
+    fn jpeg_read(p: *const u8, n: c_ulong, w: c_int, h: c_int, planes: *const *mut u8, room: *const usize, err: *mut c_char) -> c_int;
+    fn jpeg_write(planes: *const *const u8, room: *const usize, w: c_int, h: c_int, quality: c_int, out: *mut *mut u8, n: *mut c_ulong, err: *mut c_char) -> c_int;
     fn jpeg_free(p: *mut u8);
     fn decoder_open(vp9: c_int) -> *mut RawDecoder;
     fn decoder_packet(d: *mut RawDecoder, p: *const u8, n: c_uint, w: *mut c_int, h: *mut c_int, full: *mut c_int, err: *mut c_char) -> c_int;
     fn decoder_copy(d: *mut RawDecoder, planes: *const *mut u8);
     fn decoder_close(d: *mut RawDecoder);
     fn encoder_open(w: c_int, h: c_int, fps: c_int, crf: c_int, cpu: c_int, realtime: c_int, threads: c_int, lag: c_int, err: *mut c_char) -> *mut RawEncoder;
-    fn encoder_picture(e: *mut RawEncoder, planes: *const *mut u8, w: c_int, h: c_int, at: c_longlong, hold: c_ulong, key: c_int, err: *mut c_char) -> c_int;
+    fn encoder_picture(e: *mut RawEncoder, planes: *const *mut u8, w: c_int, h: c_int, at: c_longlong, key: c_int, err: *mut c_char) -> c_int;
     fn encoder_packet(e: *mut RawEncoder, p: *mut *const u8, n: *mut usize, at: *mut c_longlong, key: *mut c_int) -> c_int;
     fn encoder_close(e: *mut RawEncoder);
 }
@@ -52,21 +52,25 @@ pub fn read_jpeg(jpeg: &[u8], fit: (usize, usize), into: &mut Picture) -> Result
     let (w, h) = jpeg_dimensions(jpeg)?;
     let eighths = (1..8).any(|n| (w * n).div_ceil(8) == fit.0 && (h * n).div_ceil(8) == fit.1);
     let (w, h) = if eighths { fit } else { (w, h) };
-    into.resize(w, h);
-    let mut why = Why::new();
+    into.resize(w.next_multiple_of(2), h.next_multiple_of(2));
+    let (mut why, room) = (Why::new(), into.planes.each_ref().map(Vec::len));
     let p = planes(into);
-    if unsafe { jpeg_read(jpeg.as_ptr(), jpeg.len() as c_ulong, w as c_int, h as c_int, p.as_ptr(), why.0.as_mut_ptr()) } != 0 {
+    if unsafe { jpeg_read(jpeg.as_ptr(), jpeg.len() as c_ulong, w as c_int, h as c_int, p.as_ptr(), room.as_ptr(), why.0.as_mut_ptr()) } != 0 {
         return Err(why.text());
     }
+    into.reframe(w, h);
     into.limit_range();
     Ok(())
 }
 
 pub fn write_jpeg(mut picture: Picture, quality: i32) -> Result<Vec<u8>, String> {
     picture.full_range();
+    let (w, h) = (picture.w, picture.h);
+    picture.reframe(w.next_multiple_of(2), h.next_multiple_of(2));
+    let room = picture.planes.each_ref().map(Vec::len);
     let (mut out, mut n, mut why) = (ptr::null_mut(), 0, Why::new());
     let p = picture.planes.each_ref().map(|p| p.as_ptr());
-    if unsafe { jpeg_write(p.as_ptr(), picture.w as c_int, picture.h as c_int, quality, &mut out, &mut n, why.0.as_mut_ptr()) } != 0 {
+    if unsafe { jpeg_write(p.as_ptr(), room.as_ptr(), w as c_int, h as c_int, quality, &mut out, &mut n, why.0.as_mut_ptr()) } != 0 {
         return Err(why.text());
     }
     let bytes = unsafe { std::slice::from_raw_parts(out, n as usize) }.to_vec();
@@ -141,21 +145,21 @@ impl Encoder {
             Ok(Encoder(raw))
         }
     }
-    /// Show `picture` from tick `at` for `hold` ticks.
-    pub fn picture(&mut self, picture: &mut Picture, at: u64, hold: u64, key: bool, sink: impl FnMut(Packet) -> Result<(), String>) -> Result<(), String> {
+    /// Show `picture` from tick `at` until the next one.
+    pub fn picture(&mut self, picture: &mut Picture, at: u64, key: bool, sink: impl FnMut(Packet) -> Result<(), String>) -> Result<(), String> {
         let (w, h) = (picture.w as c_int, picture.h as c_int);
         let p = planes(picture);
-        self.encode(p.as_ptr(), w, h, at, hold, key, sink).map(|_| ())
+        self.encode(p.as_ptr(), w, h, at, key, sink).map(|_| ())
     }
     /// Hand over what the encoder still holds.
     pub fn finish(&mut self, mut sink: impl FnMut(Packet) -> Result<(), String>) -> Result<(), String> {
-        while self.encode(ptr::null(), 0, 0, 0, 1, false, &mut sink)? > 0 {}
+        while self.encode(ptr::null(), 0, 0, 0, false, &mut sink)? > 0 {}
         Ok(())
     }
     #[allow(clippy::too_many_arguments)]
-    fn encode(&mut self, p: *const *mut u8, w: c_int, h: c_int, at: u64, hold: u64, key: bool, mut sink: impl FnMut(Packet) -> Result<(), String>) -> Result<usize, String> {
+    fn encode(&mut self, p: *const *mut u8, w: c_int, h: c_int, at: u64, key: bool, mut sink: impl FnMut(Packet) -> Result<(), String>) -> Result<usize, String> {
         let mut why = Why::new();
-        if unsafe { encoder_picture(self.0, p, w, h, at as c_longlong, hold as c_ulong, key as c_int, why.0.as_mut_ptr()) } != 0 {
+        if unsafe { encoder_picture(self.0, p, w, h, at as c_longlong, key as c_int, why.0.as_mut_ptr()) } != 0 {
             return Err(why.text());
         }
         let (mut data, mut n, mut at, mut key, mut count) = (ptr::null(), 0usize, 0, 0, 0);
@@ -169,5 +173,59 @@ impl Encoder {
 impl Drop for Encoder {
     fn drop(&mut self) {
         unsafe { encoder_close(self.0) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_jpeg_of_any_size_comes_back() {
+        for (w, h) in [(64, 48), (64, 49), (63, 48), (37, 21), (1920, 981)] {
+            let mut was = Picture::filled(w, h, [200, 60, 40]);
+            // A light last row and column: what lies next to the edge must not be lost or moved.
+            was.planes[0].chunks_mut(w).for_each(|row| row[w - 1] = 220);
+            was.planes[0][(h - 1) * w..].fill(220);
+            let mut back = Picture::default();
+            read_jpeg(&write_jpeg(was.clone(), 95).unwrap(), (w, h), &mut back).unwrap();
+            assert_eq!((back.w, back.h), (w, h));
+            for k in 0..3 {
+                assert_eq!(back.planes[k].len(), was.planes[k].len());
+                let off = was.planes[k].iter().zip(&back.planes[k]).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+                assert!(off < 12, "{w}x{h} plane {k}: {off}");
+            }
+        }
+    }
+
+    #[test]
+    fn planes_too_small_for_the_library_are_refused() {
+        let jpeg = write_jpeg(Picture::filled(64, 49, [9, 9, 9]), 90).unwrap();
+        let (mut small, mut why) = (Picture::filled(64, 49, [0, 0, 0]), Why::new());
+        let (room, p) = (small.planes.each_ref().map(Vec::len), planes(&mut small));
+        let failed = unsafe { jpeg_read(jpeg.as_ptr(), jpeg.len() as c_ulong, 64, 49, p.as_ptr(), room.as_ptr(), why.0.as_mut_ptr()) };
+        assert!(failed != 0 && why.text().contains("too small"));
+    }
+
+    #[test]
+    fn a_picture_after_a_still_part_is_not_a_key_picture() {
+        for realtime in [true, false] {
+            let effort = Effort { realtime, cpu_used: if realtime { 5 } else { 2 }, ..Effort::default() };
+            let (mut encoder, mut keys) = (Encoder::new(320, 180, 30, &effort).unwrap(), vec![]);
+            let mut note = |p: Packet| {
+                if p.key {
+                    keys.push(p.at);
+                }
+                Ok(())
+            };
+            // Five pictures in a row, then one that stays for two seconds, six times.
+            for n in 0..36u64 {
+                let mut p = Picture::filled(320, 180, [20, 40, 30]);
+                p.planes[0].chunks_mut(320).skip(n as usize * 4).take(20).for_each(|row| row[40..200].fill(200));
+                encoder.picture(&mut p, n / 6 * 65 + n % 6, n == 0, &mut note).unwrap();
+            }
+            encoder.finish(&mut note).unwrap();
+            assert_eq!(keys, [0], "realtime {realtime}");
+        }
     }
 }

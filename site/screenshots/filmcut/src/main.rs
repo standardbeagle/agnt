@@ -137,7 +137,7 @@ impl Cutter {
             if key {
                 last_key = shot.at;
             }
-            encoder.picture(&mut shown, shot.at, shot.hold, key, |p| webm.packet(p.at, p.key, p.data).map_err(io))?;
+            encoder.picture(&mut shown, shot.at, key, |p| webm.packet(p.at, p.key, p.data).map_err(io))?;
             encoded += 1;
         }
         encoder.finish(|p| webm.packet(p.at, p.key, p.data).map_err(io))?;

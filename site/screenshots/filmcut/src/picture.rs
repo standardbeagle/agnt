@@ -48,6 +48,24 @@ impl Picture {
         }
     }
 
+    /// The same picture with its right and lower edge at w x h: cut off, or its last pixels repeated.
+    pub fn reframe(&mut self, w: usize, h: usize) {
+        if (w, h) == (self.w, self.h) {
+            return;
+        }
+        let old = std::mem::take(self);
+        self.resize(w, h);
+        for k in 0..3 {
+            let ((ow, oh), (w, _)) = (old.size(k), self.size(k));
+            for (y, row) in self.planes[k].chunks_mut(w).enumerate() {
+                let from = &old.planes[k][y.min(oh - 1) * ow..][..ow];
+                let both = w.min(ow);
+                row[..both].copy_from_slice(&from[..both]);
+                row[both..].fill(from[ow - 1]);
+            }
+        }
+    }
+
     fn levels(&mut self, luma: impl Fn(f64) -> f64, colour: impl Fn(f64) -> f64) {
         for (k, plane) in self.planes.iter_mut().enumerate() {
             let table: [u8; 256] = std::array::from_fn(|i| if k == 0 { luma(i as f64) } else { colour(i as f64) }.round() as u8);

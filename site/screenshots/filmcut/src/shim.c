@@ -20,9 +20,20 @@ int jpeg_size(const unsigned char *p, unsigned long n, int *w, int *h) {
   return r ? 1 : sub == TJSAMP_420 ? 0 : 2;
 }
 
+// The library fills (and reads) planes of whole colour samples: a row or column more than an odd
+// picture has. Nonzero when the planes, `room` bytes each, are too small for that.
+static int jpeg_lacks_room(int w, int h, const int stride[3], const size_t room[3], char *err) {
+  for (int k = 0; k < 3; k++) {
+    unsigned long need = tjPlaneSizeYUV(k, w, stride[k], h, TJSAMP_420);
+    if (need == (unsigned long)-1 || need > room[k]) { say(err, "a picture's memory is too small for it"); return 1; }
+  }
+  return 0;
+}
+
 // Decode to w x h: the picture's own size, or one the decoder can scale to (n/8 of it).
-int jpeg_read(const unsigned char *p, unsigned long n, int w, int h, unsigned char *planes[3], char *err) {
-  int stride[3] = {w, (w + 1) / 2, (w + 1) / 2};
+int jpeg_read(const unsigned char *p, unsigned long n, int w, int h, unsigned char *planes[3], const size_t room[3], char *err) {
+  int half = (w + 1) / 2, stride[3] = {2 * half, half, half};
+  if (jpeg_lacks_room(w, h, stride, room, err)) return 1;
   tjhandle t = tjInitDecompress();
   if (!t) { say(err, "out of memory"); return 1; }
   int r = tjDecompressToYUVPlanes(t, p, n, planes, w, stride, h, 0) && tjGetErrorCode(t) == TJERR_FATAL;
@@ -32,8 +43,9 @@ int jpeg_read(const unsigned char *p, unsigned long n, int w, int h, unsigned ch
 }
 
 // The caller frees *out with jpeg_free.
-int jpeg_write(const unsigned char *planes[3], int w, int h, int quality, unsigned char **out, unsigned long *n, char *err) {
-  int stride[3] = {w, (w + 1) / 2, (w + 1) / 2};
+int jpeg_write(const unsigned char *planes[3], const size_t room[3], int w, int h, int quality, unsigned char **out, unsigned long *n, char *err) {
+  int half = (w + 1) / 2, stride[3] = {2 * half, half, half};
+  if (jpeg_lacks_room(w, h, stride, room, err)) return 1;
   tjhandle t = tjInitCompress();
   if (!t) { say(err, "out of memory"); return 1; }
   *out = 0; *n = 0;
@@ -96,13 +108,15 @@ Encoder *encoder_open(int w, int h, int fps, int crf, int cpu, int realtime, int
 }
 
 // Without planes: the film has ended; call until encoder_packet gives nothing.
-int encoder_picture(Encoder *e, unsigned char *planes[3], int w, int h, long long at, unsigned long hold, int key, char *err) {
+int encoder_picture(Encoder *e, unsigned char *planes[3], int w, int h, long long at, int key, char *err) {
   if (planes) {
     vpx_img_wrap(&e->img, VPX_IMG_FMT_I420, w, h, 1, planes[0]);
     for (int k = 0; k < 3; k++) { e->img.planes[k] = planes[k]; e->img.stride[k] = k ? (w + 1) / 2 : w; }
   }
   e->it = 0;
-  if (vpx_codec_encode(&e->c, planes ? &e->img : 0, at, hold, key ? VPX_EFLAG_FORCE_KF : 0,
+  // Every picture is called one tick long, however long it stays: after a long one the encoder
+  // takes the next for a new scene and makes it a whole picture. Players go by the start times.
+  if (vpx_codec_encode(&e->c, planes ? &e->img : 0, at, 1, key ? VPX_EFLAG_FORCE_KF : 0,
                        e->realtime ? VPX_DL_REALTIME : VPX_DL_GOOD_QUALITY)) {
     say(err, vpx_codec_error(&e->c));
     return 1;
