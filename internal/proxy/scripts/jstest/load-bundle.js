@@ -22,26 +22,25 @@ export const SCRIPTS_DIR = process.env.AGNT_JSTEST_SCRIPTS_DIR ||
 
 const read = (name) => readFileSync(join(SCRIPTS_DIR, name), 'utf8');
 
-// styleEditorParts returns the files that make the style editor, in the order
-// embed.go joins them. A tree from before the split (AGNT_JSTEST_SCRIPTS_DIR)
-// has no list: there style-editor.js is the whole editor.
-export function styleEditorParts() {
-  const list = read('embed.go').match(/^var styleEditorParts = \[\]string\{\n([\s\S]*?)^\}/m);
-  if (!list) return ['style-editor.js'];
-  const parts = [...list[1].matchAll(/^\t"([^"]+)",/gm)].map((m) => m[1]);
-  if (parts.at(-1) !== 'style-editor.js') throw new Error('styleEditorParts parse did not end at style-editor.js');
+// partsOf returns the files that make a module, in the order module_parts.go
+// joins them, or undefined for a module that is one file. A tree from before
+// the split (AGNT_JSTEST_SCRIPTS_DIR) has no list: there every module is.
+export function partsOf(module) {
+  if (!existsSync(join(SCRIPTS_DIR, 'module_parts.go'))) return undefined;
+  const list = read('module_parts.go').match(new RegExp(`^\\t"${module}": \\{\\n([\\s\\S]*?)^\\t\\}`, 'm'));
+  if (!list) return undefined;
+  const parts = [...list[1].matchAll(/^\t\t"([^"]+)",/gm)].map((m) => m[1]);
+  if (parts.at(-1) !== `${module}.js`) throw new Error(`the parts of ${module} did not end at ${module}.js`);
   return parts;
 }
 
-// The proxy serves some assets as a concatenation (embed.go, styleEditorParts
-// and styleEditorExtensions). Evaluate them the way a page receives them.
-const COMPOSED = {
-  'style-editor-ext-source.js': () => ['source-map.js', 'style-editor-ext-source.js'],
-  'style-editor.js': styleEditorParts,
-};
+export const styleEditorParts = () => partsOf('style-editor') || ['style-editor.js'];
 
+// shipped returns a script as a page receives it: some are several files the
+// proxy joins (module_parts.go, and styleEditorExtensions in on_demand.go).
 export function shipped(name) {
-  return (COMPOSED[name] ? COMPOSED[name]() : [name]).map(read).join('\n');
+  const files = name === 'style-editor-ext-source.js' ? ['source-map.js', name] : partsOf(name.replace(/\.js$/, '')) || [name];
+  return files.map(read).join('\n');
 }
 
 // moduleOrder returns the module names in bundle order, parsed from embed.go.
@@ -177,7 +176,10 @@ export function loadModules(names, opts = {}) {
   // page-dom loaded first, as the bundle's moduleOrder guarantees. A subset
   // that names such a module without page-dom gets it inserted before it.
   // The same holds for react-component, which the style editor needs.
-  names = withModule(withModule(names, 'page-dom', 'window.__devtool_page'), 'react-component', 'window.__devtool_react_component');
+  // A module made of parts needs module-parts.
+  names = withModule(names, 'page-dom', 'window.__devtool_page');
+  names = withModule(names, 'react-component', 'window.__devtool_react_component');
+  names = withModule(names, 'module-parts', 'window.__devtool_part');
   function runScript(name) {
     const filename = name + '.js';
     if (!opts.scripts) return win.eval(shipped(filename));
