@@ -8,11 +8,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/bubble"
 )
 
 // The shop's Paddle side: catalog purchases and subscriptions through Paddle Billing,
@@ -112,10 +113,10 @@ func openGatewayShop(t *testing.T, gw string, bugs ...string) *Set {
 	}
 	write(t, dir, ".agnt/mocks/app.json", app)
 	s.gw = gw
-	web := httptest.NewServer(s)
-	t.Cleanup(web.Close)
+	web := bubble.Serve(t, s)
+	s.client.Transport = bubble.Transport(t)
 	services := []ServiceConfig{{Name: gw, Webhook: web.URL + "/hook/" + gw}, {Name: "resend", Webhook: web.URL + "/hook/resend"}}
-	set, err := Open(Options{ProjectDir: dir, App: web.URL, Services: services, Advanced: func() bool { return true }, Warn: func(n, m string) { t.Errorf("%s: %s", n, m) }})
+	set, err := Open(Options{listen: bubble.Listen(t), dial: bubble.Dial(t), ProjectDir: dir, App: web.URL, Services: services, Advanced: func() bool { return true }, Warn: func(n, m string) { t.Errorf("%s: %s", n, m) }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -689,26 +690,28 @@ func TestPaddleUpgradeReadings(t *testing.T) {
 }
 
 func TestPaddleReviewAndSettings(t *testing.T) {
-	set := openShopOn(t, "paddle")
-	rep := play(t, set, "refund-fails-later", 42)
-	updated := false
-	for _, d := range set.Deliveries("paddle", maxDeliveries) {
-		if d.Type == "adjustment.updated" && d.State == "delivered" {
-			updated = true
+	bubble.Test(t, func(t *testing.T) {
+		set := openShopOn(t, "paddle")
+		rep := play(t, set, "refund-fails-later", 42)
+		updated := false
+		for _, d := range set.Deliveries("paddle", maxDeliveries) {
+			if d.Type == "adjustment.updated" && d.State == "delivered" {
+				updated = true
+			}
 		}
-	}
-	if rep.Result != "passed" || !updated {
-		t.Error(dump(rep))
-	}
-	set = openShopOn(t, "paddle")
-	rep = play(t, set, "tax-total", 42)
-	srv := set.Server("paddle")
-	srv.mu.Lock()
-	settings := srv.prov.(*paddle).settings
-	srv.mu.Unlock()
-	if rep.Result != "passed" || settings != (pdSettings{"0", "external", "cancel"}) {
-		t.Errorf("settings %v: %s", settings, dump(rep))
-	}
+		if rep.Result != "passed" || !updated {
+			t.Error(dump(rep))
+		}
+		set = openShopOn(t, "paddle")
+		rep = play(t, set, "tax-total", 42)
+		srv := set.Server("paddle")
+		srv.mu.Lock()
+		settings := srv.prov.(*paddle).settings
+		srv.mu.Unlock()
+		if rep.Result != "passed" || settings != (pdSettings{"0", "external", "cancel"}) {
+			t.Errorf("settings %v: %s", settings, dump(rep))
+		}
+	})
 }
 
 func (s *shop) pdRecordTotal(dst *int64, t object) {
@@ -725,11 +728,13 @@ func (s *shop) pdRecordTotal(dst *int64, t object) {
 }
 
 func TestPaddleAsyncTotals(t *testing.T) {
-	for _, id := range []string{"tax-total", "upgrade-prorated"} {
-		if rep := play(t, openShopOn(t, "paddle", "async_totals"), id, 42); rep.Result != "passed" {
-			t.Error(dump(rep))
+	bubble.Test(t, func(t *testing.T) {
+		for _, id := range []string{"tax-total", "upgrade-prorated"} {
+			if rep := play(t, openShopOn(t, "paddle", "async_totals"), id, 42); rep.Result != "passed" {
+				t.Error(dump(rep))
+			}
 		}
-	}
+	})
 }
 
 func TestPaddleSubscriptionSetup(t *testing.T) {

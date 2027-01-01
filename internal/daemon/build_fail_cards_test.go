@@ -13,6 +13,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/incident"
 	"github.com/standardbeagle/agnt/internal/proxy"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // Real `vite build --watch` output (Vite 6.4.6): a syntax error, then the
@@ -49,6 +50,7 @@ func buildFailsInInbox(t *testing.T, d *Daemon, session string) []incident.Inbox
 // build_fail incident (not an `unparsed` process alert) with its file and
 // line, and Vite's "built in 9ms." retires it and the page state for it.
 func TestBuildFail_ViteWatch_FiledAndRetiredByCleanRebuild(t *testing.T) {
+	t.Parallel()
 	d := NewForTest(t, DaemonConfig{})
 	d.addIncidentSession("sess-vite")
 	d.registerIncidentProcessOwner("web", "sess-vite")
@@ -88,6 +90,7 @@ func TestBuildFail_ViteWatch_FiledAndRetiredByCleanRebuild(t *testing.T) {
 
 // A build failure that is still failing after a rebuild attempt stays.
 func TestBuildFail_ViteWatch_StillBrokenIsNotRetired(t *testing.T) {
+	t.Parallel()
 	d := NewForTest(t, DaemonConfig{})
 	d.addIncidentSession("sess-vite2")
 	d.registerIncidentProcessOwner("web", "sess-vite2")
@@ -119,6 +122,7 @@ func publishBuildFail(t *testing.T, d *Daemon, session, processID, project, line
 // source through the project's proxy is the evidence; a 500, another path or
 // another project's proxy is not.
 func TestBuildFail_ViteDev_RetiredByCleanModuleLoad(t *testing.T) {
+	t.Parallel()
 	d := NewForTest(t, defaultTestDaemonConfig(t))
 	dir := normalizePath(shortTempDir(t))
 	other := normalizePath(shortTempDir(t))
@@ -146,6 +150,7 @@ func TestBuildFail_ViteDev_RetiredByCleanModuleLoad(t *testing.T) {
 
 // A failure naming no source can never be proved fixed by a page load.
 func TestBuildFail_UnlocatedIsNotRetiredByLoad(t *testing.T) {
+	t.Parallel()
 	d := NewForTest(t, defaultTestDaemonConfig(t))
 	dir := normalizePath(shortTempDir(t))
 	_, err := d.proxym.Create(context.Background(), proxy.ProxyConfig{ID: "px-u", TargetURL: ephemeralTargetURL(t), ListenPort: -1, Path: dir})
@@ -237,6 +242,7 @@ func TestSourceRelAndURL(t *testing.T) {
 // an already-pinged unread fingerprint pings nothing, the session may be gone)
 // and that ping reaches a trusted page connection.
 func TestBuildFail_CardedFailureIsNotToasted(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		withProxy bool
@@ -251,9 +257,13 @@ func TestBuildFail_CardedFailureIsNotToasted(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			d := NewForTest(t, defaultTestDaemonConfig(t))
-			// Past the first ping (500ms), short of the test budget.
-			d.buildFailToastWait = 1500 * time.Millisecond
+			// A toast comes after the first ping (500ms), which would have carded it.
+			d.buildFailToastWait = 800 * time.Millisecond
+			if !tc.toast {
+				d.buildFailToastWait = time.Minute // the card drops it long before
+			}
 			dir := normalizePath(shortTempDir(t))
 			if tc.withProxy {
 				_, err := d.proxym.Create(context.Background(), proxy.ProxyConfig{ID: "px-t", TargetURL: ephemeralTargetURL(t), ListenPort: -1, Path: dir})
@@ -290,7 +300,11 @@ func TestBuildFail_CardedFailureIsNotToasted(t *testing.T) {
 				return
 			}
 			require.Eventually(t, func() bool { return cards.Load() > 0 }, 5*time.Second, 20*time.Millisecond, "the ping carded it")
-			time.Sleep(d.buildFailToastWait + 500*time.Millisecond)
+			wait.Until(t, "the card to drop the held toast", func() bool {
+				held := 0
+				d.buildFailToasts.Range(func(_, _ any) bool { held++; return true })
+				return held == 0
+			})
 			assert.Zero(t, pb.calls.Load(), "the card shows it; no toast")
 		})
 	}
@@ -331,6 +345,7 @@ func cleanGET(path string, started time.Time) *proxy.HTTPLogEntry {
 // edit, logged after the failure was noted, proves nothing about the broken
 // source: only a response that started after the failure retires it.
 func TestBuildFail_CleanLoad_ResponseMustStartAfterTheFailure(t *testing.T) {
+	t.Parallel()
 	d, _, ev := newCleanLoadFixture(t, "sess-cl-stale")
 	d.noteDevServerResponse("px-cl", cleanGET("/src/price.ts", ev.ReceivedAt.Add(-time.Second)))
 	time.Sleep(300 * time.Millisecond)
@@ -346,6 +361,7 @@ func TestBuildFail_CleanLoad_ResponseMustStartAfterTheFailure(t *testing.T) {
 // With on-build-success off, a clean load retires nothing and must not
 // consume the evidence either: the failing path stays recorded.
 func TestBuildFail_CleanLoad_RetentionOffMutatesNothing(t *testing.T) {
+	t.Parallel()
 	d, _, _ := newCleanLoadFixture(t, "sess-cl-off")
 	off := false
 	d.retentionCfg.Store(&config.RetentionConfig{OnBuildSuccess: &off})

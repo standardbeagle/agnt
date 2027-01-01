@@ -25,6 +25,7 @@ func sessionHasSource(d *Daemon, session string, src incident.Source) bool {
 // chaos_swallowed_error incident. (TestSwallowHeuristic_RaisesIncidentWhenAppEatsFault
 // is the premise: the same entry without the probe mark does raise one.)
 func TestSecurityPageFault_NeverASwallowedFault(t *testing.T) {
+	t.Parallel()
 	d := NewForTest(t, DaemonConfig{})
 	d.addIncidentSession("sess-page")
 	d.registerIncidentProxyOwner("px1", "sess-page")
@@ -42,6 +43,7 @@ func TestSecurityPageFault_NeverASwallowedFault(t *testing.T) {
 // An error raised in the audit's frame (marked by the proxy) is no incident,
 // and does not count as the app handling a real swallowed fault.
 func TestSecurityPageFrame_NoIncidentAndDoesNotMaskSwallow(t *testing.T) {
+	t.Parallel()
 	d := NewForTest(t, DaemonConfig{})
 	d.addIncidentSession("sess-frame")
 	d.registerIncidentProxyOwner("px1", "sess-frame")

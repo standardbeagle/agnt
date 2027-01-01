@@ -36,6 +36,7 @@ func secProxyToBackend(t *testing.T, backend *httptest.Server) *ProxyServer {
 // a trusted connection, so "nothing reached the backend" is the gate for the
 // untrusted one.
 func TestSecurityRequest_RefusedForUntrustedCaller(t *testing.T) {
+	t.Parallel()
 	var probeHits atomic.Int32
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get(secaudit.ProbeLabelHeader) != "" {

@@ -100,6 +100,7 @@ var channelTestPing = incident.PingPayload{
 // pinger, digest broadcast) and the real raw fan-out. It used to be two: the
 // raw event from the channel sink plus the digest.
 func TestChannelMode_OneBrowserErrorOneNotification_EndToEnd(t *testing.T) {
+	t.Parallel()
 	for _, channelOn := range []bool{true, false} {
 		name := "channel off"
 		if channelOn {

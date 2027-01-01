@@ -22,6 +22,7 @@ func devBlock(personas ...string) *config.DevOIDCConfig {
 }
 
 func TestDevIssuerForSharesOneIssuerPerProject(t *testing.T) {
+	t.Parallel()
 	d := &Daemon{}
 	first := d.devIssuerFor("/proj/a", devBlock("standard"), nil)
 	if first == nil {

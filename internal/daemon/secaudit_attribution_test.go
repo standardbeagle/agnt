@@ -22,6 +22,7 @@ import (
 // through the proxy in the same window it cannot be told apart, so it stays an
 // incident, labelled, and the report counts it.
 func TestProbeCausedServerError_IsEvidenceNotAnIncident(t *testing.T) {
+	t.Parallel()
 	d := NewForTest(t, DaemonConfig{})
 	dir := normalizePath(shortTempDir(t))
 	backend := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
@@ -116,6 +117,7 @@ func TestServerError_WithoutAProbe_IsAnIncident(t *testing.T) {
 // A 5xx answering the probe's own labelled request is on its report already;
 // it is no incident. The same 5xx unlabelled is.
 func TestProbeLabelled5xx_IsNoIncident(t *testing.T) {
+	t.Parallel()
 	d := &Daemon{incidentBus: incident.NewMPSCBus(nil), sessionRegistry: NewSessionRegistry(time.Minute)}
 	t.Cleanup(d.incidentBus.Close)
 	require.NoError(t, d.sessionRegistry.Register(&Session{Code: "owner", ProjectPath: "/project/a", StartedAt: time.Now(), Status: SessionStatusActive}))

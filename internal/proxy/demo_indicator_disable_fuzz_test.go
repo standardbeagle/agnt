@@ -108,6 +108,7 @@ func normalizeNonce(t *testing.T, doc, label string) string {
 // viewer-reachable input surfaces and asserts none of them can remove, blank, or
 // even perturb the disclosure the plane serves.
 func TestDemoIndicatorNoDisablePathViaPublishInputs(t *testing.T) {
+	t.Parallel()
 	p := newE2EPlane(t)
 
 	// BASELINE: a benign share, and the exact bytes it serves.

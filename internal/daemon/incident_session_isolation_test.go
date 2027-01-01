@@ -172,6 +172,7 @@ func TestProxyLoggerDelayedCallbackRejectsReusedIDLifetime(t *testing.T) {
 }
 
 func TestProcessScannerDelayedCallbackRejectsReusedIDLifetime(t *testing.T) {
+	t.Parallel()
 	d := &Daemon{incidentBus: incident.NewMPSCBus(nil)}
 	t.Cleanup(d.incidentBus.Close)
 	for _, code := range []string{"owner-a", "owner-b"} {

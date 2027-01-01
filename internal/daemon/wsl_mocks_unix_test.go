@@ -30,7 +30,7 @@ func TestAskMock(t *testing.T) {
 	assert.Empty(t, m.Calls("", false, 10), "the question is not in the mocks' log")
 
 	soon := func() context.Context {
-		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), 400*time.Millisecond)
 		t.Cleanup(cancel)
 		return ctx
 	}

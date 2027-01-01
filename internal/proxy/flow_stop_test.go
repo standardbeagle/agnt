@@ -111,6 +111,7 @@ func TestFlowStop_LeavesOutARequestFromBeforeTheStart(t *testing.T) {
 // A call that never ends (an event stream) does not hold the stop: it is
 // counted, and what it does later leaves the returned recording alone.
 func TestFlowStop_CountsACallThatDoesNotEnd(t *testing.T) {
+	t.Parallel()
 	ps := newFlowTestProxy(t)
 	if err := ps.StartFlow("checkout"); err != nil {
 		t.Fatal(err)

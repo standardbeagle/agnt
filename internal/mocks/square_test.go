@@ -20,6 +20,7 @@ func (r *rig) square(method, path, body string) reply {
 func sqCode(p reply) string { return str(dig(asList(p.JSON["errors"])[0], "code")) }
 
 func TestSquare(t *testing.T) {
+	t.Parallel() // the refund or debit settles in real time, over real sockets
 	r := newRig(t, "square")
 	srv := r.set.Server("square")
 	key := srv.prov.(*square).sigKey

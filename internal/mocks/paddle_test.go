@@ -43,6 +43,7 @@ func (r *rig) pdHookFor(secret, typ string) map[string]any {
 }
 
 func TestPaddle(t *testing.T) {
+	t.Parallel() // the refund or debit settles in real time, over real sockets
 	r := newRig(t, "paddle")
 	srv := r.set.Server("paddle")
 	secret := srv.prov.(*paddle).secret

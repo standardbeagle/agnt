@@ -3,12 +3,13 @@ package secaudit
 import (
 	"context"
 	"net/http"
-	"net/http/httptest"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/standardbeagle/agnt/internal/testutil/bubble"
 )
 
 // startTracked starts a run under key whose run function calls body with the
@@ -102,7 +103,7 @@ func TestIsProbeLabel(t *testing.T) {
 func TestRun_UsesTheRunNonce(t *testing.T) {
 	var mu sync.Mutex
 	var seen string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := bubble.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		seen = r.Header.Get(ProbeLabelHeader)
 		mu.Unlock()

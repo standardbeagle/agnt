@@ -16,6 +16,8 @@ import (
 // leading it. Freeing its port must leave the rest of the group running, also
 // when the server ignores SIGTERM and has to be force-killed.
 func TestKillPortHolders_LeavesTheRestOfTheGroupRunning(t *testing.T) {
+	defer func(s int) { listenerKillGraceSeconds = s }(listenerKillGraceSeconds)
+	listenerKillGraceSeconds = 1
 	for name, ignoreTerm := range map[string]bool{"exits on SIGTERM": false, "ignores SIGTERM": true} {
 		t.Run(name, func(t *testing.T) {
 			leader := exec.Command("sleep", "60")

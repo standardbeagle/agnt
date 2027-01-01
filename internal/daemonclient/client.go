@@ -1446,6 +1446,8 @@ func (c *Client) StreamEvents(ctx context.Context, filter protocol.StreamEventFi
 		return fmt.Errorf("stream connect failed: %w", err)
 	}
 	defer conn.Close()
+	// Closing the connection is what ends a read that waits for the next event.
+	defer context.AfterFunc(ctx, func() { conn.Close() })()
 
 	w := protocol.NewWriter(conn)
 	filterData, _ := json.Marshal(filter)
@@ -1455,23 +1457,9 @@ func (c *Client) StreamEvents(ctx context.Context, filter protocol.StreamEventFi
 
 	p := protocol.NewParser(conn)
 	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		default:
-		}
-
-		conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-
 		resp, err := p.ParseResponse()
 		if err != nil {
-			if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
-				continue
-			}
-			if err == io.EOF {
-				return nil
-			}
-			if ctx.Err() != nil {
+			if err == io.EOF || ctx.Err() != nil {
 				return nil
 			}
 			return fmt.Errorf("stream read failed: %w", err)

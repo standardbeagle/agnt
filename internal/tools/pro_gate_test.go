@@ -201,6 +201,7 @@ func TestDesignLibraryTool_NamesTheSavedLibrary(t *testing.T) {
 
 // The license ends while the tool waits for a crawl it started. The answer names
 // the library, and the crawl's own error when it failed.
+// It starts a real Chrome, which can take over 5 s the first time on a machine.
 func TestDesignLibraryTool_LicenseEndsDuringTheWait(t *testing.T) {
 	t.Run("the crawl runs", func(t *testing.T) { licenseEndsDuringTheWait(t, false) })
 	t.Run("the crawl fails", func(t *testing.T) { licenseEndsDuringTheWait(t, true) })

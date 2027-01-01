@@ -29,7 +29,7 @@ defaults {
 // headroom, not a licence for tests to grow. `test-pkg` keeps a focused run far below it.
 alias "test" {
     command "go"
-    args "test" "-p" "1" "./..."
+    args "test" "-p" "4" "./..."
     max-mem 4096
 }
 

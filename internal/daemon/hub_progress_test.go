@@ -92,6 +92,7 @@ func measureRoundTripBaseline(t *testing.T, sock string) time.Duration {
 // observed elapsed time is asserted against the observed deadline to prove the
 // request really did outlive multiple windows rather than racing through one.
 func TestHubProgressKeepsSilentRequestAlive(t *testing.T) {
+	t.Parallel() // a real idle deadline of a real socket
 	sock := filepath.Join(shortTempDir(t), "hub.sock")
 
 	// silentMultiple: how many client idle-deadline windows the handler stays
@@ -217,6 +218,7 @@ func TestHubProgressDoesNotBlockOtherClients(t *testing.T) {
 // TestHubProgressDoesNotContaminateChunkedPayload ensures STATUS remains
 // out-of-band even when it is interleaved with application CHUNK frames.
 func TestHubProgressDoesNotContaminateChunkedPayload(t *testing.T) {
+	t.Parallel() // a real idle deadline of a real socket
 	sock := filepath.Join(shortTempDir(t), "hub.sock")
 	h := hubpkg.New(hubpkg.Config{
 		SocketPath:     sock,

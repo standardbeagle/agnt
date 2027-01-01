@@ -96,6 +96,7 @@ func TestChaosMaxHitsAndLostResponse(t *testing.T) {
 // A lost answer cannot also arrive late: lost_response wins over out_of_order,
 // and a streaming answer is cut rather than read to its end.
 func TestChaosLostResponseBeatsReorderAndCutsAStream(t *testing.T) {
+	t.Parallel()
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(200)
 		w.(http.Flusher).Flush()

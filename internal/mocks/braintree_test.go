@@ -26,6 +26,7 @@ func btErrClass(p reply) string {
 const btTxFields = `transaction { id legacyId status amount { value currencyCode } paymentMethodSnapshot { __typename ... on CreditCardDetails { brandCode last4 } } statusHistory { __typename ... on PaymentStatusEvent { status } } processorAuthorizationResponse { legacyCode } }`
 
 func TestBraintree(t *testing.T) {
+	t.Parallel() // the refund or debit settles in real time, over real sockets
 	r := newRig(t, "braintree")
 	charge := func(field, nonce, amount string) map[string]any {
 		t.Helper()

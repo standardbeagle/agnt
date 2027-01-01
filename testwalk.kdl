@@ -8,7 +8,7 @@
 //   testwalk fast                   only the model checks a change reaches, no build (seconds)
 //   testwalk hook install           run `testwalk fast --staged` as a git pre-commit hook
 //
-// CI runs the model tiers (.github/workflows/models.yml) and `go test -p 1 ./...` (test-linux.yml);
+// CI runs the model tiers (.github/workflows/models.yml) and `go test -p 4 ./...` (test-linux.yml);
 // `make test-all` runs all of them. models/README.md says what each
 // model and TLA+ configuration is.
 
@@ -18,8 +18,7 @@
 // one says kind="concept" on its model node (models/README.md "What each model proves").
 known-undriven "models/races/daemon-replace-race.kdl"
 
-// The Go tests. The driver runs each package's tests in its own `go test`, one package at a time,
-// so the cross-package port and socket contention `-p 1` avoids does not arise.
+// The Go tests. The driver runs each package's tests in its own `go test`, one package at a time.
 tier "unit" {
   driver "go" "./..."
 }

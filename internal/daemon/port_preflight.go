@@ -246,8 +246,8 @@ func hostPortKillOps(pm *goprocess.ProcessManager) portKillOps {
 }
 
 // listenerKillGraceSeconds is how long a listener gets between SIGTERM and
-// SIGKILL.
-const listenerKillGraceSeconds = 3
+// SIGKILL. Only a test changes it.
+var listenerKillGraceSeconds = 3
 
 // portKillOps are the host operations killPortHolders needs. Injected so the
 // decision — who is protected, who is selected — runs the same on any OS under
@@ -410,6 +410,8 @@ func killPortBlockers(ctx context.Context, pm *goprocess.ProcessManager, eventHu
 			remoteWindows = nil
 		}
 
+		freeWithin := 2 * time.Second
+
 		// A conflict built without the split (PIDs only) is local. Skip the
 		// scan when every holder is on the Windows side of WSL.
 		if len(c.PIDs) > len(remoteWindows) {
@@ -425,6 +427,9 @@ func killPortBlockers(ctx context.Context, pm *goprocess.ProcessManager, eventHu
 			}
 			if len(protected) > 0 {
 				fail(fmt.Sprintf("port %d held by daemon or managed process (PIDs %v), kill skipped", c.Port, protected))
+				if len(remoteWindows) == 0 {
+					freeWithin = 0 // nothing was ended, so there is nothing to wait for
+				}
 			}
 		}
 
@@ -440,7 +445,7 @@ func killPortBlockers(ctx context.Context, pm *goprocess.ProcessManager, eventHu
 			}
 		}
 
-		if waitPortFree(c.Port, 2*time.Second) {
+		if waitPortFree(c.Port, freeWithin) {
 			results[i].Killed = true
 			// Even when the port is free, surface kill errors so the
 			// caller can see partial failures (e.g. one of three PIDs
@@ -473,16 +478,23 @@ func joinErrs(errs []string) string {
 	return out
 }
 
-// waitPortFree polls until port is free or timeout expires.
+// portPoll is how often a wait for a port looks again. Both looks at a port, a
+// bind and a dial on loopback, cost microseconds.
+const portPoll = 20 * time.Millisecond
+
+// waitPortFree polls until port is free or timeout expires. It looks at least
+// once.
 func waitPortFree(port int, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
+	for {
 		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 		if err == nil {
 			ln.Close()
 			return true
 		}
-		time.Sleep(100 * time.Millisecond)
+		if !time.Now().Before(deadline) {
+			return false
+		}
+		time.Sleep(portPoll)
 	}
-	return false
 }

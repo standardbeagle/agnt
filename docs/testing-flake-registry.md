@@ -6,18 +6,14 @@ the durable record; the epic's task comments are the working log.
 
 ## The repo test contract
 
-**General suite = `go test -p 1 ./...`** (serial packages), not the Go
-default `go test ./...` (parallel packages, `-p = GOMAXPROCS`). This matches
-the batched pre-deploy gate on a fleet runner (`AGENTS.md` § Build and test; the pre-commit hook was removed 2026-12-17).
+**General suite = `go test -p 4 -count=1 ./...`**, as in `test-linux.yml` and
+`make test`: under a minute on 4 cores with a warm compile cache.
 
-Why: parallel-package runs surface **cross-package port/resource
-contention** (multiple `daemon.test` binaries racing for explicit listen
-ports simultaneously) that reads as flaky daemon/proxy/chromedp tests but is
-actually a harness-concurrency artifact, not a product bug. The affected
-tests pass 10/10 in isolation and 5x under `stress` when their package runs
-*alone* — the trigger is specifically *other packages' test binaries
-running concurrently*. See `.claude/rules/testing-parallel-package-flakes.md`
-for the full root-cause writeup and repro method.
+Until 2027-01 it was `-p 1`. Packages run side by side raced for the same
+explicit listen ports, which read as flaky daemon, proxy and chromedp tests.
+Every test has its own ports and sockets now. So a test that fails only beside
+another package shares something with it: give it its own, and do not serialize
+the suite again. Entries below that name `-p 1` are from before.
 
 **Loaded-machine acceptance bar**: `stress -c $(nproc)` (moderate, ~1x core
 count) alongside the serial suite — not 3x-oversubscription. F-proxy proved

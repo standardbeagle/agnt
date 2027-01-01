@@ -591,6 +591,7 @@ func TestE2ECrashWriteRecovery(t *testing.T) {
 // request is either accepted or 429'd, never a crash), the durable store stays
 // consistent, and accepted+dropped accounts for every attempt. Run under -race.
 func TestE2EConcurrentFeedback(t *testing.T) {
+	t.Parallel()
 	p := newE2EPlane(t)
 	id, token, err := p.store.Create(e2eWalkthrough(), e2eProjectA)
 	require.NoError(t, err)

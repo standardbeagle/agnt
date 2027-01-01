@@ -6,12 +6,13 @@ import (
 	"errors"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/bubble"
 )
 
 // A target built around ResolveTarget must still not be dialled: the socket
@@ -31,9 +32,9 @@ func TestClient_RefusesToDialNonPrivateAddress(t *testing.T) {
 
 func TestClient_DoesNotFollowRedirects(t *testing.T) {
 	var followed atomic.Int32
-	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { followed.Add(1) }))
+	other := bubble.Serve(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { followed.Add(1) }))
 	defer other.Close()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := bubble.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/go" {
 			followed.Add(1)
 			return
@@ -56,42 +57,46 @@ func TestClient_DoesNotFollowRedirects(t *testing.T) {
 
 // The secret is planted in a body that a probe quotes as evidence.
 func TestRun_ReportHoldsNoSecret(t *testing.T) {
-	const secret = "sk_live_abcdefghij0123456789"
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"apiKey":"` + secret + `","note":"profile"}`))
-	}))
-	defer srv.Close()
-	rep := Run(context.Background(), loopbackTarget(t, srv), []Endpoint{{Method: "GET", Path: "/account"}}, Config{})
-	if len(findingsByCheck(rep, "missing-auth")) == 0 {
-		t.Fatal("no finding quoted the body, so this proves nothing")
-	}
-	out, _ := json.Marshal(rep)
-	if strings.Contains(string(out), secret) {
-		t.Fatalf("the report leaks a secret: %s", out)
-	}
+	bubble.Test(t, func(t *testing.T) {
+		const secret = "sk_live_abcdefghij0123456789"
+		srv := bubble.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(`{"apiKey":"` + secret + `","note":"profile"}`))
+		}))
+		defer srv.Close()
+		rep := Run(context.Background(), loopbackTarget(t, srv), []Endpoint{{Method: "GET", Path: "/account"}}, Config{})
+		if len(findingsByCheck(rep, "missing-auth")) == 0 {
+			t.Fatal("no finding quoted the body, so this proves nothing")
+		}
+		out, _ := json.Marshal(rep)
+		if strings.Contains(string(out), secret) {
+			t.Fatalf("the report leaks a secret: %s", out)
+		}
+	})
 }
 
 // A signature past the evidence length must still be seen.
 func TestRun_JudgesTheWholeBodyNotTheEvidence(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.Contains(r.URL.Query().Get("q"), "'") {
-			_, _ = w.Write([]byte(strings.Repeat("x", 4000) + "You have an error in your SQL syntax"))
-			return
+	bubble.Test(t, func(t *testing.T) {
+		srv := bubble.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.Contains(r.URL.Query().Get("q"), "'") {
+				_, _ = w.Write([]byte(strings.Repeat("x", 4000) + "You have an error in your SQL syntax"))
+				return
+			}
+			_, _ = w.Write([]byte("{}"))
+		}))
+		defer srv.Close()
+		rep := Run(context.Background(), loopbackTarget(t, srv), []Endpoint{{Method: "GET", Path: "/find?q=a"}}, Config{})
+		if len(findingsByCheck(rep, "sql-injection")) == 0 {
+			t.Fatal("an error message deep in the body was missed")
 		}
-		_, _ = w.Write([]byte("{}"))
-	}))
-	defer srv.Close()
-	rep := Run(context.Background(), loopbackTarget(t, srv), []Endpoint{{Method: "GET", Path: "/find?q=a"}}, Config{})
-	if len(findingsByCheck(rep, "sql-injection")) == 0 {
-		t.Fatal("an error message deep in the body was missed")
-	}
+	})
 }
 
 // Spacing and overlap are judged by what the server saw. Scheduling can only
 // stretch the total time, so the lower bound cannot flake.
 func TestClient_RateAndConcurrencyCaps(t *testing.T) {
 	var inFlight, peak atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := bubble.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := inFlight.Add(1)
 		defer inFlight.Add(-1)
 		for p := peak.Load(); n > p && !peak.CompareAndSwap(p, n); p = peak.Load() {
@@ -113,7 +118,7 @@ func TestClient_RateAndConcurrencyCaps(t *testing.T) {
 		t.Errorf("peak concurrency %d, want exactly the cap of 2", got)
 	}
 
-	fast := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	fast := bubble.Serve(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer fast.Close()
 	cl2 := newClient(loopbackTarget(t, fast), Budget{MaxConcurrency: 6, MaxRatePerSec: 20}, Consent{})
 	defer cl2.close()
@@ -131,7 +136,7 @@ func TestClient_RateAndConcurrencyCaps(t *testing.T) {
 
 func TestClient_RequestBodyCap(t *testing.T) {
 	var hits atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
+	srv := bubble.Serve(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
 	defer srv.Close()
 	b := Budget{}.Clamp()
 	cl := newClient(loopbackTarget(t, srv), b, Consent{StateChanging: true})

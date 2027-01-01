@@ -116,6 +116,7 @@ func TestUntrustedControlFrames_Refused(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			ps := newGateProxy(t)
 			trusted, _ := newGateConn(t, ps, true)
 			tc.send(trusted)

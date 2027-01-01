@@ -2,12 +2,13 @@ package secaudit
 
 import (
 	"context"
-	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/standardbeagle/agnt/internal/testutil/bubble"
 )
 
 func TestSourceRefs(t *testing.T) {
@@ -52,21 +53,23 @@ func TestLinkInitiators(t *testing.T) {
 // End to end: Run carries an endpoint's initiator onto its findings, even
 // when a duplicate of the endpoint without one came first.
 func TestRun_LinksFindingsToTheirControl(t *testing.T) {
-	var hits, unl atomic.Int32
-	srv := httptest.NewServer(mutationApp(false, &hits, &unl))
-	t.Cleanup(srv.Close)
-	in := &Initiator{Control: "#find", CallSite: "src/find.ts:9"}
-	eps := []Endpoint{{Method: "GET", Path: "/api/find?q=a"}, {Method: "GET", Path: "/api/find?q=a", Initiator: in}}
-	rep := Run(context.Background(), loopbackTarget(t, srv), eps, Config{})
-	linked := 0
-	for _, f := range rep.Findings {
-		if f.Where == "/api/find" && f.Status == StatusFound {
-			require.Equal(t, "#find", f.Control)
-			require.Equal(t, "src/find.ts:9", f.CallSite)
-			linked++
+	bubble.Test(t, func(t *testing.T) {
+		var hits, unl atomic.Int32
+		srv := bubble.Serve(t, mutationApp(false, &hits, &unl))
+		t.Cleanup(srv.Close)
+		in := &Initiator{Control: "#find", CallSite: "src/find.ts:9"}
+		eps := []Endpoint{{Method: "GET", Path: "/api/find?q=a"}, {Method: "GET", Path: "/api/find?q=a", Initiator: in}}
+		rep := Run(context.Background(), loopbackTarget(t, srv), eps, Config{})
+		linked := 0
+		for _, f := range rep.Findings {
+			if f.Where == "/api/find" && f.Status == StatusFound {
+				require.Equal(t, "#find", f.Control)
+				require.Equal(t, "src/find.ts:9", f.CallSite)
+				linked++
+			}
 		}
-	}
-	require.NotZero(t, linked, "no finding on /api/find to link (the fixture reflects q unescaped)")
+		require.NotZero(t, linked, "no finding on /api/find to link (the fixture reflects q unescaped)")
+	})
 }
 
 // The status report derives each finding's source from its server output.

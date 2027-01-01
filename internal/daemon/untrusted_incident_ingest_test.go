@@ -79,6 +79,7 @@ func TestFireToIncidentBus_UntrustedBrowserErrorIsLabelledAndKeptApart(t *testin
 // error from a trusted connection does suppress it.) Either placement of the
 // marker must be honoured.
 func TestSwallowHeuristic_UntrustedErrorDoesNotMaskSwallowedFault(t *testing.T) {
+	t.Parallel()
 	for name, entry := range map[string]proxy.LogEntry{
 		"marked on the envelope": {
 			Type: proxy.LogTypeError, Untrusted: true,

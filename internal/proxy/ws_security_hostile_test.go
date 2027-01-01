@@ -31,6 +31,7 @@ func hostileSecurityParams(other string) map[string]interface{} {
 // The server, not the panel, enforces the run's shape: a frame carrying every
 // widening param plans and runs exactly like a bare one.
 func TestSecurityRequest_HostileParamsHaveNoEffect(t *testing.T) {
+	t.Parallel()
 	var otherHits atomic.Int32
 	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { otherHits.Add(1) }))
 	defer other.Close()
@@ -127,6 +128,7 @@ func TestSecurityRequest_HostileParamsHaveNoEffect(t *testing.T) {
 // page-fault never takes an absolute or protocol-relative URL, even from the
 // connection that owns the window.
 func TestSecurityPage_FaultRefusesOffOriginPaths(t *testing.T) {
+	t.Parallel()
 	ps := secProxyToBackend(t, pageBackend(t))
 	pr := startPageRun(t, ps)
 	for _, p := range []string{"https://other.example/x", "//other.example/x", "http:/x", "api/x", "/a\\b"} {

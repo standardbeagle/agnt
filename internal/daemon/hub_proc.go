@@ -281,12 +281,8 @@ func (d *Daemon) hubHandleProcStdin(_ context.Context, conn *hubpkg.Connection, 
 	return conn.WriteJSON(data)
 }
 
-// procStopStartingWait bounds how long PROC STOP waits for a process in its
-// spawn window (Starting: between the OS spawn and its publication as Running)
-// before it can be stopped. The window is normally milliseconds.
-const procStopStartingWait = 5 * time.Second
-
-// waitPastStarting waits until proc leaves Starting, and reports whether it
+// waitPastStarting waits until proc leaves Starting (its spawn window, between
+// the OS spawn and its publication as Running; normally milliseconds), and reports whether it
 // did before timeout or ctx ended. The process manager publishes no event for
 // the Starting -> Running transition, so this re-reads the state on a short
 // tick; it exits at once for a process that is not starting.
@@ -483,10 +479,10 @@ func (d *Daemon) stopProcess(ctx context.Context, processID, projectPath string,
 	// Running; treating it as already stopped would leave it running after
 	// the user stopped it. StopProcess cannot stop it yet, so wait for the
 	// spawn to settle first.
-	if !waitPastStarting(ctx, proc, procStopStartingWait) {
+	if !waitPastStarting(ctx, proc, d.config.periods.starting) {
 		restoreAutoRestart()
 		return procStopOutcome{}, fmt.Errorf(
-			"process %q is still starting after %s; retry the stop", processID, procStopStartingWait)
+			"process %q is still starting after %s; retry the stop", processID, d.config.periods.starting)
 	}
 
 	// One that another stop is ending still runs: StopProcess waits for it.
@@ -869,8 +865,12 @@ func (d *Daemon) restartProcess(ctx context.Context, proc *goprocess.ManagedProc
 				return nil, fmt.Errorf("restart aborted: process %s is still running after a failed stop: %w", processID, err)
 			}
 		}
-		// Wait for process to fully stop
-		time.Sleep(100 * time.Millisecond)
+		// A stop can return when the process is gone but its end is not recorded
+		// yet, which a child that holds its output delays. Give that a moment.
+		select {
+		case <-proc.Done():
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
 
 	ownerSession := callerSession
@@ -1117,8 +1117,7 @@ func (d *Daemon) hubHandleProcAutoRestart(ctx context.Context, conn *hubpkg.Conn
 
 	switch action {
 	case "enable":
-		config := DefaultAutoRestartConfig()
-		config.Enabled = true
+		config := d.autoRestartDefaults()
 		payload, err := unmarshalCommand[struct {
 			MaxRestarts    int     `json:"max_restarts"`
 			OnlyOnError    bool    `json:"only_on_error"`
@@ -1283,7 +1282,7 @@ func (d *Daemon) scriptFromProjectConfig(ctx context.Context, projectPath, name 
 // process, and returns it. It ends with an error when the launch fails (a
 // dependency timed out or failed), is cancelled, or ctx ends first.
 func (d *Daemon) awaitProcRunLaunch(ctx context.Context, processID string) (*goprocess.ManagedProcess, error) {
-	ticker := time.NewTicker(100 * time.Millisecond)
+	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		pending, waiting := d.pendingProcs.Get(processID)

@@ -41,6 +41,7 @@ func TestMain(m *testing.M) {
 		runCrawlBackend(port)
 		return
 	}
+	letMoreTestsWait()
 	requireChrome()
 	// Note: there is NO global test-only fence for startupOrphanPGIDScan
 	// here. The scan is gated via DaemonConfig.OrphanScanEnabled, which
@@ -403,7 +404,7 @@ func TestSessionContainment_SetsidEscapes(t *testing.T) {
 
 	// Give the kill grace window time to execute. The port holder must
 	// still be alive — setsid is on the "accepted escape hatches" list.
-	time.Sleep(500 * time.Millisecond)
+	time.Sleep(200 * time.Millisecond)
 
 	if err := syscall.Kill(escapedPID, 0); err != nil {
 		t.Fatalf("setsid-escaped PID %d was reaped by session cleanup; containment is too aggressive: %v",

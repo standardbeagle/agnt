@@ -7,19 +7,19 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/bubble"
 )
 
 // accounts is a small made-up app with an emailed sign-up link: the app under
 // test for the link playbooks. With no bugs it does everything right; each bug
 // is one mistake real apps make with emailed links.
 type accounts struct {
-	mu       sync.Mutex
+	mu       bubble.Mutex
 	bugs     map[string]bool
 	web      string // the app's own address
 	mailURL  string
@@ -45,7 +45,7 @@ type linkToken struct {
 }
 
 func newAccounts(bugs ...string) *accounts {
-	a := &accounts{bugs: map[string]bool{}, users: map[string]*account{}, tokens: map[string]*linkToken{}, sessions: map[string]string{}, asked: map[string][]time.Time{}, client: &http.Client{Timeout: 8 * time.Second}}
+	a := &accounts{mu: bubble.NewMutex(), bugs: map[string]bool{}, users: map[string]*account{}, tokens: map[string]*linkToken{}, sessions: map[string]string{}, asked: map[string][]time.Time{}, client: &http.Client{Timeout: 8 * time.Second}}
 	for _, b := range bugs {
 		a.bugs[b] = true
 	}
@@ -305,10 +305,10 @@ func openAccounts(t *testing.T, bugs ...string) *Set {
 	dir := t.TempDir()
 	write(t, dir, AppFile, linkAppJSON)
 	a := newAccounts(bugs...)
-	web := httptest.NewServer(a)
-	t.Cleanup(web.Close)
+	web := bubble.Serve(t, a)
+	a.client.Transport = bubble.Transport(t)
 	a.web = web.URL
-	set, err := Open(Options{ProjectDir: dir, App: web.URL, Services: []ServiceConfig{{Name: "postmark", Webhook: web.URL + "/hook/postmark"}},
+	set, err := Open(Options{listen: bubble.Listen(t), dial: bubble.Dial(t), ProjectDir: dir, App: web.URL, Services: []ServiceConfig{{Name: "postmark", Webhook: web.URL + "/hook/postmark"}},
 		Advanced: func() bool { return true }, Warn: func(n, m string) { t.Errorf("%s: %s", n, m) }})
 	if err != nil {
 		t.Fatal(err)
@@ -328,15 +328,18 @@ func TestLinkPlaybooksPassAGoodApp(t *testing.T) {
 			continue
 		}
 		t.Run(p.ID, func(t *testing.T) {
-			rep := play(t, openAccounts(t), p.ID, 42)
-			for _, c := range rep.Checks {
-				if c.Result != "passed" {
-					t.Errorf("%q is %s:\n%s", c.Name, c.Result, dump(rep))
+			t.Parallel()
+			bubble.Test(t, func(t *testing.T) {
+				rep := play(t, openAccounts(t), p.ID, 42)
+				for _, c := range rep.Checks {
+					if c.Result != "passed" {
+						t.Errorf("%q is %s:\n%s", c.Name, c.Result, dump(rep))
+					}
 				}
-			}
-			if rep.Result != "passed" {
-				t.Errorf("%s", dump(rep))
-			}
+				if rep.Result != "passed" {
+					t.Errorf("%s", dump(rep))
+				}
+			})
 		})
 	}
 }
@@ -365,13 +368,16 @@ func TestLinkPlaybooksCatchTheirBug(t *testing.T) {
 	for _, c := range cases {
 		covered[c.playbook] = true
 		t.Run(c.playbook+"/"+c.bug, func(t *testing.T) {
-			rep := play(t, openAccounts(t, c.bug), c.playbook, 7)
-			for _, k := range rep.Checks {
-				if k.Name == c.check && k.Result == "failed" && k.Why != "" {
-					return
+			t.Parallel()
+			bubble.Test(t, func(t *testing.T) {
+				rep := play(t, openAccounts(t, c.bug), c.playbook, 7)
+				for _, k := range rep.Checks {
+					if k.Name == c.check && k.Result == "failed" && k.Why != "" {
+						return
+					}
 				}
-			}
-			t.Errorf("%q did not fail:\n%s", c.check, dump(rep))
+				t.Errorf("%q did not fail:\n%s", c.check, dump(rep))
+			})
 		})
 	}
 	for _, p := range Playbooks() {
@@ -407,22 +413,28 @@ func TestMessageLinks(t *testing.T) {
 func TestLinkPlaybooksFollowTrackingLinks(t *testing.T) {
 	for _, id := range []string{"link-scanner", "link-bad-token", "link-superseded"} {
 		t.Run(id, func(t *testing.T) {
-			rep := play(t, openAccounts(t, "tracked"), id, 5)
-			for _, c := range rep.Checks {
-				if c.Result != "passed" {
-					t.Errorf("%q is %s:\n%s", c.Name, c.Result, dump(rep))
+			t.Parallel()
+			bubble.Test(t, func(t *testing.T) {
+				rep := play(t, openAccounts(t, "tracked"), id, 5)
+				for _, c := range rep.Checks {
+					if c.Result != "passed" {
+						t.Errorf("%q is %s:\n%s", c.Name, c.Result, dump(rep))
+					}
 				}
-			}
+			})
 		})
 	}
 	t.Run("bug still caught", func(t *testing.T) {
-		rep := play(t, openAccounts(t, "tracked", "consume_on_get"), "link-scanner", 5)
-		for _, k := range rep.Checks {
-			if k.Name == "A scanner opening the link does not finish the flow" && k.Result == "failed" {
-				return
+		t.Parallel()
+		bubble.Test(t, func(t *testing.T) {
+			rep := play(t, openAccounts(t, "tracked", "consume_on_get"), "link-scanner", 5)
+			for _, k := range rep.Checks {
+				if k.Name == "A scanner opening the link does not finish the flow" && k.Result == "failed" {
+					return
+				}
 			}
-		}
-		t.Errorf("a scanner through a tracking link was not caught:\n%s", dump(rep))
+			t.Errorf("a scanner through a tracking link was not caught:\n%s", dump(rep))
+		})
 	})
 }
 

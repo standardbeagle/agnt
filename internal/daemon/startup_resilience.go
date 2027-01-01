@@ -197,8 +197,7 @@ func (d *Daemon) StartScript(ctx context.Context, cfg StartScriptConfig) (*Start
 	// normalized projectPath the process was registered under: with any other
 	// spelling the lookup misses and the monitor silently drops the entry.
 	if cfg.AutoRestart && d.autoRestarter != nil {
-		restartConfig := DefaultAutoRestartConfig()
-		restartConfig.Enabled = true
+		restartConfig := d.autoRestartDefaults()
 		if cfg.AutoRestartConfig != nil {
 			restartConfig = *cfg.AutoRestartConfig
 		}
@@ -477,7 +476,7 @@ func (d *Daemon) waitForPortFree(ctx context.Context, port int, timeout time.Dur
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(200 * time.Millisecond):
+		case <-time.After(portPoll):
 		}
 	}
 	debug.Warn("daemon", "Port %d still in use after %v", port, timeout)
@@ -825,7 +824,7 @@ func (d *Daemon) monitorStartupFailure(
 ) *StartupError {
 
 	deadline := time.Now().Add(timeout)
-	ticker := time.NewTicker(100 * time.Millisecond)
+	ticker := time.NewTicker(d.config.periods.crashCheck)
 	defer ticker.Stop()
 
 	for {

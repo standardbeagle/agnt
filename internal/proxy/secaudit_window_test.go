@@ -113,6 +113,7 @@ func sendThrough(ps *ProxyServer, path, label string) int {
 // ordinary traffic, and a disabled engine's user rules stay dormant. The hit
 // is a probe and is never watched by the swallow detector.
 func TestSecurityPage_FaultOnlyLabelledRequests(t *testing.T) {
+	t.Parallel()
 	ps := secProxyToBackend(t, pageBackend(t))
 	ps.chaosEngine.SetSwallowDetect(true)
 	// A user rule that would 500 everything, on a disabled engine.
@@ -191,6 +192,8 @@ func TestSecurityPage_EveryExitRemovesTheFault(t *testing.T) {
 				old := securityPageWindowCap
 				securityPageWindowCap = 300 * time.Millisecond
 				t.Cleanup(func() { securityPageWindowCap = old })
+			} else {
+				t.Parallel() // these start after the cap is back
 			}
 			ps := secProxyToBackend(t, pageBackend(t))
 			pr := startPageRun(t, ps)
@@ -206,6 +209,7 @@ func TestSecurityPage_EveryExitRemovesTheFault(t *testing.T) {
 
 // Each run gets a fresh nonce, and a previous run's nonce opens nothing.
 func TestSecurityPage_NonceRotatesPerRun(t *testing.T) {
+	t.Parallel()
 	ps := secProxyToBackend(t, pageBackend(t))
 	first := startPageRun(t, ps)
 	act(t, first.c, first.stub, "d", map[string]interface{}{"action": "page-done"})
@@ -221,6 +225,7 @@ func TestSecurityPage_NonceRotatesPerRun(t *testing.T) {
 // The phase is driven only by the connection that started it, and only while
 // it is open.
 func TestSecurityPage_ActionsRefusedOutsideTheWindowOrFromAnotherConnection(t *testing.T) {
+	t.Parallel()
 	ps := secProxyToBackend(t, pageBackend(t))
 	c, stub := newGateConn(t, ps, true)
 	resp := act(t, c, stub, "early", map[string]interface{}{"action": "page-fault", "path": "/api/me"})
@@ -245,6 +250,7 @@ func TestSecurityPage_ActionsRefusedOutsideTheWindowOrFromAnotherConnection(t *t
 // window is open; an untrusted visitor carrying the right value, a wrong
 // value, or the value after the window closed all stay ordinary errors.
 func TestSecurityPage_ProbeFrameHonouredOnlyTrustedInWindow(t *testing.T) {
+	t.Parallel()
 	ps := secProxyToBackend(t, pageBackend(t))
 	trusted, _ := newGateConn(t, ps, true)
 	visitor, _ := newGateConn(t, ps, false)
@@ -359,6 +365,7 @@ func sendGraphQLThrough(ps *ProxyServer, path, label, op string) int {
 // operations still answer and the check reads the app's reaction to its
 // session failing, not to everything failing.
 func TestSecurityPage_FaultScopedToOneGraphQLOperation(t *testing.T) {
+	t.Parallel()
 	ps := secProxyToBackend(t, pageBackend(t))
 	pr := startPageRun(t, ps)
 
@@ -381,6 +388,7 @@ func TestSecurityPage_FaultScopedToOneGraphQLOperation(t *testing.T) {
 // status (and the MCP tool) show them, not only the panel. Unknown checks,
 // API checks and bad statuses are dropped.
 func TestSecurityPage_PageDoneResultsReachTheReport(t *testing.T) {
+	t.Parallel()
 	ps := secProxyToBackend(t, pageBackend(t))
 	pr := startPageRun(t, ps)
 	act(t, pr.c, pr.stub, "d1", map[string]interface{}{"action": "page-done", "findings": []interface{}{

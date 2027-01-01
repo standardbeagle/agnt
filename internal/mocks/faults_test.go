@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/standardbeagle/agnt/internal/testutil/bubble"
 	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
@@ -131,7 +132,7 @@ func sendOnListener(t *testing.T, r *rig, timeout time.Duration) (int, error) {
 	req, _ := http.NewRequest("POST", r.set.Server("postmark").URL()+"/email", strings.NewReader(pmSend))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set(pmTok, "POSTMARK_API_TEST")
-	resp, err := (&http.Client{Timeout: timeout}).Do(req)
+	resp, err := (&http.Client{Timeout: timeout, Transport: bubble.Transport(t)}).Do(req)
 	if err != nil {
 		return 0, err
 	}
@@ -399,45 +400,47 @@ func TestFaultWarnsWhenItReachesNoOperation(t *testing.T) {
 // while the first call is still held by a latency fault gets the stored
 // answer, marked replayed, not 409.
 func TestFaultLatencyDoesNotHoldTheIdempotencyKey(t *testing.T) {
-	r := newRig(t, "stripe")
-	if _, err := r.set.AddFault("stripe", FaultSpec{Type: "latency", LatencyMs: 3000, Path: "^/v1/payment_intents$", MaxHits: 1}); err != nil {
-		t.Fatal(err)
-	}
-	post := func() (int, error) {
-		req, _ := http.NewRequest("POST", r.set.Server("stripe").URL()+"/v1/payment_intents", strings.NewReader("amount=5&currency=usd"))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.Header.Set("Authorization", sk)
-		req.Header.Set("Idempotency-Key", "retry-1")
-		resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
-		if err != nil {
-			return 0, err
+	bubble.Test(t, func(t *testing.T) {
+		r := newRig(t, "stripe")
+		if _, err := r.set.AddFault("stripe", FaultSpec{Type: "latency", LatencyMs: 3000, Path: "^/v1/payment_intents$", MaxHits: 1}); err != nil {
+			t.Fatal(err)
 		}
-		resp.Body.Close()
-		return resp.StatusCode, nil
-	}
-	first := make(chan int, 1)
-	began := time.Now()
-	go func() { code, _ := post(); first <- code }()
-	// Wait until the first call's work is done (its key is stored).
-	wait.Until(t, "Stripe idempotency key", func() bool {
-		return len(r.set.Server("stripe").idemKeys()) > 0
-	}, wait.Within(5*time.Second))
-	if code, err := post(); err != nil || code != 200 {
-		t.Fatalf("the retry while the first call waits: %d %v, want the stored 200", code, err)
-	}
-	if time.Since(began) > 2500*time.Millisecond {
-		t.Fatal("the retry waited for the first call's delay")
-	}
-	if code := <-first; code != 200 {
-		t.Fatalf("the first call: %d", code)
-	}
-	replayed := false
-	for _, c := range r.set.Calls("stripe", false, 5) {
-		replayed = replayed || c.Replayed
-	}
-	if !replayed {
-		t.Error("the retry is not marked replayed")
-	}
+		post := func() (int, error) {
+			req, _ := http.NewRequest("POST", r.set.Server("stripe").URL()+"/v1/payment_intents", strings.NewReader("amount=5&currency=usd"))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.Header.Set("Authorization", sk)
+			req.Header.Set("Idempotency-Key", "retry-1")
+			resp, err := (&http.Client{Timeout: 10 * time.Second, Transport: bubble.Transport(t)}).Do(req)
+			if err != nil {
+				return 0, err
+			}
+			resp.Body.Close()
+			return resp.StatusCode, nil
+		}
+		first := make(chan int, 1)
+		began := time.Now()
+		go func() { code, _ := post(); first <- code }()
+		// Wait until the first call's work is done (its key is stored).
+		wait.Until(t, "Stripe idempotency key", func() bool {
+			return len(r.set.Server("stripe").idemKeys()) > 0
+		}, wait.Within(5*time.Second))
+		if code, err := post(); err != nil || code != 200 {
+			t.Fatalf("the retry while the first call waits: %d %v, want the stored 200", code, err)
+		}
+		if time.Since(began) > 2500*time.Millisecond {
+			t.Fatal("the retry waited for the first call's delay")
+		}
+		if code := <-first; code != 200 {
+			t.Fatalf("the first call: %d", code)
+		}
+		replayed := false
+		for _, c := range r.set.Calls("stripe", false, 5) {
+			replayed = replayed || c.Replayed
+		}
+		if !replayed {
+			t.Error("the retry is not marked replayed")
+		}
+	})
 }
 
 // A caller that gives up during a delay is logged with the answer it missed.
@@ -462,18 +465,20 @@ func TestFaultCallerGivesUpDuringTheDelay(t *testing.T) {
 // A call still held by a fault when the mocks are reset is not logged into
 // the cleared log.
 func TestResetDropsCallsThatOutliveIt(t *testing.T) {
-	r := newRig(t, "postmark")
-	if _, err := r.set.AddFault("postmark", FaultSpec{Type: "latency", LatencyMs: 800, Path: "^/email$"}); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan struct{})
-	go func() { sendOnListener(t, r, 5*time.Second); close(done) }()
-	time.Sleep(200 * time.Millisecond)
-	r.set.Reset(0)
-	<-done
-	if c := r.set.Calls("postmark", false, 10); len(c) != 0 {
-		t.Fatalf("a call from before the reset was logged after it: %+v", c)
-	}
+	bubble.Test(t, func(t *testing.T) {
+		r := newRig(t, "postmark")
+		if _, err := r.set.AddFault("postmark", FaultSpec{Type: "latency", LatencyMs: 800, Path: "^/email$"}); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan struct{})
+		go func() { sendOnListener(t, r, 5*time.Second); close(done) }()
+		time.Sleep(200 * time.Millisecond)
+		r.set.Reset(0)
+		<-done
+		if c := r.set.Calls("postmark", false, 10); len(c) != 0 {
+			t.Fatalf("a call from before the reset was logged after it: %+v", c)
+		}
+	})
 }
 
 // idemKeys is the idempotency keys the service has stored, read under its lock.

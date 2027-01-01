@@ -32,12 +32,12 @@ jobs:
         run: go vet ./...
       - name: Vendor guard
         run: make vendor-check
-      - name: Test (serial packages)
+      - name: Test
         run: |
           set -euo pipefail
           module=$(go list -m)
           go list ./... | grep -vxE "$module/(${SLOW// /|})" > "$RUNNER_TEMP/fast.txt"
-          xargs go test -p 1 -count=1 < "$RUNNER_TEMP/fast.txt"
+          xargs go test -p 4 -count=1 < "$RUNNER_TEMP/fast.txt"
 
   touched:
     name: The slow packages the change touches
@@ -56,11 +56,10 @@ jobs:
           set -euo pipefail
           pkgs=()
           for p in $SLOW; do
-            [ "$p" = internal/mocks ] && continue # over 6 minutes: at the merge
             [ -z "$(git diff --no-renames --name-only HEAD^1 HEAD -- ":(glob)$p/*")" ] || pkgs+=("./$p")
           done
           echo "touched: ${pkgs[*]:-none}"
-          [ ${#pkgs[@]} = 0 ] || go test -p 1 -count=1 "${pkgs[@]}"
+          [ ${#pkgs[@]} = 0 ] || go test -p 4 -count=1 "${pkgs[@]}"
 
   dom:
     if: github.event_name == 'pull_request'

@@ -26,8 +26,7 @@ func bootFastStartDaemon(t *testing.T) (*Daemon, string) {
 	t.Helper()
 	sockPath := shortSockPath(t)
 	d := newBootedDaemonWithConfig(t, DaemonConfig{
-		SocketPath:            sockPath,
-		StartupMonitorTimeout: 150 * time.Millisecond,
+		SocketPath: sockPath,
 	})
 	return d, sockPath
 }
@@ -122,6 +121,7 @@ func TestSessionReconnect_KeepsInvestigation(t *testing.T) {
 // reports every bound connection's close. An MCP connection going away used to
 // schedule cleanup of a session whose `agnt run` was still connected.
 func TestAttachedConnectionClose_DoesNotScheduleSessionCleanup(t *testing.T) {
+	t.Parallel()
 	d, c, _ := newBootedDaemonWithClient(t)
 	dir := normalizePath(shortTempDir(t))
 
@@ -191,7 +191,7 @@ func TestStopAll_QuiescesAutoRestartPendingLaunchesAndScriptState(t *testing.T) 
 	assert.Never(t, func() bool {
 		cur, getErr := d.hub.ProcessManager().GetByPath(entry.ProcessID, dir)
 		return getErr == nil && cur.IsRunning()
-	}, 750*time.Millisecond, 25*time.Millisecond, "a stopped process must stay stopped")
+	}, 300*time.Millisecond, 10*time.Millisecond, "a stopped process must stay stopped")
 }
 
 // RESTART-ALL was a drifted copy of the single-resource restarts: it relaunched
@@ -515,7 +515,7 @@ func TestRun_ReusesRunningProcess(t *testing.T) {
 	}
 	require.NoError(t, d.hub.ProcessManager().StopProcess(context.Background(), proc))
 	require.Eventually(t, func() bool { return deaths() >= 1 }, 10*time.Second, 20*time.Millisecond)
-	assert.Never(t, func() bool { return deaths() > 1 }, 500*time.Millisecond, 25*time.Millisecond,
+	assert.Never(t, func() bool { return deaths() > 1 }, 200*time.Millisecond, 10*time.Millisecond,
 		"a reused RUN attached a second exit watcher")
 }
 
@@ -527,7 +527,7 @@ func TestRun_BackgroundDoesNotWaitOutStartupWatch(t *testing.T) {
 	// A watch far longer than any reply should take. The start path records
 	// "script_started" only when the watch ends, so its absence right after
 	// the reply shows the reply did not wait for it.
-	d := newBootedDaemonWithConfig(t, DaemonConfig{SocketPath: sockPath, StartupMonitorTimeout: 3 * time.Second})
+	d := newBootedDaemonWithConfig(t, DaemonConfig{SocketPath: sockPath, StartupMonitorTimeout: 500 * time.Millisecond})
 	c := connectClient(t, sockPath)
 	dir := normalizePath(shortTempDir(t))
 

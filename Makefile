@@ -102,11 +102,11 @@ release:
 
 # Run tests (cleans up zombie test daemons first)
 test: clean-zombies
-	go test -p 1 -v ./...
+	go test -p 4 -v ./...
 
 # Run tests with coverage
 test-coverage:
-	go test -p 1 -v -coverprofile=coverage.out ./...
+	go test -p 4 -v -coverprofile=coverage.out ./...
 	go tool cover -html=coverage.out -o coverage.html
 
 # Run invasive process-namespace tests inside a PID + mount namespace.
@@ -186,7 +186,7 @@ test-ssh-coverage:
 # clean-once). On dirtiness it names the offending path(s) and points at
 # .claude/rules/testing-parallel-package-flakes.md § source-tree-pollution.
 #
-# The default suite command is `go test -p 1 -count=1 -v ./...` — -count=1 is
+# The default suite command is `go test -p 4 -count=1 -v ./...` — -count=1 is
 # load-bearing: it defeats the test cache so the SECOND run actually executes
 # (a cached run cannot prove idempotency). The logic lives in
 # scripts/check-tree-clean.sh so this target — and any CI step — stays a
@@ -203,7 +203,7 @@ test-flake: ## Hunt flakes via shuffled stress run
 # Focused test run: one package (or pattern) and optionally one test regex.
 #   make test-pkg PKG=./internal/incident
 #   make test-pkg PKG=./internal/overlay RUN='TestPanelRefresh'
-# Serial (-p 1) like the full gate, but only the packages you name.
+# One package at a time (-p 1), for output and timing that are easy to read.
 PKG ?= ./...
 RUN ?=
 test-pkg:
@@ -211,7 +211,7 @@ test-pkg:
 
 # Default suite without verbose output or the zombie sweep; PKG narrows it.
 test-unit:
-	go test -p 1 $(PKG)
+	go test -p 4 $(PKG)
 
 # Run integration tests (requires external dependencies)
 test-integration:

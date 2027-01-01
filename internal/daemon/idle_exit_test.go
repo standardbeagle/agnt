@@ -73,8 +73,9 @@ func TestIdleCheckInterval_IsBounded(t *testing.T) {
 }
 
 func TestDaemon_AnIsolatedDaemonWithNoClientCallsOnIdleAndAConnectedClientHoldsIt(t *testing.T) {
+	t.Parallel()
 	sock := shortSockPath(t)
-	d := New(DaemonConfig{SocketPath: sock, MaxClients: 10, WriteTimeout: 5 * time.Second, IdleExit: 1500 * time.Millisecond})
+	d := New(DaemonConfig{SocketPath: sock, MaxClients: 10, WriteTimeout: 5 * time.Second, IdleExit: 300 * time.Millisecond, periods: periods{idleCheck: 20 * time.Millisecond}})
 	idle := make(chan struct{})
 	d.SetOnIdle(func() { close(idle) })
 	if err := d.Start(); err != nil {
@@ -91,7 +92,7 @@ func TestDaemon_AnIsolatedDaemonWithNoClientCallsOnIdleAndAConnectedClientHoldsI
 	select {
 	case <-idle:
 		t.Fatal("went idle with a client connected")
-	case <-time.After(4 * time.Second):
+	case <-time.After(900 * time.Millisecond):
 	}
 	_ = conn.Close()
 	select {
