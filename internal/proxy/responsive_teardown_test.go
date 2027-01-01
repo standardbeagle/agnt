@@ -26,7 +26,7 @@ func TestResponsive_NoShellInShell(t *testing.T) {
 	}
 	for _, want := range []string{
 		"responsiveContentSrc", // responsive-mode.js preview helper
-		"iframe.src = responsiveContentSrc()",
+		"iframe.src = contentFrame.responsiveContentSrc()",
 		"markedContentSrc", // responsive.js sweep helper
 		"iframe.src = markedContentSrc()",
 	} {
@@ -51,11 +51,11 @@ func TestResponsive_NoShellInShell(t *testing.T) {
 func TestResponsive_CleanRevertAndIdempotentReopen(t *testing.T) {
 	bundle := scripts.GetCombinedScript()
 	for _, want := range []string{
-		"if (state.open) { return getState(); }", // open() idempotency guard
-		"parentNode.removeChild(state.panel)",    // panel removed from DOM on close
-		"clearTimeout(state.shiftTimer)",         // shift timer cleared on close
-		"state.open = false",                     // open flag reset on close
-		"if (!state.open) { return; }",           // scheduleCapture short-circuits when closed
+		"if (stage.state.open) { return getState(); }", // open() idempotency guard
+		"parentNode.removeChild(stage.state.panel)",    // panel removed from DOM on close
+		"clearTimeout(stage.state.shiftTimer)",         // shift timer cleared on close
+		"stage.state.open = false",                     // open flag reset on close
+		"if (!stage.state.open) { return; }",           // scheduleCapture short-circuits when closed
 	} {
 		if !strings.Contains(bundle, want) {
 			t.Errorf("responsive lifecycle missing construct %q", want)
