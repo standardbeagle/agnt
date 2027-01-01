@@ -80,6 +80,17 @@ test('a full stop run into a lowercase word still restores the spelling', () => 
   assert.deepEqual(out.map((c) => c.text), ['Inspected, the message is styled to be', "visible. agnt's layout check says why."]);
 });
 
+// A word that starts with a dot ends no sentence. The capital split counted .NET
+// as two and the loose one .mcp.json, so no count agreed and the line kept the
+// voice's text, dropped space included. (coding-assistant, n4.)
+test('.NET beside .mcp.json: a dropped space in the line is still restored', () => {
+  const line = "BifrostQL is a .NET library. The project's .mcp.json has one address. That server speaks MCP.";
+  let warned = '';
+  const out = restoreCueSpelling([{start: 0, end: 4, text: line.replace('. That', '.That')}], line, (m) => { warned = m; });
+  assert.equal(warned, '');
+  assert.equal(out[0].text, line);
+});
+
 test('a domain stays one word when the counts already agree', () => {
   const out = restoreCueSpelling([{start: 0, end: 1, text: 'agent runs at github.com now'}], 'agnt runs at github.com now');
   assert.equal(out[0].text, 'agnt runs at github.com now');
