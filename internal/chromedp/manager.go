@@ -4,13 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 
 	"github.com/standardbeagle/agnt/internal/browserexit"
+	"github.com/standardbeagle/agnt/internal/lifecycle"
 	"github.com/standardbeagle/agnt/internal/pathutil"
 )
 
@@ -47,7 +45,7 @@ const DefaultMaxSessions = 4
 // It uses lock-free sync.Map for the session registry and atomic counters
 // for metrics, following the same patterns as browser.Manager.
 type SessionManager struct {
-	sessions     sync.Map // map[string]*AutomationSession
+	sessions     *lifecycle.Registry[*AutomationSession, SessionInfo]
 	active       atomic.Int32
 	maxSessions  atomic.Int32 // daemon-wide ceiling; <=0 means DefaultMaxSessions
 	baseMax      atomic.Int32 // ceiling used while no project declares a quota
@@ -96,11 +94,17 @@ func NewSessionManager() *SessionManager {
 // NewSessionManagerWithMax creates a session manager with an explicit
 // concurrent-session ceiling. A max <= 0 falls back to DefaultMaxSessions.
 func NewSessionManagerWithMax(max int) *SessionManager {
+	ended := browserexit.NewTombstones[*AutomationSession](browserexit.DefaultTombstoneTTL, browserexit.DefaultTombstoneMax)
 	m := &SessionManager{
 		startSession: func(ctx context.Context, s *AutomationSession) error {
 			return s.Start(ctx)
 		},
-		ended: browserexit.NewTombstones[*AutomationSession](browserexit.DefaultTombstoneTTL, browserexit.DefaultTombstoneMax),
+		sessions: lifecycle.NewRegistry(lifecycle.Options[*AutomationSession]{
+			NotFound:  ErrSessionNotFound,
+			Ambiguous: ErrSessionAmbiguous,
+			Ended:     ended,
+		}),
+		ended: ended,
 	}
 	m.SetMaxSessions(max)
 	return m
@@ -378,23 +382,6 @@ func (m *SessionManager) Stop(ctx context.Context, id string) error {
 	return session.Stop(ctx)
 }
 
-// all returns the running sessions and the ended ones still on record. A
-// running session hides an ended record under the same id.
-func (m *SessionManager) all() map[string]*AutomationSession {
-	out := m.ended.Snapshot()
-	maps.Copy(out, m.running())
-	return out
-}
-
-func (m *SessionManager) running() map[string]*AutomationSession {
-	out := map[string]*AutomationSession{}
-	m.sessions.Range(func(key, value any) bool {
-		out[key.(string)] = value.(*AutomationSession)
-		return true
-	})
-	return out
-}
-
 // Get returns a session by ID with fuzzy matching support.
 // First tries exact match, then looks for sessions where the ID contains
 // the search string as a component (for compound IDs).
@@ -406,144 +393,28 @@ func (m *SessionManager) Get(id string) (*AutomationSession, error) {
 // If pathFilter is non-empty, only sessions with matching Path are considered for fuzzy lookup.
 // Exact matches are always returned regardless of path filter.
 func (m *SessionManager) GetWithPathFilter(id, pathFilter string) (*AutomationSession, error) {
-	// A running session wins over the record of an ended one: the record must
-	// not hide it, nor make its short name ambiguous.
-	found, err := matchAutomationSession(m.running(), id, pathFilter)
-	if errors.Is(err, ErrSessionNotFound) {
-		return matchAutomationSession(m.ended.Snapshot(), id, pathFilter)
-	}
-	return found, err
-}
-
-func matchAutomationSession(entries map[string]*AutomationSession, id, pathFilter string) (*AutomationSession, error) {
-	// An exact match works regardless of path.
-	if found, ok := entries[id]; ok {
-		return found, nil
-	}
-
-	// Fuzzy match: the ID contains the search string as a component.
-	// Compound ID format: {project-hash}:{session-name}
-	normalizedFilter := pathutil.NormalizeTrailingSlash(pathFilter)
-	var matches []*AutomationSession
-	for entryID, entry := range entries {
-		if normalizedFilter != "" && normalizedFilter != "." &&
-			pathutil.NormalizeTrailingSlash(entry.Path()) != normalizedFilter {
-			continue
-		}
-		if slices.Contains(strings.Split(entryID, ":"), id) {
-			matches = append(matches, entry)
-		}
-	}
-
-	if len(matches) == 0 {
-		return nil, ErrSessionNotFound
-	}
-	if len(matches) > 1 {
-		return nil, ErrSessionAmbiguous
-	}
-	return matches[0], nil
+	return m.sessions.Find(id, pathFilter)
 }
 
 // List returns information about all sessions, including those whose Chrome
 // went away on its own and that are still on record.
 func (m *SessionManager) List() []SessionInfo {
-	var infos []SessionInfo
-	for _, session := range m.all() {
-		infos = append(infos, session.Info())
-	}
-	return infos
+	return m.sessions.List("")
 }
 
 // ListByPath returns sessions filtered by project path.
 // If pathFilter is empty, returns all sessions.
 func (m *SessionManager) ListByPath(pathFilter string) []SessionInfo {
-	if pathFilter == "" {
-		return m.List()
-	}
-
-	normalizedFilter := pathutil.NormalizeTrailingSlash(pathFilter)
-	var infos []SessionInfo
-	for _, session := range m.all() {
-		if pathutil.NormalizeTrailingSlash(session.Path()) == normalizedFilter {
-			infos = append(infos, session.Info())
-		}
-	}
-	return infos
+	return m.sessions.List(pathFilter)
 }
 
 // StopByProjectPath stops all sessions for a specific project path.
 // This is used for session-scoped cleanup when a client disconnects.
 // Returns the list of stopped session IDs.
 func (m *SessionManager) StopByProjectPath(ctx context.Context, projectPath string) ([]string, error) {
-	normalizedPath := pathutil.NormalizeTrailingSlash(projectPath)
-	// The project is being torn down: its exit records go with it.
-	m.ended.DeleteFunc(func(_ string, s *AutomationSession) bool {
-		return pathutil.NormalizeTrailingSlash(s.Path()) == normalizedPath
+	return m.sessions.StopByProjectPath(ctx, projectPath, func(ctx context.Context, s *AutomationSession) error {
+		return m.Stop(ctx, s.ID())
 	})
-	var toStop []*AutomationSession
-	m.sessions.Range(func(key, value any) bool {
-		session := value.(*AutomationSession)
-		if pathutil.NormalizeTrailingSlash(session.Path()) == normalizedPath {
-			toStop = append(toStop, session)
-		}
-		return true
-	})
-
-	if len(toStop) == 0 {
-		return nil, nil
-	}
-
-	var stopWg sync.WaitGroup
-	var errMu sync.Mutex
-	var errs []error
-	var stoppedIDs []string
-	var stoppedMu sync.Mutex
-
-	for _, session := range toStop {
-		stopWg.Add(1)
-		go func(s *AutomationSession) {
-			defer stopWg.Done()
-			id := s.ID()
-			if err := m.Stop(ctx, id); err != nil {
-				errMu.Lock()
-				errs = append(errs, err)
-				errMu.Unlock()
-			} else {
-				stoppedMu.Lock()
-				stoppedIDs = append(stoppedIDs, id)
-				stoppedMu.Unlock()
-			}
-		}(session)
-	}
-
-	done := make(chan struct{})
-	go func() {
-		stopWg.Wait()
-		close(done)
-	}()
-
-	select {
-	case <-done:
-	case <-ctx.Done():
-		// The stop goroutines may still be appending: read both lists under
-		// their locks, and copy them so a late append cannot write into the
-		// slice the caller now holds.
-		errMu.Lock()
-		errs = append(slices.Clone(errs), ctx.Err())
-		errMu.Unlock()
-		stoppedMu.Lock()
-		ids := slices.Clone(stoppedIDs)
-		stoppedMu.Unlock()
-		if len(errs) == 1 {
-			return ids, ctx.Err()
-		}
-		return ids, errors.Join(errs...)
-	}
-
-	if len(errs) > 0 {
-		return stoppedIDs, errors.Join(errs...)
-	}
-	return stoppedIDs, nil
 }
 
 // ActiveCount returns the number of active sessions.
@@ -570,87 +441,13 @@ func (m *SessionManager) IsShuttingDown() bool {
 // Unlike Shutdown, this does NOT set shuttingDown flag, allowing new sessions
 // to be started afterward. This is used for cleanup when the last client disconnects.
 func (m *SessionManager) StopAll(ctx context.Context) ([]string, error) {
-	m.ended.DeleteFunc(func(string, *AutomationSession) bool { return true })
-	var wg sync.WaitGroup
-	var firstErr error
-	var errMu sync.Mutex
-	var stoppedIDs []string
-	var stoppedMu sync.Mutex
-
-	m.sessions.Range(func(key, value interface{}) bool {
-		session := value.(*AutomationSession)
-		wg.Add(1)
-		go func(s *AutomationSession) {
-			defer wg.Done()
-			id := s.ID()
-			if err := s.Stop(ctx); err != nil {
-				errMu.Lock()
-				if firstErr == nil {
-					firstErr = err
-				}
-				errMu.Unlock()
-			} else {
-				stoppedMu.Lock()
-				stoppedIDs = append(stoppedIDs, id)
-				stoppedMu.Unlock()
-			}
-		}(session)
-		return true
-	})
-
-	done := make(chan struct{})
-	go func() {
-		wg.Wait()
-		close(done)
-	}()
-
-	select {
-	case <-done:
-		return stoppedIDs, firstErr
-	case <-ctx.Done():
-		// Stops may still be in flight; copy the list under its lock.
-		stoppedMu.Lock()
-		defer stoppedMu.Unlock()
-		return slices.Clone(stoppedIDs), ctx.Err()
-	}
+	return m.sessions.StopAll(ctx, func(ctx context.Context, s *AutomationSession) error { return s.Stop(ctx) })
 }
 
 // Shutdown stops all sessions and prevents new ones from starting.
 func (m *SessionManager) Shutdown(ctx context.Context) error {
 	m.shuttingDown.Store(true)
-
-	var wg sync.WaitGroup
-	var firstErr error
-	var errMu sync.Mutex
-
-	m.sessions.Range(func(key, value interface{}) bool {
-		session := value.(*AutomationSession)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if err := session.Stop(ctx); err != nil {
-				errMu.Lock()
-				if firstErr == nil {
-					firstErr = err
-				}
-				errMu.Unlock()
-			}
-		}()
-		return true
-	})
-
-	done := make(chan struct{})
-	go func() {
-		wg.Wait()
-		close(done)
-	}()
-
-	select {
-	case <-done:
-		return firstErr
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	return m.sessions.Shutdown(ctx, func(ctx context.Context, s *AutomationSession) error { return s.Stop(ctx) })
 }
 
 // Stats returns manager statistics.
