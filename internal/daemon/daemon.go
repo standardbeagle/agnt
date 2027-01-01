@@ -213,6 +213,8 @@ type DaemonConfig struct {
 	// Default: 3s
 	StartupMonitorTimeout time.Duration
 
+	periods periods
+
 	// OrphanScanEnabled gates startupOrphanPGIDScan. Default zero-value
 	// (false) is the test-safe default: tests must NEVER walk host /proc
 	// or issue real kill(2) syscalls against pgids owned by other host
@@ -679,6 +681,7 @@ func (d *Daemon) goTracked(fn func()) bool {
 
 // New creates a new daemon instance.
 func New(config DaemonConfig) *Daemon {
+	config.periods = config.periods.withDefaults(config.IdleExit)
 	ctx, cancel := context.WithCancel(context.Background())
 
 	// Create session registry with 60-second heartbeat timeout (agnt-specific)
@@ -706,6 +709,7 @@ func New(config DaemonConfig) *Daemon {
 		MaxClients:            config.MaxClients,
 		ReadTimeout:           config.ReadTimeout,
 		WriteTimeout:          config.WriteTimeout,
+		SocketCheckInterval:   config.periods.socketCheck,
 		EnableProcessMgmt:     true,
 		EnableProcessCommands: true,
 		ProcessConfig:         procConfig,
@@ -871,7 +875,7 @@ func New(config DaemonConfig) *Daemon {
 
 	// Create URLTracker with callbacks to emit proxy events
 	// Access ProcessManager through Hub
-	urlTracker := NewURLTracker(h.ProcessManager(), DefaultURLTrackerConfig())
+	urlTracker := NewURLTracker(h.ProcessManager(), URLTrackerConfig{ScanInterval: config.periods.urlScan})
 	urlTracker.onMatcherError = func(processID, message string) {
 		d.daemonStartupLog("warning", "url_matcher_invalid", message)
 	}
@@ -1263,7 +1267,7 @@ func (d *Daemon) Start() error {
 	}
 
 	if after := d.config.IdleExit; after > 0 {
-		d.goTracked(func() { d.watchIdle(after, idleCheckInterval(after)) })
+		d.goTracked(func() { d.watchIdle(after, d.config.periods.idleCheck) })
 	}
 
 	return nil
@@ -1393,6 +1397,7 @@ func (d *Daemon) buildProjectAlertScanner(projectPath string) *overlay.AlertScan
 	}
 
 	scannerCfg := overlay.AlertScannerConfig{
+		BatchWindow: d.config.periods.alertBatch,
 		OnAlert: func(batch *overlay.AlertBatch) {
 			ts := time.Now()
 			// A build failure shown as an incident card on the project's
@@ -1425,7 +1430,9 @@ func (d *Daemon) buildProjectAlertScanner(projectPath string) *overlay.AlertScan
 			d.recordStartupEntry("", "", "warning", "alert_pattern_invalid",
 				fmt.Sprintf("project %q custom alert pattern %q: %s", projectPath, patternID, reason), 0)
 		})
-		scannerCfg.BatchWindow = fromCfg.BatchWindow
+		if fromCfg.BatchWindow > 0 {
+			scannerCfg.BatchWindow = fromCfg.BatchWindow
+		}
 		scannerCfg.DedupeWindow = fromCfg.DedupeWindow
 		scannerCfg.DisabledIDs = fromCfg.DisabledIDs
 		scannerCfg.Patterns = fromCfg.Patterns
@@ -1701,7 +1708,7 @@ func (d *Daemon) startSwallowSweeperOnce() {
 		return
 	}
 	d.goTracked(func() {
-		ticker := time.NewTicker(500 * time.Millisecond)
+		ticker := time.NewTicker(d.config.periods.swallowSweep)
 		defer ticker.Stop()
 		for {
 			select {

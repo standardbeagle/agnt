@@ -291,8 +291,7 @@ func (d *Daemon) reconcileScriptRuntimeFields(plan *ReconcilePlan, cfg *config.A
 				if proc, err := d.hub.ProcessManager().Get(processID); err == nil {
 					workingDir := resolveWorkingDir(projectPath, newCfg.Cwd)
 					expectedPorts := d.getExpectedPortsForScript(name, newCfg, cfg.Proxies, workingDir, proc.Command, proc.Args)
-					restartConfig := DefaultAutoRestartConfig()
-					restartConfig.Enabled = true
+					restartConfig := d.autoRestartDefaults()
 					d.autoRestarter.Register(processID, restartConfig, proc.Command, proc.Args, d.envAsLaunched(proc), expectedPorts, proc.ProjectPath, proc.WorkingDir)
 				}
 			} else if d.autoRestarter != nil {

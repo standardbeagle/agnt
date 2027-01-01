@@ -39,6 +39,15 @@ func DefaultAutoRestartConfig() AutoRestartConfig {
 	}
 }
 
+// autoRestartDefaults is auto-restart as this daemon turns it on when nothing
+// else is said.
+func (d *Daemon) autoRestartDefaults() AutoRestartConfig {
+	cfg := DefaultAutoRestartConfig()
+	cfg.Enabled = true
+	cfg.RestartDelay = d.config.periods.autoRestart
+	return cfg
+}
+
 // RestartEvent captures information about a process restart for output display.
 type RestartEvent struct {
 	Timestamp  time.Time     // When the restart occurred
