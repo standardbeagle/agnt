@@ -25,6 +25,8 @@ import (
 	"github.com/standardbeagle/agnt/internal/outbox"
 	"github.com/standardbeagle/agnt/internal/proxy"
 	"github.com/standardbeagle/agnt/internal/testutil/bubble"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // rig runs services without listeners and records the webhooks they send.
@@ -657,9 +659,10 @@ func TestWebhookSignatures(t *testing.T) {
 		}
 		// A callback to somewhere else is not called.
 		r.must(r.do("twilio", "POST", "/2010-04-01/Accounts/AC1/Messages.json", "To=%2B15551234567&From=%2B15005550006&Body=hi&StatusCallback=http://127.0.0.1:1/x", "Authorization", basic), 201)
-		if d := r.set.hooks.Deliveries("twilio", 1)[0]; d.State != "no_url" {
-			t.Error(d)
-		}
+		// The first message's webhooks are logged after the app has them.
+		wait.Until(t, "the log to say that the callback has no URL", func() bool {
+			return slices.ContainsFunc(r.set.hooks.Deliveries("twilio", 10), func(d Delivery) bool { return d.State == "no_url" })
+		})
 	})
 }
 
