@@ -1,0 +1,123 @@
+// The two C libraries behind a few calls: a JPEG becomes planes and back, VP8 and VP9 packets
+// become planes, planes become VP9 packets. Planes are 4:2:0 without padding between the rows.
+#include <stdlib.h>
+#include <string.h>
+#include <turbojpeg.h>
+#include <vpx/vp8cx.h>
+#include <vpx/vp8dx.h>
+#include <vpx/vpx_decoder.h>
+#include <vpx/vpx_encoder.h>
+
+static void say(char *err, const char *why) { strncpy(err, why ? why : "unknown error", 255); err[255] = 0; }
+
+// --- JPEG ---
+int jpeg_size(const unsigned char *p, unsigned long n, int *w, int *h) {
+  int sub, space;
+  tjhandle t = tjInitDecompress();
+  if (!t) return 1;
+  int r = tjDecompressHeader3(t, p, n, w, h, &sub, &space);
+  tjDestroy(t);
+  return r ? 1 : sub == TJSAMP_420 ? 0 : 2;
+}
+
+// Decode to w x h: the picture's own size, or one the decoder can scale to (n/8 of it).
+int jpeg_read(const unsigned char *p, unsigned long n, int w, int h, unsigned char *planes[3], char *err) {
+  int stride[3] = {w, (w + 1) / 2, (w + 1) / 2};
+  tjhandle t = tjInitDecompress();
+  if (!t) { say(err, "out of memory"); return 1; }
+  int r = tjDecompressToYUVPlanes(t, p, n, planes, w, stride, h, 0) && tjGetErrorCode(t) == TJERR_FATAL;
+  if (r) say(err, tjGetErrorStr2(t));
+  tjDestroy(t);
+  return r;
+}
+
+// The caller frees *out with jpeg_free.
+int jpeg_write(const unsigned char *planes[3], int w, int h, int quality, unsigned char **out, unsigned long *n, char *err) {
+  int stride[3] = {w, (w + 1) / 2, (w + 1) / 2};
+  tjhandle t = tjInitCompress();
+  if (!t) { say(err, "out of memory"); return 1; }
+  *out = 0; *n = 0;
+  int r = tjCompressFromYUVPlanes(t, planes, w, stride, h, TJSAMP_420, out, n, quality, 0);
+  if (r) say(err, tjGetErrorStr2(t));
+  tjDestroy(t);
+  return r;
+}
+void jpeg_free(unsigned char *p) { tjFree(p); }
+
+// --- VP8 / VP9 in ---
+typedef struct { vpx_codec_ctx_t c; vpx_image_t *img; } Decoder;
+
+Decoder *decoder_open(int vp9) {
+  Decoder *d = calloc(1, sizeof *d);
+  vpx_codec_dec_cfg_t cfg = {1, 0, 0};
+  if (d && vpx_codec_dec_init(&d->c, vp9 ? vpx_codec_vp9_dx() : vpx_codec_vp8_dx(), &cfg, 0)) { free(d); return 0; }
+  return d;
+}
+
+// 0: a picture is ready (its size in w, h), 1: failed, 2: nothing to show yet.
+int decoder_packet(Decoder *d, const unsigned char *p, unsigned int n, int *w, int *h, int *full, char *err) {
+  if (vpx_codec_decode(&d->c, p, n, 0, 0)) { say(err, vpx_codec_error(&d->c)); return 1; }
+  vpx_codec_iter_t it = 0;
+  vpx_image_t *i, *last = 0;
+  while ((i = vpx_codec_get_frame(&d->c, &it))) last = i;
+  if (!last) return 2;
+  if (last->fmt != VPX_IMG_FMT_I420) { say(err, "only 8-bit 4:2:0 video is supported"); return 1; }
+  d->img = last;
+  *w = last->d_w; *h = last->d_h; *full = last->range == VPX_CR_FULL_RANGE;
+  return 0;
+}
+
+void decoder_copy(Decoder *d, unsigned char *planes[3]) {
+  for (int k = 0; k < 3; k++) {
+    int w = k ? (d->img->d_w + 1) / 2 : d->img->d_w, h = k ? (d->img->d_h + 1) / 2 : d->img->d_h;
+    for (int y = 0; y < h; y++) memcpy(planes[k] + (size_t)y * w, d->img->planes[k] + (ptrdiff_t)y * d->img->stride[k], w);
+  }
+}
+void decoder_close(Decoder *d) { vpx_codec_destroy(&d->c); free(d); }
+
+// --- VP9 out ---
+typedef struct { vpx_codec_ctx_t c; vpx_codec_iter_t it; vpx_image_t img; int realtime; } Encoder;
+
+Encoder *encoder_open(int w, int h, int fps, int crf, int cpu, int realtime, int threads, int lag, char *err) {
+  Encoder *e = calloc(1, sizeof *e);
+  vpx_codec_enc_cfg_t c;
+  if (!e || vpx_codec_enc_config_default(vpx_codec_vp9_cx(), &c, 0)) { say(err, "out of memory"); free(e); return 0; }
+  c.g_w = w; c.g_h = h; c.g_timebase.num = 1; c.g_timebase.den = fps; c.g_threads = threads;
+  c.g_lag_in_frames = lag; c.rc_end_usage = VPX_Q; c.rc_target_bitrate = 0; c.kf_max_dist = 100000;
+  if (vpx_codec_enc_init(&e->c, vpx_codec_vp9_cx(), &c, 0)) { say(err, vpx_codec_error(&e->c)); free(e); return 0; }
+  int tiles = 0;
+  while ((2 << tiles) <= threads && (w >> (tiles + 1)) >= 256) tiles++;
+  e->realtime = realtime;
+  vpx_codec_control(&e->c, VP8E_SET_CPUUSED, cpu);
+  vpx_codec_control(&e->c, VP8E_SET_CQ_LEVEL, crf);
+  vpx_codec_control(&e->c, VP9E_SET_ROW_MT, 1);
+  vpx_codec_control(&e->c, VP9E_SET_TILE_COLUMNS, tiles);
+  return e;
+}
+
+// Without planes: the film has ended; call until encoder_packet gives nothing.
+int encoder_picture(Encoder *e, unsigned char *planes[3], int w, int h, long long at, unsigned long hold, int key, char *err) {
+  if (planes) {
+    vpx_img_wrap(&e->img, VPX_IMG_FMT_I420, w, h, 1, planes[0]);
+    for (int k = 0; k < 3; k++) { e->img.planes[k] = planes[k]; e->img.stride[k] = k ? (w + 1) / 2 : w; }
+  }
+  e->it = 0;
+  if (vpx_codec_encode(&e->c, planes ? &e->img : 0, at, hold, key ? VPX_EFLAG_FORCE_KF : 0,
+                       e->realtime ? VPX_DL_REALTIME : VPX_DL_GOOD_QUALITY)) {
+    say(err, vpx_codec_error(&e->c));
+    return 1;
+  }
+  return 0;
+}
+
+int encoder_packet(Encoder *e, const unsigned char **p, size_t *n, long long *at, int *key) {
+  const vpx_codec_cx_pkt_t *k;
+  while ((k = vpx_codec_get_cx_data(&e->c, &e->it)))
+    if (k->kind == VPX_CODEC_CX_FRAME_PKT) {
+      *p = k->data.frame.buf; *n = k->data.frame.sz; *at = k->data.frame.pts;
+      *key = (k->data.frame.flags & VPX_FRAME_IS_KEY) != 0;
+      return 1;
+    }
+  return 0;
+}
+void encoder_close(Encoder *e) { vpx_codec_destroy(&e->c); free(e); }

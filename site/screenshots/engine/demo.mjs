@@ -51,6 +51,7 @@ import {spawnSync} from 'node:child_process';
 import {recordCLI} from './lib/vhs.mjs';
 import {recordBrowser, setupLiveStack} from './lib/browser.mjs';
 import {assemble} from './lib/assemble.mjs';
+import {chooseRenderer, filmcutRenderer} from './lib/filmcut.mjs';
 import {inspectDemo} from './lib/inspect.mjs';
 import {publishDemo} from './lib/publish.mjs';
 import {readJSON, readyWaits} from './lib/util.mjs';
@@ -155,6 +156,11 @@ if (narration.mode === 'abort') {
   delete spec.narration;
 }
 
+// The renderer of this run (AGNT_DEMO_RENDERER). A missing program stops here,
+// before anything is recorded.
+let keepFrames;
+try { keepFrames = chooseRenderer() === filmcutRenderer; } catch (e) { console.error(e.message); process.exit(2); }
+
 const workDir = path.join(demoDir, 'out', '.work');
 const outDir = path.join(demoDir, 'out');
 fs.mkdirSync(workDir, {recursive: true});
@@ -204,7 +210,7 @@ try {
     } else if (seg.type === 'browser') {
       console.log('segment', seg.id, '(browser)');
       await recordBrowser(seg, {demoDir, workDir, viewport: recordView, env, sayDurs, uiZoom: spec.uiZoom || 1, quiet: spec.quietIndicator === true, waits,
-        capture: captureSettings(spec)});
+        capture: captureSettings(spec), keepFrames});
     }
   }
 } finally {

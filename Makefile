@@ -1,4 +1,4 @@
-.PHONY: all vendor-check test-coverage bench test-pkg fmt vet deps help build release test test-unit test-integration test-browser test-e2e e2e-publish-browser test-chrome-e2e test-js test-js-install test-isolated test-ssh test-ssh-coverage test-flake check-dirty-tree clean clean-zombies install install-local install-windows run lint test-webapp mockagent generate generate-check vendor cross-compile cross-compile-check demo demo-publish demo-check demo-engine-test demo-mux-check demo-inspect-check demo-publish-check demo-assemble-check models testwalk seams-absent race-tests test-all
+.PHONY: all vendor-check test-coverage bench test-pkg fmt vet deps help build release test test-unit test-integration test-browser test-e2e e2e-publish-browser test-chrome-e2e test-js test-js-install test-isolated test-ssh test-ssh-coverage test-flake check-dirty-tree clean clean-zombies install install-local install-windows run lint test-webapp mockagent generate generate-check vendor cross-compile cross-compile-check demo demo-publish demo-check demo-engine-test demo-mux-check demo-inspect-check demo-publish-check demo-assemble-check filmcut filmcut-test demo-filmcut-check models testwalk seams-absent race-tests test-all
 
 # Binary names
 BINARY := devtool-mcp
@@ -515,6 +515,19 @@ demo-publish-check:
 # Chrome, VHS, edge-tts, or daemon. Loud-skips without ffmpeg.
 demo-assemble-check:
 	cd site/screenshots && node engine/test/assemble-smoke.mjs
+
+# The one-pass film renderer (site/screenshots/filmcut, Rust). Needs cargo, a C
+# compiler, libvpx-dev and libturbojpeg0-dev. The engine uses it only under
+# AGNT_DEMO_RENDERER=filmcut.
+filmcut:
+	cd site/screenshots/filmcut && cargo build --release --locked
+
+filmcut-test:
+	cd site/screenshots/filmcut && cargo fmt --check && cargo clippy --release --all-targets --locked -- -D warnings && cargo test --release --locked
+
+# The same assembly smoke, rendered by filmcut.
+demo-filmcut-check: filmcut
+	cd site/screenshots && AGNT_DEMO_RENDERER=filmcut node engine/test/assemble-smoke.mjs
 
 # Show help
 help:

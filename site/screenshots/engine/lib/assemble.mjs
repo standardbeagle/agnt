@@ -14,7 +14,7 @@ import {minimaxSettings, runMiniMaxTTS, stripPauses} from './tts-minimax.mjs';
 import {audioSettings, ensureAudioAssets, tidySfx} from './audio.mjs';
 import {formatReport, lintOptions, lintTimeline, mergeIntervals} from './pacing.mjs';
 import {closeBrowser, launchTracked} from './procs.mjs';
-import {ffmpegRenderer} from './render-ffmpeg.mjs';
+import {chooseRenderer} from './filmcut.mjs';
 export {BRAND_POSITIONS, buildFinalMuxArgs, cachedMezz, enableExpr, finalVideoArgs, resolveBrand} from './render-ffmpeg.mjs';
 // playwright (and its chromium browser) is imported lazily inside assemble(),
 // only when a demo has at least one `card` segment. A demo built entirely from
@@ -364,8 +364,7 @@ export const measureLufs = async (file) => {
 
 // --- assembly -------------------------------------------------------------------
 
-// The browser assembly launches (cards, the wordmark, cold-open type) is
-// closed on every way out, a failed lint or a thrown step included.
+// The browser assembly launches is closed on every way out, a failed lint or a thrown step included.
 export const assemble = async (spec, dirs) => {
   const browsers = [];
   try {
@@ -393,24 +392,20 @@ const assembleWith = async (spec, {demoDir, workDir, outDir}, browsers) => {
   fs.mkdirSync(cacheDir, {recursive: true});
   const marksById = new Map();   // seg id → recorded marks, for mark: anchors
   const mapById = new Map();     // seg id → take→mezzanine time mapping
-  const renderer = ffmpegRenderer({spec, view, demoDir, workDir, cacheDir});
+  const renderer = chooseRenderer()({spec, view, demoDir, workDir, cacheDir});
 
-  // Chromium renders cards, the wordmark and cold-open type. A demo with none
-  // of those skips it, so `--assemble-only` on plain takes needs no browser.
-  const brandName = spec.cardBrand?.name || DEFAULT_CARD_BRAND.name;
-  const nameRe = new RegExp(`\\b${brandName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
-  const wantWordmark = spec.wordmark !== false && view.band > 0 && !isTall(view) && (spec.narration?.segments || []).length > 0;
-  const needBrowser = spec.segments.some((s) => s.type === 'card' || (s.type === 'coldopen' && s.text)) || wantWordmark;
-  let browser = null;
-  if (needBrowser) {
+  // Chromium draws cards, the wordmark and cold-open type. It starts when the
+  // first of them is drawn, so `--assemble-only` on plain takes needs none.
+  const openBrowser = async () => {
+    if (browsers.length) return browsers[0];
     const {chromium} = await import('playwright');
     const waits = readyWaits(spec.setup);   // setup.browserLaunchMs, as for the takes
-    browser = await launchTracked(() => chromium.launch(engineLaunch(1, waits.browserLaunchMs)))
-      .catch((e) => { throw new Error(`card browser launch failed ${raiseHint('browserLaunchMs', waits.browserLaunchMs)}: ${e.message}`); });
-    browsers.push(browser);
-  }
+    browsers.push(await launchTracked(() => chromium.launch(engineLaunch(1, waits.browserLaunchMs)))
+      .catch((e) => { throw new Error(`card browser launch failed ${raiseHint('browserLaunchMs', waits.browserLaunchMs)}: ${e.message}`); }));
+    return browsers[0];
+  };
 
-  // --- 1. Mezzanine: takes spliced + normalized, then cards and cold opens --
+  // --- 1. Segments: takes, then the cards and cold opens made from them ------
   const timeline = spec.segments.map((seg) => ({id: seg.id, type: seg.type, seg}));
   for (const t of timeline) {
     const seg = t.seg;
@@ -421,8 +416,8 @@ const assembleWith = async (spec, {demoDir, workDir, outDir}, browsers) => {
     // endAt: end the take at a recorded mark (e.g. just after the last voice
     // line), cutting teardown footage. It resolves to a tail trim, so every
     // take-relative mark before it still lines up.
-    if (seg.endAt) seg.trimSeconds = segmentTrimSec(seg, marks, renderer.takeDur(seg));
-    const pieces = seg.keep?.length ? keepPieces(seg.keep, marks, renderer.takeDur(seg)) : null;
+    if (seg.endAt) seg.trimSeconds = segmentTrimSec(seg, marks, await renderer.takeDur(seg));
+    const pieces = seg.keep?.length ? keepPieces(seg.keep, marks, await renderer.takeDur(seg)) : null;
     mapById.set(seg.id, {pieces, trimSeconds: seg.trimSeconds || 0});
     Object.assign(t, await renderer.take(seg, pieces));
   }
@@ -430,7 +425,7 @@ const assembleWith = async (spec, {demoDir, workDir, outDir}, browsers) => {
     const t = timeline[i], seg = t.seg;
     if (seg.type === 'card') {
       const prev = timeline[i - 1];
-      Object.assign(t, await renderer.card(browser, seg, prev?.file ? prev : null));
+      Object.assign(t, await renderer.card(openBrowser, seg, prev?.file ? prev : null));
     } else if (seg.type === 'coldopen') {
       const src = timeline.find((x) => x.id === seg.from);
       if (!src?.file) throw new Error(`coldopen ${seg.id}: 'from' must name a recorded segment (got ${seg.from})`);
@@ -442,7 +437,7 @@ const assembleWith = async (spec, {demoDir, workDir, outDir}, browsers) => {
         if (startSec === null) throw new Error(`coldopen ${seg.id}: ${seg.at} falls outside the kept footage of ${seg.from}`);
       }
       startSec = Math.max(0, Math.min(startSec, src.dur - (seg.dur || 2)));
-      Object.assign(t, await renderer.coldOpen(browser, seg, src, startSec));
+      Object.assign(t, await renderer.coldOpen(openBrowser, seg, src, startSec));
     }
   }
 
@@ -546,8 +541,10 @@ const assembleWith = async (spec, {demoDir, workDir, outDir}, browsers) => {
   }
 
   // --- 5. Wordmark: the product name on screen whenever it is spoken ---------
+  const brandName = spec.cardBrand?.name || DEFAULT_CARD_BRAND.name;
+  const nameRe = new RegExp(`\\b${brandName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
   let wordmark = null;
-  if (wantWordmark) {
+  if (spec.wordmark !== false && view.band > 0 && !isTall(view) && voiced.length) {
     const ranges = [];
     for (const v of voiced) for (const c of v.cues) if (nameRe.test(c.text)) ranges.push([Math.max(0, v.at + c.start - 0.2), v.at + c.end + 0.7]);
     wordmark = {name: brandName, ranges: mergeIntervals(ranges)};
@@ -555,8 +552,8 @@ const assembleWith = async (spec, {demoDir, workDir, outDir}, browsers) => {
 
   const cardRanges = timeline.filter((t) => t.type === 'card').map((t) => [t.start, t.start + t.dur]);
   const film = {timeline, totalDur, voiced, cues: joinTagline(burned, cardRanges), cardRanges, wordmark, audio};
-  await renderer.overlays(browser, film);
-  if (browser) await browser.close();
+  await renderer.overlays(openBrowser, film);
+  await browsers[0]?.close();
 
   // --- 6. Join, lint, finish --------------------------------------------------
   const lintOpts = lintOptions(spec);

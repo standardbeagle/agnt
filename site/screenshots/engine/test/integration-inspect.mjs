@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {inspectDemo, buildInspectArgs, thumbSize, tileGrid, sheetFrameCount} from '../lib/inspect.mjs';
+import {concatScript} from '../lib/screencast.mjs';
 
 const have = (bin) => spawnSync(bin, ['-version'], {stdio: 'ignore'}).status === 0;
 if (!have('ffmpeg') || !have('ffprobe')) {
@@ -77,6 +78,14 @@ const after = snap();
 const changed = Object.keys(before).filter((k) => before[k] !== after[k])
   .concat(Object.keys(after).filter((k) => !(k in before)));
 check(changed.length === 0, `read-only: no mezzanine/output file created or modified (${changed.join(', ') || 'none'})`);
+
+// --- a take kept as its captured frames (the filmcut renderer) ----------------
+const kept = path.join(workDir, 'kept-frames');
+fs.mkdirSync(kept);
+ff(['-i', take, '-r', '5', '-frames:v', String(DUR * 5), path.join(kept, '%03d.jpg')]);
+fs.writeFileSync(path.join(kept, 'frames.ffconcat'), concatScript(fs.readdirSync(kept).sort().map((file) => ({file, us: 200000}))));
+inspectDemo({...spec, segments: [{id: 'kept', type: 'browser', script: './x.mjs'}]}, {demoDir, workDir, outDir}, {}, {run: ff});
+check(pngSize(path.join(outDir, 'inspect', 'kept.png')) === expected, 'a take kept as frames gives the same sheet');
 
 // --- missing take is loud, not a crash ---------------------------------------
 let threw = false;

@@ -4,7 +4,7 @@
 // timestamp so `mark:<name>±<s>` keep-range endpoints can be picked in one look
 // instead of by trial-and-error re-assembly.
 //
-// It is strictly READ-ONLY over the takes: it reads only <seg>.webm + <seg>.json
+// It is strictly READ-ONLY over the takes: it reads only the take (<seg>.webm or <seg>-frames) + <seg>.json
 // and writes only out/inspect/<seg>.png — it never touches a mezzanine or the
 // assembled output, and it is a fully independent code path from assembly (so
 // the content-keyed assembly cache is untouched). All geometry is pure so the
@@ -13,6 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {ff, probeDur, readJSON, BAND_COLOR} from './util.mjs';
+import {frameListDur, takeFile} from './screencast.mjs';
 
 // Thumbnail width for each contact-sheet cell; height keeps the take's aspect.
 export const THUMB_W = 320;
@@ -103,7 +104,8 @@ export const buildInspectArgs = (take, outPng, takeDur, marks, view, opts = {}) 
       `fontsize=13:fontcolor=white:box=1:boxcolor=#111317@0.85:boxborderw=3`);
   }
 
-  const argv = ['-i', take, '-vf', filters.join(','), '-frames:v', '1', '-update', '1', outPng];
+  // ffmpeg refuses a frame list with options in it unless told it is ours.
+  const argv = [...(take.endsWith('.ffconcat') ? ['-f', 'concat', '-safe', '0'] : []), '-i', take, '-vf', filters.join(','), '-frames:v', '1', '-update', '1', outPng];
   return {argv, grid, sheetW, sheetH, numFrames, marks: placed};
 };
 
@@ -112,10 +114,10 @@ export const buildInspectArgs = (take, outPng, takeDur, marks, view, opts = {}) 
 // caller counts it and continues); it never throws. ffprobe/ffmpeg are injected.
 export const renderInspectSegment = (seg, {workDir, outDir, view}, deps) => {
   const {
-    probe = probeDur, run = ff, existsSync = fs.existsSync,
+    probe = (f) => (f.endsWith('.webm') ? probeDur(f) : frameListDur(f)), run = ff, existsSync = fs.existsSync,
     readMarks = readJSON, fontfile = DEFAULT_FONT, log = console,
   } = deps;
-  const take = path.join(workDir, seg.id + '.webm');
+  const take = takeFile(workDir, seg.id, existsSync);
   if (!existsSync(take)) {
     log.error(`inspect: segment '${seg.id}' has no recorded take at ${take} — record it first (skipping)`);
     return null;

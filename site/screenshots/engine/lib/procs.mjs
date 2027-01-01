@@ -175,15 +175,16 @@ export function spawnGroup(cmd, args, {tag = path.basename(cmd), env, cwd, grace
 // runs: a signal to the engine stops it at once (the event loop is free,
 // unlike execFileSync/spawnSync, which hold every signal until the child
 // ends). stdio is inherited; {capture: true} collects stderr instead and
-// resolves to it. Once the engine is stopping on a signal the promise never
+// resolves to it; {output: true} collects stdout and resolves to that. Once the engine is stopping on a signal the promise never
 // settles: the signal handler owns the exit and its code.
-export function runGroup(cmd, args, {cwd, timeoutMs = 0, tag = path.basename(cmd), env, capture = false, graceMs = 3000} = {}) {
+export function runGroup(cmd, args, {cwd, timeoutMs = 0, tag = path.basename(cmd), env, capture = false, output = false, graceMs = 3000} = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, {
-      detached: process.platform !== 'win32', cwd, stdio: ['ignore', 'inherit', capture ? 'pipe' : 'inherit'],
+      detached: process.platform !== 'win32', cwd, stdio: ['ignore', output ? 'pipe' : 'inherit', capture ? 'pipe' : 'inherit'],
       ...(env ? {env: {...process.env, ...env}} : {}),
     });
-    let stderr = '';
+    let stderr = '', stdout = '';
+    if (output) child.stdout.on('data', (d) => { stdout += d; });
     if (capture) child.stderr.on('data', (d) => { stderr += d; });
     const leaderGone = () => child.exitCode !== null || child.signalCode !== null;
     if (child.pid) track(child.pid, {tag, leaderGone, graceMs});
@@ -198,7 +199,7 @@ export function runGroup(cmd, args, {cwd, timeoutMs = 0, tag = path.basename(cmd
         if (stopping) return;
         // A capture run resolves on any exit, as spawnSync did (its caller parses
         // stderr); only a signal or a timeout rejects it.
-        if (code === 0 || (capture && !sig && !timedOut)) resolve(capture ? stderr : undefined);
+        if (code === 0 || (capture && !sig && !timedOut)) resolve(capture ? stderr : output ? stdout : undefined);
         else reject(new Error(`${tag} ${timedOut ? `timed out after ${timeoutMs} ms` : sig ? `killed by ${sig}` : `exited ${code}`}`));
       });
     });

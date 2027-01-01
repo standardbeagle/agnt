@@ -19,7 +19,7 @@ import {engineLaunch, raiseHint, readyWaits, waitForURL, writeJSON} from './util
 import {DEFAULT_STOP_GRACE_MS, childGroups, closeBrowser, installTeardown, launchTracked, onSignalCleanup, spawnGroup, stopTracked,
   trackNewGroups} from './procs.mjs';
 import {shiftMarks, trimTakeHead} from './browser-marks.mjs';
-import {buildScreencastTake, filmClock, filmTimePage, slowAnimations, slowClock, startScreencast} from './screencast.mjs';
+import {buildScreencastTake, dropOtherForm, filmClock, filmTimePage, slowAnimations, slowClock, startScreencast, takeFile, writeFrameList} from './screencast.mjs';
 import {snapshotPixels, diffPixels, rawPicture} from './pngpix.mjs';
 import {LOOK} from './look.mjs';
 import {applyZoom, quietIndicator, cameraFor, compareLayout, glidePath, installStage, installZoom, productChrome,
@@ -809,7 +809,8 @@ export const gotoReady = (pg, url, waits) => pg.goto(url, {waitUntil: 'load', ti
 // capture ({scale, slow}, from demo.json): record through the CDP screencast at
 // `scale` device px per CSS px instead of Playwright's recordVideo, performing
 // the take `slow` times slower than film time (see lib/screencast.mjs).
-export const recordBrowser = async (seg, {demoDir, workDir, viewport, env, sayDurs = {}, uiZoom = 1, quiet = false, waits = readyWaits(), capture = null}) => {
+// keepFrames: leave such a take as its captured frames, for filmcut.
+export const recordBrowser = async (seg, {demoDir, workDir, viewport, env, sayDurs = {}, uiZoom = 1, quiet = false, waits = readyWaits(), capture = null, keepFrames = false}) => {
   const scriptPath = path.resolve(demoDir, seg.script);
   const mod = await import(scriptPath);
   if (typeof mod.default !== 'function') throw new Error(`${seg.script}: must export default async function`);
@@ -919,20 +920,22 @@ export const recordBrowser = async (seg, {demoDir, workDir, viewport, env, sayDu
       // One encode: frames from `ready` (or the take's start with keepHead)
       // to `end`, the last frame held to the end mark.
       const at = (n) => events.findLast((e) => e.name === n).tMs;
-      await buildScreencastTake({frames, dir: framesDir, t0, slow, startMs: seg.keepHead ? 0 : at('ready'), endMs: at('end'),
-        out, width: shot.width, height: shot.height});
+      const window = {frames, dir: framesDir, t0, slow, startMs: seg.keepHead ? 0 : at('ready'), endMs: at('end')};
+      if (keepFrames) dropOtherForm(workDir, seg.id, writeFrameList(window).list);
+      else await buildScreencastTake({...window, out, width: shot.width, height: shot.height});
       writeJSON(path.join(workDir, seg.id + '.json'), {events: seg.keepHead ? events : shiftMarks(events, 'ready').events});
-      console.log('  recorded', seg.id + '.webm', `(screencast ${shot.width}x${shot.height}${slow !== 1 ? `, slow ${slow}` : ''})`);
+      console.log('  recorded', seg.id + (keepFrames ? '-frames' : '.webm'), `(screencast ${shot.width}x${shot.height}${slow !== 1 ? `, slow ${slow}` : ''})`);
     } else if (started && !capture) {
       if (video) fs.renameSync(await video.path(), out);
       const kept = seg.keepHead ? events : await trimTakeHead(out, events, 'ready');
+      dropOtherForm(workDir, seg.id, out);
       writeJSON(path.join(workDir, seg.id + '.json'), {events: kept});
       console.log('  recorded', seg.id + '.webm');
     }
-    if (capture) fs.rmSync(framesDir, {recursive: true, force: true});
+    if (capture && !(keepFrames && started && frames)) fs.rmSync(framesDir, {recursive: true, force: true});
     if (recErr && ran) throw recErr;
     } finally { await session?.stop(); }
   }
-  return {video: path.join(workDir, seg.id + '.webm'), marks: events};
+  return {video: takeFile(workDir, seg.id), marks: events};
 };
 
