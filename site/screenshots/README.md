@@ -219,7 +219,9 @@ make demo NAME=vhs-spiral DEMOFLAGS=--inspect      # contact sheets for picking 
   (`out/.work/<seg>-frames/`), the browser draws captions, wordmark and logo as
   transparent pictures, and ffmpeg only mixes the sound. `AGNT_FILMCUT=<file>`
   names another build of the program; a missing program stops the run before
-  anything is recorded. `--assemble-only` works on takes recorded either way.
+  anything is recorded. `--assemble-only` with either renderer works on takes
+  recorded for filmcut; Hi-DPI takes recorded for ffmpeg are one H.264 video,
+  which filmcut refuses, so record those again.
 - **stagecraft** (browser driver, `lib/stage.mjs`): `d.focus(target, {scale,
   ms})` / `d.unfocus()` push a camera in on a Locator, a content-frame CSS
   selector, or a `{x,y,width,height}` viewport rect (`{frame:'chrome'}` for
