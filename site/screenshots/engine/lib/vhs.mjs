@@ -12,6 +12,7 @@
 // `tape` lines are raw VHS commands — the engine adds Output + Set lines and
 // runs `vhs`. Output is normalized to the demo mezzanine by the caller.
 import {runGroup} from './procs.mjs';
+import {dropOtherForm} from './screencast.mjs';
 import {raiseHint, readyWaits} from './util.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -106,5 +107,6 @@ export const recordCLI = async (seg, {demoDir, workDir, terminal = {}, sayDurs =
     throw new Error(/timed out/.test(e.message) ? `cli segment ${seg.id}: vhs did not finish ${raiseHint('vhsTimeoutMs', waits.vhsTimeoutMs)}` : e.message);
   });
   if (!fs.existsSync(out)) throw new Error(`cli segment ${seg.id}: vhs produced no output at ${out}`);
+  dropOtherForm(workDir, seg.id, out);
   return out;
 };

@@ -146,10 +146,11 @@ export const filmcutRenderer = ({spec, view, demoDir, workDir}) => {
       } else {
         list = writeFrameList(await captureCard(browser, seg, view, brand, fromImg, workDir, spec.capture?.slow ?? 1)).list;
       }
-      return piece({id: seg.id, take: list, full: true});   // a card draws the whole frame, band included
+      const card = piece({id: seg.id, take: list, full: true});   // it draws the whole frame, band included
+      return {...card, cuts: [[0, card.dur]]};
     },
     coldOpen: async (openBrowser, seg, src, startSec) => {
-      const p = piece({id: seg.id, take: src.take, cuts: cutPieces(src.cuts, startSec, startSec + (seg.dur || 2)), push: seg.push ?? 1.07});
+      const p = piece({id: seg.id, take: src.take, cuts: cutPieces(src.cuts, startSec, startSec + (seg.dur || 2)), push: seg.push ?? 1.07, full: src.full});
       if (!seg.text) return p;
       const {pattern, frames, lead} = await renderColdOpenType(await openBrowser(), seg, view, workDir);
       const pictures = Array.from({length: frames}, (_, i) => sized(pattern.replace('%03d', String(i).padStart(3, '0'))));
