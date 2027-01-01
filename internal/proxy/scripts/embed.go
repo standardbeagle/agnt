@@ -417,7 +417,8 @@ var moduleOrder = []moduleEntry{
 	{"authbreakout", []string{"frames"}},
 	{"core", nil},
 	// html2canvas-loader publishes window.__devtool_ensureHtml2canvas, the
-	// on-demand injector for the html2canvas-pro capture library. Dependency-free
+	// on-demand injector for the html2canvas-pro capture library, and
+	// window.__devtool_html2canvasWithIframes, the capture itself. Dependency-free
 	// (pure DOM) and inert until a capture site calls it, so it is safe anywhere;
 	// it ships in every non-public bundle so both the chrome shell and content
 	// frames can lazy-load html2canvas into their own window on first capture.
@@ -481,13 +482,13 @@ var moduleOrder = []moduleEntry{
 	{"audit-security", []string{"utils", "audit-utils", "page-dom", "audit-security-checks"}},
 	{"audit-performance", []string{"utils", "audit-utils", "page-dom"}},
 	// audit-api reads the recorded fetch/XHR buffer exposed by api-tracker, so
-	// it must load after api-tracker (and utils for the shared conventions).
-	{"audit-api", []string{"utils", "api-tracker"}},
+	// it must load after api-tracker (and audit-utils for the shared conventions).
+	{"audit-api", []string{"utils", "audit-utils", "api-tracker"}},
 	// audit-loading reads the spinner timeline exposed by mutation.js at call
 	// time (window.__devtool_spinners), so there is no hard load-order
-	// dependency on mutation — utils is required only for the shared
-	// finding-id / grade conventions.
-	{"audit-loading", []string{"utils"}},
+	// dependency on mutation — audit-utils is required for the shared
+	// finding-id / grade / report conventions.
+	{"audit-loading", []string{"utils", "audit-utils"}},
 	// audit-animations reads document.getAnimations() (the browser's own
 	// registry) at call time — no observer module dependency; audit-utils is
 	// required for the shared finding-id / grade / selector conventions.
@@ -609,7 +610,7 @@ var moduleOrder = []moduleEntry{
 	// chaos_state pushes. Self-contained IIFE (leading comment keeps wrapModule
 	// from merging it into the shared scope); chrome-only like the indicator.
 	{"agent-loop", []string{"core", "frames", "ui-tokens", "shadow-root", "ui-kit", "api-tracker"}},
-	{"snapshot-helper", []string{"core"}},
+	{"snapshot-helper", []string{"core", "html2canvas-loader"}},
 	{"diagnostics", []string{"utils", "core", "page-dom"}},
 	{"session", []string{"core"}},
 	{"store", []string{"core"}},
