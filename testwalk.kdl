@@ -18,7 +18,7 @@
 // one says kind="concept" on its model node (models/README.md "What each model proves").
 known-undriven "models/races/daemon-replace-race.kdl"
 
-// The Go tests. The driver runs each package's tests in its own `go test`, one package at a time.
+// The Go tests. The driver runs each package's tests in its own `go test`, packages side by side (testwalk 0.9.0 or later).
 tier "unit" {
   driver "go" "./..."
 }
