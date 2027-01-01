@@ -105,3 +105,20 @@ test('a one-word tagline ending is burned before the cut, not under the card', (
   assert.equal(joinTagline([cues[1], cue(10.05, 12, 'eyes on the page.')], [[10, 13]]).length, 2);
   assert.equal(joinTagline(cues, []).length, 3);
 });
+
+test('the dots inside an abbreviation end no sentence', () => {
+  // "I.D." is one word to the voice; "API.The" is two that lost their space.
+  const line = 'It serves your schema as an API. The foreign key needs no order I.D., so it saves.';
+  let warned = null;
+  const out = restoreCueSpelling([{start: 0, end: 5, text: line.replace('. The', '.The')}], line, (m) => { warned = m; });
+  assert.equal(warned, null);
+  assert.equal(out[0].text, line);
+});
+
+test('an abbreviation stays one word beside a full stop run into a lowercase word', () => {
+  const line = 'The order I.D. is visible. agnt\'s overlay shows it.';
+  let warned = null;
+  const out = restoreCueSpelling([{start: 0, end: 5, text: "The order I.D. is visible.agent's overlay shows it."}], line, (m) => { warned = m; });
+  assert.equal(warned, null);
+  assert.equal(out[0].text, line);
+});
