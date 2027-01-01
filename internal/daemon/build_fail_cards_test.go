@@ -257,6 +257,7 @@ func TestBuildFail_CardedFailureIsNotToasted(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			d := NewForTest(t, defaultTestDaemonConfig(t))
 			// A toast comes after the first ping (500ms), which would have carded it.
 			d.buildFailToastWait = 800 * time.Millisecond
