@@ -302,15 +302,16 @@ export const sayCutInside = (id, dur, timeline, marksById, mapById) => {
 // (speakWord), so the spoken word counts must agree. MiniMax sometimes drops
 // the space after a full stop ("browser.This"), so a cue word is also split
 // where sentence punctuation runs straight into a capital letter (a dot that
-// starts the word, as in ".NET", ends no sentence). A script
+// starts the word, as in ".NET", or stands inside an abbreviation, as in
+// "I.D.", ends no sentence). A script
 // word whose spoken words straddle two cues goes to the cue its first spoken
 // word is in. If the counts still disagree, a full stop run straight into a
 // lowercase word is tried as a break too ("visible.agent's": the voice says
 // agnt as "agent", lowercase); a domain such as github.com stays one word
 // whenever the counts already agree. When neither split agrees the cues keep
 // the voice's spelling and onMismatch says so.
-const CUE_SPLIT = /\s+|(?<=\S[.!?])(?=[A-Z])/;
-const CUE_SPLIT_LOOSE = /\s+|(?<=[a-z][.!?])(?=[a-z])/i;
+const CUE_SPLIT = /\s+|(?<=\S[.!?])(?=[A-Z](?!\.))/;
+const CUE_SPLIT_LOOSE = /\s+|(?<=[a-z][.!?])(?=[a-z](?!\.))/i;
 const cueWordsWith = (re) => (text) => text.trim().split(re).filter(Boolean);
 export const restoreCueSpelling = (cues, scriptText, onMismatch = () => {}) => {
   const orig = stripPauses(scriptText).trim().split(/\s+/).filter(Boolean);
