@@ -95,9 +95,9 @@ impl Film {
     }
 
     fn check(&self) -> Result<(), String> {
-        let sides = [self.width, self.height, self.band];
-        if sides.iter().any(|v| v % 2 != 0) || self.width < 16 || self.height < self.band + 16 || self.width.max(self.height) > 8192 {
-            return Err(format!("a film of {}x{} with a band of {} is not possible (even numbers, up to 8192)", self.width, self.height, self.band));
+        // The band may be odd: 100 px at 1080 are 133 px at 1440.
+        if self.width % 2 != 0 || self.height % 2 != 0 || self.width < 16 || self.height < self.band + 16 || self.width.max(self.height) > 8192 {
+            return Err(format!("a film of {}x{} with a band of {} is not possible (even sides, up to 8192)", self.width, self.height, self.band));
         }
         if !(1..=120).contains(&self.fps) {
             return Err(format!("fps is 1 to 120, got {}", self.fps));
@@ -274,6 +274,7 @@ mod tests {
         assert!(read(r##"{"width":64,"height":48,"fps":10,"ground":"#06251c","segments":[],"colour":1}"##).unwrap_err().contains("colour"));
         assert!(read(r##"{"width":63,"height":48,"fps":10,"ground":"#06251c","segments":[{"id":"a","take":"a"}]}"##).unwrap_err().contains("63x48"));
         assert!(read(r##"{"width":64,"height":48,"fps":10,"ground":"pine","segments":[{"id":"a","take":"a"}]}"##).unwrap_err().contains("pine"));
+        assert!(read(r##"{"width":64,"height":48,"fps":10,"band":7,"ground":"#06251c","segments":[{"id":"a","take":"a"}]}"##).is_ok());
         let (f, _, _d) = film("empty", &[0.], 2., r#""segments":[{"id":"gone","take":"a.ffconcat","cuts":[[3,4]]}]"#);
         assert!(f.pieces(&[2_000_000]).unwrap_err().contains("gone"));
     }

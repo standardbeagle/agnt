@@ -88,7 +88,7 @@ impl Take {
 /// The largest even size with the proportions of `own` that fits into `room`.
 pub fn fit(own: (usize, usize), room: (usize, usize)) -> (usize, usize) {
     let k = (room.0 as f64 / own.0 as f64).min(room.1 as f64 / own.1 as f64);
-    let side = |own: usize, room: usize| (((own as f64 * k / 2.).round() * 2.) as usize).clamp(2, room);
+    let side = |own: usize, room: usize| (((own as f64 * k / 2.).round() * 2.) as usize).clamp(2, room & !1);
     (side(own.0, room.0), side(own.1, room.1))
 }
 
@@ -130,5 +130,6 @@ mod tests {
         assert_eq!(fit((3840, 1960), (1920, 980)), (1920, 980));
         assert_eq!(fit((3840, 1960), (2560, 1307)), (2560, 1306));
         assert_eq!(fit((1000, 1000), (1920, 980)), (980, 980));
+        assert_eq!(fit((1000, 1307), (2560, 1307)), (1000, 1306));
     }
 }
