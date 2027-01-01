@@ -39,7 +39,7 @@ func TestInteraction_KeystrokesAreMasked(t *testing.T) {
 	mustContain(t, "interaction.js", interactionJS,
 		"function keyTargetKind(el, target)",
 		"function keyInfoFor(event, field)",
-		"interaction.key = keyInfoFor(event, field);",
+		"interaction.key = targets.keyInfoFor(event, field);",
 		"if (isPasswordField(el, target)) return recordPasswords() ? 'editable' : 'password';",
 		"return { key: '', code: '', masked: true };",
 	)
@@ -75,9 +75,9 @@ func TestInteraction_TargetsTextAndQueueAreBounded(t *testing.T) {
 func TestMutation_GatedOnFrameRole(t *testing.T) {
 	mustContain(t, "mutation.js", mutationJS,
 		"function isTelemetryFrame()",
-		"if (observer || disposed || !isTelemetryFrame()) return;",
-		"if (spinnerObserver || disposed || !isTelemetryFrame()) return;",
-		"if (disposed || rateCheckInterval || !isTelemetryFrame()) return;",
+		"if (shared.observer || shared.disposed || !isTelemetryFrame()) return;",
+		"if (spinnerObserver || shared.disposed || !domChanges.isTelemetryFrame()) return;",
+		"if (shared.disposed || shared.rateCheckInterval || !domChanges.isTelemetryFrame()) return;",
 	)
 }
 
@@ -97,7 +97,7 @@ func TestAPI_CarriesForwardEarlierRegistrations(t *testing.T) {
 	// The modules whose registrations depend on it.
 	mustContain(t, "audit-animations.js", auditAnimationsJS, "window.__devtool.audit.auditAnimations = auditAnimations;")
 	mustContain(t, "audit-api.js", auditApiJS, "window.__devtool.audit.auditAPIEfficiency = auditAPIEfficiency;")
-	mustContain(t, "responsive.js", responsiveJS, "window.__devtool.audit.highlight = highlight;")
+	mustContain(t, "responsive.js", responsiveJS, "window.__devtool.audit.highlight = highlight.highlight;")
 	if moduleOrder[len(moduleOrder)-1].name != "api" {
 		t.Error("api must stay the last module: it is the one that replaces window.__devtool")
 	}
@@ -226,10 +226,10 @@ func TestSketch_UndoRedoSwapTheLiveState(t *testing.T) {
 	mustContain(t, "sketch.js", sketchJS,
 		"function swapLiveWith(index) {",
 		"sketchState.history[index] = live;",
-		"if (sketchState.historyIndex >= 0) {",
+		"if (drawingState.sketchState.historyIndex >= 0) {",
 	)
 	mustNotContain(t, "sketch.js", sketchJS,
-		"if (sketchState.historyIndex > 0) {",
+		"if (drawingState.sketchState.historyIndex > 0) {",
 	)
 }
 

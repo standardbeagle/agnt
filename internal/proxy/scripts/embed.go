@@ -2,17 +2,17 @@
 package scripts
 
 import (
-	"crypto/sha256"
-	"embed"
-	"encoding/hex"
+	_ "embed"
 	"encoding/json"
-	"sort"
 	"strings"
 	"sync"
 )
 
 // Individual script files embedded at compile time
 var (
+	//go:embed module-parts.js
+	modulePartsJS string
+
 	//go:embed core.js
 	coreJS string
 
@@ -27,9 +27,6 @@ var (
 
 	//go:embed shadow-root.js
 	shadowRootJS string
-
-	//go:embed ui-kit.js
-	uiKitJS string
 
 	//go:embed utils.js
 	utilsJS string
@@ -58,9 +55,6 @@ var (
 	//go:embed capture.js
 	captureJS string
 
-	//go:embed accessibility.js
-	accessibilityJS string
-
 	//go:embed audit-utils.js
 	auditUtilsJS string
 
@@ -69,9 +63,6 @@ var (
 
 	//go:embed audit-dom.js
 	auditDomJS string
-
-	//go:embed audit-css.js
-	auditCssJS string
 
 	//go:embed audit-security-checks.js
 	auditSecurityChecksJS string
@@ -85,14 +76,8 @@ var (
 	//go:embed audit-security-signin.js
 	auditSecuritySigninJS string
 
-	//go:embed audit-security.js
-	auditSecurityJS string
-
 	//go:embed audit-performance.js
 	auditPerformanceJS string
-
-	//go:embed audit-quality.js
-	auditQualityJS string
 
 	//go:embed audit-api.js
 	auditApiJS string
@@ -106,9 +91,6 @@ var (
 	//go:embed audit-design.js
 	auditDesignJS string
 
-	//go:embed interaction.js
-	interactionJS string
-
 	//go:embed framework-detector.js
 	frameworkDetectorJS string
 
@@ -117,9 +99,6 @@ var (
 
 	//go:embed api-tracker.js
 	apiTrackerJS string
-
-	//go:embed mutation.js
-	mutationJS string
 
 	//go:embed toast.js
 	toastJS string
@@ -151,20 +130,8 @@ var (
 	//go:embed outbox-recorder.js
 	outboxRecorderJS string
 
-	//go:embed outbox.js
-	outboxJS string
-
 	//go:embed mocks.js
 	mocksJS string
-
-	//go:embed agent-loop.js
-	agentLoopJS string
-
-	//go:embed indicator.js
-	indicatorJS string
-
-	//go:embed sketch.js
-	sketchJS string
 
 	//go:embed board-place.js
 	boardPlaceJS string
@@ -190,14 +157,8 @@ var (
 	//go:embed figma-export.js
 	figmaExportJS string
 
-	//go:embed board.js
-	boardJS string
-
 	//go:embed board-send-check.js
 	boardSendCheckJS string
-
-	//go:embed design.js
-	designJS string
 
 	//go:embed walkthrough.js
 	walkthroughJS string
@@ -216,12 +177,6 @@ var (
 
 	//go:embed demo-indicator.js
 	demoIndicatorJS string
-
-	//go:embed palette.js
-	paletteJS string
-
-	//go:embed style-editor.js style-editor/*.js
-	styleEditorFiles embed.FS
 
 	//go:embed style-editor-loader.js
 	styleEditorLoaderJS string
@@ -263,17 +218,11 @@ var (
 	//go:embed override-store.js
 	overrideStoreJS string
 
-	//go:embed transform.js
-	transformJS string
-
 	//go:embed voice.js
 	voiceJS string
 
 	//go:embed snapshot-helper.js
 	snapshotHelperJS string
-
-	//go:embed diagnostics.js
-	diagnosticsJS string
 
 	//go:embed session.js
 	sessionJS string
@@ -293,20 +242,11 @@ var (
 	//go:embed wireframe.js
 	wireframeJS string
 
-	//go:embed design-lib.js
-	designLibJS string
-
 	//go:embed design-lib-walk.js
 	designLibWalkJS string
 
 	//go:embed design-lib-panel.js
 	designLibPanelJS string
-
-	//go:embed responsive.js
-	responsiveJS string
-
-	//go:embed responsive-mode.js
-	responsiveModeJS string
 
 	//go:embed api.js
 	apiJS string
@@ -319,9 +259,6 @@ var (
 
 	//go:embed provenance.js
 	provenanceJS string
-
-	//go:embed page-structure.js
-	pageStructureJS string
 
 	//go:embed indicator-structure.js
 	indicatorStructureJS string
@@ -415,6 +352,9 @@ var moduleOrder = []moduleEntry{
 	// role: shell exposes __devtool_auth, content intercepts navigations,
 	// passive frames no-op.
 	{"authbreakout", []string{"frames"}},
+	// module-parts publishes window.__devtool_part, which the modules made of
+	// several files (module_parts.go) are defined with.
+	{"module-parts", nil},
 	{"core", nil},
 	// html2canvas-loader publishes window.__devtool_ensureHtml2canvas, the
 	// on-demand injector for the html2canvas-pro capture library, and
@@ -440,7 +380,7 @@ var moduleOrder = []moduleEntry{
 	// stylesheet from the tokens and adopts it into the shadow root, so it
 	// loads after ui-tokens + shadow-root and before every UI consumer.
 	// Shared role: the spotlight must draw in the frame that owns the element.
-	{"ui-kit", []string{"frames", "core", "ui-tokens", "shadow-root"}},
+	{"ui-kit", []string{"module-parts", "frames", "core", "ui-tokens", "shadow-root"}},
 	// react-renders installs (or wraps) React's DevTools global hook, so it
 	// must evaluate before the app's own scripts — the bundle runs in <head>.
 	// framework-detector reads the hook's renderers after it.
@@ -464,22 +404,22 @@ var moduleOrder = []moduleEntry{
 	// layout.diagnose + layout.findOverlaps) and one element's ancestor chain.
 	// Shared role: the content frame analyses and draws, the shell formats
 	// the text the AI gets.
-	{"page-structure", []string{"utils", "page-dom", "layout"}},
+	{"page-structure", []string{"module-parts", "utils", "page-dom", "layout"}},
 	{"react-component", nil},
 	{"markup-walk", nil},
 	{"provenance", []string{"core", "markup-walk"}},
 	{"interactive", []string{"utils"}},
 	{"capture", []string{"utils"}},
-	{"accessibility", []string{"utils", "page-dom"}},
+	{"accessibility", []string{"module-parts", "utils", "page-dom"}},
 	{"audit-utils", nil},
 	{"audit-report", nil},
 	{"audit-dom", []string{"utils", "page-dom"}},
-	{"audit-css", []string{"utils", "page-dom"}},
+	{"audit-css", []string{"module-parts", "utils", "page-dom"}},
 	{"audit-security-checks", []string{"page-dom"}},
 	{"audit-security-active", nil},
 	{"audit-security-panel", nil},
 	{"audit-security-signin", nil},
-	{"audit-security", []string{"utils", "audit-utils", "page-dom", "audit-security-checks"}},
+	{"audit-security", []string{"module-parts", "utils", "audit-utils", "page-dom", "audit-security-checks"}},
 	{"audit-performance", []string{"utils", "audit-utils", "page-dom"}},
 	// audit-api reads the recorded fetch/XHR buffer exposed by api-tracker, so
 	// it must load after api-tracker (and audit-utils for the shared conventions).
@@ -497,19 +437,19 @@ var moduleOrder = []moduleEntry{
 	// /__devtool_impeccable on first call (html2canvas-loader pattern), then
 	// adapts window.impeccableDetect() findings to the shared audit shape.
 	{"audit-design", []string{"utils", "audit-utils", "page-dom"}},
-	{"audit-quality", []string{"utils", "audit-dom", "audit-css", "audit-security", "audit-performance", "page-dom"}},
-	{"interaction", []string{"utils", "core"}},
-	{"mutation", []string{"utils", "core"}},
+	{"audit-quality", []string{"module-parts", "utils", "audit-dom", "audit-css", "audit-security", "audit-performance", "page-dom"}},
+	{"interaction", []string{"module-parts", "utils", "core"}},
+	{"mutation", []string{"module-parts", "utils", "core"}},
 	{"toast", []string{"ui-tokens", "ui-kit"}},
 	{"voice", []string{"core"}},
-	{"sketch", []string{"core", "voice", "page-dom"}},
+	{"sketch", []string{"module-parts", "core", "voice", "page-dom"}},
 	// board: wireframe and hi-fi boards (docs/design/2026-12-07-boards-wireframe-and-hifi.md).
 	// Opens sketch mode over a board for ink, so it loads after sketch.
 	// board-place puts a board on the live page and keeps it there.
 	{"board-place", []string{"sketch"}},
 	{"board-send-check", []string{"core"}},
-	{"board", []string{"core", "sketch", "board-place", "board-send-check"}},
-	{"design", []string{"core", "utils", "ui-tokens", "ui-kit", "page-dom"}},
+	{"board", []string{"module-parts", "core", "sketch", "board-place", "board-send-check"}},
+	{"design", []string{"module-parts", "core", "utils", "ui-tokens", "ui-kit", "page-dom"}},
 	// walkthrough-proxy installs the non-host forwarding surface
 	// (window.__devtool_walkthrough → parent host) in content/passive frames.
 	// Shared role set: it ships in every bundle and self-gates on the same
@@ -558,17 +498,17 @@ var moduleOrder = []moduleEntry{
 	// on its own — double-gated on the RolePublic version marker and the
 	// /s/{token} route so it stays inert in every dev bundle.
 	{"public-boot", []string{"variant-engine", "walkthrough-viewer"}},
-	{"palette", []string{"core", "utils", "page-dom"}},
+	{"palette", []string{"module-parts", "core", "utils", "page-dom"}},
 	// style-editor-loader stands in for the ~21k-line style editor, which is
 	// served on demand from StyleEditorAssetPath() the first time Inspect
 	// opens (style-editor-loader.js). The editor itself is not in any bundle.
-	{"style-editor-loader", []string{"core", "utils", "react-component"}},
+	{"style-editor-loader", []string{"module-parts", "core", "utils", "react-component"}},
 	// override-store injects the delta stylesheet; transform renders the
 	// geometry handles, listens for design.js's palette-show, snaps drags, and
 	// emits design_edit. transform depends on the store + core + utils, and
 	// loads after design so the selection signal source is present.
 	{"override-store", nil},
-	{"transform", []string{"core", "utils", "override-store", "overlay", "design"}},
+	{"transform", []string{"module-parts", "core", "utils", "override-store", "overlay", "design"}},
 	// indicator-bridge owns the global Ctrl/Cmd+Y hotkey registration in every
 	// frame and installs the minimal forwarding __devtool_indicator surface for
 	// content frames. Shared role set. The full indicator (chrome-only) detects
@@ -600,18 +540,18 @@ var moduleOrder = []moduleEntry{
 	// outbox-recorder copies the notifications the page shows to the proxy.
 	// outbox is the panel's Outbox tab and message viewer.
 	{"outbox-recorder", nil},
-	{"outbox", []string{"core", "ui-tokens", "ui-kit", "shadow-root"}},
+	{"outbox", []string{"module-parts", "core", "ui-tokens", "ui-kit", "shadow-root"}},
 	// mocks is the panel's Mocks tab.
 	{"mocks", []string{"core", "ui-tokens", "ui-kit", "shadow-root"}},
-	{"indicator", []string{"core", "utils", "sketch", "design", "style-editor-loader", "toast", "framework-detector", "api-tracker", "shadow-root", "indicator-bridge", "indicator-styles", "indicator-data", "indicator-tabs", "indicator-layout", "indicator-thread", "indicator-structure", "provenance", "persona-chip"}},
+	{"indicator", []string{"module-parts", "core", "utils", "sketch", "design", "style-editor-loader", "toast", "framework-detector", "api-tracker", "shadow-root", "indicator-bridge", "indicator-styles", "indicator-data", "indicator-tabs", "indicator-layout", "indicator-thread", "indicator-structure", "provenance", "persona-chip"}},
 	// agent-loop renders the in-page read-out of the incident pipeline (the
 	// "caught by agnt · sent to agent" cards, the verified-fixed re-check) and
 	// the chaos HUD, from the daemon's agent_loop frames and the proxy's
 	// chaos_state pushes. Self-contained IIFE (leading comment keeps wrapModule
 	// from merging it into the shared scope); chrome-only like the indicator.
-	{"agent-loop", []string{"core", "frames", "ui-tokens", "shadow-root", "ui-kit", "api-tracker"}},
+	{"agent-loop", []string{"module-parts", "core", "frames", "ui-tokens", "shadow-root", "ui-kit", "api-tracker"}},
 	{"snapshot-helper", []string{"core", "html2canvas-loader"}},
-	{"diagnostics", []string{"utils", "core", "page-dom"}},
+	{"diagnostics", []string{"module-parts", "utils", "core", "page-dom"}},
 	{"session", []string{"core"}},
 	{"store", []string{"core"}},
 	{"content", []string{"utils"}},
@@ -621,15 +561,15 @@ var moduleOrder = []moduleEntry{
 	// design-lib reads a page for the design library (P1.4). Shared role: the
 	// crawl evaluates it in the chrome shell, where page-dom resolves the
 	// content frame, and a content frame can run it on itself.
-	{"design-lib", []string{"utils", "page-dom", "react-component"}},
+	{"design-lib", []string{"module-parts", "utils", "page-dom", "react-component"}},
 	// design-lib-walk reads the pages a person opens while a library is being
 	// recorded; idle otherwise. design-lib-panel is the library's card in the shell.
 	{"design-lib-walk", []string{"core", "frames", "page-dom", "design-lib"}},
 	{"design-lib-panel", []string{"core", "ui-tokens", "shadow-root", "ui-kit", "indicator"}},
-	{"responsive", []string{"utils", "page-dom"}},
+	{"responsive", []string{"module-parts", "utils", "page-dom"}},
 	// responsive-mode augments the window.__devtool_responsive object created by
 	// responsive.js with the interactive panel API, so it must load after it.
-	{"responsive-mode", []string{"responsive"}},
+	{"responsive-mode", []string{"module-parts", "responsive"}},
 	{"api", []string{
 		"core", "frames", "utils", "overlay", "inspection", "tree", "visual",
 		"layout", "page-structure", "markup-walk", "provenance", "interactive", "capture", "accessibility",
@@ -747,6 +687,7 @@ func includeInRole(name string, role Role) bool {
 
 // moduleScript maps module names to their embedded JS variables.
 var moduleScript = map[string]string{
+	"module-parts":          modulePartsJS,
 	"core":                  coreJS,
 	"frames":                framesJS,
 	"html2canvas-loader":    html2canvasLoaderJS,
@@ -974,116 +915,6 @@ func wrapModule(js string) string {
 	return js
 }
 
-// GetAxeCore returns the bundled axe-core JavaScript library.
-func GetAxeCore() string {
-	return axeCoreJS
-}
-
-// GetImpeccableDetect returns the bundled Impeccable design anti-pattern
-// detector (Apache-2.0, https://impeccable.style), served on demand from
-// /__devtool_impeccable. Deliberately NOT in the always-injected bundle
-// (~366KB); audit-design.js lazy-loads it on the first auditDesign() call.
-func GetImpeccableDetect() string {
-	return impeccableDetectJS
-}
-
-// styleEditorParts lists the files that make the style editor, in the order
-// they are joined and built. style-editor/parts.js defines how a file declares
-// what it takes and offers; style-editor.js starts them, so it stays last.
-// jstest/load-bundle.js reads this list.
-var styleEditorParts = []string{
-	"style-editor/parts.js",
-	"style-editor/theme.js",
-	"style-editor/state.js",
-	"style-editor/css-syntax.js",
-	"style-editor/color-values.js",
-	"style-editor/number-values.js",
-	"style-editor/shadow-values.js",
-	"style-editor/gradient-values.js",
-	"style-editor/grid-values.js",
-	"style-editor/stylesheets.js",
-	"style-editor/kit.js",
-	"style-editor/panel-place.js",
-	"style-editor/change-ledger.js",
-	"style-editor/page-selection.js",
-	"style-editor/edit-scope.js",
-	"style-editor/rule-target.js",
-	"style-editor/visual-guards.js",
-	"style-editor/color-picker.js",
-	"style-editor/number-controls.js",
-	"style-editor/font-catalog.js",
-	"style-editor/font-picker.js",
-	"style-editor/shadow-control.js",
-	"style-editor/gradient-layer.js",
-	"style-editor/gradient-control.js",
-	"style-editor/grid-overlay.js",
-	"style-editor/grid-control.js",
-	"style-editor/value-controls.js",
-	"style-editor/css-variables.js",
-	"style-editor/box-model.js",
-	"style-editor/rule-edits.js",
-	"style-editor/rule-edit-checks.js",
-	"style-editor/rule-edit-panel.js",
-	"style-editor/style-edits.js",
-	"style-editor/requests.js",
-	"style-editor/undo-history.js",
-	"style-editor/design-state.js",
-	"style-editor/style-rows.js",
-	"style-editor/react-props.js",
-	"style-editor/source-rows.js",
-	"style-editor/attachments.js",
-	"style-editor/panel-tools.js",
-	"style-editor/frame-protocol.js",
-	"style-editor/frame-owner-edits.js",
-	"style-editor/frame-owner.js",
-	"style-editor/frame-client.js",
-	"style-editor/inspect-panel.js",
-	"style-editor.js",
-}
-
-// styleEditorJS is the style editor as the page receives it: every part joined.
-var styleEditorJS = joinStyleEditorParts()
-
-func joinStyleEditorParts() string {
-	var b strings.Builder
-	for _, name := range styleEditorParts {
-		src, err := styleEditorFiles.ReadFile(name)
-		if err != nil {
-			panic("scripts: style editor part is not embedded: " + err.Error())
-		}
-		b.Write(src)
-		b.WriteByte('\n')
-	}
-	return b.String()
-}
-
-// GetStyleEditor returns the style editor served on demand: its parts, joined
-// into one script.
-func GetStyleEditor() string {
-	return styleEditorJS
-}
-
-// StyleEditorAssetPath is the content-addressed path the proxy serves the
-// style editor at, under its reserved /__devtool/ subtree. The hash changes
-// with the editor's bytes, so the asset can be cached immutably.
-func StyleEditorAssetPath() string {
-	return styleEditorAssetPath()
-}
-
-var styleEditorAssetPath = sync.OnceValue(func() string {
-	sum := sha256.Sum256([]byte(styleEditorJS))
-	return StyleEditorAssetPrefix + hex.EncodeToString(sum[:8]) + ".js"
-})
-
-// StyleEditorAssetPrefix is the reserved path prefix of the style editor asset.
-const StyleEditorAssetPrefix = "/__devtool/style-editor."
-
-// GetHtml2Canvas returns the bundled html2canvas-pro library, served on demand
-// (not inlined into the always-injected bundle) from /__devtool_html2canvas.
-func GetHtml2Canvas() string {
-	return html2canvasProJS
-}
-
 // GetScriptNames returns the list of embedded script names for debugging.
 func GetScriptNames() []string {
 	names := make([]string, len(moduleOrder))
@@ -1091,54 +922,4 @@ func GetScriptNames() []string {
 		names[i] = m.name + ".js"
 	}
 	return names
-}
-
-// StyleEditorExtAssetPrefix reserves the namespace for on-demand editors.
-const StyleEditorExtAssetPrefix = "/__devtool/style-editor-ext."
-
-var styleEditorExtensions = map[string]string{
-	"board-content":  boardContentJS,
-	"board-inspect":  boardInspectJS,
-	"board-tools":    boardToolsJS,
-	"board-snapshot": boardSnapshotJS,
-	"figma-capture":  figmaCaptureJS,
-	"figma-plan":     figmaPlanJS,
-	"figma-export":   figmaExportJS,
-	"clip":           styleEditorClipJS,
-	"effects":        styleEditorEffectsJS,
-	"grid-areas":     styleEditorGridAreasJS,
-	"clipboard":      styleEditorClipboardJS,
-	"colour":         styleEditorColourJS,
-	"autorepeat":     styleEditorAutorepeatJS,
-	"grid-place":     styleEditorGridPlaceJS,
-	"keyframes":      styleEditorKeyframesJS,
-	"source":         sourceMapJS + "\n" + styleEditorSourceJS,
-	"transform3d":    styleEditorTransform3DJS,
-	"widths":         styleEditorWidthsJS,
-}
-
-// StyleEditorExtNames returns a fresh sorted list of registered editors.
-func StyleEditorExtNames() []string {
-	names := make([]string, 0, len(styleEditorExtensions))
-	for name := range styleEditorExtensions {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
-}
-
-// GetStyleEditorExt returns the script for an on-demand editor.
-func GetStyleEditorExt(name string) (string, bool) {
-	body, ok := styleEditorExtensions[name]
-	return body, ok
-}
-
-// StyleEditorExtAssetPath returns the content-addressed URL or "" for an unknown editor.
-func StyleEditorExtAssetPath(name string) string {
-	body, ok := GetStyleEditorExt(name)
-	if !ok {
-		return ""
-	}
-	sum := sha256.Sum256([]byte(body))
-	return StyleEditorExtAssetPrefix + name + "." + hex.EncodeToString(sum[:8]) + ".js"
 }

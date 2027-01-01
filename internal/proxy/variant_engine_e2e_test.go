@@ -71,12 +71,26 @@ func startVEFixture(t *testing.T) *httptest.Server {
 	return srv
 }
 
+// readModule joins module-parts.js and the files module_parts.go lists for a
+// module, in that order, as a page receives them.
+func readModule(t *testing.T, module string) string {
+	t.Helper()
+	list := readScript(t, "module_parts.go")
+	_, list, found := strings.Cut(list, "\t\""+module+"\": {\n")
+	require.True(t, found, "module_parts.go lists no parts for %s", module)
+	list, _, _ = strings.Cut(list, "\n\t},")
+	src := readScript(t, "module-parts.js")
+	for _, line := range strings.Split(list, "\n") {
+		src += "\n" + readScript(t, strings.Trim(line, "\t\","))
+	}
+	return src
+}
+
 func startVECSPFixture(t *testing.T) *httptest.Server {
 	t.Helper()
 	engine, err := os.ReadFile("scripts/variant-engine.js")
 	require.NoError(t, err)
-	design, err := os.ReadFile("scripts/design.js")
-	require.NoError(t, err)
+	design := readModule(t, "design")
 	mux := http.NewServeMux()
 	mux.HandleFunc("/variant-engine.js", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/javascript")
@@ -84,7 +98,7 @@ func startVECSPFixture(t *testing.T) *httptest.Server {
 	})
 	mux.HandleFunc("/design.js", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/javascript")
-		_, _ = w.Write(design)
+		_, _ = w.Write([]byte(design))
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'")

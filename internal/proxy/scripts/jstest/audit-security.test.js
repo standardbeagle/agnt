@@ -8,12 +8,9 @@
 // the negative that must stay silent.
 
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { shipped } from './load-bundle.js';
 
-const SCRIPTS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
-const SHIPPED = ['utils.js', 'page-dom.js', 'audit-utils.js', 'audit-security.js'];
+const SHIPPED = ['module-parts.js', 'utils.js', 'page-dom.js', 'audit-utils.js', 'audit-security.js'];
 
 function runSecurityAudit(html, options) {
   delete window.__devtool;
@@ -21,7 +18,7 @@ function runSecurityAudit(html, options) {
   document.head.innerHTML = '';
   document.body.innerHTML = html;
   for (const file of SHIPPED) {
-    new Function(readFileSync(join(SCRIPTS_DIR, file), 'utf8')).call(window);
+    new Function(shipped(file)).call(window);
   }
   const opts = Object.assign({ raw: true, detailLevel: 'full' }, options || {});
   return window.__devtool_audit_security.auditSecurity(opts);
@@ -110,7 +107,7 @@ function loadWithBundle(bundle, extraScripts = []) {
   document.body.innerHTML = '<div id="app"></div><script type="module" src="/assets/index-abc.js"></script>';
   window.fetch = () => Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(bundle) });
   for (const file of SHIPPED.concat(extraScripts)) {
-    new Function(readFileSync(join(SCRIPTS_DIR, file), 'utf8')).call(window);
+    new Function(shipped(file)).call(window);
   }
   return window.__devtool_audit_security;
 }

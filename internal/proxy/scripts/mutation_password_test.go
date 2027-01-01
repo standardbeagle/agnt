@@ -44,7 +44,7 @@ func TestMarkupSnapshotsRedactPasswordValues(t *testing.T) {
 		"capture":       {"var html = utils.passwordSafeOuterHTML(document.documentElement);"},
 		"design": {
 			"state.originalHTML = getUtils().passwordSafeInnerHTML(element);",
-			"state.alternatives = [state.originalHTML];",
+			"designState.state.alternatives = [designState.state.originalHTML];",
 			"getUtils().redactPasswordValueAttrs(marked, element);",
 			"var html = getUtils().passwordSafeOuterHTML(el);",
 			"escAttr(getUtils().exportAttrValue(el, a))",

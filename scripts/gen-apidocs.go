@@ -19,6 +19,7 @@ import (
 	"flag"
 	"fmt"
 	"go/format"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -40,6 +41,28 @@ type apiFunction struct {
 	SourceLine  int
 }
 
+// scriptFiles names the page scripts under dir: every file, and every part of
+// a module that is a folder of files. Minified third-party bundles and the
+// tests are left out.
+func scriptFiles(dir string) ([]string, error) {
+	var names []string
+	for _, pattern := range []string{"*.js", "*/*.js"} {
+		found, err := fs.Glob(os.DirFS(dir), pattern)
+		if err != nil {
+			return nil, err
+		}
+		for _, name := range found {
+			if !strings.HasSuffix(name, ".min.js") && !strings.HasPrefix(name, "jstest/") {
+				names = append(names, name)
+			}
+		}
+	}
+	if len(names) == 0 {
+		return nil, fmt.Errorf("no scripts in it")
+	}
+	return names, nil
+}
+
 func main() {
 	var (
 		scriptsDir = flag.String("scripts", "internal/proxy/scripts", "directory containing *.js scripts to scan")
@@ -48,26 +71,19 @@ func main() {
 	)
 	flag.Parse()
 
-	entries, err := os.ReadDir(*scriptsDir)
+	paths, err := scriptFiles(*scriptsDir)
 	if err != nil {
 		fatal("read %s: %v", *scriptsDir, err)
 	}
 
 	var funcs []apiFunction
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".js") {
-			continue
-		}
-		// Skip minified third-party bundles.
-		if strings.HasSuffix(e.Name(), ".min.js") {
-			continue
-		}
-		path := filepath.Join(*scriptsDir, e.Name())
+	for _, name := range paths {
+		path := filepath.Join(*scriptsDir, filepath.FromSlash(name))
 		data, err := os.ReadFile(path)
 		if err != nil {
 			fatal("read %s: %v", path, err)
 		}
-		parsed, err := parseJSDocBlocks(string(data), e.Name())
+		parsed, err := parseJSDocBlocks(string(data), name)
 		if err != nil {
 			fatal("parse %s: %v", path, err)
 		}

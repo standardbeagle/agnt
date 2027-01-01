@@ -210,9 +210,9 @@ func TestDiagnoseLayout_ViewportRestoredOnError(t *testing.T) {
 // in diagnostics.js, exported for the api.js wiring, call the three composed
 // producers, and narrow by selector subtree.
 func TestDiagnoseLayoutCompositeJSHelperEmbedded(t *testing.T) {
-	src, err := os.ReadFile("../proxy/scripts/diagnostics.js")
+	src, err := os.ReadFile("../proxy/scripts/diagnostics/diagnose.js")
 	if err != nil {
-		t.Fatalf("read diagnostics.js: %v", err)
+		t.Fatalf("read diagnostics/diagnose.js: %v", err)
 	}
 	s := string(src)
 	for _, needle := range []string{

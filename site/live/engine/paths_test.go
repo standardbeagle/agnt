@@ -43,7 +43,7 @@ func TestPathsRoundTrip(t *testing.T) {
 }
 
 func TestAgntsOwnPagesOpenInsideTheDemo(t *testing.T) {
-	src, err := os.ReadFile("../../../internal/proxy/scripts/outbox.js")
+	src, err := os.ReadFile("../../../internal/proxy/scripts/outbox/message-viewer.js")
 	if err != nil {
 		t.Fatal(err)
 	}
