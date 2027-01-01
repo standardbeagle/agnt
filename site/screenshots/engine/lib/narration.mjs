@@ -60,14 +60,23 @@ export const speakIds = (word) => {
   return camel === core ? word : lead + camel.trim().replace(/\s+/g, ' ') + trail;
 };
 
+// MiniMax reads "TODO" as "toe do". The voice is given the two words, in the
+// plural with an apostrophe as in "I D's" ("to dos" may be read "doss").
+const TODO_WORD = /^([^A-Za-z0-9_]*)todo(s|'s|’s)?([^A-Za-z0-9_]*)$/i;
+// What the voice says for one script word; the captions are mapped back with it.
+export const speakWord = (word) => {
+  const m = !CODE_ISH.test(word) && word.match(TODO_WORD);
+  return m ? `${m[1]}to do${m[2] ? "'s" : ''}${m[3]}` : speakIds(word);
+};
+
 // What the TTS voice is asked to pronounce: "agnt" is spoken as "agent", "ID"
-// as its letters (speakIds), and `<#sec#>` pauses go to MiniMax as written
-// (edge-tts has no pause markup). A pause marker is a word break for
-// speakIds, as it is for the caption mapping (restoreCueSpelling).
+// as its letters, "TODO" as "to do" (speakWord), and `<#sec#>` pauses go to MiniMax
+// as written (edge-tts has no pause markup). A pause marker is a word break for
+// speakWord, as it is for the caption mapping (restoreCueSpelling).
 const PAUSE_SPLIT = /(\s*<#\d+(?:\.\d+)?#>\s*)/; // PAUSE_RE, as one capture
 export const spokenText = (text, provider = 'edge') => {
   const t = text.replace(/\bagnt\b/gi, 'agent').split(PAUSE_SPLIT)
-    .map((piece, i) => (i % 2 ? piece : piece.replace(/\S+/g, speakIds))).join('');
+    .map((piece, i) => (i % 2 ? piece : piece.replace(/\S+/g, speakWord))).join('');
   return provider === 'minimax' ? t : stripPauses(t);
 };
 
