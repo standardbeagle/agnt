@@ -48,7 +48,7 @@ A helper imported by another package's tests but never by production is a plain 
 ## 4. Time
 
 - No absolute wall-clock value is a primary invariant. `require.Eventually` is fine as generous headroom.
-- Assertions on count or spacing of time-driven events (tickers, keepalives, heartbeats) are judged against **recorded actual timestamps**, not `interval × assumed promptness`. A loaded `-p 1` suite routinely drifts past nominal.
+- Assertions on count or spacing of time-driven events (tickers, keepalives, heartbeats) are judged against **recorded actual timestamps**, not `interval × assumed promptness`. A loaded suite routinely drifts past nominal.
 - Backoff/retry/jitter: inject base delay and jitter source; assert the schedule's shape in microseconds, never sleep it out.
 - A liveness bound ("eventually happens") may be a generous fixed ceiling. A latency SLO must be baseline-calibrated in the same run.
 - Readiness tests: inject the ready signal with a never-firing deadline and assert the outcome, plus a mutation-guard crash case (`sleep 0.3; exit 1`).
@@ -59,5 +59,5 @@ Real-Chrome tests are `//go:build chromee2e` and loud-skip without a browser (`s
 
 ## See also
 
-- `testing-parallel-package-flakes.md` — `-p 1` gate; no pre-commit hook; the full gate is batched before a deploy.
+- `testing-parallel-package-flakes.md` — `-p 4` gate; no pre-commit hook; the full gate is batched before a deploy.
 - `flake-triage` skill — diagnosing a failing or flaky test.

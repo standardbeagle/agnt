@@ -8,9 +8,9 @@ paths:
 
 # Full-suite gate rules
 
-## Full-repo runs serialize packages
+## Full-repo runs take four packages at a time
 
-Every full-repo gate (CI, fleet-run gates, worktrack templates, ad hoc) runs `go test -p 1 ./...` (via `tman`/`./test`). Go's default parallel `./...` causes cross-package port and socket contention (`bind: address already in use`, `explicit listen-port NNNNN is in use (owner: daemon.test …)`) that reads as a flaky daemon/proxy/chromedp test but is a harness artifact. Worktrack tasks attach through the `slice-go-p1` template, not `slice-go`.
+Every full-repo gate (CI, fleet-run gates, worktrack templates, ad hoc) runs `go test -p 4 -count=1 ./...` (via `tman`/`./test`). A new test that holds a port or socket for long takes a free one of its own (`127.0.0.1:0`, `t.TempDir()`), never a fixed or default number, so that the suite stays safe under `-p 4`. `bind: address already in use` or `explicit listen-port NNNNN is in use (owner: daemon.test …)` means that two tests share a port: give each its own, and do not serialize the suite again. Worktrack tasks attach through the `slice-go-p1` template, not `slice-go`.
 
 A `cmd/agnt`-only red under the full gate, on a task that never touched `cmd/agnt`, is a known harness class (port 5173 contention, stray `cmd/agnt/AGENTS.md`). Delete the stray file; never fold it into a commit. Diagnosis steps: `flake-triage` skill.
 
