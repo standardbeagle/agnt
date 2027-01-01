@@ -405,6 +405,7 @@ func withShortSandboxedHome(t *testing.T) {
 }
 
 func TestPingControl_TimesOutAgainstUnresponsivePeer(t *testing.T) {
+	t.Parallel()
 	// Regression guard for the liveness-probe lesson
 	// (.claude/rules/lessons-liveness-probes.md): pingControl must not
 	// block forever against a peer that accepts the connection but never
@@ -448,6 +449,7 @@ func TestPingControl_TimesOutAgainstUnresponsivePeer(t *testing.T) {
 // A slow but steady sender must succeed: the timeout bounds a stall between
 // reads, not the whole transfer.
 func TestServeControl_SlowSteadyBodyOutlivesTotalReadTimeout(t *testing.T) {
+	t.Parallel()
 	root, sc := newSFTPFixture(t)
 	server, client := net.Pipe()
 	done := make(chan struct{})

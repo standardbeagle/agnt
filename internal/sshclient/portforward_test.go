@@ -88,6 +88,7 @@ func forwardFixture(t *testing.T, listenAddr string) *Client {
 // single shared daemon (see newTestDaemonClient's doc comment for why) using
 // a distinct proxy ID per subtest.
 func TestPortForwardManager_EndToEnd(t *testing.T) {
+	t.Parallel()
 	_, dc := newTestDaemonClient(t)
 
 	t.Run("LiveProxyStart_ForwardsWithinOneSecond", func(t *testing.T) {

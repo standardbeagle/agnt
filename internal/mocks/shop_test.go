@@ -808,6 +808,7 @@ func TestPlaybooksCatchTheirBug(t *testing.T) {
 // A seed repeats what happens. The ids are new every run: an app that
 // remembers the events it handled has to see new ones.
 func TestSameSeedSameRun(t *testing.T) {
+	t.Parallel()
 	trace := func(seed uint64) (string, []string) {
 		set := openShop(t, false)
 		rep := play(t, set, "email-batch-trouble", seed)
