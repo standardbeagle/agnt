@@ -108,13 +108,15 @@ Encoder *encoder_open(int w, int h, int fps, int crf, int cpu, int realtime, int
 }
 
 // Without planes: the film has ended; call until encoder_packet gives nothing.
-int encoder_picture(Encoder *e, unsigned char *planes[3], int w, int h, long long at, unsigned long hold, int key, char *err) {
+int encoder_picture(Encoder *e, unsigned char *planes[3], int w, int h, long long at, int key, char *err) {
   if (planes) {
     vpx_img_wrap(&e->img, VPX_IMG_FMT_I420, w, h, 1, planes[0]);
     for (int k = 0; k < 3; k++) { e->img.planes[k] = planes[k]; e->img.stride[k] = k ? (w + 1) / 2 : w; }
   }
   e->it = 0;
-  if (vpx_codec_encode(&e->c, planes ? &e->img : 0, at, hold, key ? VPX_EFLAG_FORCE_KF : 0,
+  // Every picture is called one tick long, however long it stays: after a long one the encoder
+  // takes the next for a new scene and makes it a whole picture. Players go by the start times.
+  if (vpx_codec_encode(&e->c, planes ? &e->img : 0, at, 1, key ? VPX_EFLAG_FORCE_KF : 0,
                        e->realtime ? VPX_DL_REALTIME : VPX_DL_GOOD_QUALITY)) {
     say(err, vpx_codec_error(&e->c));
     return 1;

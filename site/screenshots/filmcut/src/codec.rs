@@ -16,7 +16,7 @@ extern "C" {
     fn decoder_copy(d: *mut RawDecoder, planes: *const *mut u8);
     fn decoder_close(d: *mut RawDecoder);
     fn encoder_open(w: c_int, h: c_int, fps: c_int, crf: c_int, cpu: c_int, realtime: c_int, threads: c_int, lag: c_int, err: *mut c_char) -> *mut RawEncoder;
-    fn encoder_picture(e: *mut RawEncoder, planes: *const *mut u8, w: c_int, h: c_int, at: c_longlong, hold: c_ulong, key: c_int, err: *mut c_char) -> c_int;
+    fn encoder_picture(e: *mut RawEncoder, planes: *const *mut u8, w: c_int, h: c_int, at: c_longlong, key: c_int, err: *mut c_char) -> c_int;
     fn encoder_packet(e: *mut RawEncoder, p: *mut *const u8, n: *mut usize, at: *mut c_longlong, key: *mut c_int) -> c_int;
     fn encoder_close(e: *mut RawEncoder);
 }
@@ -145,21 +145,21 @@ impl Encoder {
             Ok(Encoder(raw))
         }
     }
-    /// Show `picture` from tick `at` for `hold` ticks.
-    pub fn picture(&mut self, picture: &mut Picture, at: u64, hold: u64, key: bool, sink: impl FnMut(Packet) -> Result<(), String>) -> Result<(), String> {
+    /// Show `picture` from tick `at` until the next one.
+    pub fn picture(&mut self, picture: &mut Picture, at: u64, key: bool, sink: impl FnMut(Packet) -> Result<(), String>) -> Result<(), String> {
         let (w, h) = (picture.w as c_int, picture.h as c_int);
         let p = planes(picture);
-        self.encode(p.as_ptr(), w, h, at, hold, key, sink).map(|_| ())
+        self.encode(p.as_ptr(), w, h, at, key, sink).map(|_| ())
     }
     /// Hand over what the encoder still holds.
     pub fn finish(&mut self, mut sink: impl FnMut(Packet) -> Result<(), String>) -> Result<(), String> {
-        while self.encode(ptr::null(), 0, 0, 0, 1, false, &mut sink)? > 0 {}
+        while self.encode(ptr::null(), 0, 0, 0, false, &mut sink)? > 0 {}
         Ok(())
     }
     #[allow(clippy::too_many_arguments)]
-    fn encode(&mut self, p: *const *mut u8, w: c_int, h: c_int, at: u64, hold: u64, key: bool, mut sink: impl FnMut(Packet) -> Result<(), String>) -> Result<usize, String> {
+    fn encode(&mut self, p: *const *mut u8, w: c_int, h: c_int, at: u64, key: bool, mut sink: impl FnMut(Packet) -> Result<(), String>) -> Result<usize, String> {
         let mut why = Why::new();
-        if unsafe { encoder_picture(self.0, p, w, h, at as c_longlong, hold as c_ulong, key as c_int, why.0.as_mut_ptr()) } != 0 {
+        if unsafe { encoder_picture(self.0, p, w, h, at as c_longlong, key as c_int, why.0.as_mut_ptr()) } != 0 {
             return Err(why.text());
         }
         let (mut data, mut n, mut at, mut key, mut count) = (ptr::null(), 0usize, 0, 0, 0);
@@ -205,5 +205,27 @@ mod tests {
         let (room, p) = (small.planes.each_ref().map(Vec::len), planes(&mut small));
         let failed = unsafe { jpeg_read(jpeg.as_ptr(), jpeg.len() as c_ulong, 64, 49, p.as_ptr(), room.as_ptr(), why.0.as_mut_ptr()) };
         assert!(failed != 0 && why.text().contains("too small"));
+    }
+
+    #[test]
+    fn a_picture_after_a_still_part_is_not_a_key_picture() {
+        for realtime in [true, false] {
+            let effort = Effort { realtime, cpu_used: if realtime { 5 } else { 2 }, ..Effort::default() };
+            let (mut encoder, mut keys) = (Encoder::new(320, 180, 30, &effort).unwrap(), vec![]);
+            let mut note = |p: Packet| {
+                if p.key {
+                    keys.push(p.at);
+                }
+                Ok(())
+            };
+            // Five pictures in a row, then one that stays for two seconds, six times.
+            for n in 0..36u64 {
+                let mut p = Picture::filled(320, 180, [20, 40, 30]);
+                p.planes[0].chunks_mut(320).skip(n as usize * 4).take(20).for_each(|row| row[40..200].fill(200));
+                encoder.picture(&mut p, n / 6 * 65 + n % 6, n == 0, &mut note).unwrap();
+            }
+            encoder.finish(&mut note).unwrap();
+            assert_eq!(keys, [0], "realtime {realtime}");
+        }
     }
 }
