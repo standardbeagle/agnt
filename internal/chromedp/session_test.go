@@ -28,11 +28,12 @@ func TestBuildAllocatorOptsPasswordStore(t *testing.T) {
 	//  9: password-store        ← must be present
 	// 10: ModifyCmdFunc         (adoptProcess)
 	// 11: CombinedOutput
-	// 12: use-mock-keychain     (darwin only)
-	// 12/13: Headless
-	expectedBase := 13 // headless=true, non-darwin
+	// 12: WSURLReadTimeout      (browserStartLimit)
+	// 13: use-mock-keychain     (darwin only)
+	// 13/14: Headless
+	expectedBase := 14 // headless=true, non-darwin
 	if runtime.GOOS == "darwin" {
-		expectedBase = 14 // +use-mock-keychain
+		expectedBase = 15 // +use-mock-keychain
 	}
 	if len(opts) != expectedBase {
 		t.Errorf("buildAllocatorOpts(headless=true) count = %d, want %d", len(opts), expectedBase)
@@ -45,9 +46,9 @@ func TestBuildAllocatorOptsNoHeadless(t *testing.T) {
 	opts := session.buildAllocatorOpts(1920, 1080)
 
 	// Same layout minus Headless opt.
-	expectedBase := 12
+	expectedBase := 13
 	if runtime.GOOS == "darwin" {
-		expectedBase = 13
+		expectedBase = 14
 	}
 	if len(opts) != expectedBase {
 		t.Errorf("buildAllocatorOpts(headless=false) count = %d, want %d", len(opts), expectedBase)
@@ -85,15 +86,15 @@ func TestBuildAllocatorOptsDarwinMockKeychain(t *testing.T) {
 	session := NewSession(SessionConfig{ID: "test", Headless: false})
 	opts := session.buildAllocatorOpts(1920, 1080)
 
-	// Non-darwin base (headless=false): 12 opts.
-	// Darwin base (headless=false): 13 opts (includes use-mock-keychain).
+	// Non-darwin base (headless=false): 13 opts.
+	// Darwin base (headless=false): 14 opts (includes use-mock-keychain).
 	if runtime.GOOS == "darwin" {
-		if len(opts) != 13 {
-			t.Errorf("darwin: opts count = %d, want 13 (includes use-mock-keychain)", len(opts))
+		if len(opts) != 14 {
+			t.Errorf("darwin: opts count = %d, want 14 (includes use-mock-keychain)", len(opts))
 		}
 	} else {
-		if len(opts) != 12 {
-			t.Errorf("non-darwin: opts count = %d, want 12 (no use-mock-keychain)", len(opts))
+		if len(opts) != 13 {
+			t.Errorf("non-darwin: opts count = %d, want 13 (no use-mock-keychain)", len(opts))
 		}
 	}
 }
