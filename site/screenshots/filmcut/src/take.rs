@@ -12,6 +12,9 @@ enum Kind {
     Video { file: webm::Reader, decoder: Decoder, shown: Vec<usize>, next: usize },
 }
 
+/// A take that says it is longer than a day is broken.
+const LONGEST_US: u64 = 24 * 3_600_000_000;
+
 pub struct Take {
     name: String,
     kind: Kind,
@@ -39,6 +42,9 @@ impl Take {
             let end = file.end_us;
             (Kind::Video { decoder: Decoder::new(file.vp9).map_err(at)?, file, shown, next: 0 }, starts, end)
         };
+        if end > LONGEST_US {
+            return Err(at(format!("{} hours long is not possible", end / 3_600_000_000)));
+        }
         Ok(Take { name, kind, starts, end, current: None, picture: Picture::default() })
     }
 

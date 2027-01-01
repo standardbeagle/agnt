@@ -134,7 +134,7 @@ pub struct Encoder(*mut RawEncoder);
 impl Encoder {
     pub fn new(w: usize, h: usize, fps: u64, e: &Effort) -> Result<Self, String> {
         let mut why = Why::new();
-        let raw = unsafe { encoder_open(w as c_int, h as c_int, fps as c_int, e.crf, e.cpu_used, e.realtime as c_int, e.threads.max(1), e.lag, why.0.as_mut_ptr()) };
+        let raw = unsafe { encoder_open(w as c_int, h as c_int, fps as c_int, e.crf, e.cpu_used, e.realtime as c_int, e.threads.clamp(1, 64), e.lag, why.0.as_mut_ptr()) };
         if raw.is_null() {
             Err(format!("the video encoder did not start: {}", why.text()))
         } else {

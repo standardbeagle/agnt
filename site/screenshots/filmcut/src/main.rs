@@ -192,7 +192,7 @@ fn read_png(path: &Path) -> Result<(Vec<u8>, usize, usize), String> {
     data.truncate(info.buffer_size());
     let rgba = match info.color_type {
         png::ColorType::Rgba => data,
-        png::ColorType::GrayscaleAlpha => data.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
+        png::ColorType::GrayscaleAlpha => data.as_chunks::<2>().0.iter().flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
         other => return Err(at(format!("a PNG with transparency is needed, this one is {other:?}"))),
     };
     Ok((rgba, info.width as usize, info.height as usize))

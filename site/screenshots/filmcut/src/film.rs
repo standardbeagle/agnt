@@ -48,8 +48,8 @@ pub struct Segment {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Laid {
     pub picture: String,
-    pub x: usize,
-    pub y: usize,
+    pub x: i64,
+    pub y: i64,
     #[serde(default = "one")]
     pub opacity: f64,
     /// When it shows, [from, to] in the film's seconds.

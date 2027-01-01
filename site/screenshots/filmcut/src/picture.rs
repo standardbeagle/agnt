@@ -185,7 +185,10 @@ pub struct Overlay {
 
 impl Overlay {
     /// `rgba` is w x h pixels, straight alpha.
-    pub fn new(rgba: &[u8], w: usize, h: usize, (x, y): (usize, usize), opacity: f64) -> Self {
+    pub fn new(rgba: &[u8], w: usize, h: usize, (x, y): (i64, i64), opacity: f64) -> Self {
+        // What lies left of or above the film is cut off here, the other sides in `lay_on`.
+        let (off_x, off_y) = (((-x).max(0) as usize).min(w), ((-y).max(0) as usize).min(h));
+        let (x, y, all_w, w, h) = (x.max(0) as usize, y.max(0) as usize, w, w - off_x, h - off_y);
         // Start on an even pixel: the colour planes have one value for two.
         let (left, top) = (x % 2, y % 2);
         let mut picture = Picture::default();
@@ -193,8 +196,11 @@ impl Overlay {
         let (pw, cw) = (picture.w, picture.w / 2);
         let mut alpha = [vec![0u8; pw * picture.h], vec![0u8; cw * picture.h / 2]];
         let mut colour = vec![[0f64; 3]; cw * picture.h / 2]; // U and V weighted by alpha, alpha
-        for (i, px) in rgba.chunks_exact(4).enumerate() {
-            let (px_x, px_y) = (i % w + left, i / w + top);
+        for (i, px) in rgba.as_chunks::<4>().0.iter().enumerate() {
+            if i % all_w < off_x || i / all_w < off_y {
+                continue;
+            }
+            let (px_x, px_y) = (i % all_w - off_x + left, i / all_w - off_y + top);
             let a = px[3] as f64 * opacity;
             let [y, u, v] = yuv(px[0].into(), px[1].into(), px[2].into());
             picture.planes[0][px_y * pw + px_x] = y.round() as u8;
@@ -214,6 +220,9 @@ impl Overlay {
 
     /// Lay it on `film`; what reaches past the edge is cut off.
     pub fn lay_on(&self, film: &mut Picture) {
+        if self.picture.w == 0 || self.picture.h == 0 {
+            return;
+        }
         for k in 0..3 {
             let half = if k == 0 { 1 } else { 2 };
             let (fw, fh) = film.size(k);
@@ -296,5 +305,18 @@ mod tests {
         assert_eq!(difference(&a.small(48), &b.small(48)), 0.);
         b.planes[0][..96 * 20].fill(200);
         assert!(difference(&a.small(48), &b.small(48)) > 0.003);
+    }
+
+    #[test]
+    fn an_overlay_that_starts_outside_shows_the_rest() {
+        let mut film = Picture::filled(16, 16, GREEN);
+        let plain = film.clone();
+        // Black, black, white, white: two columns are left of the film.
+        let row = [[0, 0, 0, 255], [0, 0, 0, 255], [255; 4], [255; 4]].concat();
+        Overlay::new(&row.repeat(4), 4, 4, (-2, -3), 1.).lay_on(&mut film);
+        assert!(film.planes[0][..2].iter().all(|v| *v > 200));
+        assert_eq!(film.planes[0][2..], plain.planes[0][2..]);
+        Overlay::new(&row.repeat(4), 4, 4, (-4, 0), 1.).lay_on(&mut film);
+        assert_eq!(film.planes[0][2..], plain.planes[0][2..]);
     }
 }

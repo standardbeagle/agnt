@@ -5,6 +5,8 @@ use std::path::Path;
 
 const EBML: u32 = 0x1A45DFA3;
 const SEGMENT: u32 = 0x18538067;
+const SEEK_HEAD: u32 = 0x114D9B74;
+const CUES: u32 = 0x1C53BB6B;
 const INFO: u32 = 0x1549A966;
 const TIME_SCALE: u32 = 0x2AD7B1;
 const DURATION: u32 = 0x4489;
@@ -35,12 +37,27 @@ fn uint(out: &mut Vec<u8>, i: u32, v: u64) {
     element(out, i, &v.to_be_bytes());
 }
 
-/// Only the duration and the seek table are filled in at the end.
+/// Where the parts of a file are: a player that has read only its head finds the seek table by it.
+fn seek_head(parts: [(u32, u64); 3]) -> Vec<u8> {
+    let (mut all, mut out) = (vec![], vec![]);
+    for (part, at) in parts {
+        let (mut name, mut seek) = (vec![], vec![]);
+        id(&mut name, part);
+        element(&mut seek, 0x53AB, &name);
+        uint(&mut seek, 0x53AC, at);
+        element(&mut all, 0x4DBB, &seek);
+    }
+    element(&mut out, SEEK_HEAD, &all);
+    out
+}
+
+/// The duration, the seek table and its place are filled in at the end.
 pub struct Writer<W: Write + Seek> {
     out: W,
     fps: u64,
     segment: u64,
     duration_at: u64,
+    cues_at: u64,
     cluster: Vec<u8>,
     cluster_ms: u64,
     cues: Vec<(u64, u64)>,
@@ -64,7 +81,12 @@ impl<W: Write + Seek> Writer<W> {
         element(&mut info, 0x4D80, b"filmcut");
         element(&mut info, 0x5741, b"filmcut");
         element(&mut info, DURATION, &0f64.to_be_bytes());
-        element(&mut head, INFO, &info);
+        let mut info_part = vec![];
+        element(&mut info_part, INFO, &info);
+        let size = seek_head([(INFO, 0), (TRACKS, 0), (CUES, 0)]).len() as u64;
+        head.extend(seek_head([(INFO, size), (TRACKS, size + info_part.len() as u64), (CUES, 0)]));
+        let cues_at = head.len() as u64 - 8;
+        head.extend(info_part);
         let duration_at = head.len() as u64 - 8;
         let (mut video, mut track, mut tracks) = (vec![], vec![], vec![]);
         uint(&mut video, 0xB0, w as u64);
@@ -78,7 +100,7 @@ impl<W: Write + Seek> Writer<W> {
         element(&mut tracks, TRACK, &track);
         element(&mut head, TRACKS, &tracks);
         out.write_all(&head)?;
-        Ok(Writer { out, fps, segment, duration_at, cluster: vec![], cluster_ms: 0, cues: vec![] })
+        Ok(Writer { out, fps, segment, duration_at, cues_at, cluster: vec![], cluster_ms: 0, cues: vec![] })
     }
 
     fn ms(&self, tick: u64) -> u64 {
@@ -127,11 +149,14 @@ impl<W: Write + Seek> Writer<W> {
             element(&mut cues, 0xBB, &point);
         }
         let mut b = vec![];
-        element(&mut b, 0x1C53BB6B, &cues);
+        element(&mut b, CUES, &cues);
+        let cues_start = self.out.stream_position()? - self.segment;
         self.out.write_all(&b)?;
         let end = self.out.stream_position()?;
         self.out.seek(SeekFrom::Start(self.duration_at))?;
         self.out.write_all(&(ticks as f64 * 1000. / self.fps as f64).to_be_bytes())?;
+        self.out.seek(SeekFrom::Start(self.cues_at))?;
+        self.out.write_all(&cues_start.to_be_bytes())?;
         self.out.seek(SeekFrom::Start(self.segment - 8))?;
         self.out.write_all(&(0x0100_0000_0000_0000u64 | (end - self.segment)).to_be_bytes())?;
         self.out.flush()?;
@@ -276,6 +301,9 @@ impl Reader {
             None => return Err("no video track".into()),
         };
         let shown: Vec<u64> = blocks.iter().filter(|b| b.shown).map(|b| b.us).collect();
+        if !shown.is_sorted() {
+            return Err("its pictures are not in time order".into());
+        }
         let last = *shown.last().ok_or("no pictures")?;
         let step = if shown.len() > 1 { (last - shown[0]) / (shown.len() as u64 - 1) } else { 40_000 };
         // The file says how long it is; one that was cut short does not.
@@ -337,6 +365,31 @@ mod tests {
     fn other_files_are_refused() {
         let p = file("other.webm", b"\x00\x00\x00\x20ftypisom");
         assert!(Reader::open(&p).is_err());
+        std::fs::remove_file(&p).unwrap();
+    }
+
+    #[test]
+    fn the_head_says_where_each_part_is() {
+        let all = written();
+        let segment = all.windows(4).position(|w| w == SEGMENT.to_be_bytes()).unwrap() + 12;
+        for part in [INFO, TRACKS, CUES] {
+            // SeekID: 4 bytes of id behind an 8-byte size; SeekPosition: id, 8-byte size, 8 bytes.
+            let named = all.windows(4).position(|w| w == part.to_be_bytes()).unwrap();
+            let at = u64::from_be_bytes(all[named + 14..named + 22].try_into().unwrap()) as usize;
+            assert_eq!(all[segment + at..segment + at + 4], part.to_be_bytes());
+        }
+    }
+
+    #[test]
+    fn pictures_out_of_order_are_refused() {
+        let mut out = io::Cursor::new(vec![]);
+        let mut w = Writer::new(&mut out, 320, 200, 30).unwrap();
+        for tick in [0, 90, 30] {
+            w.packet(tick, true, b"key").unwrap();
+        }
+        w.finish(100).unwrap();
+        let p = file("order.webm", &out.into_inner());
+        assert!(Reader::open(&p).err().unwrap().contains("time order"));
         std::fs::remove_file(&p).unwrap();
     }
 }
