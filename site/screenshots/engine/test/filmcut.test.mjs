@@ -84,7 +84,7 @@ test('a take is kept as frames or as a video, never both', () => {
   const runs = [];
   inspectDemo({viewport: VIEW, segments: [{id: 's', type: 'browser'}]}, {demoDir: dir, workDir: dir, outDir: path.join(dir, 'out')}, {},
     {run: (a) => runs.push(a), log: {log() {}, error: assert.fail}});
-  assert.equal(runs[0][1], list, '--inspect reads the frames');
+  assert.deepEqual(runs[0].slice(0, 6), ['-f', 'concat', '-safe', '0', '-i', list], '--inspect reads the frames');
   dropOtherForm(dir, 's', path.join(dir, 's.webm'));
   assert.equal(fs.existsSync(frames), false);
 });

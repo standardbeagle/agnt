@@ -104,7 +104,8 @@ export const buildInspectArgs = (take, outPng, takeDur, marks, view, opts = {}) 
       `fontsize=13:fontcolor=white:box=1:boxcolor=#111317@0.85:boxborderw=3`);
   }
 
-  const argv = ['-i', take, '-vf', filters.join(','), '-frames:v', '1', '-update', '1', outPng];
+  // ffmpeg refuses a frame list with options in it unless told it is ours.
+  const argv = [...(take.endsWith('.ffconcat') ? ['-f', 'concat', '-safe', '0'] : []), '-i', take, '-vf', filters.join(','), '-frames:v', '1', '-update', '1', outPng];
   return {argv, grid, sheetW, sheetH, numFrames, marks: placed};
 };
 

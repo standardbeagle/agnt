@@ -184,7 +184,8 @@ export const dropOtherForm = (workDir, id, kept) => {
 };
 
 // Seconds a frame list runs.
-export const frameListDur = (list) => [...fs.readFileSync(list, 'utf8').matchAll(/^duration ([\d.]+)$/gm)].reduce((s, m) => s + parseFloat(m[1]), 0);
+export const frameListDur = (list) => [...fs.readFileSync(list, 'utf8').matchAll(/^duration ([\d.]+)$/gm)]
+  .reduce((us, m) => us + Math.round(parseFloat(m[1]) * 1e6), 0) / 1e6;
 
 // Write the list for the window [startMs, endMs] (film ms; start at the `ready`
 // mark cuts the head) and drop the frames outside it → {list, totalUs, shown}.

@@ -395,13 +395,14 @@ const buildColdOpen = async (seg, src, startSec, textSeq, view, workDir) => {
 };
 
 // The renderer's interface, in the order assembly calls it. `openBrowser` starts
-// the browser the first time something has to be drawn. A picture is {file, dur}; `film` is what assembly decided: {timeline, totalDur, voiced, cues
-// (the captions to burn), cardRanges, wordmark ({name, ranges} or null), audio}.
+// the browser the first time something has to be drawn. A picture is {file, dur};
+// `film` is what assembly decided: {timeline, totalDur, voiced, cues (the captions to burn), cardRanges, wordmark ({name, ranges} or null), audio}.
 export const ffmpegRenderer = ({spec, view, demoDir, workDir, cacheDir}) => {
-  // A take kept as captured frames (recorded for filmcut) is encoded first.
+  // A take kept as captured frames (recorded for filmcut) is encoded once; a new
+  // recording removes the video (dropOtherForm).
   const video = async (seg) => {
     const take = takeFile(workDir, seg.id), out = path.join(workDir, seg.id + '.webm');
-    if (take !== out) await encodeFrameList(take, out);
+    if (take !== out && !fs.existsSync(out)) await encodeFrameList(take, out);
     return out;
   };
   const picture = (file) => ({file, dur: probeDur(file)});
