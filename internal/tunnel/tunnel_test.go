@@ -1,6 +1,7 @@
 package tunnel
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -225,6 +226,22 @@ func TestParseProviderBoundary(t *testing.T) {
 	for _, legal := range []string{"cloudflare", "ngrok", "tailscale"} {
 		if !strings.Contains(msg, legal) {
 			t.Fatalf("error should name the legal set (%s): %v", legal, err)
+		}
+	}
+}
+
+// An installed provider must never start from a test: it would open a real
+// public address on the machine the test runs on.
+func TestStart_InATestNeedsItsOwnProvider(t *testing.T) {
+	for _, provider := range []Provider{ProviderCloudflare, ProviderNgrok, ProviderTailscale} {
+		tun := New(Config{Provider: provider, LocalHost: "127.0.0.1", LocalPort: 3000})
+		err := tun.Start(context.Background())
+		if err == nil || !strings.Contains(err.Error(), "a test must name its own") {
+			t.Errorf("%s: Start = %v, want a refusal", provider, err)
+			_ = tun.Stop(context.Background())
+		}
+		if got := tun.State(); got != StateFailed {
+			t.Errorf("%s: state = %v, want failed", provider, got)
 		}
 	}
 }
