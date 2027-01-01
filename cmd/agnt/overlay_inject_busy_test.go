@@ -37,12 +37,16 @@ func TestHandleInject_WhenIdle(t *testing.T) {
 				t.Fatalf("status %d, want %d", rec.Code, tc.want)
 			}
 			scanner.Stop() // flushes whatever was queued
+			wait := 2 * time.Second
+			if tc.want != http.StatusOK {
+				wait = 200 * time.Millisecond // nothing may come: there is no event for it
+			}
 			select {
 			case text := <-got:
 				if tc.want != http.StatusOK || text != "hello" {
 					t.Fatalf("queued %q", text)
 				}
-			case <-time.After(2 * time.Second):
+			case <-time.After(wait):
 				if tc.want == http.StatusOK {
 					t.Fatal("an accepted message was never delivered")
 				}

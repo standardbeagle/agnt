@@ -444,6 +444,9 @@ func TestPortForwardManager_EndToEnd(t *testing.T) {
 	// both of those report a connection the developer can still be using as
 	// already gone.
 	t.Run("StatusKeepsAForwardUntilItIsFullyClosed", func(t *testing.T) {
+		// Takes a little over 5 s of real time: the held connection has sent the
+		// proxy nothing, and http.Server.Shutdown counts such a connection as
+		// busy for its first 5 s, so ProxyStop returns only then.
 		backend := backendStub(t)
 		result, err := dc.ProxyStart("p-hold", backend.URL, 0, 0, "")
 		require.NoError(t, err)

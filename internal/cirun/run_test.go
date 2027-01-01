@@ -77,7 +77,8 @@ ci {
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, dir, ".agnt/mocks/app.json", string(app))
+	// The app answers at once, so a playbook need not give it the 5 s of a real one.
+	write(t, dir, ".agnt/mocks/app.json", strings.Replace(string(app), `"wait_seconds": 5`, `"wait_seconds": 1`, 1))
 	if err := config.SetProjectAllowed(dir, true); err != nil {
 		t.Fatal(err)
 	}
