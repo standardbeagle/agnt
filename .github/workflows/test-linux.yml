@@ -51,5 +51,5 @@ jobs:
       # modelled interleaving through the real code (models/races/).
       - name: Race interleavings (statewalk build)
         run: |
-          go vet -tags statewalk ./internal/seams/... ./internal/daemon ./internal/daemonclient ./internal/tools ./internal/proxy
+          go vet -tags statewalk ./internal/seams/... ./internal/daemon ./internal/daemonclient ./internal/tools ./internal/proxy ./cmd/agnt
           go test -tags statewalk -count=1 -run '^TestRace' ./internal/daemon ./internal/tools

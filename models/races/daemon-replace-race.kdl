@@ -21,10 +21,11 @@
 // variant `silent-socket`. The restart gives up only when the old process outlives
 // the bound (DaemonStopBound).
 //
-// Checked by statewalk and TLC only, never driven: the actors are three separate processes, and the step
-// that breaks the invariant (the new daemon's zombie kill) is in vendored go-cli-server, where no pause
-// point can go. cmd/agnt's TestDaemonRestart_* drive the restart command's side of it through
-// daemonLifecycle's injected probes, internal/tools' TestDaemonToolRestart_* the MCP tool's.
+// Driven by cmd/agnt's race driver, in which the restart, both daemons and the other client are processes. No
+// pause point can go into go-cli-server, where the new daemon's start kills, so the old daemon is held by its
+// work: a managed process that answers SIGTERM only when it is told to. The driven restart is
+// daemonLifecycle's. internal/tools' TestDaemonToolRestart_* cover the MCP tool's, upgrade-lock-race the
+// DaemonUpgrader.
 //
 // Another client's daemon start *inside* the old one's stop is not modelled: go-cli-server's start checks
 // give the old one 30s to end there, and nothing agnt's restart does prevents the kill after that. Nor is a second

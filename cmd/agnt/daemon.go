@@ -17,6 +17,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/daemon"
 	"github.com/standardbeagle/agnt/internal/daemonclient"
 	"github.com/standardbeagle/agnt/internal/license"
+	"github.com/standardbeagle/agnt/internal/seams"
 	"github.com/standardbeagle/go-cli-server/process"
 
 	"github.com/spf13/cobra"
@@ -403,6 +404,9 @@ func (l daemonLifecycle) stop(socketPath string, stdout, stderr io.Writer) int {
 func (l daemonLifecycle) retire(socketPath string) error {
 	pid := l.pidOf(socketPath)
 	connected, err := l.shutdown(socketPath)
+	if seams.Enabled {
+		seams.At("daemon.retire.asked")
+	}
 	switch {
 	case connected && !l.waitForExit(socketPath, pid):
 		if err != nil {
@@ -428,6 +432,9 @@ func (l daemonLifecycle) restart(socketPath string, stdout, stderr io.Writer) in
 	if err := l.retire(socketPath); err != nil {
 		fmt.Fprintf(stderr, "Error: %v; not starting a new one\n", err)
 		return 1
+	}
+	if seams.Enabled {
+		seams.At("daemon.restart.starting")
 	}
 
 	if err := l.startDetached(socketPath); err != nil {

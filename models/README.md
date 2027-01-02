@@ -89,8 +89,8 @@ Checking a model (`statewalk check`, TLC) never starts agnt: it proves the desig
 anything about agnt's code. So each model says on its `model` node what it is:
 
 - `kind="application"`: a model of what agnt does. It is driven against agnt's real code, or it is on the
-  `known-undriven` list in `testwalk.kdl`. That list may only get shorter: testwalk compares it with the merge
-  base and fails an addition, so a new application model comes with its driver.
+  `known-undriven` list in `testwalk.kdl`. That list is empty and may only get shorter: testwalk compares it with
+  the merge base and fails an addition, so a new application model comes with its driver.
 - `kind="concept"`: a model of a design. It never counts as testing agnt. There are two:
   `races/unprotected/autorestart-prune-race.kdl`, which exists to break, and `tla/DaemonProtocol.tla`, which
   compares design choices (testwalk counts every hand-written TLA+ module as a concept). The code beside the TLA+
@@ -121,7 +121,7 @@ model. Each step is one action sent to agnt and at least one look at its state.
 | `proxy-config-race` | 15 | 8 | 24 | 79 | `internal/daemon` |
 | `flow-stop-race` | 10 | 6 | 18 | 50 | `internal/proxy` |
 | `design-walk-race` | 5 | 5 | 15 | 39 | `internal/proxy` |
-| `daemon-replace-race` | 9 | 7 | 16 | 48 | nothing yet: three processes, and its breaking step is in go-cli-server |
+| `daemon-replace-race` | 9 | 7 | 16 | 48 | `cmd/agnt` |
 
 No model is too large for this. What the models leave out is stated in the header of each file. The spaces that have
 no model at all are in "When a lifecycle gets a model".
@@ -312,6 +312,13 @@ daemon's scheduler, and the next one knows only the state file. In `upgrade-lock
 it is every upgrade and the older daemon; the new daemon is started by the upgrade. Those two daemons answer as
 agnt's does but are not agnt's: what a real daemon does while it stops is `daemon-stop-race`'s.
 
+`daemon-replace-race` (`cmd/agnt`) has real daemons: `agnt daemon start` from a normal build (`AGNT_BIN`), the other
+client's `agnt daemon ensure`, and the restart as a process that runs `daemonLifecycle.restart` between two pause
+points. The step that breaks the model, the new daemon's start killing the old one, is in go-cli-server. So the
+old daemon is held from outside: it manages a script that answers SIGTERM only once a file exists, and its
+`graceful-timeout` is an hour. Until then its listener is closed and its process runs. It counts as hung once the
+restart's bound has passed since SHUTDOWN; the driver sets that bound to 10s in place of `DaemonStopBound`.
+
 What every driver needs is in `internal/statewalk/racedriver` (a `statewalk` build only): the protocol loop
 (`Main`), the actor parked at pause points (`Actor`), the process that can be killed (`Process`) and the replies. A package that drives a model of its own
 calls `Main` from its test with the model's world.
@@ -324,10 +331,8 @@ go test -tags statewalk -run '^TestRace' ./internal/daemon ./internal/tools   # 
 ```
 
 `internal/daemon/race_seams_test.go` forces each race's counterexample interleaving as a test. Each one
-failed before its fix; a point added with a fix marks a place the code before it had too. `daemon-replace-race` is checked and
-model-checked but not driven: its actors are three processes, and the step that breaks it (the new
-daemon's zombie kill) is in vendored go-cli-server, where no point can go; cmd/agnt's
-`TestDaemonRestart_*` tests drive the restart command's side through `daemonLifecycle`'s injected probes,
+failed before its fix; a point added with a fix marks a place the code before it had too. `daemon-replace-race` has no
+such test: cmd/agnt's `TestDaemonRestart_*` cover the restart command through `daemonLifecycle`'s injected probes,
 and internal/tools' `TestDaemonToolRestart_*` the MCP tool's. The
 driver of the lifecycle models checks its result: a launched process that outlives `agnt daemon stop` is a fault (`world.close`).
 
