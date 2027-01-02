@@ -1,0 +1,8 @@
+[
+  {"id": "N1", "vessel": "Guillemot", "departs": "14:20"},
+  {"id": "N2", "vessel": "Razorbill", "departs": "14:45"},
+  {"id": "N3", "vessel": "", "departs": ""},
+  {"id": "N4", "vessel": "Oystercatcher", "departs": "15:10"},
+  {"id": "N5", "vessel": "Black Guillemot", "departs": "15:30"},
+  {"id": "N6", "vessel": "Fulmar", "departs": "16:05"}
+]

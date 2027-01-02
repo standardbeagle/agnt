@@ -1,0 +1,45 @@
+{
+  "name": "react-loop",
+  "viewport": {"width": 1920, "height": 1080},
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {"strict": true},
+  "env": {"PROXY_ID": "demo-react-loop", "PROXY_PORT": 18471, "UPSTREAM_PORT": 8471},
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8471/",
+    "proxy": {"id": "demo-react-loop", "target": "http://127.0.0.1:8471", "port": 18471}
+  },
+  "brand": {"image": "../../assets/sb-logo-light.png", "position": "band"},
+  "segments": [
+    {"id": "loop", "type": "browser", "script": "./segments/loop.mjs", "agentSession": true, "endAt": "mark:tagline+0.08"},
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · open source",
+      "title": "The loop nobody saw.",
+      "chip": "<BerthPlan> · quiet again",
+      "sub": "agnt tells your AI which React component keeps rendering, and what sets it off.",
+      "cta": {"cmd": "npx @standardbeagle/agnt", "url": "github.com/standardbeagle/agnt"}
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {"model": "speech-2.8-hd", "speed": 1.15, "pitch": -1, "timbre": -10},
+    "segments": [
+      {"id": "n1", "text": "Your AI coding assistant just built this harbour desk for a ferry company. You can see the tide moving, which ferries are coming in, and who's lying at which berth."},
+      {"id": "n2", "beat": "hidden", "text": "And it looks completely fine. <#0.2#> But that plan of the quay, the part that isn't moving at all, is the busiest thing on the page. It's asking the server for the same six berths, over and over, and it never stops."},
+      {"id": "n3", "text": "You'd never see that by looking. But the page is running through agnt, which wraps your AI coding tools, and gives them an augmented view of the browser and your build output. So there's already a warning waiting for Claude."},
+      {"id": "n4", "beat": "named", "text": "React keeps drawing the same component again, and agnt says which one: BerthPlan. It also says what sets it off. A piece of its state gets a new list every time, <#0.2#> and it's always the same list."},
+      {"id": "n5", "beat": "cause", "text": "With that, Claude knows where to look. Each time the plan draws, it makes a new query, and a new query means asking the server again. Then the answer comes back, the plan draws, and round it goes."},
+      {"id": "n6", "beat": "fixed", "text": "So Claude keeps one query and uses it every time, and that's a one-line change."},
+      {"id": "n7", "beat": "quiet", "minimax": {"emotion": "happy"}, "text": "After a reload, the plan asks for its berths and then it leaves the server alone. The tide still moves, and the ferries still count down. agnt doesn't complain about those, because they're supposed to keep drawing."},
+      {"id": "n8a", "text": "agnt. <#0.15#> Your AI sees what never..."},
+      {"id": "n8", "at": "card-outro+0.05", "minimax": {"vol": 1.4}, "text": "stops."}
+    ]
+  }
+}
