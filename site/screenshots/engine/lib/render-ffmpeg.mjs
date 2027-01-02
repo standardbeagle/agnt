@@ -457,8 +457,10 @@ export const ffmpegRenderer = ({spec, view, demoDir, workDir, cacheDir}) => {
       await ffAsync(['-f', 'concat', '-safe', '0', '-i', lst, '-c', 'copy', silent]);
       return detectFreezes(silent, film.totalDur, minFreeze);
     },
-    // The finished film, with its sound, at `out`.
-    finish: async (film, out) => {
+    // The finished film, with its sound, at out.webm. filmcut also leaves its poster
+    // (out.poster) and, when demo.json asks for one, its MP4 (out.mp4).
+    finish: async (film, {webm: out}) => {
+      if (spec.mp4) console.warn('  mp4: only filmcut writes one; this film is rendered with ffmpeg and gets none');
       const {voiced, totalDur, cardRanges, audio} = film;
       let srtPath = null;
       if (voiced.length) {

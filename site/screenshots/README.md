@@ -483,8 +483,11 @@ make demo-publish NAME=vhs-spiral
 |-------|------|-----|
 | clip | `site/static/video/<name>.webm` | copied verbatim; not committed on `main` (see below) |
 | captions | `site/static/video/<name>.vtt` | copied **only** when an `out/<name>.vtt` sidecar exists; skipped silently for a silent demo |
-| poster | `site/static/img/<name>-poster.webp` | what is on screen at 2 s, scaled to 960 wide |
-| README/GitHub animation | `site/static/img/<name>-demo.webp` | 8fps, 720 wide, infinite loop |
+| poster | `site/static/img/<name>-poster.webp` | what is on screen at 2 s, or at `"poster": <seconds>` in demo.json, scaled to 960 wide. filmcut leaves that picture beside the film (`out/<name>-poster.jpg`); without it (the ffmpeg renderer) it is taken from the film, always at 2 s |
+| README/GitHub animation | `site/static/img/<name>-demo.webp` | **only** with `"animation": true` in demo.json: 8fps, 720 wide, infinite loop. Without it, one published earlier is removed |
+
+For players that do not show a WebM, `"mp4": true` in demo.json has filmcut write `out/<name>.mp4` in the same run
+([how, and what it costs](filmcut/README.md#the-mp4)). It is not published here; the ffmpeg renderer makes none and says so.
 
 The source is `out/<demo.json name>.webm`; the published files are named after
 the demo directory. A missing `out/<name>.webm` (or a missing ffmpeg) fails loud (nonzero exit, `run 'make demo

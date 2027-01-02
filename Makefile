@@ -471,8 +471,8 @@ deps:
 demo: $(if $(AGNT_FILMCUT)$(filter ffmpeg,$(AGNT_DEMO_RENDERER)),,filmcut)
 	cd site/screenshots && node engine/demo.mjs demos/$(NAME) $(DEMOFLAGS)
 
-# Publish a rendered demo into the site (video + poster + animated
-# README/GitHub webp), then print the command that puts the video on the
+# Publish a rendered demo into the site (video + poster, and an animated
+# README/GitHub webp if demo.json asks for it), then print the command that puts the video on the
 # site-media branch and the <ModeVideo/> embed snippet.
 # Fails loud if the source webm is missing (run `make demo NAME=<x>` first).
 # Usage: make demo-publish NAME=vhs-spiral

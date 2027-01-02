@@ -12,7 +12,7 @@
 // A narration line with no `at` is then anchored to its `say:<id>` mark at
 // assembly (resolveSayAnchor), so a re-record on a slower box moves the voice
 // with the beat instead of desyncing. Synthesis goes through the same
-// content-keyed cache the assembler uses, so assembly is a cache hit.
+// content-keyed cache on every run, and assembly gets the files and their lengths from here.
 import fs from 'node:fs';
 import path from 'node:path';
 import {cachedTTS, mapTakeTime, narrationTTS} from './assemble.mjs';
@@ -80,23 +80,25 @@ export const spokenText = (text, provider = 'edge') => {
   return provider === 'minimax' ? t : stripPauses(t);
 };
 
-// Synthesize every narration line (cache-backed) → {id: seconds}.
+// Where a line's sound and its cues are left.
+export const voiceFiles = (workDir, id) => ({mp3: path.join(workDir, 'vo-' + id + '.mp3'), srt: path.join(workDir, 'vo-' + id + '.srt')});
+
+// Synthesize every narration line (cache-backed) → {id: seconds}. `lengths` measures all the
+// files at once; the default needs ffprobe only, for a machine that speaks but makes no film.
 export const synthNarration = (spec, workDir, deps = {}) => {
-  const {run, probe = probeDur, log} = deps;
+  const {run, lengths = (files) => files.map((f) => probeDur(f)), log} = deps;
   const lines = spec.narration?.segments || [];
   if (!lines.length) return {};
   const cacheDir = path.join(workDir, 'cache');
   fs.mkdirSync(cacheDir, {recursive: true});
-  const durs = {};
   for (const n of lines) {
-    const mp3 = path.join(workDir, 'vo-' + n.id + '.mp3');
-    const srt = path.join(workDir, 'vo-' + n.id + '.srt');
+    const {mp3, srt} = voiceFiles(workDir, n.id);
     const tts = narrationTTS(spec.narration, {}, n);
     cachedTTS(tts.voice, tts.rate, spokenText(n.text, spec.narration.provider),
       {cacheDir, mp3Out: mp3, srtOut: srt}, {run: run || tts.run, ...(log ? {log} : {})});
-    durs[n.id] = probe(mp3);
   }
-  return durs;
+  const seconds = lengths(lines.map((n) => voiceFiles(workDir, n.id).mp3));
+  return Object.fromEntries(lines.map((n, i) => [n.id, seconds[i]]));
 };
 
 // Anchor a narration line that has no `at` to the `say:<id>` mark a take

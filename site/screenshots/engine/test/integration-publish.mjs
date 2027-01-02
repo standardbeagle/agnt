@@ -69,8 +69,13 @@ check(listStatic().length === 0, 'missing source wrote nothing under site/static
 ff(['-f', 'lavfi', '-i', 'testsrc=size=1440x900:rate=25', '-t', '4',
   '-c:v', 'libvpx-vp9', '-crf', '40', '-b:v', '0', '-deadline', 'realtime', '-cpu-used', '5', '-pix_fmt', 'yuv420p', p.srcWebm]);
 
+// --- a demo that asks for nothing more: clip + poster ------------------------
+const plain = publishDemo(dirs, {log: quiet});
+check(plain.anim === null && !fs.existsSync(p.destAnim), 'no animation without "animation": true');
+
 // --- silent demo: clip + poster + animation, no captions ---------------------
-const r = publishDemo(dirs, {log: quiet});
+const animated = {...dirs, animation: true};
+const r = publishDemo(animated, {log: quiet});
 check(fs.readFileSync(p.destWebm).equals(fs.readFileSync(p.srcWebm)), 'clip is copied byte-for-byte');
 check(fs.existsSync(p.destPoster) && dims(p.destPoster) === '960,600', `poster is 960 wide (${fs.existsSync(p.destPoster) ? dims(p.destPoster) : 'absent'})`);
 const anim = fs.existsSync(p.destAnim) ? webpAnim(p.destAnim) : null;
@@ -79,16 +84,23 @@ check(anim && anim.frames > 1, `animation carries more than one frame (${anim ? 
 check(r.vtt === null && !fs.existsSync(p.destVtt), 'silent demo publishes no .vtt');
 check(r.embed.includes('/video/fixture.webm') && r.embed.includes('/img/fixture-poster.webp'), 'embed snippet names the published paths');
 
+// --- a picture that came with the film is the poster -------------------------
+ff(['-f', 'lavfi', '-i', 'color=red:size=1440x900', '-frames:v', '1', p.srcPoster]);
+publishDemo(animated, {log: quiet});
+const [red, green] = execFileSync('ffmpeg', ['-v', 'error', '-i', p.destPoster, '-vf', 'scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
+check(dims(p.destPoster) === '960,600' && red > 240 && green < 15, `the poster is the picture the film came with (${dims(p.destPoster)}, red ${red}, green ${green})`);
+fs.rmSync(p.srcPoster);
+
 // --- captioned demo: the sidecar rides along, and a re-run overwrites --------
 fs.writeFileSync(p.srcVtt, 'WEBVTT\n\n00:00.000 --> 00:01.000\nhello\n');
-const r2 = publishDemo(dirs, {log: quiet});
+const r2 = publishDemo(animated, {log: quiet});
 check(r2.vtt === p.destVtt && fs.readFileSync(p.destVtt, 'utf8').includes('hello'), 'captioned demo publishes its .vtt');
 
 // --- a render failure leaves the previously published assets untouched -------
 const before = Object.fromEntries([p.destWebm, p.destPoster, p.destAnim].map((f) => [f, fs.statSync(f).mtimeMs]));
 fs.writeFileSync(p.srcWebm, 'not a video');
 err = null;
-try { publishDemo(dirs, {log: quiet, run: (argv) => execFileSync('ffmpeg', argv, {stdio: 'ignore'})}); } catch (e) { err = e; }
+try { publishDemo(animated, {log: quiet, run: (argv) => execFileSync('ffmpeg', argv, {stdio: 'ignore'})}); } catch (e) { err = e; }
 check(err !== null, 'an unreadable source fails the publish');
 const unchanged = Object.keys(before).every((f) => fs.statSync(f).mtimeMs === before[f]);
 check(unchanged, 'a failed publish leaves every previously published asset untouched');

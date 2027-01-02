@@ -6,6 +6,8 @@ use rubato::{audioadapter_buffers::direct::InterleavedSlice, Fft, FixedSync, Res
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::f32::consts::FRAC_1_SQRT_2;
+use std::fs::File;
+use std::io::{BufWriter, Write};
 use std::path::Path;
 use symphonia::core::{codecs::audio::AudioDecoderOptions, errors::Error, formats::TrackType, io::MediaSourceStream};
 
@@ -90,7 +92,7 @@ pub struct Track {
     pub tail: usize,
 }
 
-type Frames = Vec<[f32; 2]>;
+pub type Frames = Vec<[f32; 2]>;
 
 impl Sound {
     pub fn check(&self) -> Result<(), String> {
@@ -111,11 +113,7 @@ impl Sound {
     }
 
     /// The sound of a film this long. Files are relative to `dir`.
-    pub fn track(&self, dir: &Path, seconds: f64) -> Result<Track, String> {
-        encode(&self.mix(dir, seconds)?)
-    }
-
-    fn mix(&self, dir: &Path, seconds: f64) -> Result<Frames, String> {
+    pub fn mix(&self, dir: &Path, seconds: f64) -> Result<Frames, String> {
         let mut film = vec![[0.; 2]; samples(seconds)];
         for line in &self.voice.lines {
             let sound = read(&dir.join(&line.file))?;
@@ -294,12 +292,29 @@ impl Limiter {
 
 /// An MP3 or WAV file, mono or stereo, as stereo at `RATE`.
 fn read(path: &Path) -> Result<Frames, String> {
-    decode(path).map_err(|e| format!("{}: {e}", path.display()))
+    let at_rate = |(sound, rate)| if rate == RATE { Ok(sound) } else { resample(&sound, rate) };
+    decode(path).and_then(at_rate).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn decode(path: &Path) -> Result<Frames, String> {
+/// How many seconds of sound a file has.
+pub fn length(path: &Path) -> Result<f64, String> {
+    decode(path).map(|(sound, rate)| sound.len() as f64 / rate as f64).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Write the samples as they are: 32-bit floats, little-endian, left and right in turn.
+pub fn write(film: &Frames, path: &Path) -> Result<(), String> {
+    let save = || {
+        let mut file = BufWriter::new(File::create(path)?);
+        film.as_flattened().iter().try_for_each(|s| file.write_all(&s.to_le_bytes()))?;
+        file.flush()
+    };
+    save().map_err(|e: std::io::Error| format!("{}: {e}", path.display()))
+}
+
+/// A file's sound as stereo, and its own rate.
+fn decode(path: &Path) -> Result<(Frames, usize), String> {
     let text = |e: Error| e.to_string();
-    let file = MediaSourceStream::new(Box::new(std::fs::File::open(path).map_err(|e| e.to_string())?), Default::default());
+    let file = MediaSourceStream::new(Box::new(File::open(path).map_err(|e| e.to_string())?), Default::default());
     let mut format = symphonia::default::get_probe().probe(&Default::default(), file, Default::default(), Default::default()).map_err(text)?;
     let track = format.default_track(TrackType::Audio).ok_or("there is no sound in it")?;
     let (id, params) = (track.id, track.codec_params.as_ref().and_then(|p| p.audio()).ok_or("an unknown kind of sound")?);
@@ -322,10 +337,7 @@ fn decode(path: &Path) -> Result<Frames, String> {
             n => return Err(format!("{n} channels; only mono and stereo are read")),
         }
     }
-    match kind {
-        Some((rate, _)) if rate != RATE => resample(&all, rate),
-        _ => Ok(all),
-    }
+    Ok((all, kind.map_or(RATE, |(rate, _)| rate)))
 }
 
 fn resample(sound: &Frames, rate: usize) -> Result<Frames, String> {
@@ -335,7 +347,7 @@ fn resample(sound: &Frames, rate: usize) -> Result<Frames, String> {
     Ok(out.take_data().as_chunks::<2>().0.to_vec())
 }
 
-fn encode(film: &Frames) -> Result<Track, String> {
+pub fn encode(film: &Frames) -> Result<Track, String> {
     let mut encoder = SoundEncoder::new(BITRATE)?;
     let lead = encoder.lead();
     let count = (lead + film.len()).div_ceil(PACKET);
@@ -408,6 +420,15 @@ pub mod tests {
         let mut m = EbuR128::new(2, RATE as u32, Mode::I).unwrap();
         m.add_frames_f32(film.as_flattened()).unwrap();
         m.loudness_global().unwrap()
+    }
+
+    #[test]
+    fn a_file_is_as_long_as_its_sound() {
+        let d = dir("length");
+        tone(&d.0.join("line.wav"), 32_000, 1, 1.25, 440., 0.3);
+        assert_eq!(length(&d.0.join("line.wav")), Ok(1.25));
+        std::fs::write(d.0.join("text.mp3"), "not a sound").unwrap();
+        assert!(length(&d.0.join("text.mp3")).unwrap_err().contains("text.mp3"));
     }
 
     #[test]
@@ -563,7 +584,7 @@ pub mod tests {
         tone(&d.0.join("line.wav"), 48_000, 2, 0.5, 440., 0.3);
         for seconds in [2., 2.0333, 1.9935] {
             let s = sound(vec![line("line.wav", 1.)]);
-            let played = play(&s.track(&d.0, seconds).unwrap());
+            let played = play(&encode(&s.mix(&d.0, seconds).unwrap()).unwrap());
             assert_eq!(played.len(), samples(seconds));
             let on = played.iter().position(|s| s[0].abs() > 0.1).unwrap() as f64 / RATE as f64;
             assert!((on - 1.).abs() < 0.002, "{on}");

@@ -12,8 +12,8 @@
 #
 #   site/static/video/<x>.webm        — the clip itself
 #   site/static/video/<x>.vtt         — captions, only when a sidecar exists
-#   site/static/img/<x>-poster.webp   — 960-wide still from t=2s (the poster)
-#   site/static/img/<x>-demo.webp     — 8fps 720-wide looping animation (README/GitHub)
+#   site/static/img/<x>-poster.webp   — 960-wide still (the poster): at 2 s, or "poster" in demo.json
+#   site/static/img/<x>-demo.webp     — 8fps 720-wide looping animation, only with "animation": true in demo.json
 #
 # The work is done by the demo engine's --publish path
 # (site/screenshots/engine/lib/publish.mjs) so this target, the engine CLI

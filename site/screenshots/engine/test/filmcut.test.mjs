@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {chooseRenderer, costLine, cutPieces, effortOf, filmOverlays, filmcutRenderer} from '../lib/filmcut.mjs';
+import {chooseRenderer, costLine, cutPieces, effortOf, filmOverlays, filmcutRenderer, voiceLengths} from '../lib/filmcut.mjs';
 import {ffmpegRenderer, subStyleFor} from '../lib/render-ffmpeg.mjs';
 import {captionAt, captionHTML} from '../lib/cards.mjs';
 import {dropOtherForm, frameListDur, takeFile, writeFrameList} from '../lib/screencast.mjs';
@@ -109,7 +109,7 @@ test('the whole film goes to filmcut as one manifest', async () => {
 const fs = require('fs'), [what, file, out] = process.argv.slice(2), film = JSON.parse(fs.readFileSync(file));
 let at = 0;
 const segments = film.segments.map((s) => { const seconds = s.cuts ? s.cuts.reduce((t, [a, b]) => t + b - a, 0) : 10; at += seconds; return {id: s.id, start: at - seconds, seconds}; });
-if (what === 'cut') { fs.copyFileSync(${JSON.stringify(film)}, out); fs.copyFileSync(file, ${JSON.stringify(path.join(dir, 'seen.json'))}); }
+if (what === 'cut') { fs.writeFileSync(film.poster.file, 'poster'); fs.copyFileSync(${JSON.stringify(film)}, out); fs.copyFileSync(file, ${JSON.stringify(path.join(dir, 'seen.json'))}); }
 console.log(JSON.stringify({seconds: at, segments, ...(what === 'cut' ? {still: [[0, 1]], encoded: 3, bytes: 4, spent: {clock: 1}} : {})}));
 `, {mode: 0o755});
   const was = {...process.env};
@@ -119,8 +119,12 @@ console.log(JSON.stringify({seconds: at, segments, ...(what === 'cut' ? {still: 
       {id: 'open', type: 'coldopen', from: 'b', at: 'mark:x', dur: 2},
       {id: 'a', type: 'browser'},
       {id: 'b', type: 'browser', keep: [['start', 'mark:x+1'], ['mark:x+3', 'end']], trimSeconds: 7}]};
+    fs.mkdirSync(outDir);
+    fs.writeFileSync(path.join(outDir, 'f.mp4'), 'of an earlier film');
     const {out} = await assemble(spec, {demoDir: dir, workDir, outDir});
     assert.ok(fs.readFileSync(out).equals(fs.readFileSync(film)), 'a film without a voice is what filmcut wrote');
+    assert.equal(fs.readFileSync(path.join(outDir, 'f-poster.jpg'), 'utf8'), 'poster');
+    assert.equal(fs.existsSync(path.join(outDir, 'f.mp4')), false, 'an earlier film\'s MP4 does not stay beside this one');
   } finally {
     for (const k of ['AGNT_DEMO_RENDERER', 'AGNT_FILMCUT']) if (was[k] === undefined) delete process.env[k]; else process.env[k] = was[k];
   }
@@ -131,6 +135,7 @@ console.log(JSON.stringify({seconds: at, segments, ...(what === 'cut' ? {still: 
     {id: 'a', take: take('a'), cuts: [[0, 10]]},
     {id: 'b', take: take('b'), cuts: [[0, 5], [7, 9]]},
   ]);
+  assert.deepEqual([seen.poster, seen.mp4], [{file: path.join(workDir, 'poster.jpg'), at: 2}, undefined]);
   assert.deepEqual([seen.width, seen.height, seen.fps, seen.band, seen.stillSeconds, seen.overlays], [640, 400, 25, 0, 0.6, []]);
   const timing = JSON.parse(fs.readFileSync(path.join(outDir, 'f.timing.json'), 'utf8'));
   assert.deepEqual(timing.timeline.map((t) => [t.id, t.start, t.dur]), [['open', 0, 2], ['a', 2, 10], ['b', 12, 7]]);
@@ -138,10 +143,14 @@ console.log(JSON.stringify({seconds: at, segments, ...(what === 'cut' ? {still: 
 });
 
 test('the sound is in the manifest, and the film filmcut writes is done', async () => {
-  const workDir = tmp(), program = path.join(workDir, 'filmcut'), out = path.join(workDir, 'out.webm');
+  const workDir = tmp(), program = path.join(workDir, 'filmcut');
+  const [out, poster, mp4] = ['out.webm', 'out.jpg', 'out.mp4'].map((f) => path.join(workDir, f));
   // It "makes" a film that is the manifest it was given.
   fs.writeFileSync(program, `#!${process.execPath}
-require('fs').copyFileSync(process.argv[3], process.argv[4]);
+const fs = require('fs'), film = JSON.parse(fs.readFileSync(process.argv[3]));
+fs.copyFileSync(process.argv[3], process.argv[4]);
+fs.writeFileSync(film.poster.file, 'poster at ' + film.poster.at);
+fs.writeFileSync(film.mp4, 'mp4');
 console.log(JSON.stringify({seconds: 9, segments: [], still: [], encoded: 1, bytes: 1, spent: {clock: 1}}));
 `, {mode: 0o755});
   const film = {timeline: [{id: 'a', take: 'a.webm', cuts: [[0, 9]], start: 0, dur: 9}], totalDur: 9, cardRanges: [], cues: [],
@@ -150,18 +159,45 @@ console.log(JSON.stringify({seconds: 9, segments: [], still: [], encoded: 1, byt
   const was = process.env.AGNT_FILMCUT;
   process.env.AGNT_FILMCUT = program;
   try {
-    const renderer = filmcutRenderer({spec: {viewport: VIEW}, view: VIEW, demoDir: workDir, workDir});
+    const renderer = filmcutRenderer({spec: {viewport: VIEW, poster: 7.5, mp4: true}, view: VIEW, demoDir: workDir, workDir});
     await renderer.join(film, 0.6);
-    await renderer.finish(film, out);
+    await renderer.finish(film, {webm: out, poster, mp4});
   } finally {
     if (was === undefined) delete process.env.AGNT_FILMCUT; else process.env.AGNT_FILMCUT = was;
   }
+  assert.deepEqual([poster, mp4].map((f) => fs.readFileSync(f, 'utf8')), ['poster at 7.5', 'mp4']);
   assert.deepEqual(JSON.parse(fs.readFileSync(out, 'utf8')).sound, {
     voice: {lines: [{file: '/v/n1.mp3', at: 1.25}], lufs: -16, truePeakDb: -1.5},
     bed: {file: '/a/bed.wav', gainDb: -9.5, fadeIn: 0.6, fadeOut: 1.8, duck: {threshold: 0.005, ratio: 2, attackMs: 25, releaseMs: 600, knee: 3}},
     effects: {gainDb: -3, events: [{name: 'click', file: '/a/click.wav', at: 4}]},
     limiter: {limit: 0.84, attackMs: 5, releaseMs: 60},
   });
+});
+
+test('filmcut is asked once for the lengths of all voice files', () => {
+  const dir = tmp(), program = path.join(dir, 'filmcut'), calls = path.join(dir, 'calls');
+  fs.writeFileSync(program, `#!${process.execPath}
+require('fs').appendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(' ') + '\\n');
+console.log(JSON.stringify({seconds: process.argv.slice(3).map((f) => f.length)}));
+`, {mode: 0o755});
+  assert.deepEqual(voiceLengths(['a.mp3', 'bcd.mp3'], {AGNT_FILMCUT: program}), [5, 7]);
+  assert.equal(fs.readFileSync(calls, 'utf8'), 'lengths a.mp3 bcd.mp3\n');
+});
+
+test('a narrated film is not assembled before its lines were spoken', async () => {
+  const dir = tmp(), program = path.join(dir, 'filmcut');
+  fs.writeFileSync(program, `#!${process.execPath}
+console.log(JSON.stringify({seconds: 10, segments: []}));
+`, {mode: 0o755});
+  fs.writeFileSync(path.join(dir, 'a.webm'), 'take');
+  const was = process.env.AGNT_FILMCUT;
+  process.env.AGNT_FILMCUT = program;
+  try {
+    const spec = {name: 'f', viewport: {width: 640, height: 400}, segments: [{id: 'a', type: 'browser'}], narration: {voice: 'v', segments: [{id: 'n1', at: 'a', text: 'hi'}]}};
+    await assert.rejects(assemble(spec, {demoDir: dir, workDir: dir, outDir: dir}), /narration n1: it was not spoken/);
+  } finally {
+    if (was === undefined) delete process.env.AGNT_FILMCUT; else process.env.AGNT_FILMCUT = was;
+  }
 });
 
 test('a filmcut that hangs while it measures is stopped, and the engine hears signals meanwhile', async () => {

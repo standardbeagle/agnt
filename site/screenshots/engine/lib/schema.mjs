@@ -86,6 +86,8 @@ export function validateDemoSpec(spec) {
   if (spec.brand !== undefined) validateBrand(spec.brand, err);
   if (spec.audio !== undefined) validateAudio(spec.audio, err);
   if (spec.lint !== undefined) validateLint(spec.lint, err);
+  if (spec.poster !== undefined && (!isNumber(spec.poster) || spec.poster < 0)) err('poster: must be a time in the film, in seconds');
+  for (const k of ['mp4', 'animation']) if (spec[k] !== undefined && typeof spec[k] !== 'boolean') err(`${k}: must be a boolean`);
   if (spec.wordmark !== undefined && typeof spec.wordmark !== 'boolean') err('wordmark: must be a boolean');
   if (spec.captionMaxChars !== undefined && (!isNumber(spec.captionMaxChars) || spec.captionMaxChars < 20)) {
     err('captionMaxChars: must be a number >= 20');
