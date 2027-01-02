@@ -298,8 +298,8 @@ make demo NAME=vhs-spiral DEMOFLAGS=--inspect      # contact sheets for picking 
   mux — a single `loudnorm` pass on the mixed narration, so volume is even across
   lines and demos with no per-clip tuning.
 - **brand** (optional): `"brand": {"image": "...", "position": "band", "opacity":
-  0.6, "width": 150}` overlays a logo natively in the **single** final mux — no
-  second encode. `image` resolves relative to the demo dir and must exist (a
+  0.6, "width": 150}` overlays a logo natively in the **one** final picture encode —
+  no second encode. `image` resolves relative to the demo dir and must exist (a
   missing file is a hard error, never a silent unbranded output). The logo is
   never drawn over the recorded app: it sits in the caption band's right-hand
   slot, or over card segments only when there is no band (see *Picture, sound
