@@ -1,7 +1,8 @@
 # Mock a .NET app's injected services while it runs
 
-Status: design accepted 2026-12-29. The daemon's side is built (task 1 in § 12); nothing a user can
-use ships yet. A working proof is on the
+Status: design accepted 2026-12-29. The daemon's side and the package (`dotnet/Agnt.AppHelper`) are
+built (tasks 1 and 2 in § 12). Nothing a user can use ships yet: the package is not published, and no
+tool sets a mock. The proof they started from is on the
 branch `proof/dotnet-service-mocks` (`proofs/dotnet-service-mocks`), which is
 not to be merged. § 11 says what it showed and what it did not.
 
@@ -14,7 +15,7 @@ component or a file share. To see the window while it loads, with no data, with
 500 rows or after a failure, a developer edits the service, rebuilds, and undoes
 it afterwards.
 
-A development-only NuGet package, `Agnt.ServiceMocks`, lets agnt do this in the
+A development-only NuGet package, `Agnt.AppHelper`, lets agnt do this in the
 running app: list the registered services, answer chosen members of an
 interface itself, delay them or make them fail, and take it all back. The
 window does not have to be reopened.
@@ -65,7 +66,9 @@ A member without an answer goes to the real service. This differs from the HTTP
 mocks, which refuse a call they have no answer for (501), because here the real
 service is present. For a service that must not be reached at all, such as a
 payment terminal, a mock can say `"unanswered": "refuse"`; such a member then
-throws, and the message names agnt. (Not in the proof.)
+throws an `InvalidOperationException` whose message names agnt. That holds for
+property setters as well, and the real service is not even created. Disposal and
+event subscriptions still reach it: a window that cannot subscribe does not open.
 
 **A call finishes with the answer it began with.** A change acts from the next
 call on. The exception is waiting: clearing or replacing a delay ends the wait
@@ -88,7 +91,7 @@ Rejected:
 | `AddSingleton(instance)` | The forwarder is registered as an instance too. The container disposes neither, as before |
 | Factory (`sp => ...`) | The factory moves to the private key and runs as before |
 | Several registrations of one interface | Each is mocked by itself: `Shop.IPayment#1`, `Shop.IPayment#2`, in registration order |
-| Keyed services | Listed, not mockable in the first version. A factory or an instance can move to another key safely; a type whose constructor takes `[ServiceKey]` cannot, because it would be given agnt's key |
+| Keyed services | Mocked by key when registered with a factory or an instance: `Shop.IPayment[card]`. The factory is still given the app's key. Registered by type, it is listed with the reason: its constructor may take `[ServiceKey]` and would be given agnt's. So is one registered for `KeyedService.AnyKey` |
 
 **When the real service is created.** Without an answer in place, at the moment
 it would be without agnt, so that a failing constructor fails where it used to.
@@ -103,8 +106,8 @@ and a forwarder hides the constructor behind it. The package looks for them
 itself and fails with the chain of names; without that the app would recurse
 without end.
 
-**Disposal.** `Dispose`, property setters and event subscriptions always reach
-the real service and are never mocked. If the interface itself is
+**Disposal.** `Dispose`, property setters and event subscriptions reach
+the real service and are never mocked (but see `refuse` in § 3 for setters). If the interface itself is
 `IDisposable`, the container disposes the forwarder and the real service, so
 the real one gets `Dispose` twice; .NET requires that to be harmless.
 
@@ -112,8 +115,16 @@ the real one gets `Dispose` twice; .NET requires that to be harmless.
 type, so `(OrderService)orderService` and `orderService is IOther` stop working
 in a debug run under agnt. The cast fails with .NET's own message, which names
 `Forwarder`; the `is` test is quietly false, and agnt cannot see either. The fix
-is to leave the service out: `UseAgntMocks` needs an option for that (build task
-2).
+is to leave the service out:
+
+```csharp
+services.UseAgntMocks(leaveOut: typeof(IOrderService));
+```
+
+`typeof(IRepository<>)` leaves out its closed registrations too. A type that is
+not registered is named on stderr, because it leaves nothing out. Another
+difference: `GetKeyedServices` with `KeyedService.AnyKey` also gives the real
+services under agnt's private keys.
 
 ## 5. Async and generic members
 
@@ -128,7 +139,12 @@ is to leave the service out: `UseAgntMocks` needs an option for that (build task
 
 An answer is JSON read as the member's declared return type, anew for each call.
 It is checked when it is set: a value that does not fit, or a misspelled
-property, is refused with the reason, and the app is unaffected. `null` is an answer ("not found"); leaving the value out is not. A type JSON
+property, is refused with the reason, and the app is unaffected. `null` is an answer ("not found"); leaving the value out is not.
+A `null` where the app's nullable annotations allow none, at the top or inside
+the value, is refused with its place (`value[0].customer`), and so is a value
+for a property nobody can set. A property left out gets its type's default. Where the type is a
+bare `T`, was compiled without annotations, or belongs to a project that is
+published trimmed, every `null` is taken. A type JSON
 cannot build (a `Stream`, an `IQueryable`, a type with no usable constructor) is
 refused the same way.
 
@@ -141,8 +157,10 @@ a type, not a factory, so the package builds a small class
 its own mock, `Shop.IRepository<Shop.Order>`, because each has its own types to
 answer with. Where the app also registers that closing by itself, the container
 injects the app's own, so that one has the name and the other is
-`Shop.IRepository<Shop.Order> (open)`. It can be named once the app has used it; the daemon keeps an
-answer sent earlier and sends it when the closing appears.
+`Shop.IRepository<Shop.Order> (open)`. It can be named once the app has used it.
+Not built: that the daemon sends an answer set earlier when the closing appears.
+The package refuses it until then and says so; task 4 has to settle how the
+daemon learns of a closing.
 
 ## 6. What cannot be mocked
 
@@ -153,7 +171,9 @@ mock it returns that reason. Nothing is skipped silently.
 |---|---|---|
 | A class with no interface | Its callers are bound to the class. A subclass could override only virtual members, and would run the real constructor | Register an interface it implements and inject that; or mock what the class calls |
 | Services of .NET and `Microsoft.Extensions` | Replacing a logger or the host's own services can stop the app | Nothing: these are rarely what a window's state depends on |
-| An interface with a `ref struct` parameter (`Span<T>`), a `ref` return or a static abstract member | It cannot be forwarded through `DispatchProxy` | Mock a service above it |
+| An interface with a `ref struct` parameter (`Span<T>`), a `ref` return or a static abstract or virtual member | It cannot be forwarded through `DispatchProxy` | Mock a service above it |
+| Left out by the app (§ 4) | The app asked for it | Take it out of `leaveOut` |
+| An implementation whose constructor takes `[ServiceKey]` | It would be given agnt's key | Register it with a factory |
 | Registered after `UseAgntMocks` | It was not there to be wrapped | Call `UseAgntMocks` last |
 | Made with `new`, or registered directly in another container (Autofac's `ContainerBuilder`) | It is not in the `IServiceCollection` | Register it there |
 
@@ -163,7 +183,9 @@ tested.
 ## 7. Apps without the generic host
 
 `UseAgntMocks` extends `IServiceCollection` and needs nothing else, so there is
-one way to use it:
+one way to use it. It works once in a process, because agnt knows an app by its
+process: a second call, for a second container, says so on stderr and leaves that
+collection alone.
 
 - generic host: `builder.Services.UseAgntMocks()` before `Build()`;
 - a collection of its own, as in many WinForms apps:
@@ -192,7 +214,9 @@ to the scripts it starts, in `AGNT_SERVICE_MOCKS`, as it gives them the mocks'
 addresses today (`mocksEnv`). The connection opens with a new IPC verb and then
 carries one JSON object per line. agnt sends the mocks the project has, then
 `ready`, and `UseAgntMocks` returns, so mocks are in place before the first
-service exists. It waits at most 5 seconds, and says so if they run out.
+service exists. It waits at most 5 seconds, and says so if they run out. An agnt
+that is not there, or has no mocks for the app, is dialled again later; the
+forwarders are in place by then, and the real services answer.
 
 **The protocol**, as the daemon speaks it (`internal/mocks/app_conn.go`).
 `AGNT_SERVICE_MOCKS` is `<launch>:<token>:<socket path>`; only the path can hold
@@ -208,14 +232,29 @@ daemon  {"id":4,"op":"ready"}
 app     {"id":2,"ok":true}      or {"id":2,"error":"why nothing changed"}
 ```
 
+The package also takes these, which the daemon does not send yet (task 4):
+
+```
+daemon  {"id":5,"op":"answer","service":"…","unanswered":"refuse"}     or "real"; also beside member and responses
+daemon  {"id":6,"op":"clear","service":"…","fault_id":"fault-1"}       without fault_id all of the service, without service everything
+daemon  {"id":7,"op":"list"}        app  {"id":7,"ok":true,"services":[…]}
+daemon  {"id":8,"op":"log"}         app  {"id":8,"ok":true,"calls":[{"service":"…","member":"…","answered_by":"mock","outcome":"ok","ms":3}]}
+```
+
 After `ready` the daemon sends a request whenever a mock changes. To an app it
 has no mocks for it says `{"id":0,"op":"refused","message":"…"}` and hangs up. A
-line that breaks the protocol ends the connection. What the package has to do:
+line that breaks the protocol ends the connection. A request with a field or an
+op the package does not know gets an `error` with its id, so that an older
+package says what it is missing. What the package does:
 
 - Compare the token before it sends its list or takes a request.
 - Treat a `fault_id` it already has as in place, and an `answer` as taking the
-  place of the one before: after a break everything is sent again.
-- Dial again more and more slowly, above all after `refused`.
+  place of the one before: after a break everything is sent again. Before `ready`,
+  an answer that is the same as the one in place stays, with its turn and the
+  calls that wait on it; otherwise a short break would let go of a window that is
+  being held.
+- Dial again more and more slowly: after 1 s, doubling to 5 minutes, and not
+  before 30 s after `refused`. A connection that held for 5 minutes starts this over.
 - Take a line that is not JSON as the end: a daemon that is stopping can answer
   the verb itself with an IPC error line. A connection reset is an end as well.
 
@@ -231,7 +270,7 @@ access list alone.
 | `status` | the connected apps and their injected services, mockable or why not |
 | `answer` (new) | `service`, `member`, `responses: [{value, delay_ms}]`, given in turn, the last repeating |
 | `fault` | `type`: `exception`, `latency` or `lost_response`; `member` in place of `path` and `methods`; `max_hits`, `probability`, `message`, `latency_ms` as today |
-| `log` | which member was called, who answered (`mock`, `real`, or `fault` when nothing did the work), the fault, the time and the outcome. For a real `ValueTask` or stream the outcome is `handed over`: only the app may read those, so how they end is not seen |
+| `log` | which member was called, who answered (`mock`, `real`, or `fault` or `refused` when nothing did the work), the fault, the time and the outcome. For a real `ValueTask` or stream the outcome is `handed over`: only the app may read those, so how they end is not seen |
 | `reset` | everything back to the real services |
 
 `exception` is to an injected service what `http_error` is to an HTTP one: it
@@ -283,15 +322,21 @@ case its own message.
 There is no listener in any build, so even a debug build left on a server
 exposes nothing to the network.
 
-The assembly need not ship either. In the samples a release build has neither
-the file nor a reference to it. With a real NuGet package this needs care:
-NuGet restores once for all configurations, so a condition on the
-`PackageReference` is not dependable in Visual Studio. Build task 2 settles it
-in the package's own build files. Until then the promise to users is "does
-nothing", not "is absent".
+The assembly does not ship either. NuGet restores once for all configurations,
+so a condition on the `PackageReference` is not dependable in Visual Studio. The
+package's own build file (`build/Agnt.AppHelper.targets`) therefore takes the
+assembly out of every build that does not define `DEBUG`, also where the package
+comes through a library. Tested from the packed `.nupkg`, for .NET 8 and .NET 10
+with the .NET 10 SDK: no file, no entry in `deps.json`, no reference, in the build
+output and when published. An SDK older than 10 leaves the package's name in
+`deps.json`, and probably in the published one too where the package comes
+through a library. That is harmless, and not tried.
 
 A project that defines `DEBUG` in its release configuration has a debug build as
-far as this package goes, and keeps only the second point.
+far as this package goes, and keeps only the second point. The build file reads
+the project's `DefineConstants`. A `#define DEBUG` inside a source file it cannot
+see: there the call stays, the assembly does not, and the app fails at the call.
+The same happens to a release app with a library that was built with `DEBUG`.
 
 ## 10. Security review
 
@@ -301,7 +346,8 @@ The boundary: who can make a running app answer something else, throw, or wait.
 | Attack | Answer | Evidence |
 |---|---|---|
 | A caller on another machine | There is no listener. The path must be a full local path; `\\server\...`, the same with any mix of slashes, and `tcp://` are refused before anything is dialled. A mapped network drive passes this check; the next one still applies | test `An_address_off_this_machine_is_refused` |
-| Another user puts a socket where the daemon's should be. The daemon's comment on Windows says its file mode protects nothing there and only `%TEMP%` being per-user does | After connecting and before a byte is sent or read, the app asks the system who is at the other end: on Windows the peer's process, its user and whether it is elevated; on Linux `SO_PEERCRED`. Another user, a different elevation, or no answer is refused, and the app runs with its real services | test `A_socket_of_another_user_is_refused`, with a real second user on both systems |
+| A program in agnt's place that did not start the app | The app says hello, which holds no secret, and lists its services or takes a request only after the other end has sent the token agnt put into the app's environment. Compared in constant time, never written to a message. On every connection, not only the first | tests `Nothing_but_the_hello_is_sent_before_the_token`, `A_request_in_place_of_the_token_is_not_taken`, `An_agnt_that_is_not_there_yet_is_found_later` |
+| Another user puts a socket where the daemon's should be. The daemon's comment on Windows says its file mode protects nothing there and only `%TEMP%` being per-user does | After connecting and before a byte is sent or read, the app asks the system who is at the other end: on Windows the peer's process, its user and whether it is elevated; on Linux `SO_PEERCRED`; on macOS `getpeereid`. Another user, a different elevation, or no answer is refused, and the app runs with its real services | test `A_socket_of_another_user_is_refused`, with a real second user on all three systems |
 | A program of the same user | Not defended against, as for the daemon's socket: it could attach a debugger to the app instead | none needed |
 | An ordinary program drives an elevated app | Refused by the elevation check | in the code; **not tested**, the CI user is always elevated |
 | A mock runs code | Requests are data. A field that is not known is refused. An answer becomes only the declared return type, or a derived type the app itself lists with `[JsonDerivedType]`. An exception type must already be loaded, derive from `Exception` and take a message; a name that could load an assembly through a type argument is refused before it is looked up | tests `A_fault_can_only_make_exceptions_the_app_has_loaded`, `A_request_that_is_too_long_or_not_known_changes_nothing` |
@@ -321,17 +367,14 @@ Processes the script starts inherit the variable and are apps of the same launch
 At most 16 apps of a project are connected at once, and 48 in all. Tests:
 `internal/daemon/hub_service_mocks_test.go`.
 
-**Gaps, each with its build task.**
+**Gaps found in the design, both closed with task 2.**
 
 - *The Windows check goes by process id.* A socket can be handed from one
   process to another. A hostile user could listen, pass the socket on, end the
   listening process and wait until Windows gives its id to one of the victim's
-  programs. This is reasoned, not tried. Tasks 1 and 2 close it with a token: agnt
-  puts a random one in the app's environment, and the daemon must send it before
-  the app sends its list or takes a request. The process check stays in front.
-  The daemon's half is built; the gap is open until the package compares it (task 2).
-- *macOS.* Nothing identifies the peer yet, so the package refuses to connect
-  there (task 2).
+  programs. This is reasoned, not tried. Closed by the token, for which the
+  process check stays in front.
+- *macOS.* Nothing identified the peer in the proof. Closed: `getpeereid`.
 
 **How the controls were tested.** Four guards were taken out in turn on a CI
 machine: the peer check, the address check, `[Conditional]` and the exception
@@ -340,12 +383,20 @@ missing or, for the release build, because the app dialled
 (`tests/without-guard.sh`). The elevation check, the 2 MB limit and the refusal
 of unknown fields were not put through this.
 
+That was the proof. For the package the same was done again on 2 January 2027, with
+the token, `null`, `refuse`, `leaveOut`, the second call, what is kept after a
+break and the build file as well, and the peer check on all three systems
+([run 53262897233](https://github.com/standardbeagle/agnt/actions/runs/53262897233)).
+The elevation check is still not tested.
+
 A second reviewer, given the design and the code, found twelve faults. The ones
 in the proof are fixed there with tests, except the token. Two had changed what
 this document promised: a session's end used to go back to the real services,
 and this section claimed more for the release build and the tests than was so.
 
 ## 11. The proof
+
+Of the proof, before the package was built from it.
 
 Run on GitHub's `windows-latest` and `ubuntu-latest`, 2026-12-29
 ([run 52476909107](https://github.com/standardbeagle/agnt/actions/runs/52476909107)):
@@ -368,7 +419,7 @@ What it does not show:
 
 ## 12. Build tasks
 
-Tasks 1 to 4 are approved. Task 1 is built. Tasks 5 to 9 are not approved.
+Tasks 1 to 4 are approved. Tasks 1 and 2 are built. Tasks 5 to 9 are not approved.
 
 In order. Each can be built and tested by itself; 1 to 4 make the first usable
 version.
@@ -382,7 +433,9 @@ version.
    a factory or an instance, dialling again after a break, the token of § 10,
    macOS peer check,
    null refused where the type forbids it, build files that keep the assembly
-   out of release output, tested from a packed `.nupkg` in an empty app.
+   out of release output, tested from a packed `.nupkg` in an empty app. Built in
+   `dotnet/`; its tests run by `dotnet/test.sh`, not in CI until task 5. The
+   WinForms and WPF samples stayed on the proof branch.
 3. **Starting apps.** Detection of WinForms and WPF projects, the
    `launchSettings.json` lines, the message for a daemon in WSL.
 4. **The `mocks` tool.** `answer`, `exception` faults, status, log and reset for
@@ -409,5 +462,7 @@ tasks 1 and 4 carry it and the package knows nothing of it.
 
 1. A window does not show that some of its services are mocked: a mark would
    change the very window being looked at. The terminal and `mocks status` say it.
-2. The package is named `Agnt.ServiceMocks`.
+2. The package was to be named `Agnt.ServiceMocks`. Replaced the same day by
+   `Agnt.AppHelper`, because the assembly will do more than mocks
+   ([Windows desktop apps](2026-12-29-windows-desktop-apps.md) § 13).
 3. Tasks 1 to 4 of § 12 are approved.

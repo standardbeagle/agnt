@@ -71,9 +71,10 @@ an upgrade first.
 
 The failure in Castle Windsor and Grace comes after `UseAgntMocks` has returned,
 so its "mocks are off, the real services answer" cannot catch it, and the app
-does not start. .NET build task 2 should therefore recognise a container
+does not start. The package should therefore recognise a container
 without keyed services, leave the collection alone and say why. How to
-recognise one is open: the collection does not know who will read it.
+recognise one is open, and .NET build task 2 did not settle it: the collection
+does not know who will read it.
 
 **Registered directly in Autofac.** `ContainerBuilder` and module registrations
 are not in the `IServiceCollection` (.NET § 6). Autofac has a public hook for
@@ -83,7 +84,7 @@ forwarder in front of scoped, keyed, open generic and several registrations, of
 real service is disposed once. It covers more than the
 `IServiceCollection` way does, keyed services among them.
 
-This would be a small package, `Agnt.ServiceMocks.Autofac`, with
+This would be a small package, `Agnt.AppHelper.Autofac`, with
 `containerBuilder.UseAgntMocks()` *in place of* the call on the collection: the
 hook also sees what came from the collection, and two calls would wrap those
 services twice. `[Conditional("DEBUG")]`, the socket, the peer check and reading
