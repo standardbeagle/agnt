@@ -114,6 +114,7 @@ export default async function run(d) {
   await tool('proxy', {action: 'exec', id: PID, code: 'setTimeout(function(){location.reload()},30); "reloading"'});
   await d.sleep(500);
   await ready(d);
+  d.beat('quiet');
   await d.sleep(3200); // longer than a storm takes to be reported
   const after = await requests(2500);
   const r = await renders();
@@ -125,7 +126,6 @@ export default async function run(d) {
   if (!tide || tide.renders < 60) throw new Error('the voice says the tide still moves: ' + JSON.stringify(tide));
   await show({t: 'call', s: 'reload and count again'}, {t: 'ok', s: `BerthPlan: ${plan ? plan.renders : 0} re-render${plan && plan.renders === 1 ? '' : 's'}`}, {t: 'ok', s: '0 new requests · no storm'});
   await d.label('.plan svg', 'asked once, then quiet', {tone: 'good'});
-  d.beat('quiet');
   d.sfx('chime');
   await d.sleep(1800);
   await d.label('.tide', 'still moving · no warning', {tone: 'good', only: true});

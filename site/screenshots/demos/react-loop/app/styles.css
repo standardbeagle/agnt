@@ -11,7 +11,7 @@ header input { margin-left: 8px; width: 200px; padding: 8px 12px; font: inherit;
 header input:focus-visible { outline: 3px solid var(--flag); }
 main { display: grid; grid-template-columns: minmax(0, 1fr) 344px; }
 h2 { font-size: 18px; font-weight: 700; }
-.plan { position: relative; }
+.plan { position: relative; border-bottom: 34px solid var(--quay); }
 .plan h2 { position: absolute; left: 24px; bottom: 20px; font-size: 30px; font-stretch: 118%; color: var(--deep); }
 .plan svg { display: block; width: 100%; height: auto; }
 .quay { fill: var(--quay); }
