@@ -1708,17 +1708,17 @@ All actions take an optional `directory` (default: the session project) and `raw
 - **Counting.** It counts component renders per commit and records which were *unchanged-props* renders: props shallow-equal, state the same. It also records the props that changed identity but not value, such as a new arrow function or a new object literal.
 - **Render storm.** One mounted component that re-renders without end or far too often, for three seconds in a row, with no typing, clicking, dragging or wheel scrolling meanwhile. Either of two things makes it one:
   - It renders more than 4 times for every frame the screen draws (240 times a second at 60 Hz).
-  - It renders at least 20 times a second and its state, props or context is set to a new object holding the same value in 9 of 10 renders, so nothing it shows can have changed.
+  - It renders at least 8 times a second, and every time only because its state, props or context was set to a new object holding the same value, so nothing it shows can have changed.
 
   Animations, typing and lists that update often stay below both.
-- **The warning.** A render storm is a `warning` incident with source `render_storm`, delivered like every other incident, with or without channel mode. It names the component, how often it rendered and the trigger. It is reported once per component per page load, and a storm seen again after a reload is the same incident. From an untrusted connection it is no incident and only stays in the traffic log.
+- **The warning.** A render storm is a `warning` incident with source `render_storm`, delivered like every other incident, with or without channel mode. It names the component, how often it rendered and the trigger. It is reported once per component per page load, and the same storm after a reload is the same incident. From an untrusted connection it is no incident and only stays in the traffic log.
 - **Trigger.** Which state hook (counted in call order, those of custom hooks included), state key, context or props changed most often, and whether they only got a new object with the same value. It is `unknown` when nothing agnt can read changed, for example after a forced update.
 - **Where it starts.** Only the component the storm starts in is reported. The components it re-renders are listed in the record (`rerendered`), each with its own trigger.
 - **The record.** A `custom_log` at `warn` level with `data.kind = "react_render_storm"`, which `flow stop` reads. A loop that fetches fills the traffic log and can push the record out; the incident keeps the full text.
 - **Production builds.** Component names are minified there, so agnt does not read the components. `react` is then `production`, and one `info` custom log per page load says so.
 - **Pull it.** Use `proxy exec` with target `inner`: `__devtool.react.renders()` returns `{react, reason, version, commits, renders, storms, components}`. `peak` is the most renders of one instance in a second.
 - **Status values.** `react` is `present` once a development build has registered. It is `absent` (with the reason) when none has, and `production` for a production build. It is `unrecognised` when the commit shape is not one it knows, and then the reason says what was wrong.
-- **Not noticed.** A loop slower than 4 renders a frame that sets a different value each time: on the page it looks like an animation. A value of more than 2000 parts is not compared and counts as changed. A loop React stops itself ("Maximum update depth exceeded") arrives as a browser error.
+- **Not noticed.** A loop slower than 4 renders a frame that sets a different value each time: on the page it looks like an animation. A loop that waits more than about 120 ms for the same data: it looks like polling. A value of more than 2000 parts is not compared and counts as changed. A loop React stops itself ("Maximum update depth exceeded") arrives as a browser error.
 
 ## api_audit Tool
 
