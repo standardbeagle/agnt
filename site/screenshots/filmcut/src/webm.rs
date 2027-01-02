@@ -42,6 +42,17 @@ fn sound_ns(samples: usize) -> u64 {
     samples as u64 * 1_000_000_000 / RATE as u64
 }
 
+/// What the numbers of a picture mean (codes of ITU-T H.273): the sRGB colours of a screen, as
+/// BT.601 in video range (picture.rs). All four are named, although VP9 itself has only the first
+/// two (shim.c): in an MP4 made from the film, Chromium takes HD for BT.709 unless it knows all.
+fn colour() -> Vec<u8> {
+    let mut c = vec![];
+    for (i, v) in [(0x55B1, 5), (0x55B9, 1), (0x55BA, 13), (0x55BB, 1)] {
+        uint(&mut c, i, v); // matrix BT.601, range 16..235, transfer sRGB, primaries BT.709
+    }
+    c
+}
+
 /// The sound's track entry: stereo Opus, and what a player drops from its front.
 fn sound_track(lead: usize) -> Vec<u8> {
     let mut head = b"OpusHead\x01\x02".to_vec();
@@ -121,6 +132,7 @@ impl<W: Write + Seek> Writer<W> {
         let (mut video, mut track, mut tracks) = (vec![], vec![], vec![]);
         uint(&mut video, 0xB0, w as u64);
         uint(&mut video, 0xBA, h as u64);
+        element(&mut video, 0x55B0, &colour());
         uint(&mut track, TRACK_NUMBER, 1);
         uint(&mut track, 0x73C5, 1);
         uint(&mut track, TRACK_TYPE, 1);

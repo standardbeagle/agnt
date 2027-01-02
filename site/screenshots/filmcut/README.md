@@ -25,6 +25,25 @@ Each prints one JSON report: `seconds`, `segments` (`id`, `start`, `seconds`), a
 for `cut` also `still` (spans in which nothing moves), `encoded` (pictures) and
 `bytes`.
 
+## Using the film
+
+**Colours.** A film is BT.601 in limited range, made from sRGB pictures. The WebM says so (matrix,
+range, primaries, transfer), and so does its VP9 stream (matrix and range). BT.601 is what JPEG
+pictures and recorded takes already have, so nothing is converted; a take that says it has another
+matrix is refused. An MP4 made with ffmpeg takes the four labels over. Keep all four: Chromium shows
+an HD MP4 that names only its matrix up to 39 of 255 levels off.
+
+**Held pictures.** A picture that stays is one long frame, of up to a second. Players show it
+right, and land on it when they jump into it. ffmpeg's `-ss` does not: it gives the *next* picture,
+up to a second late. Have ffmpeg fill the gaps, with the film's own frame rate:
+
+```bash
+ffmpeg -i film.webm -vf fps=30 ... film.mp4                                  # -ss is exact in this one
+ffmpeg -i film.webm -vf fps=30,trim=start=22.4 -frames:v 1 still.webp        # a still straight from the WebM
+```
+
+Use the filter, not `-r 30`, which can make the film longer at its end.
+
 ## Manifest
 
 Paths are relative to the manifest. An unknown field is an error.

@@ -262,6 +262,23 @@ mod tests {
     }
 
     #[test]
+    fn a_film_says_bt601_and_video_with_another_matrix_is_refused() {
+        let (mut encoder, mut key) = (Encoder::new(64, 48, 30, &Effort::default()).unwrap(), Vec::<u8>::new());
+        let mut keep = |p: Packet| {
+            key.extend(p.data);
+            Ok(())
+        };
+        encoder.picture(&mut Picture::filled(64, 48, [200, 60, 40]), 0, true, &mut keep).unwrap();
+        encoder.finish(&mut keep).unwrap();
+        let read = |data: &[u8]| Decoder::new(true).unwrap().packet(data, true, &mut Picture::default());
+        // Behind a byte of flags and three of sync code: the matrix in three bits, then the range in one.
+        assert_eq!(key[4] >> 4, 0b0010);
+        read(&key).unwrap();
+        key[4] = key[4] & 0x1F | 0b010 << 5; // BT.709
+        assert!(read(&key).unwrap_err().contains("BT.601"));
+    }
+
+    #[test]
     fn a_picture_after_a_still_part_is_not_a_key_picture() {
         for realtime in [true, false] {
             let effort = Effort { realtime, cpu_used: if realtime { 5 } else { 2 }, ..Effort::default() };

@@ -5,6 +5,10 @@
 // only — no Chrome, no VHS, no edge-tts, no daemon (the fixture is card-less
 // and declares no narration or setup).
 //
+// The film is then checked as its users check it, with ffprobe and as the source
+// of an MP4: which colours it says it has, its length and its frame rate. A
+// reader of our own would agree with our own mistakes.
+//
 // Loud-skips (exit 0, prints SKIP) when ffmpeg/ffprobe are absent so it is safe
 // to wire into a make target anywhere. Run via `make demo-filmcut-check` (the
 // default renderer) and `make demo-assemble-check` (ffmpeg).
@@ -58,15 +62,48 @@ const exists = fs.existsSync(out) && fs.statSync(out).size > 0;
 check(exists, `output exists and is non-empty: ${path.relative(screenshotsDir, out)}`);
 
 if (exists) {
-  const codec = execFileSync('ffprobe',
-    ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name',
-      '-of', 'csv=p=0', out], {encoding: 'utf8'}).trim();
-  check(codec.length > 0, `output carries a decodable video stream (codec=${codec || 'none'})`);
+  const FPS = JSON.parse(fs.readFileSync(path.join(demoDir, 'demo.json'), 'utf8')).fps;
+  const probe = (file) => {
+    const r = JSON.parse(execFileSync('ffprobe',
+      ['-v', 'error', '-select_streams', 'v:0', '-show_entries',
+        'stream=codec_name,color_range,color_space,color_primaries,color_transfer,r_frame_rate,avg_frame_rate,nb_frames:format=duration', '-of', 'json', file], {encoding: 'utf8'}));
+    return {...r.streams[0], seconds: parseFloat(r.format.duration)};
+  };
+  const ffmpeg = (...args) => execFileSync('ffmpeg', ['-nostdin', '-y', '-v', 'error', ...args], {stdio: 'inherit'});
+  // What the pixels are: sRGB as BT.601 (ffprobe calls it bt470bg) in limited range. Chromium ignores the
+  // matrix of an HD MP4 that names no primaries and transfer. Only filmcut promises these labels.
+  const LABELS = {color_range: 'tv', color_space: 'bt470bg', color_primaries: 'bt709', color_transfer: 'iec61966-2-1'};
+  const labelled = (name, v, keys = Object.keys(LABELS)) => process.env.AGNT_DEMO_RENDERER === 'ffmpeg' ||
+    check(keys.every((k) => v[k] === LABELS[k]), `${name} says which colours it has (${keys.map((k) => v[k]).join(', ')})`);
 
-  const dur = parseFloat(execFileSync('ffprobe',
-    ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', out], {encoding: 'utf8'}).trim());
-  check(Math.abs(dur - EXPECTED) <= TOLERANCE,
-    `duration ${dur.toFixed(2)}s within ${EXPECTED}±${TOLERANCE}s`);
+  const film = probe(out);
+  check(film.codec_name === 'vp9', `output carries a VP9 video stream (codec=${film.codec_name || 'none'})`);
+  check(Math.abs(film.seconds - EXPECTED) <= TOLERANCE,
+    `duration ${film.seconds.toFixed(2)}s within ${EXPECTED}±${TOLERANCE}s`);
+  check(film.r_frame_rate === `${FPS}/1`, `frame rate is ${FPS} (got ${film.r_frame_rate})`);
+  labelled('the film', film);
+
+  // The VP9 packets without their container: the container must not be the only one to say it.
+  const bare = path.join(workDir, 'bare.ivf');
+  ffmpeg('-i', out, '-map', '0:v', '-c', 'copy', bare);
+  labelled('its VP9 stream alone', probe(bare), ['color_range', 'color_space']);   // all that VP9 can say
+
+  // The MP4 as BeagleTerm makes it (scripts/demo-video/lib/deliver-video.sh), which refuses one without a range.
+  const toMP4 = (name, ...more) => {
+    const mp4 = path.join(workDir, name);
+    ffmpeg('-i', out, ...more, '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-c:v', 'libx264', '-preset', 'slow', '-crf', '20',
+      '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', mp4);
+    return probe(mp4);
+  };
+  const delivered = toMP4('delivered.mp4');
+  labelled('an MP4 made from it', delivered);
+  check(Math.abs(delivered.seconds - film.seconds) <= 1.5 / FPS,
+    `the MP4 is as long as the film (${delivered.seconds.toFixed(3)}s, ${film.seconds.toFixed(3)}s)`);
+
+  // A held picture is one long frame. What filmcut's README tells users to pass writes it once per tick instead.
+  const even = toMP4('even.mp4', '-vf', `fps=${FPS}`), ticks = Math.round(film.seconds * FPS);
+  check(even.avg_frame_rate === `${FPS}/1` && Math.abs(even.nb_frames - ticks) <= 1,
+    `an MP4 made with -vf fps=${FPS} has a picture per tick (${even.nb_frames} of ${ticks}, rate ${even.avg_frame_rate})`);
 }
 
 if (failures > 0) {
