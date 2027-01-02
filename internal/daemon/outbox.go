@@ -254,6 +254,13 @@ func (d *Daemon) launchEnvironOn(wsl bool, projectPath, processID string, env []
 	caught := append(d.outboxEnv(projectPath, processID, own), d.mocksEnv(projectPath, processID, own)...)
 	base := append(os.Environ(), caught...)
 	all := append(append(base, own...), launchMarkerEnv+"="+d.launchMarker(processID))
+	// Never inherited, from the daemon's own environment or a client's: it names
+	// one launch, and without the project's dotnet node no app may have it.
+	all = slices.DeleteFunc(all, func(kv string) bool { return strings.HasPrefix(kv, serviceMocksVar+"=") })
+	if v := d.serviceMocksEnv(projectPath, processID); v != "" {
+		caught = append(caught, v)
+		all = append(all, v)
+	}
 	if wsl {
 		names := make([]string, len(caught))
 		for i, kv := range caught {

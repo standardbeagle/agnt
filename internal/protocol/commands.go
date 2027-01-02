@@ -32,6 +32,7 @@ const (
 	VerbSessionHost   = "SESSION-HOST"  // Daemon-owned detachable PTY sessions (see docs/design/2026-07-03-remote-ssh-design.md §1)
 	VerbScope         = "SCOPE"         // Resolve effective query scope
 	VerbMocks         = "MOCKS"         // Mock services (STATUS, LOG, SHOW, RESET, EVENT, RUN, REPORT)
+	VerbServiceMocks  = "SERVICE-MOCKS" // An app agnt started dials in to have its injected services mocked (internal/mocks/app_conn.go)
 	VerbCrawl         = "CRAWL"
 	VerbDesignLib     = "DESIGNLIB"     // Design library (STATUS, CRAWL, RECHECK, STOP, SUMMARY, STATES, EXPORT, CLEAR)
 	VerbOutbox        = "OUTBOX"        // Caught email and notifications (LIST, SHOW, CLEAR)
