@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Harbour desk · Skerry Ferries</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="root"></div>
+<script>
+  // ?react=production loads React's production build instead.
+  var build = new URLSearchParams(location.search).get('react') === 'production' ? 'production' : 'development';
+  document.write('<script src="react.' + build + '.js"><\/script><script src="app.js"><\/script>');
+</script>
+</body>
+</html>

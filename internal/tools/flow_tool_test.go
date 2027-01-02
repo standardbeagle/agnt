@@ -341,13 +341,15 @@ func TestFlowTool_StartRejectsBadName(t *testing.T) {
 }
 
 func TestStormsFromLog_SkipsUntrustedAndOtherKinds(t *testing.T) {
-	storm := map[string]interface{}{"data": map[string]interface{}{"kind": "react_render_storm", "component": "X", "renders": float64(22)}}
+	storm := map[string]interface{}{"data": map[string]interface{}{"kind": "react_render_storm", "component": "X", "renders": float64(22),
+		"trigger": map[string]interface{}{"kind": "context", "detail": "CartContext", "same_value": true}}}
 	got := StormsFromLog([]proxy.LogEntry{
 		{Type: proxy.LogTypeCustom, Untrusted: true, Custom: &proxy.CustomLog{Data: storm}},
 		{Type: proxy.LogTypeCustom, Custom: &proxy.CustomLog{Data: map[string]interface{}{"data": map[string]interface{}{"kind": "other"}}}},
 		{Type: proxy.LogTypeCustom, Custom: &proxy.CustomLog{Data: storm}},
 	})
-	if len(got) != 1 || got[0].Component != "X" || got[0].Renders != 22 {
+	if len(got) != 1 || got[0].Component != "X" || got[0].Renders != 22 ||
+		got[0].TriggerKind != "context" || got[0].TriggerDetail != "CartContext" || !got[0].SameValue {
 		t.Fatalf("got %+v", got)
 	}
 }

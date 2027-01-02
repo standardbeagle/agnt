@@ -11,6 +11,7 @@ import (
 
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/debug"
+	"github.com/standardbeagle/agnt/internal/incident"
 	"github.com/standardbeagle/agnt/internal/proxy"
 )
 
@@ -164,17 +165,18 @@ func (s *ChannelSink) HandleEntry(ctx context.Context, entry proxy.LogEntry) {
 }
 
 // pipelineOwned reports whether the incident pipeline ingests this entry, in
-// which case the channel must not forward it raw. The three cases mirror the
+// which case the channel must not forward it raw. The four cases mirror the
 // daemon's proxy-side adapters exactly (fireToIncidentBus, hub_helpers.go):
 //
 //   - browser JS errors            → incident.FromFrontendError
 //   - HTTP responses with a 4xx/5xx → incident.FromHTTPEntry
 //   - non-info proxy diagnostics   → incident.FromProxyDiagnostic
+//   - React render storms           → incident.FromRenderStorm
 //
 // Everything else has no incident adapter and stays on the channel: an HTTP
 // entry that failed with no status (FromHTTPEntry ignores it), info-level
-// diagnostics (FromProxyDiagnostic drops them), custom logs, and every user
-// action.
+// diagnostics (FromProxyDiagnostic drops them), every other custom log, and
+// every user action.
 func pipelineOwned(entry proxy.LogEntry) bool {
 	switch entry.Type {
 	case proxy.LogTypeError:
@@ -183,6 +185,8 @@ func pipelineOwned(entry proxy.LogEntry) bool {
 		return entry.HTTP != nil && entry.HTTP.StatusCode >= 400
 	case proxy.LogTypeDiagnostic:
 		return entry.Diagnostic != nil && entry.Diagnostic.Level != proxy.DiagnosticInfo
+	case proxy.LogTypeCustom:
+		return entry.Custom != nil && incident.IsRenderStorm(*entry.Custom)
 	default:
 		return false
 	}
