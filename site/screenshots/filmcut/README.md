@@ -24,7 +24,8 @@ system's libraries.
 
 The first three print one JSON report: `seconds`, `segments` (`id`, `start`, `seconds`), and
 for `cut` also `still` (spans in which nothing moves), `encoded` (pictures), `bytes`,
-`spent` and `peakMemory`. `cutShort` lists the takes that are cut short (below); it is left out when there are none.
+`spent` and `peakMemory`. The engine keeps the report of a film's cut as `whole-report.json`, beside
+the manifest (`whole-film.json`) in the demo's `out/.work`. `cutShort` lists the takes that are cut short (below); it is left out when there are none.
 
 ## What a film costs
 

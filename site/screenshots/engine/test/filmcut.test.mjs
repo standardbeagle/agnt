@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {chooseRenderer, costLine, cutPieces, effortOf, filmOverlays, filmcutRenderer, voiceLengths} from '../lib/filmcut.mjs';
+import {chooseRenderer, costLine, cutPieces, cutTimeoutMs, effortOf, filmOverlays, filmcutRenderer, voiceLengths} from '../lib/filmcut.mjs';
 import {ffmpegRenderer, subStyleFor} from '../lib/render-ffmpeg.mjs';
 import {captionAt, captionHTML} from '../lib/cards.mjs';
 import {dropOtherForm, frameListDur, takeFile, writeFrameList} from '../lib/screencast.mjs';
@@ -107,6 +107,7 @@ test('the whole film goes to filmcut as one manifest', async () => {
   const program = path.join(dir, 'filmcut');
   fs.writeFileSync(program, `#!${process.execPath}
 const fs = require('fs'), [what, file, out] = process.argv.slice(2), film = JSON.parse(fs.readFileSync(file));
+fs.appendFileSync(${JSON.stringify(path.join(dir, 'asked'))}, what + ' ' + film.segments.map((s) => s.id + (s.cuts ? ' cut' : '')) + '\\n');
 let at = 0;
 const segments = film.segments.map((s) => { const seconds = s.cuts ? s.cuts.reduce((t, [a, b]) => t + b - a, 0) : 10; at += seconds; return {id: s.id, start: at - seconds, seconds}; });
 if (what === 'cut') { fs.writeFileSync(film.poster.file, 'poster'); fs.copyFileSync(${JSON.stringify(film)}, out); fs.copyFileSync(file, ${JSON.stringify(path.join(dir, 'seen.json'))}); }
@@ -135,6 +136,11 @@ console.log(JSON.stringify({seconds: at, segments, ...(what === 'cut' ? {still: 
     {id: 'a', take: take('a'), cuts: [[0, 10]]},
     {id: 'b', take: take('b'), cuts: [[0, 5], [7, 9]]},
   ]);
+  // `b` is asked for twice by the assembly and once by the renderer: its whole take is measured once, and its cuts once.
+  assert.deepEqual(fs.readFileSync(path.join(dir, 'asked'), 'utf8').trim().split('\n'),
+    ['measure a', 'measure b', 'measure b cut', 'measure open cut', 'cut open cut,a cut,b cut']);
+  const kept = JSON.parse(fs.readFileSync(path.join(workDir, 'whole-report.json'), 'utf8'));
+  assert.deepEqual([kept.encoded, kept.bytes, kept.spent, kept.still], [3, 4, {clock: 1}, [[0, 1]]], 'the whole report is kept');
   assert.deepEqual([seen.poster, seen.mp4], [{file: path.join(workDir, 'poster.jpg'), at: 2}, undefined]);
   assert.deepEqual([seen.width, seen.height, seen.fps, seen.band, seen.stillSeconds, seen.overlays], [640, 400, 25, 0, 0.6, []]);
   const timing = JSON.parse(fs.readFileSync(path.join(outDir, 'f.timing.json'), 'utf8'));
@@ -219,5 +225,31 @@ setInterval(() => {}, 1000);
     if (was === undefined) delete process.env.AGNT_FILMCUT; else process.env.AGNT_FILMCUT = was;
   }
   assert.ok(turns > 5, 'the event loop ran while filmcut did');
+  assert.throws(() => process.kill(Number(fs.readFileSync(pid, 'utf8')), 0), /ESRCH/, 'the program is gone');
+});
+
+test('a cut may take longer the longer its film is, and less than the whole take may', () => {
+  assert.equal(cutTimeoutMs(0), 120_000);
+  assert.equal(cutTimeoutMs(93), 492_000);
+});
+
+test('a cut that hangs is stopped by its own limit, and leaves no report of an earlier one', async () => {
+  const workDir = tmp(), program = path.join(workDir, 'filmcut'), pid = path.join(workDir, 'pid'), report = path.join(workDir, 'whole-report.json');
+  fs.writeFileSync(program, `#!${process.execPath}
+require('fs').writeFileSync(${JSON.stringify(pid)}, String(process.pid));
+setInterval(() => {}, 1000);
+`, {mode: 0o755});
+  fs.writeFileSync(report, '{"encoded": 1}');
+  const film = {timeline: [{id: 'a', take: 'a.webm', cuts: [[0, 9]], start: 0, dur: 9}], totalDur: 9, cardRanges: [], cues: [], voiced: []};
+  const was = process.env.AGNT_FILMCUT, asked = [];
+  process.env.AGNT_FILMCUT = program;
+  try {
+    const renderer = filmcutRenderer({spec: {viewport: VIEW}, view: VIEW, demoDir: workDir, workDir, cutLimitMs: (seconds) => { asked.push(seconds); return 1000; }});
+    await assert.rejects(renderer.join(film, 0.6), /filmcut timed out after 1000 ms/);
+  } finally {
+    if (was === undefined) delete process.env.AGNT_FILMCUT; else process.env.AGNT_FILMCUT = was;
+  }
+  assert.deepEqual(asked, [9], 'the limit goes by the length of the film');
+  assert.equal(fs.existsSync(report), false);
   assert.throws(() => process.kill(Number(fs.readFileSync(pid, 'utf8')), 0), /ESRCH/, 'the program is gone');
 });
