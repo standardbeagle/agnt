@@ -79,7 +79,7 @@ Cursor-based pull from the always-active incident inbox. This is the authoritati
 | `severity` | string[] | all | Filter: `critical`, `error`, `warning`, `info` |
 | `since` | string | beginning | Cursor from a prior pull (RFC3339) or duration like `5m` |
 | `fingerprints` | string[] | — | Retrieve specific incident fingerprints |
-| `sources` | string[] | all | Filter by source: `browser_js`, `browser_js_untrusted`, `http_5xx`, `http_5xx_untrusted`, `http_4xx`, `transport_err`, `proxy_diag`, `process_alert`, `process_output`, `process_crash`, `browser_crash`, `automation_crash`, `build_fail`, `chaos_swallowed_error`, `chaos_reported_error`, `external`. `chaos_reported_error` (severity info) is an app error that came within 2s of a chaos-injected failure on the same proxy: the page reporting the injected failure, not a new defect. The `_untrusted` sources are reports from a connection the proxy does not trust and are not matched by their trusted counterparts. `process_output` is a declared source that no monitor emits yet. A response on agnt's own routes (`/__agnt/*`, `/__devtool*`) is never an `http_*` incident or overlay-forwarded error; it stays in the traffic log. The persona chip asks `/__agnt/oidc/state` only when a dev-oidc issuer is mounted |
+| `sources` | string[] | all | Filter by source: `browser_js`, `browser_js_untrusted`, `http_5xx`, `http_5xx_untrusted`, `http_4xx`, `transport_err`, `proxy_diag`, `process_alert`, `process_output`, `process_crash`, `browser_crash`, `automation_crash`, `build_fail`, `chaos_swallowed_error`, `chaos_reported_error`, `render_storm`, `external`. `render_storm` (severity warning) is a React component that re-renders without end; see "React render tracker". `chaos_reported_error` (severity info) is an app error that came within 2s of a chaos-injected failure on the same proxy: the page reporting the injected failure, not a new defect. The `_untrusted` sources are reports from a connection the proxy does not trust and are not matched by their trusted counterparts. `process_output` is a declared source that no monitor emits yet. A response on agnt's own routes (`/__agnt/*`, `/__devtool*`) is never an `http_*` incident or overlay-forwarded error; it stays in the traffic log. The persona chip asks `/__agnt/oidc/state` only when a dev-oidc issuer is mounted |
 | `proxy_id` / `process_id` | string | — | Filter to a specific proxy/process |
 | `detail` | string | `summary` | `full` hydrates from the caller session's bounded blob store; evicted payloads fall back to summary |
 | `mark_read` | bool | false | Advance cursor and mark returned incidents read. With an active `profile`, the daemon projects the page first, so exactly the rendered rows are marked read and dropped rows raise `truncated` instead of being swept past the cursor |
@@ -1675,7 +1675,7 @@ Pro (`whole_site`). Records a whole multi-page flow through the proxy and report
 | `duplicate` | The same `GET`/`HEAD` URL answered with a byte-identical 2xx body more than once. `warning` within one page view, `info` across page views (cache it). Unsafe methods are never flagged. |
 | `n_plus_one` | A JSON list (an array, or an object field holding one) of objects with `id`, then at least 3 calls on the same page view sharing one URL template, each with an id from that list. |
 | `computable` | A 2xx JSON response that an earlier, already-finished response on the same page view contains. Either an object with at least 2 keys found inside it, or a number (bare, or an object's only field) equal to an array's length or the sum of one numeric field. The array must have at least 2 elements, and the value must not be 0 or 1. |
-| `render_storm` | A React component rendering at least 20 times in one second, from the free render tracker (below). |
+| `render_storm` | A React component that re-renders without end, or far more often than the screen draws, with nobody touching the page. From the free render tracker (below). |
 
 **Actions.**
 
@@ -1706,9 +1706,19 @@ All actions take an optional `directory` (default: the session project) and `raw
 `react-renders.js` (content frame) installs React's DevTools global hook before the app loads. When the React DevTools extension already installed one, it wraps that one instead.
 
 - **Counting.** It counts component renders per commit and records which were *unchanged-props* renders: props shallow-equal, state the same. It also records the props that changed identity but not value, such as a new arrow function or a new object literal.
-- **Storms.** A storm is 20 or more renders inside one second. It is reported once per component per page load as a `custom_log` at `debug` level with `data.kind = "react_render_storm"`. That level keeps it in the traffic log and below every push threshold, which is where `flow stop` reads it.
-- **Pull it.** Use `proxy exec` with target `inner`: `__devtool.react.renders()` returns `{react, reason, commits, renders, storms, components}`.
-- **Status values.** `react` is `present` once a renderer has registered. It is `absent` (with the reason) when none has. It is `unrecognised` when the commit shape is not one it knows, and then the reason says what was wrong.
+- **Render storm.** One mounted component that re-renders without end or far too often, for three seconds in a row, with no typing, clicking, dragging or wheel scrolling meanwhile. Either of two things makes it one:
+  - It renders more than 4 times for every frame the screen draws (240 times a second at 60 Hz).
+  - It renders at least 20 times a second and its state, props or context is set to a new object holding the same value in 9 of 10 renders, so nothing it shows can have changed.
+
+  Animations, typing and lists that update often stay below both.
+- **The warning.** A render storm is a `warning` incident with source `render_storm`, delivered like every other incident, with or without channel mode. It names the component, how often it rendered and the trigger. It is reported once per component per page load, and a storm seen again after a reload is the same incident. From an untrusted connection it is no incident and only stays in the traffic log.
+- **Trigger.** Which state hook (counted in call order, those of custom hooks included), state key, context or props changed most often, and whether they only got a new object with the same value. It is `unknown` when nothing agnt can read changed, for example after a forced update.
+- **Where it starts.** Only the component the storm starts in is reported. The components it re-renders are listed in the record (`rerendered`), each with its own trigger.
+- **The record.** A `custom_log` at `warn` level with `data.kind = "react_render_storm"`, which `flow stop` reads. A loop that fetches fills the traffic log and can push the record out; the incident keeps the full text.
+- **Production builds.** Component names are minified there, so agnt does not read the components. `react` is then `production`, and one `info` custom log per page load says so.
+- **Pull it.** Use `proxy exec` with target `inner`: `__devtool.react.renders()` returns `{react, reason, version, commits, renders, storms, components}`. `peak` is the most renders of one instance in a second.
+- **Status values.** `react` is `present` once a development build has registered. It is `absent` (with the reason) when none has, and `production` for a production build. It is `unrecognised` when the commit shape is not one it knows, and then the reason says what was wrong.
+- **Not noticed.** A loop slower than 4 renders a frame that sets a different value each time: on the page it looks like an animation. A value of more than 2000 parts is not compared and counts as changed. A loop React stops itself ("Maximum update depth exceeded") arrives as a browser error.
 
 ## api_audit Tool
 
