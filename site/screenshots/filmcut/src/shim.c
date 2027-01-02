@@ -32,12 +32,13 @@ static int jpeg_lacks_room(int w, int h, const int stride[3], const size_t room[
 }
 
 // Decode to w x h: the picture's own size, or one the decoder can scale to (n/8 of it).
+// A warning is a failure too: the library fills what is missing of a half-written picture with grey.
 int jpeg_read(const unsigned char *p, unsigned long n, int w, int h, unsigned char *planes[3], const size_t room[3], char *err) {
   int half = (w + 1) / 2, stride[3] = {2 * half, half, half};
   if (jpeg_lacks_room(w, h, stride, room, err)) return 1;
   tjhandle t = tjInitDecompress();
   if (!t) { say(err, "out of memory"); return 1; }
-  int r = tjDecompressToYUVPlanes(t, p, n, planes, w, stride, h, 0) && tjGetErrorCode(t) == TJERR_FATAL;
+  int r = tjDecompressToYUVPlanes(t, p, n, planes, w, stride, h, 0);
   if (r) say(err, tjGetErrorStr2(t));
   tjDestroy(t);
   return r;
@@ -96,12 +97,13 @@ void decoder_close(Decoder *d) { vpx_codec_destroy(&d->c); free(d); }
 // --- VP9 out ---
 typedef struct { vpx_codec_ctx_t c; vpx_codec_iter_t it; vpx_image_t img; int realtime; } Encoder;
 
-Encoder *encoder_open(int w, int h, int fps, int crf, int cpu, int realtime, int threads, int lag, char *err) {
+Encoder *encoder_open(int w, int h, int fps, int crf, int cpu, int realtime, int threads, char *err) {
   Encoder *e = calloc(1, sizeof *e);
   vpx_codec_enc_cfg_t c;
   if (!e || vpx_codec_enc_config_default(vpx_codec_vp9_cx(), &c, 0)) { say(err, "out of memory"); free(e); return 0; }
   c.g_w = w; c.g_h = h; c.g_timebase.num = 1; c.g_timebase.den = fps; c.g_threads = threads;
-  c.g_lag_in_frames = lag; c.rc_end_usage = VPX_Q; c.rc_target_bitrate = 0; c.kf_max_dist = 100000;
+  c.g_lag_in_frames = 0;  // looking ahead costs a whole picture of memory for each
+  c.rc_end_usage = VPX_Q; c.rc_target_bitrate = 0; c.kf_max_dist = 100000;
   if (vpx_codec_enc_init(&e->c, vpx_codec_vp9_cx(), &c, 0)) { say(err, vpx_codec_error(&e->c)); free(e); return 0; }
   int tiles = 0;
   while ((2 << tiles) <= threads && (w >> (tiles + 1)) >= 256) tiles++;

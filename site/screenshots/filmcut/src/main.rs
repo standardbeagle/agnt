@@ -25,8 +25,18 @@ const KEY_SECONDS: u64 = 5;
 struct Report {
     seconds: f64,
     segments: Vec<Placed>,
+    #[serde(rename = "cutShort", skip_serializing_if = "Vec::is_empty")]
+    cut_short: Vec<Salvaged>,
     #[serde(flatten)]
     cut: Option<Cut>,
+}
+/// A take whose file is cut short, in seconds.
+#[derive(Debug, PartialEq, Serialize)]
+struct Salvaged {
+    take: String,
+    ends: f64,
+    /// None when the file does not say how long it was.
+    lost: Option<f64>,
 }
 #[derive(Serialize)]
 struct Cut {
@@ -35,6 +45,24 @@ struct Cut {
     /// Pictures encoded; the others were held.
     encoded: usize,
     bytes: u64,
+}
+
+/// A film's sound is in memory as a whole, 23 MB a minute; one longer than this is a mistake in the manifest.
+const LONGEST_SECONDS: f64 = 3600.;
+
+/// The file a film is written to until it is done. It goes when this does, unless it became the film.
+struct Part(PathBuf);
+impl Part {
+    fn of(out: &Path) -> Self {
+        let mut name = out.as_os_str().to_owned();
+        name.push(format!(".{}.part", std::process::id()));
+        Part(name.into())
+    }
+}
+impl Drop for Part {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
 }
 
 /// An opened film: its takes, and the picture that is being put together.
@@ -55,7 +83,7 @@ impl Cutter {
         let film = Film::read(manifest)?;
         let dir = manifest.parent().unwrap_or(Path::new(".")).to_path_buf();
         let takes = film.segments.iter().map(|s| Take::open(&dir.join(&s.take))).collect::<Result<Vec<_>, _>>()?;
-        let pieces = film.pieces(&takes.iter().map(|t| t.end).collect::<Vec<_>>())?;
+        let pieces = film.pieces(&takes)?;
         Ok(Cutter { film, dir, takes, pieces, plain: Picture::default(), drawn: None, overlays: BTreeMap::new() })
     }
 
@@ -64,7 +92,24 @@ impl Cutter {
     }
 
     fn report(&self, cut: Option<Cut>) -> Report {
-        Report { seconds: self.film.seconds(self.ticks()), segments: self.film.placed(&self.pieces), cut }
+        Report { seconds: self.film.seconds(self.ticks()), segments: self.film.placed(&self.pieces), cut_short: self.cut_short(), cut }
+    }
+
+    /// The takes that are cut short, each once, however many segments show it.
+    fn cut_short(&self) -> Vec<Salvaged> {
+        let takes: BTreeMap<&str, &Take> = self.takes.iter().map(|t| (t.name.as_str(), t)).collect();
+        let seconds = |us: u64| us as f64 / 1e6;
+        takes.into_iter().filter_map(|(name, t)| t.cut_short.map(|c| Salvaged { take: name.into(), ends: seconds(t.end), lost: c.lost_us.map(seconds) })).collect()
+    }
+
+    /// What can be known to be wrong before the work starts.
+    fn check(&self) -> Result<(), String> {
+        let seconds = self.film.seconds(self.ticks());
+        if seconds > LONGEST_SECONDS {
+            return Err(format!("the film is {seconds:.0} s long; {LONGEST_SECONDS} s is the most"));
+        }
+        self.takes.iter().try_for_each(Take::check_pictures)?;
+        self.film.overlays.iter().try_for_each(|o| open_png(&self.dir.join(&o.picture)).map(|_| ()))
     }
 
     /// Draw the take's picture of a shot into `plain` → whether anything was drawn.
@@ -118,12 +163,13 @@ impl Cutter {
     }
 
     fn cut(&mut self, out: &Path) -> Result<Cut, String> {
+        self.check()?;
         let seconds = self.film.seconds(self.ticks());
         let sound = self.film.sound.as_ref().map(|s| s.track(&self.dir, seconds)).transpose()?;
-        let part = out.with_extension("part");
-        let io = |e: std::io::Error| format!("{}: {e}", part.display());
+        let part = Part::of(out);
+        let io = |e: std::io::Error| format!("{}: {e}", part.0.display());
         let (w, h, fps) = (self.film.width, self.film.height, self.film.fps);
-        let file = BufWriter::new(fs::File::create(&part).map_err(io)?);
+        let file = BufWriter::new(fs::File::create(&part.0).map_err(io)?);
         let mut webm = webm::Writer::new(file, w, h, fps, sound).map_err(io)?;
         let mut encoder = codec::Encoder::new(w, h, fps, &self.film.effort)?;
         let mut still = Still::new(self.film.still_seconds.map(|s| self.film.tick(s)));
@@ -145,7 +191,7 @@ impl Cutter {
         }
         encoder.finish(|p| webm.packet(p.at, p.key, p.data).map_err(io))?;
         let bytes = webm.finish(self.ticks()).map_err(io)?;
-        fs::rename(&part, out).map_err(|e| format!("{}: {e}", out.display()))?;
+        fs::rename(&part.0, out).map_err(|e| format!("{}: {e}", out.display()))?;
         let still = still.finish(self.ticks()).into_iter().map(|s| s.map(|t| self.film.seconds(t))).collect();
         Ok(Cut { still, encoded, bytes })
     }
@@ -185,18 +231,26 @@ impl Still {
     }
 }
 
-fn read_png(path: &Path) -> Result<(Vec<u8>, usize, usize), String> {
+/// A PNG with its head read, which says that it has transparency.
+fn open_png(path: &Path) -> Result<png::Reader<std::io::BufReader<fs::File>>, String> {
     let at = |e: String| format!("{}: {e}", path.display());
     let mut decoder = png::Decoder::new(std::io::BufReader::new(fs::File::open(path).map_err(|e| at(e.to_string()))?));
     decoder.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
-    let mut reader = decoder.read_info().map_err(|e| at(e.to_string()))?;
+    let reader = decoder.read_info().map_err(|e| at(e.to_string()))?;
+    match reader.output_color_type().0 {
+        png::ColorType::Rgba | png::ColorType::GrayscaleAlpha => Ok(reader),
+        other => Err(at(format!("a PNG with transparency is needed, this one is {other:?}"))),
+    }
+}
+
+fn read_png(path: &Path) -> Result<(Vec<u8>, usize, usize), String> {
+    let mut reader = open_png(path)?;
     let mut data = vec![0; reader.output_buffer_size()];
-    let info = reader.next_frame(&mut data).map_err(|e| at(e.to_string()))?;
+    let info = reader.next_frame(&mut data).map_err(|e| format!("{}: {e}", path.display()))?;
     data.truncate(info.buffer_size());
     let rgba = match info.color_type {
-        png::ColorType::Rgba => data,
         png::ColorType::GrayscaleAlpha => data.as_chunks::<2>().0.iter().flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
-        other => return Err(at(format!("a PNG with transparency is needed, this one is {other:?}"))),
+        _ => data,
     };
     Ok((rgba, info.width as usize, info.height as usize))
 }
@@ -221,8 +275,14 @@ fn run(args: &[String]) -> Result<Report, String> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match run(&args).and_then(|r| serde_json::to_string(&r).map_err(|e| e.to_string())) {
-        Ok(report) => println!("{report}"),
+    match run(&args).and_then(|r| serde_json::to_string(&r).map(|json| (json, r.cut_short)).map_err(|e| e.to_string())) {
+        Ok((report, cut_short)) => {
+            for s in cut_short {
+                let lost = s.lost.map_or("it does not say how much is lost".into(), |lost| format!("{lost:.3} s are lost"));
+                eprintln!("filmcut: {}: the file is cut short and ends at {:.3} s; {lost}", s.take, s.ends);
+            }
+            println!("{report}")
+        }
         Err(e) => {
             eprintln!("filmcut: {e}");
             exit(1)
@@ -324,6 +384,79 @@ mod tests {
         assert!((5_000..60_000).contains(&more), "{more}");
         assert_eq!(Take::open(&out).unwrap().end, 3_000_000);
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Cut `film` in a folder that `cut` made → the error, after a look that nothing is left behind.
+    fn refused(dir: &Path, film: &str) -> String {
+        fs::write(dir.join("bad.json"), film).unwrap();
+        let why = run(&["cut".into(), dir.join("bad.json").display().to_string(), dir.join("bad.webm").display().to_string()]).err().unwrap();
+        let left: Vec<_> = fs::read_dir(dir).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).filter(|f| f.ends_with(".part") || f == "bad.webm").collect();
+        assert!(left.is_empty(), "{left:?}");
+        why
+    }
+
+    #[test]
+    fn a_take_cut_short_is_used_and_reported_and_its_lost_part_is_refused() {
+        let (dir, _) = cut("short");
+        // The story begins a cluster at 0.5 s: without it the cold open is left.
+        let all = fs::read(dir.join("out.webm")).unwrap();
+        let cluster = all.windows(4).rposition(|w| w == [0x1F, 0x43, 0xB6, 0x75]).unwrap();
+        fs::write(dir.join("take.webm"), &all[..cluster]).unwrap();
+        let film = |cuts: &str| {
+            format!(
+                r##"{{"width":128,"height":112,"fps":10,"ground":"#000000","segments":[{{"id":"s","take":"take.webm"{cuts}}},{{"id":"again","take":"take.webm","cuts":[[0,0.5]]}}]}}"##
+            )
+        };
+        fs::write(dir.join("short.json"), film("")).unwrap();
+        let args = ["cut".into(), dir.join("short.json").display().to_string(), dir.join("short.webm").display().to_string()];
+        let report = run(&args).unwrap();
+        let [s] = &report.cut_short[..] else { panic!("{:?}", report.cut_short) };
+        assert!(s.take.ends_with("take.webm"), "{s:?}");
+        assert_eq!((s.ends, s.lost, report.segments[0].seconds), (0.5, Some(2.5), 0.5));
+        let why = refused(&dir, &film(r#","cuts":[[0,0.3],[0.4,2.9]]"#));
+        assert!(why.contains("segment s") && why.contains("take.webm") && why.contains("lost"), "{why}");
+        // A whole take is still cut at its end without a word.
+        fs::copy(dir.join("out.webm"), dir.join("take.webm")).unwrap();
+        fs::write(dir.join("short.json"), film(r#","cuts":[[0,9]]"#)).unwrap();
+        let report = run(&args).unwrap();
+        assert_eq!((report.segments[0].seconds, report.cut_short), (3., vec![]));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn what_is_missing_or_damaged_is_refused_and_leaves_nothing_behind() {
+        let (dir, _) = cut("refused");
+        let film = fs::read_to_string(dir.join("film.json")).unwrap();
+        // The sound's file is missing too: pictures are looked at before it.
+        let sound = r#"{"sound":{"voice":{"lines":[{"file":"gone.wav","at":0}],"lufs":-16,"truePeakDb":-1.5},"bed":null,"effects":{"gainDb":0,"events":[]},"limiter":null},"#;
+        let early = film.replacen('{', sound, 1);
+        assert!(refused(&dir, &early).contains("gone.wav"));
+        assert!(refused(&dir, &early.replace("o.png", "gone.png")).contains("gone.png"));
+        fs::copy(dir.join("a.jpg"), dir.join("jpeg.png")).unwrap();
+        assert!(refused(&dir, &early.replace("o.png", "jpeg.png")).contains("jpeg.png"));
+        let list = fs::read_to_string(dir.join("t.ffconcat")).unwrap();
+        fs::write(dir.join("gap.ffconcat"), list.replace("b.jpg", "gone.jpg")).unwrap();
+        assert!(refused(&dir, &early.replace("t.ffconcat", "gap.ffconcat")).contains("gone.jpg"));
+        // Ten takes of 400 s are more than an hour.
+        fs::write(dir.join("long.ffconcat"), "file 'a.jpg'\nduration 400\n").unwrap();
+        let segments = [r#"{"id":"long","take":"long.ffconcat"}"#; 10].join(",");
+        let why = refused(&dir, &early.replace(r#""segments":["#, &format!(r#""segments":[{segments},"#)));
+        assert!(why.contains("3600 s is the most"), "{why}");
+        // Half a picture is found when it is its turn, in the middle of the encode.
+        let jpeg = fs::read(dir.join("b.jpg")).unwrap();
+        fs::write(dir.join("half.jpg"), &jpeg[..jpeg.len() - 40]).unwrap();
+        fs::write(dir.join("half.ffconcat"), list.replace("b.jpg", "half.jpg")).unwrap();
+        assert!(refused(&dir, &film.replace("t.ffconcat", "half.ffconcat")).contains("half.jpg"));
+        // The film cannot take the place of a folder.
+        fs::create_dir(dir.join("folder")).unwrap();
+        assert!(run(&["cut".into(), dir.join("film.json").display().to_string(), dir.join("folder").display().to_string()]).is_err());
+        assert!(!fs::read_dir(&dir).unwrap().any(|f| f.unwrap().file_name().to_string_lossy().ends_with(".part")));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn films_of_one_name_do_not_share_their_part() {
+        assert_ne!(Part::of(Path::new("a.webm")).0, Part::of(Path::new("a.mkv")).0);
     }
 
     #[test]
