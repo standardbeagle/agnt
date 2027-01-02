@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tier: [models, models-races-unprotected, models-races]
+        tier: ["models,models-pages", models-tlc, models-races-unprotected, models-races]
     name: ${{ matrix.tier }}
     runs-on: ubuntu-latest
     timeout-minutes: 60

@@ -1,6 +1,7 @@
 #!/bin/bash
-# The models tier: check every statewalk model, model-check it and the hand-written TLA+ module with
-# TLC, generate its scenarios and drive agnt through them. models/README.md explains each step.
+# Every check of the lifecycle models without testwalk: check each statewalk model and its page of states,
+# model-check it and the hand-written TLA+ module with TLC, generate its scenarios and drive agnt through
+# them. models/README.md explains each step.
 #
 #   models/run.sh [step...]     step: check, tlc, tla, run (default: all four, in that order)
 #
@@ -8,7 +9,7 @@
 #   FEATURES=transitions,refusals   the scenario files to run (default: transitions,pairs,refusals)
 #   AGNT_BIN=/path/to/agnt      the agnt under test (default: built here into models/out/bin)
 #
-# Needs: statewalk 1.9+ on PATH, docker (tlc, tla), go (to build agnt and the driver).
+# Needs: statewalk 1.9+ and python3 on PATH, docker (tlc, tla), go (to build agnt and the driver).
 # Writes everything under models/out/. Exit status: 0 when every step passed, 1 when a model,
 # TLC or a scenario failed, 2 on a usage or tool error. Outside a tman run it re-enters one, so the
 # TLC containers and the agnt daemons belong to a run.
@@ -44,7 +45,8 @@ for step in "${steps[@]}"; do
       for m in "${models[@]}"; do
         statewalk check "$here/$m.kdl" --out "$out/check/$m" --json >"$out/check-$m.json" 2>"$out/check-$m.txt"
         rc=$?; [ $rc -eq 0 ] && note "check $m: sound" || fail "check $m: exit $rc (models/out/check-$m.txt)"
-      done ;;
+      done
+      "$here/pages.py" --check "${models[@]}" || fail "check: a page of states is behind its model, or could not be made" ;;
     tlc)
       for m in "${models[@]}"; do
         statewalk tlc "$here/$m.kdl" --out "$out/tlc/$m" --json >"$out/tlc-$m.json" 2>"$out/tlc-$m.txt"
