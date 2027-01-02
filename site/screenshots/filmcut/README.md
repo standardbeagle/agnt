@@ -50,6 +50,9 @@ the sound is mixed, `cut` opens every overlay and every picture of its frame lis
 - a picture that is missing, half written or of another kind;
 - a voice line that can still be heard at the end of the film (within 50 dB of its peak). Effects and music
   are cut off there;
+- a voice line or an effect that is more than 10 s longer than the film. It is read no further than that. Music may be
+  longer, and is read a second past the film's end; `lengths` refuses a file of more than an hour;
+- an `attackMs` or `releaseMs` below 0;
 - a poster at a time the film does not have;
 - a film of more than an hour.
 
