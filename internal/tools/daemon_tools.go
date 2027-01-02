@@ -1014,10 +1014,10 @@ Actions:
             demos/<name>/out/inspect. Read-only over the takes. Pass only:"seg"
             for a single segment. Managed process id: demo-inspect-<name>.
   publish:  Promote an already-rendered demo into site/static (clip,
-            captions when present, poster, animated webp) and print the
-            <ModeVideo/> embed snippet. Needs ffmpeg and a prior record or
-            assemble; writes nothing otherwise. Managed process id:
-            demo-publish-<name>.
+            captions when present, poster, and an animated webp if demo.json
+            has "animation": true) and print the <ModeVideo/> embed snippet.
+            Needs ffmpeg and a prior record or assemble; writes nothing
+            otherwise. Managed process id: demo-publish-<name>.
 
 Examples:
   demo {action: "list"}
