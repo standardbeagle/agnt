@@ -110,10 +110,10 @@ export default async function run(d) {
   d.beat('fixed');
   await vo6;
 
-  const vo7 = d.say('n7', {wait: false});
   await tool('proxy', {action: 'exec', id: PID, code: 'setTimeout(function(){location.reload()},30); "reloading"'});
   await d.sleep(500);
   await ready(d);
+  const vo7 = d.say('n7', {wait: false});
   d.beat('quiet');
   await d.sleep(3200); // longer than a storm takes to be reported
   const after = await requests(2500);
