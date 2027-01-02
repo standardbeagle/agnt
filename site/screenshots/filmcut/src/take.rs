@@ -1,8 +1,9 @@
 //! A recorded take: the captured pictures of a screencast, or a VP8/VP9 video.
 use crate::codec::{jpeg_dimensions, read_jpeg, Decoder};
 use crate::picture::Picture;
-use crate::webm;
+use crate::webm::{self, CutShort};
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 enum Kind {
@@ -16,11 +17,12 @@ enum Kind {
 const LONGEST_US: u64 = 24 * 3_600_000_000;
 
 pub struct Take {
-    name: String,
+    pub name: String,
     kind: Kind,
     /// When each picture appears, in microseconds.
     pub starts: Vec<u64>,
     pub end: u64,
+    pub cut_short: Option<CutShort>,
     /// The picture that is in memory.
     current: Option<(usize, (usize, usize))>,
     picture: Picture,
@@ -30,22 +32,28 @@ impl Take {
     pub fn open(path: &Path) -> Result<Self, String> {
         let name = path.display().to_string();
         let at = |e: String| format!("{name}: {e}");
-        let (kind, starts, end) = if path.extension().is_some_and(|e| e == "ffconcat") {
+        let (kind, starts, end, cut_short) = if path.extension().is_some_and(|e| e == "ffconcat") {
             let (list, end) = read_list(&fs::read_to_string(path).map_err(|e| at(e.to_string()))?).map_err(at)?;
             let dir = path.parent().unwrap_or(Path::new("."));
             let (files, starts) = list.into_iter().map(|(f, t)| (dir.join(f), t)).unzip();
-            (Kind::Pictures(files), starts, end)
+            (Kind::Pictures(files), starts, end, None)
         } else {
             let file = webm::Reader::open(path).map_err(at)?;
             let shown: Vec<usize> = (0..file.blocks.len()).filter(|i| file.blocks[*i].shown).collect();
             let starts = shown.iter().map(|i| file.blocks[*i].us).collect();
-            let end = file.end_us;
-            (Kind::Video { decoder: Decoder::new(file.vp9).map_err(at)?, file, shown, next: 0 }, starts, end)
+            let (end, cut_short) = (file.end_us, file.cut_short);
+            (Kind::Video { decoder: Decoder::new(file.vp9).map_err(at)?, file, shown, next: 0 }, starts, end, cut_short)
         };
         if end > LONGEST_US {
             return Err(at(format!("{} hours long is not possible", end / 3_600_000_000)));
         }
-        Ok(Take { name, kind, starts, end, current: None, picture: Picture::default() })
+        Ok(Take { name, kind, starts, end, cut_short, current: None, picture: Picture::default() })
+    }
+
+    /// Whether the pictures of a list are there and are JPEGs, by their heads.
+    pub fn check_pictures(&self) -> Result<(), String> {
+        let Kind::Pictures(files) = &self.kind else { return Ok(()) };
+        files.iter().try_for_each(|f| check_jpeg(f).map_err(|e| format!("{}: {}: {e}", self.name, f.display())))
     }
 
     /// The picture on screen at `us`: the last one that has begun.
@@ -66,8 +74,8 @@ impl Take {
         match &mut self.kind {
             Kind::Pictures(files) => {
                 let f = &files[index];
-                let jpeg = fs::read(f).map_err(|e| format!("{}: {e}", f.display()))?;
-                read_jpeg(&jpeg, fit(jpeg_dimensions(&jpeg)?, room), &mut self.picture)
+                let jpeg = fs::read(f).map_err(|e| e.to_string());
+                jpeg.and_then(|jpeg| read_jpeg(&jpeg, fit(jpeg_dimensions(&jpeg)?, room), &mut self.picture)).map_err(|e| format!("{}: {e}", f.display()))
             }
             Kind::Video { file, decoder, shown, next } => {
                 let want = shown[index];
@@ -89,6 +97,17 @@ impl Take {
             }
         }
     }
+}
+
+fn check_jpeg(path: &Path) -> Result<(), String> {
+    let (mut file, mut head) = (fs::File::open(path).map_err(|e| e.to_string())?, vec![]);
+    (&mut file).take(1 << 16).read_to_end(&mut head).map_err(|e| e.to_string())?;
+    if jpeg_dimensions(&head).is_err() {
+        // A colour profile or a preview can make the head longer than that.
+        file.read_to_end(&mut head).map_err(|e| e.to_string())?;
+        jpeg_dimensions(&head)?;
+    }
+    Ok(())
 }
 
 /// The largest even size with the proportions of `own` that fits into `room`.

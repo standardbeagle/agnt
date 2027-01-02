@@ -23,7 +23,23 @@ system's libraries.
 
 Each prints one JSON report: `seconds`, `segments` (`id`, `start`, `seconds`), and
 for `cut` also `still` (spans in which nothing moves), `encoded` (pictures) and
-`bytes`.
+`bytes`. `cutShort` lists the takes that are cut short (below); it is left out when there are none.
+
+## What stops a film
+
+An error ends the run with a message that names the file, and leaves neither a film nor a part of one
+(while it works, `cut` writes to `<out>.<process id>.part`; only a killed run leaves that behind). Before
+the sound is mixed, `cut` opens every overlay and every picture of its frame lists. It refuses:
+
+- a picture that is missing, half written or of another kind;
+- a voice line that can still be heard at the end of the film (within 50 dB of its peak). Effects and music
+  are cut off there;
+- a film of more than an hour.
+
+**A take cut short**, a WebM that ends inside one of its parts or before the size it gives, is still used. It
+then ends one picture step after the last picture that was saved, not at the length the file says. A line on
+stderr and `cutShort` in the report (`take`, `ends`, and `lost`, which is null when the file does not say how long
+it was; seconds) tell what is missing. A cut that reaches into the lost part is an error.
 
 ## Using the film
 
@@ -66,7 +82,7 @@ Paths are relative to the manifest. An unknown field is an error.
     "effects": {"gainDb": 0, "events": [{"name": "click", "file": "click.wav", "at": 4.1}]},
     "limiter": {"limit": 0.84, "attackMs": 5, "releaseMs": 60}
   },
-  "effort": {"crf": 33, "cpuUsed": 5, "realtime": true, "threads": 4, "lag": 0},
+  "effort": {"crf": 33, "cpuUsed": 5, "realtime": true, "threads": 4},
   "stillSeconds": 0.6
 }
 ```
@@ -80,7 +96,7 @@ Paths are relative to the manifest. An unknown field is an error.
 - **overlays**: transparent PNGs laid on 1:1, in order, during the given film seconds.
 - **sound**: MP3 or WAV files, mono or stereo, at film seconds. The whole voice is
   measured (EBU R128) and gets one gain. `bed` is music, looped to the film's length
-  and turned down while the voice speaks; `bed` and `limiter` may be null. The film
+  and turned down while the voice speaks; a fade of 0 is none; `bed` and `limiter` may be null. The film
   gets it as Opus, stereo at 128 kbit/s. The values come from the engine's `filmSound`
   (`../engine/lib/render-ffmpeg.mjs`).
 

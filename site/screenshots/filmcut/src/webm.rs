@@ -257,6 +257,14 @@ pub struct Reader {
     pub vp9: bool,
     pub blocks: Vec<Block>,
     pub end_us: u64,
+    pub cut_short: Option<CutShort>,
+}
+
+/// The file ends before it should: its recorder was stopped, or it was not copied whole.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CutShort {
+    /// What is missing of the length the file says it has. None: it does not say.
+    pub lost_us: Option<u64>,
 }
 
 struct Scan {
@@ -307,6 +315,8 @@ impl Reader {
         let (mut number, mut kind, mut codec) = (0u64, 0u64, String::new());
         let mut found: Option<(u64, String)> = None;
         let mut blocks: Vec<Block> = vec![];
+        // How far the elements that say their size reach.
+        let mut reach = 0;
         let as_uint = |b: &[u8]| b.iter().fold(0u64, |v, b| v << 8 | *b as u64);
         let mut scan = || -> io::Result<()> {
             // One flat walk: the elements that hold others are stepped into, the rest is stepped over.
@@ -314,6 +324,9 @@ impl Reader {
                 let (id, _) = s.number(true)?;
                 let (len, unknown) = s.number(false)?;
                 let start = s.at;
+                if !unknown {
+                    reach = reach.max(start + len);
+                }
                 match id as u32 {
                     SEGMENT | INFO | TRACKS | CLUSTER | BLOCK_GROUP => continue,
                     _ if unknown => return Err(io::Error::new(io::ErrorKind::InvalidData, "an element without a size")),
@@ -364,10 +377,10 @@ impl Reader {
             Ok(())
         };
         // A recorder that was stopped leaves its last element short; what came before it counts.
-        match scan() {
-            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {}
-            r => r.map_err(|e| e.to_string())?,
-        }
+        let broke_off = match scan() {
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => true,
+            r => r.map(|_| false).map_err(|e| e.to_string())?,
+        };
         blocks.retain(|b| b.at + b.len as u64 <= size);
         let vp9 = match found.as_ref().map(|f| f.1.as_str()) {
             Some("V_VP8") => false,
@@ -381,10 +394,17 @@ impl Reader {
         }
         let last = *shown.last().ok_or("no pictures")?;
         let step = if shown.len() > 1 { (last - shown[0]) / (shown.len() as u64 - 1) } else { 40_000 };
-        // The file says how long it is; one that was cut short does not.
-        let said = (length * scale as f64 / 1000.) as u64;
-        let end_us = if said > last { said } else { last + step };
-        Ok(Reader { file: s.file, vp9, blocks, end_us })
+        let said = Some((length * scale as f64 / 1000.) as u64).filter(|said| *said > last);
+        let cut_short = broke_off || reach > size;
+        // The last picture of a whole file stays as long as the file says. In one that was cut
+        // short it is only the last that was saved, and others came after it.
+        let end_us = match said {
+            Some(said) if cut_short => said.min(last + step),
+            Some(said) => said,
+            None => last + step,
+        };
+        let cut_short = cut_short.then(|| CutShort { lost_us: said.map(|said| said - end_us) });
+        Ok(Reader { file: s.file, vp9, blocks, end_us, cut_short })
     }
 
     pub fn data(&mut self, b: Block) -> io::Result<Vec<u8>> {
@@ -423,17 +443,51 @@ mod tests {
         assert!(r.vp9);
         assert_eq!(blocks.iter().map(|b| (b.us, b.key)).collect::<Vec<_>>(), [(0, true), (33_000, false), (6_000_000, false), (6_667_000, true)]);
         assert_eq!(r.data(blocks[2]).unwrap(), b"late");
-        assert_eq!(r.end_us, 7_000_000);
+        assert_eq!((r.end_us, r.cut_short), (7_000_000, None));
     }
 
     #[test]
     fn a_file_cut_short_keeps_its_whole_packets() {
         let all = written();
         let key = all.windows(3).rposition(|w| w == b"key").unwrap();
-        let p = file("short.webm", &all[..key + 1]);
-        let r = Reader::open(&p).unwrap();
-        std::fs::remove_file(&p).unwrap();
-        assert_eq!(r.blocks.len(), 3);
+        let cluster = all.windows(4).rposition(|w| w == CLUSTER.to_be_bytes()).unwrap();
+        // Inside a packet, inside an element's size, and between two elements.
+        for end in [key + 1, cluster + 6, cluster] {
+            let p = file("short.webm", &all[..end]);
+            let r = Reader::open(&p).unwrap();
+            std::fs::remove_file(&p).unwrap();
+            assert_eq!(r.blocks.len(), 3);
+            // Three pictures in six seconds: the last one gets a step of three, which the file's seven seconds cut to one.
+            assert_eq!((r.end_us, r.cut_short), (7_000_000, Some(CutShort { lost_us: Some(0) })), "cut at {end}");
+        }
+    }
+
+    #[test]
+    fn a_file_cut_short_ends_a_step_after_its_last_picture() {
+        let mut out = io::Cursor::new(vec![]);
+        let mut w = Writer::new(&mut out, 320, 200, 30, None).unwrap();
+        for tick in (0..300).step_by(3) {
+            w.packet(tick, tick % 30 == 0, b"picture").unwrap();
+        }
+        w.finish(300).unwrap();
+        let mut all = out.into_inner();
+        // The cluster of the picture at 4 s is the fifth.
+        let clusters: Vec<usize> = all.windows(4).enumerate().filter(|(_, w)| *w == CLUSTER.to_be_bytes()).map(|(i, _)| i).collect();
+        all.truncate(clusters[4]);
+        let open = |bytes: &[u8]| {
+            let p = file("step.webm", bytes);
+            let r = Reader::open(&p).unwrap();
+            std::fs::remove_file(&p).unwrap();
+            (r.end_us, r.cut_short)
+        };
+        assert_eq!(open(&all), (4_000_000, Some(CutShort { lost_us: Some(6_000_000) })));
+        // Neither a length nor a size, as a recorder writes them while it runs: nothing says that more should follow.
+        let duration = all.windows(2).position(|w| w == (DURATION as u16).to_be_bytes()).unwrap() + 10;
+        all[duration..duration + 8].fill(0);
+        let whole = open(&all);
+        let segment = all.windows(4).position(|w| w == SEGMENT.to_be_bytes()).unwrap() + 4;
+        all[segment + 1..segment + 8].fill(255);
+        assert_eq!((whole, open(&all)), ((4_000_000, Some(CutShort { lost_us: None })), (4_000_000, None)));
     }
 
     #[test]

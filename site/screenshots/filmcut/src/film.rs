@@ -142,13 +142,22 @@ impl Film {
     }
 
     /// Put the segments one after the other, each a whole number of ticks long.
-    pub fn pieces(&self, ends: &[u64]) -> Result<Vec<Piece>, String> {
+    pub fn pieces(&self, takes: &[Take]) -> Result<Vec<Piece>, String> {
         let mut at = 0;
         self.segments
             .iter()
-            .zip(ends)
-            .map(|(s, end)| {
+            .zip(takes)
+            .map(|(s, take)| {
+                let end = &take.end;
                 let whole = [[0., *end as f64 / 1e6]];
+                // `measure` gives a length in whole ticks, so up to half a tick more than there is.
+                let most = (*end + 500_000 / self.fps + 1) as f64 / 1e6;
+                if let Some(c) = s.cuts.iter().flatten().find(|c| take.cut_short.is_some() && c[1] > most) {
+                    return Err(format!(
+                        "segment {}: the cut from {} to {} s needs a part of {} that is lost: the file is cut short and ends at {:.3} s",
+                        s.id, c[0], c[1], take.name, whole[0][1]
+                    ));
+                }
                 let cuts: Vec<[u64; 2]> = s.cuts.as_deref().unwrap_or(&whole).iter().map(|c| c.map(|t| ((t * 1e6).round() as u64).min(*end))).filter(|[a, b]| b > a).collect();
                 let us: u64 = cuts.iter().map(|[a, b]| b - a).sum();
                 let ticks = self.tick(us as f64 / 1e6);
@@ -207,6 +216,7 @@ impl Piece {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::webm::CutShort;
     use std::path::PathBuf;
 
     struct Dir(PathBuf);
@@ -230,7 +240,7 @@ mod tests {
         (film, takes, Dir(dir))
     }
     fn plan(f: &Film, takes: &[Take]) -> (Vec<Piece>, Vec<Shot>) {
-        let pieces = f.pieces(&takes.iter().map(|t| t.end).collect::<Vec<_>>()).unwrap();
+        let pieces = f.pieces(takes).unwrap();
         let shots = f.shots(&pieces, takes);
         (pieces, shots)
     }
@@ -260,6 +270,21 @@ mod tests {
     }
 
     #[test]
+    fn a_take_cut_short_can_be_cut_at_the_length_it_measures_but_not_past_it() {
+        let cut_at = |to: f64| {
+            let more = format!(r#""segments":[{{"id":"a","take":"a.ffconcat","cuts":[[0,{to}]]}}]"#);
+            let (f, mut t, _d) = film("lost", &[0.], 0.96, &more);
+            let whole = f.pieces(&t);
+            t[0].cut_short = Some(CutShort { lost_us: None });
+            (whole.unwrap()[0].ticks, f.pieces(&t).map(|p| p[0].ticks))
+        };
+        // 0.96 s are ten ticks, so `measure` says 1 s.
+        assert_eq!(cut_at(1.), (10, Ok(10)));
+        let (whole, short) = cut_at(1.1);
+        assert!(whole == 10 && short.unwrap_err().contains("lost"));
+    }
+
+    #[test]
     fn segments_follow_each_other_on_whole_ticks() {
         let more = r#""segments":[{"id":"a","take":"a.ffconcat","cuts":[[0,1.04]]},{"id":"b","take":"a.ffconcat"}]"#;
         let (f, t, _d) = film("follow", &[0.], 2., more);
@@ -285,7 +310,7 @@ mod tests {
         assert!(read(r##"{"width":63,"height":48,"fps":10,"ground":"#06251c","segments":[{"id":"a","take":"a"}]}"##).unwrap_err().contains("63x48"));
         assert!(read(r##"{"width":64,"height":48,"fps":10,"ground":"pine","segments":[{"id":"a","take":"a"}]}"##).unwrap_err().contains("pine"));
         assert!(read(r##"{"width":64,"height":48,"fps":10,"band":7,"ground":"#06251c","segments":[{"id":"a","take":"a"}]}"##).is_ok());
-        let (f, _, _d) = film("empty", &[0.], 2., r#""segments":[{"id":"gone","take":"a.ffconcat","cuts":[[3,4]]}]"#);
-        assert!(f.pieces(&[2_000_000]).unwrap_err().contains("gone"));
+        let (f, t, _d) = film("empty", &[0.], 2., r#""segments":[{"id":"gone","take":"a.ffconcat","cuts":[[3,4]]}]"#);
+        assert!(f.pieces(&t).unwrap_err().contains("gone"));
     }
 }
