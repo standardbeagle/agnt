@@ -219,8 +219,7 @@ make demo NAME=vhs-spiral DEMOFLAGS=--inspect      # contact sheets for picking 
   `AGNT_FILMCUT=<file>` names another build of the program; a missing program
   stops the run before anything is recorded. Hi-DPI takes stay as their
   captured frames (`out/.work/<seg>-frames/`), the browser draws captions,
-  wordmark and logo as transparent pictures, and ffmpeg only mixes the sound
-  (or filmcut does that too, see below).
+  wordmark and logo as transparent pictures, and filmcut mixes the sound.
   `AGNT_DEMO_RENDERER=ffmpeg` needs no such program: ffmpeg then encodes takes,
   trims and the final cut one after another. `--assemble-only` with either
   renderer works on takes recorded for filmcut; Hi-DPI takes recorded for
@@ -239,12 +238,11 @@ make demo NAME=vhs-spiral DEMOFLAGS=--inspect      # contact sheets for picking 
   2.5 GB. A still part is stored as one long picture: to grab what is on screen
   at a time, use `-vf "fps=30,select='gte(t,SEC)'"`; `ffmpeg -ss SEC` gives the
   next picture, up to a second later.
-- **Who mixes the sound**: ffmpeg, in a second call. With `AGNT_DEMO_SOUND=filmcut`
-  filmcut mixes it in the run that cuts the film: the same lines, music and effects
-  at the same times, as Opus at 128 kbit/s. It needs the filmcut renderer, and is
-  an error with `AGNT_DEMO_RENDERER=ffmpeg`. Two things differ on purpose: the whole
-  voice gets one gain (ffmpeg's loudnorm moves it along the way), and the music
-  plays to the end and fades out there (with ffmpeg it stops at the last word).
+- **Who mixes the sound**: the renderer. filmcut does it in the run that cuts the
+  film, as Opus at 128 kbit/s; the ffmpeg renderer has its own mix, with the same
+  lines, music and effects at the same times. Two things differ on purpose: filmcut
+  gives the whole voice one gain (ffmpeg's loudnorm moves it along the way), and its
+  music plays to the end and fades out there (with ffmpeg it stops at the last word).
   The sound step alone, measured 2027-01-01 from the same takes, ffmpeg → filmcut:
 
   | Film | Peak memory | Processor time | Loudness, LUFS | True peak, dB |
@@ -308,9 +306,9 @@ make demo NAME=vhs-spiral DEMOFLAGS=--inspect      # contact sheets for picking 
   kill signal or a bad voice or argument. Each retry is logged; when MiniMax's
   subtitle file stays unreadable, the line gets one caption cue and the log says so.
   VO is loudness-normalized
-  to the EBU R128 web target (`I=-16 LUFS, TP=-1.5 dBTP, LRA=11`) in the final
-  mux — a single `loudnorm` pass on the mixed narration, so volume is even across
-  lines and demos with no per-clip tuning.
+  to the EBU R128 web target (`I=-16 LUFS, TP=-1.5 dBTP, LRA=11`) as one
+  mixed narration, so volume is even across demos with no per-clip tuning. (filmcut
+  sets one gain and has no LRA target; the ffmpeg renderer runs one `loudnorm` pass.)
 - **brand** (optional): `"brand": {"image": "...", "position": "band", "opacity":
   0.6, "width": 150}` overlays a logo natively in the **one** final picture encode —
   no second encode. `image` resolves relative to the demo dir and must exist (a
