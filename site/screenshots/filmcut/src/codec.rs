@@ -17,7 +17,7 @@ extern "C" {
     fn decoder_packet(d: *mut RawDecoder, p: *const u8, n: c_uint, w: *mut c_int, h: *mut c_int, full: *mut c_int, err: *mut c_char) -> c_int;
     fn decoder_copy(d: *mut RawDecoder, planes: *const *mut u8);
     fn decoder_close(d: *mut RawDecoder);
-    fn encoder_open(w: c_int, h: c_int, fps: c_int, crf: c_int, cpu: c_int, realtime: c_int, threads: c_int, lag: c_int, err: *mut c_char) -> *mut RawEncoder;
+    fn encoder_open(w: c_int, h: c_int, fps: c_int, crf: c_int, cpu: c_int, realtime: c_int, threads: c_int, err: *mut c_char) -> *mut RawEncoder;
     fn encoder_picture(e: *mut RawEncoder, planes: *const *mut u8, w: c_int, h: c_int, at: c_longlong, key: c_int, err: *mut c_char) -> c_int;
     fn encoder_packet(e: *mut RawEncoder, p: *mut *const u8, n: *mut usize, at: *mut c_longlong, key: *mut c_int) -> c_int;
     fn encoder_close(e: *mut RawEncoder);
@@ -124,12 +124,10 @@ pub struct Effort {
     pub cpu_used: i32,
     pub realtime: bool,
     pub threads: i32,
-    /// Pictures the encoder may look ahead. Each costs a whole picture of memory.
-    pub lag: i32,
 }
 impl Default for Effort {
     fn default() -> Self {
-        Effort { crf: 33, cpu_used: 5, realtime: true, threads: 1, lag: 0 }
+        Effort { crf: 33, cpu_used: 5, realtime: true, threads: 1 }
     }
 }
 
@@ -143,7 +141,7 @@ pub struct Encoder(*mut RawEncoder);
 impl Encoder {
     pub fn new(w: usize, h: usize, fps: u64, e: &Effort) -> Result<Self, String> {
         let mut why = Why::new();
-        let raw = unsafe { encoder_open(w as c_int, h as c_int, fps as c_int, e.crf, e.cpu_used, e.realtime as c_int, e.threads.clamp(1, 64), e.lag, why.0.as_mut_ptr()) };
+        let raw = unsafe { encoder_open(w as c_int, h as c_int, fps as c_int, e.crf, e.cpu_used, e.realtime as c_int, e.threads.clamp(1, 64), why.0.as_mut_ptr()) };
         if raw.is_null() {
             Err(format!("the video encoder did not start: {}", why.text()))
         } else {
@@ -237,6 +235,18 @@ mod tests {
                 let off = was.planes[k].iter().zip(&back.planes[k]).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
                 assert!(off < 12, "{w}x{h} plane {k}: {off}");
             }
+        }
+    }
+
+    #[test]
+    fn a_half_written_jpeg_is_refused() {
+        let mut p = Picture::filled(640, 480, [200, 60, 40]);
+        p.planes[0].iter_mut().enumerate().for_each(|(i, v)| *v = (i * 7919 % 200) as u8 + 20);
+        let jpeg = write_jpeg(p, 90).unwrap();
+        for fit in [(640, 480), (320, 240)] {
+            read_jpeg(&jpeg, fit, &mut Picture::default()).unwrap();
+            let why = read_jpeg(&jpeg[..jpeg.len() / 2], fit, &mut Picture::default()).unwrap_err();
+            assert!(why.contains("end"), "{why}");
         }
     }
 
