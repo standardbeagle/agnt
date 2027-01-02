@@ -62,7 +62,7 @@ impl Take {
         self.starts.partition_point(|s| *s <= us).saturating_sub(1)
     }
 
-    /// The size a picture is shown at when it has to fit into w x h.
+    /// A picture of the take, already at the size that `fit` gives it in `room` if the decoder can do that.
     pub fn read(&mut self, index: usize, room: (usize, usize)) -> Result<&Picture, String> {
         if self.current != Some((index, room)) {
             self.load(index, room).map_err(|e| format!("{}: picture {index}: {e}", self.name))?;
