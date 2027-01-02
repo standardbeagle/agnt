@@ -102,7 +102,11 @@ func (d *Daemon) applyMocksCtx(ctx context.Context, projectPath string, cfg *con
 		p.SetMocks(next)
 	}
 	d.watchProjectGone(projectPath)
-	if names := set.Services(); len(names) > 0 {
+	names := set.Services()
+	if cfg.Mocks.Dotnet != nil {
+		names = append(names, "injected services of the .NET apps agnt starts")
+	}
+	if len(names) > 0 {
 		log.Info("", "mocks_started", "mocks: running "+strings.Join(names, ", "))
 	} else {
 		log.Error("", "mocks_empty", "mocks: the mocks block runs no service. Name some under services { }: "+strings.Join(mocks.Names(), ", "))
@@ -129,6 +133,7 @@ func (d *Daemon) retireMocks(projectPath string) {
 	d.mocksMu.Lock()
 	defer d.mocksMu.Unlock()
 	d.dropMocksLocked(projectPath, d.mocks[projectPath])
+	maps.DeleteFunc(d.mocksLaunches, func(_ string, l *mocksLaunch) bool { return l.project == projectPath })
 }
 
 // closeMocks stops every project's mocks (daemon shutdown).

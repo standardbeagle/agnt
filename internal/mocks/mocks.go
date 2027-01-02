@@ -266,6 +266,7 @@ type Set struct {
 	order         []string
 	servers       map[string]*Server
 	hooks         *Hooks
+	injected      *Injected
 	ids           *idSource
 
 	mu      sync.Mutex
@@ -383,6 +384,7 @@ func Open(o Options) (*Set, error) {
 	}
 	s := &Set{opts: o, servers: map[string]*Server{}, ids: newIDs(o.Seed)}
 	s.hooks = newHooks(s)
+	s.injected = newInjected(s)
 	for _, c := range o.Services {
 		if err := s.start(c); err != nil {
 			o.Warn(c.Name, err.Error())
@@ -452,6 +454,7 @@ func (s *Set) start(c ServiceConfig) error {
 
 // Close stops every listener and pending delivery.
 func (s *Set) Close() {
+	s.injected.close() // first: a change that waits for an app holds the lease, and a playbook can wait for that
 	s.stopRun()
 	for _, srv := range s.servers {
 		srv.mu.Lock()

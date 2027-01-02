@@ -23,6 +23,7 @@ import (
 //	            file ".agnt/mocks/inventory.json"
 //	        }
 //	    }
+//	    dotnet
 //	}
 //
 // Consumer: internal/daemon/mocks.go (applyMocks).
@@ -36,7 +37,15 @@ type MocksConfig struct {
 	// Services are the mocks to run: one agnt ships, by its name, or the
 	// project's own, with a file.
 	Services map[string]*MockServiceConfig `kdl:"services"`
+
+	// Dotnet lets the .NET apps agnt starts connect, so that their injected
+	// services can be mocked. Without the node they are told nothing of agnt.
+	Dotnet *MocksDotnetConfig `kdl:"dotnet"`
 }
+
+// MocksDotnetConfig is the `dotnet` node of the mocks block. Writing it is what
+// turns it on; it has no settings yet.
+type MocksDotnetConfig struct{}
 
 // MockServiceConfig is one mocked service.
 type MockServiceConfig struct {

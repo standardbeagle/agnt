@@ -43,7 +43,8 @@ def page(name):
     contract = json.loads(statewalk("contract", str(model), "--json"))
     with tempfile.TemporaryDirectory() as out:
         statewalk("check", str(model), "--out", out)
-        drawn = (Path(out) / f"{contract['model']}.mmd").read_text(encoding="utf-8")
+        [diagram] = Path(out).glob("*.mmd")  # named after the model, but not letter for letter
+        drawn = diagram.read_text(encoding="utf-8")
     diagrams = re.split(r"\n\n(?=stateDiagram)", drawn.strip())
 
     lines = [f"<!-- Written by models/pages.py from models/{name}.kdl. Change the model, then run models/pages.py {name}. -->",

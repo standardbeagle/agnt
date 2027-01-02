@@ -71,6 +71,7 @@ func (e *liveDriverEnv) RunScript(ctx context.Context, name string, budget time.
 		Command:    command, Args: args,
 		Env: r.d.launchEnviron(r.project, id, envMapToSlice(s.Env)),
 	})
+	defer r.d.dropMocksLaunch(id)
 	if err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}

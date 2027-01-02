@@ -1,0 +1,81 @@
+// An app agnt started and its connection to the daemon, over which the project's mocks of its injected
+// services reach it. Contract: models/README.md, "service-mocks". Rules: S-n there. The protocol:
+// internal/mocks/app_conn.go.
+//   statewalk check models/service-mocks.kdl --variants
+//
+// The app says hello with its launch, the daemon answers with its token, the app lists its services, and
+// the daemon sends the mocks and "ready". The project's last session can end between any two of these. Two
+// connections of the one app stand for an app that dials again. Left out: a second app, which shares nothing
+// with the first, and a changed mocks block, which ends the connections as a session's end does
+// (hub_service_mocks_test.go has both).
+model "service-mocks" kind="application"
+fixture "app-started"           // a fresh daemon; an approved project whose mocks block has the dotnet node; one session, whose autostart started the app's script
+
+actor "dev" role="developer"    // a person: the shell
+actor "app" role="app"          // the app, with agnt's package
+
+machine "Project" {
+    state "Open" initial=#true observe="`agnt session list` lists the session active"
+    state "Ended" terminal=#true observe="it lists none"
+    instance "p"
+
+    action "end" description="S-4: the project's last session ends, and its mocks with it: the app's connection closes without a word, so the app keeps the mocks it has" {
+        move from="Open" to="Ended"
+        roles "developer"
+        no-route "app"
+        effect machine="Connection" from="Ready" to="Closed"
+    }
+}
+
+machine "Connection" {
+    state "Away" unborn=#true observe="not dialed"
+    state "Greeted" observe="the daemon sent the token the app was started with; the app has not listed its services"
+    state "Ready" observe="the daemon said ready, and the connection is open"
+    state "Closed" terminal=#true observe="the connection ended, with no message"
+    state "Refused" terminal=#true observe="the daemon said why it has no mocks for the app, and the connection ended"
+    instance "c1" initial="Away"
+    instance "c2" initial="Away"
+
+    action "dial" creates=#true description="S-1: the app says hello with its launch and is answered with its token" {
+        move from="Away" to="Greeted"
+        roles "app"
+        no-route "developer"
+        requires "p is Open" bound=#true
+    }
+    action "dialLate" creates=#true description="S-5: the launch ended with the project's last session; no token is sent" {
+        move from="Away" to="Refused"
+        roles "app"
+        no-route "developer"
+        requires "p is Ended" bound=#true
+    }
+    action "list" description="S-2: the app lists its services and is sent the mocks, then ready. S-3: an older connection of the app closes" {
+        move from="Greeted" to="Ready"
+        roles "app"
+        no-route "developer"
+        requires "p is Open" bound=#true
+        effect machine="Connection" from="Ready" to="Closed"
+    }
+    action "listLate" description="S-5: the mocks ended after the hello; the app is not attached to them" {
+        move from="Greeted" to="Refused"
+        roles "app"
+        no-route "developer"
+        requires "p is Ended" bound=#true
+    }
+    action "leave" description="the app exits" {
+        move from="Ready" to="Closed"
+        roles "app"
+        no-route "developer"
+    }
+}
+
+invariant "no-app-on-ended-mocks" "p is Ended => count(Connection, Ready) == 0"
+invariant "one-connection-per-app" "count(Connection, Ready) <= 1"
+
+variant "attach-unchecked" expect="no-app-on-ended-mocks" description="attaching does not look whether the mocks have ended since the hello (Injected.closed): the app is told ready by mocks nobody can change any more, and its connection stays open" {
+    remove "Connection.listLate"
+    change "Connection.list" "requires" from="p is Open" to="p in (Open, Ended)"
+}
+
+variant "no-replacement" expect="one-connection-per-app" description="a newer connection does not take the older one's place (Injected.attach): every change would reach the app twice" {
+    remove "Connection.list" "effect" machine="Connection" from="Ready"
+}

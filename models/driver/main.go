@@ -139,6 +139,8 @@ func main() {
 				b = &chaosBinding{}
 			case "mocks":
 				b = &mocksBinding{}
+			case "service-mocks":
+				b = &serviceMocksBinding{}
 			}
 			if r.Protocol != 1 {
 				rep = fault("this driver speaks protocol 1, not %d", r.Protocol)

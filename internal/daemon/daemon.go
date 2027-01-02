@@ -46,6 +46,7 @@ import (
 	"fmt"
 	"github.com/standardbeagle/agnt/internal/memgov"
 	"net/http"
+	"os"
 	"reflect"
 	"sync"
 	"sync/atomic"
@@ -316,8 +317,11 @@ type Daemon struct {
 	devIssuers           sync.Map                               // normalized project path -> *devoidc.Issuer (dev-oidc block)
 	runtimeConfigMu      sync.Mutex                             // orders applying a project's runtime config against its retirement
 	outboxMu             sync.Mutex                             // guards outboxes and every projectOutbox in it
-	mocksMu              sync.Mutex                             // guards mocks
+	mocksMu              sync.Mutex                             // guards mocks, mocksLaunches and mocksRefused
 	mocks                map[string]*projectMocks               // normalized project path -> its mock services (mocks block)
+	mocksLaunches        map[string]*mocksLaunch                // launch id -> the process it was given to (serviceMocksEnv)
+	mocksRefused         map[string]bool                        // the refusals of apps that were logged (logMocksRefusal)
+	serviceMocksConns    atomic.Int32                           // open SERVICE-MOCKS connections
 	designStores         sync.Map                               // normalized project path -> *designlib.Store: the design library; read by the proxies' library page and the DESIGNLIB verb (user-visible)
 	designCrawls         sync.Map                               // normalized project path -> *designCrawlState: the running or last crawl (DESIGNLIB STATUS)
 	outboxes             map[string]*projectOutbox              // normalized project path -> its outbox (outbox block)
@@ -1211,6 +1215,10 @@ func (d *Daemon) Start() error {
 	if !d.config.Private {
 		setupDebugLogging()
 	}
+
+	// A daemon started from a script of another daemon has that script's launch.
+	// Nothing this one starts may pass for it, whichever way it is started.
+	_ = os.Unsetenv(serviceMocksVar)
 
 	// Before bootstrap: output and proxy callbacks read d.mem, so it must be set
 	// before anything can start producing output.

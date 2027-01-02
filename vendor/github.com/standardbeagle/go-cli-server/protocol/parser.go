@@ -164,6 +164,11 @@ func NewParserWithRegistry(r io.Reader, registry *VerbRegistry) *Parser {
 	}
 }
 
+// Read reads the bytes that follow the last command, those the parser already
+// holds first. It is for a stream that leaves the command protocol: what is
+// read here, ParseCommand never sees.
+func (p *Parser) Read(b []byte) (int, error) { return p.reader.Read(b) }
+
 // ErrJSONInsteadOfCommand indicates JSON was sent instead of a protocol command.
 var ErrJSONInsteadOfCommand = errors.New("json_instead_of_command")
 

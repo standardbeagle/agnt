@@ -66,3 +66,20 @@ func TestMocksConfig(t *testing.T) {
 		t.Error("no block is on")
 	}
 }
+
+// Writing the node is what turns it on, with or without an empty block.
+func TestMocksConfig_Dotnet(t *testing.T) {
+	for kdl, want := range map[string]bool{
+		"mocks {\n dotnet\n}":                 true,
+		"mocks {\n dotnet {\n}\n}":            true,
+		"mocks {\n services {\n stripe\n}\n}": false,
+	} {
+		cfg, err := ParseAgntConfig(kdl)
+		if err != nil || (cfg.Mocks.Dotnet != nil) != want {
+			t.Errorf("%q: dotnet %+v, want set %v; %v", kdl, cfg.Mocks, want, err)
+		}
+	}
+	if _, err := ParseAgntConfig("mocks {\n dotnet {\n file \"x.json\"\n}\n}"); err == nil {
+		t.Error("a setting nothing reads was accepted")
+	}
+}

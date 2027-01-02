@@ -11,7 +11,8 @@ against the model after every step.
 | `proxy.kdl` | A reverse proxy as two MCP clients (one per project) see it, while the daemon under them restarts or crashes |
 | `chaos.kdl` | A proxy's chaos switch, one `lost_response` rule with `max_hits 1`, and the requests a browser sends through it |
 | `mocks.kdl` | A project's mock service, the `agnt run` sessions and the MCP client that hold it, and the project directory |
-| `proxy.md`, `chaos.md`, `mocks.md` | Each model's page of states, written from it by `pages.py`: a diagram, and what every state and step means |
+| `service-mocks.kdl` | The connection of a .NET app agnt started to the daemon, and the end of the session that holds its mocks |
+| `proxy.md`, `chaos.md`, `mocks.md`, `service-mocks.md` | Each model's page of states, written from it by `pages.py`: a diagram, and what every state and step means |
 | `pages.py` | Writes the pages of states; `--check` fails when one is behind its model |
 | `tla/DaemonProtocol.tla` | A hand-written TLA+ module: several clients sharing one daemon, its restart or replacement, reconnection and who owns a proxy |
 | `tla/DaemonProtocol_*.cfg` | One TLC configuration per design choice, each naming the verdict it expects |
@@ -45,7 +46,7 @@ included. CI runs the model tiers in `.github/workflows/models.yml`.
 A plain `testwalk` runs the tiers `unit`, `models` and `models-pages`, and no TLC: the TLC runs are in `models-tlc`
 and `models-races-unprotected`, which are `named-only` and run when `--tier` names them.
 
-After a change to `proxy.kdl`, `chaos.kdl` or `mocks.kdl`, write its page anew and commit it with the model:
+After a change to `proxy.kdl`, `chaos.kdl`, `mocks.kdl` or `service-mocks.kdl`, write its page anew and commit it with the model:
 
 ```bash
 models/pages.py            # every page; or models/pages.py chaos
@@ -98,7 +99,7 @@ anything about agnt's code. So each model says on its `model` node what it is:
 
 agnt has one small state space per lifecycle or race, not one large one. Each is explored completely by check and
 TLC. A full run against agnt is every scenario statewalk generates: every transition, every pair of transitions
-that can follow each other, and for the three lifecycle models and `design-walk-race` every refusal. It is not every path through the
+that can follow each other, and for the lifecycle models and `design-walk-race` every refusal. It is not every path through the
 model. Each step is one action sent to agnt and at least one look at its state.
 
 | model | states | transitions | scenarios | steps | driven by |
@@ -106,6 +107,7 @@ model. Each step is one action sent to agnt and at least one look at its state.
 | `proxy` | 9 | 12 | 141 | 496 | `driver/` |
 | `chaos` | 64 | 15 | 193 | 860 | `driver/` |
 | `mocks` | 54 | 10 | 120 | 582 | `driver/` |
+| `service-mocks` | 31 | 11 | 78 | 464 | `driver/` |
 | `proc-restart-race` | 15 | 12 | 24 | 98 | `internal/daemon` |
 | `autorestart-stop-race` | 15 | 8 | 24 | 68 | `internal/daemon` |
 | `proxy-restart-race` | 34 | 16 | 41 | 171 | `internal/daemon` |
@@ -136,6 +138,7 @@ and people act on it with some actions refused in some states. Judged that way:
 | reverse proxy | yes, `proxy.kdl` | started, stopped, restarted through MCP; a stop of a missing proxy is refused; the daemon's restart must not lose it |
 | chaos rules | yes, `chaos.kdl` | the switch, a rule's set, clear and `max_hits` expiry are visible through `chaos status`/`list_rules` and through what a client receives |
 | mock services | yes, `mocks.kdl` | a mock listens or does not on its declared port; sessions and clients hold it; its end is the reported bug |
+| an app's connection for its injected services | yes, `service-mocks.kdl` | dialed, greeted, ready, closed or refused, as the app sees it; the end of the last session can fall between any two |
 | daemon, clients and proxy ownership | TLA+, `tla/` | the interesting behaviour is several clients and a restart interleaving, which statewalk's one-step-at-a-time runs cannot express |
 | webhook delivery (held, dropped, retried) | no | the states are visible in `mocks log`, but nobody acts on a delivery and nothing is refused: the retry schedule is a rule with examples, not a lifecycle |
 | licence (none, valid, expired, invalid, dev) | not yet | it passes the test (visible in `agnt license status`, Pro tools refused without it), but driving it needs a signed licence or the dev signing key, which a public repo's tier cannot hold. A candidate once a test-only key can be supplied by the environment |
@@ -231,6 +234,39 @@ attached to no session).
 M-1 to M-3 are docs/configuration.md § Mocks ("state is in memory until … the end of the project's
 last session"). M-5 and M-6 read "session" as a person or agent does: an MCP client working in the
 project holds it as `agnt run` does. The invariant `a-mock-has-a-holder` states that reading.
+
+### service-mocks (`service-mocks.kdl`)
+
+Fixture `app-started`: a fresh daemon and project `P`, whose approved `.agnt.kdl` has `mocks { dotnet }`
+and an autostarted script `app`; one session, `s1`. The script writes the `AGNT_SERVICE_MOCKS` it was
+given to a file, and the driver speaks for the app over the real socket. Actors: `dev` (role
+`developer`, a person with a terminal) and `app` (role `app`). `c1` and `c2` are two connections of the
+same app: the same launch and process id.
+
+| state | observed as |
+|---|---|
+| Project `Open`, `Ended` | `agnt session list --global` lists `s1` as `active`, or not |
+| Connection `Away` | not dialed |
+| Connection `Greeted` | the daemon sent the token from the variable |
+| Connection `Ready` | the daemon said `ready`, and the connection is open |
+| Connection `Closed` | it ended, with no message |
+| Connection `Refused` | it ended after a `refused` line |
+
+| action | performed by | rule |
+|---|---|---|
+| `Connection.dial` | the hello with the launch | S-1: answered with the launch's token |
+| `Connection.list` | the list of services | S-2: the mocks, then `ready`; S-3: an older connection of the app closes |
+| `Project.end` | `exit` in the session's shell | S-4: the connections close without a word, so the app keeps its mocks |
+| `Connection.dialLate`, `listLate` | the same lines, after the session's end | S-5: refused, without the token when it was not sent yet |
+| `Connection.leave` | the app hangs up | |
+
+The rules are docs/design/2026-12-29-dotnet-service-mocks.md § 8 and § 10. The variants
+`attach-unchecked` and `no-replacement` each take one protection of `Injected.attach` away and must break
+their invariant.
+
+A run checks every transition and every pair, and no refusal: each step the model forbids, such as listing
+the services twice, is one the app has no line for. What the daemon does with a line that breaks the
+protocol is in `TestServiceMocks_BadLines` (`internal/daemon/hub_service_mocks_test.go`).
 
 ## Race models (`races/`)
 

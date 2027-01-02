@@ -201,6 +201,15 @@ func (d *Daemon) registerAgntCommands() error {
 		return err
 	}
 
+	// SERVICE-MOCKS command (an app agnt started, for its injected services)
+	if err := register(hubpkg.CommandDefinition{
+		Verb:        protocol.VerbServiceMocks,
+		Description: "Connect an app whose injected services agnt mocks",
+		Handler:     d.hubHandleServiceMocks,
+	}); err != nil {
+		return err
+	}
+
 	if err := register(hubpkg.CommandDefinition{Verb: protocol.VerbCrawl, SubVerbs: routerSubVerbs(d.crawlActions()), Description: "Check or verify crawl safety", Handler: d.hubHandleCrawl}); err != nil {
 		return err
 	}
