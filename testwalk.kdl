@@ -34,6 +34,7 @@ tier "models" {
   statewalk "check" "models/proxy.kdl"
   statewalk "check" "models/chaos.kdl"
   statewalk "check" "models/mocks.kdl"
+  statewalk "check" "models/service-mocks.kdl" "--variants"
 
   // The race models (models/races/, models/README.md "Race models"): the daemon's concurrency
   // protections, one atomic step per action. Each is checked here and model-checked in "models-tlc" (both ignore
@@ -59,9 +60,11 @@ tier "models" {
   statewalk "gen" "models/proxy.kdl" "--out" "models/out/gen/proxy"
   statewalk "gen" "models/chaos.kdl" "--out" "models/out/gen/chaos"
   statewalk "gen" "models/mocks.kdl" "--out" "models/out/gen/mocks"
+  statewalk "gen" "models/service-mocks.kdl" "--out" "models/out/gen/service-mocks"
   statewalk "run" "models/proxy.kdl" "models/out/gen/proxy/transitions.feature" "models/out/gen/proxy/pairs.feature" "models/out/gen/proxy/refusals.feature" "--refusals" "--driver" "env AGNT_BIN=$PWD/models/out/bin/agnt models/out/bin/statewalk-driver"
   statewalk "run" "models/chaos.kdl" "models/out/gen/chaos/transitions.feature" "models/out/gen/chaos/pairs.feature" "models/out/gen/chaos/refusals.feature" "--refusals" "--driver" "env AGNT_BIN=$PWD/models/out/bin/agnt models/out/bin/statewalk-driver"
   statewalk "run" "models/mocks.kdl" "models/out/gen/mocks/transitions.feature" "models/out/gen/mocks/pairs.feature" "models/out/gen/mocks/refusals.feature" "--refusals" "--driver" "env AGNT_BIN=$PWD/models/out/bin/agnt models/out/bin/statewalk-driver"
+  statewalk "run" "models/service-mocks.kdl" "models/out/gen/service-mocks/transitions.feature" "models/out/gen/service-mocks/pairs.feature" "models/out/gen/service-mocks/refusals.feature" "--refusals" "--driver" "env AGNT_BIN=$PWD/models/out/bin/agnt models/out/bin/statewalk-driver"
 }
 
 // The TLC runs of those models and of the TLA+ module, in a tier of their own because each one starts a container:
@@ -72,6 +75,7 @@ tier "models-tlc" {
   statewalk "tlc" "models/proxy.kdl"
   statewalk "tlc" "models/chaos.kdl"
   statewalk "tlc" "models/mocks.kdl"
+  statewalk "tlc" "models/service-mocks.kdl"
 
   statewalk "tlc" "models/races/proc-restart-race.kdl"
   statewalk "tlc" "models/races/autorestart-stop-race.kdl"
