@@ -16,6 +16,9 @@ const TRACK: u32 = 0xAE;
 const TRACK_NUMBER: u32 = 0xD7;
 const TRACK_TYPE: u32 = 0x83;
 const CODEC: u32 = 0x86;
+const VIDEO: u32 = 0xE0;
+const COLOUR: u32 = 0x55B0;
+const MATRIX: u32 = 0x55B1;
 const CLUSTER: u32 = 0x1F43B675;
 const CLUSTER_TIME: u32 = 0xE7;
 const SIMPLE_BLOCK: u32 = 0xA3;
@@ -47,7 +50,7 @@ fn sound_ns(samples: usize) -> u64 {
 /// two (shim.c): in an MP4 made from the film, Chromium takes HD for BT.709 unless it knows all.
 fn colour() -> Vec<u8> {
     let mut c = vec![];
-    for (i, v) in [(0x55B1, 5), (0x55B9, 1), (0x55BA, 13), (0x55BB, 1)] {
+    for (i, v) in [(MATRIX, 5), (0x55B9, 1), (0x55BA, 13), (0x55BB, 1)] {
         uint(&mut c, i, v); // matrix BT.601, range 16..235, transfer sRGB, primaries BT.709
     }
     c
@@ -132,13 +135,13 @@ impl<W: Write + Seek> Writer<W> {
         let (mut video, mut track, mut tracks) = (vec![], vec![], vec![]);
         uint(&mut video, 0xB0, w as u64);
         uint(&mut video, 0xBA, h as u64);
-        element(&mut video, 0x55B0, &colour());
+        element(&mut video, COLOUR, &colour());
         uint(&mut track, TRACK_NUMBER, 1);
         uint(&mut track, 0x73C5, 1);
         uint(&mut track, TRACK_TYPE, 1);
         uint(&mut track, 0x23E383, 1_000_000_000 / fps);
         element(&mut track, CODEC, b"V_VP9");
-        element(&mut track, 0xE0, &video);
+        element(&mut track, VIDEO, &video);
         element(&mut tracks, TRACK, &track);
         if let Some(s) = &sound {
             element(&mut tracks, TRACK, &sound_track(s.lead));
@@ -241,6 +244,9 @@ impl<W: Write + Seek> Writer<W> {
 
 // --- in ---
 
+/// The colour matrix of a file that names none.
+const UNSPECIFIED: u64 = 2;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Block {
     pub us: u64,
@@ -313,6 +319,8 @@ impl Reader {
         let (mut scale, mut length) = (1_000_000u64, 0f64);
         let (mut track, mut cluster) = (0u64, 0i64);
         let (mut number, mut kind, mut codec) = (0u64, 0u64, String::new());
+        // Codes of ITU-T H.273, for the track entry that is being read and for the video track.
+        let (mut matrix, mut video_matrix) = (UNSPECIFIED, UNSPECIFIED);
         let mut found: Option<(u64, String)> = None;
         let mut blocks: Vec<Block> = vec![];
         // How far the elements that say their size reach.
@@ -328,10 +336,10 @@ impl Reader {
                     reach = reach.max(start + len);
                 }
                 match id as u32 {
-                    SEGMENT | INFO | TRACKS | CLUSTER | BLOCK_GROUP => continue,
+                    SEGMENT | INFO | TRACKS | VIDEO | COLOUR | CLUSTER | BLOCK_GROUP => continue,
                     _ if unknown => return Err(io::Error::new(io::ErrorKind::InvalidData, "an element without a size")),
                     TRACK => {
-                        (number, kind, codec) = (0, 0, String::new());
+                        (number, kind, codec, matrix) = (0, 0, String::new(), UNSPECIFIED);
                         continue;
                     }
                     TIME_SCALE => scale = as_uint(&s.body(len)?),
@@ -342,6 +350,7 @@ impl Reader {
                     TRACK_NUMBER => number = as_uint(&s.body(len)?),
                     TRACK_TYPE => kind = as_uint(&s.body(len)?),
                     CODEC => codec = String::from_utf8_lossy(&s.body(len)?).trim_end_matches('\0').into(),
+                    MATRIX => matrix = as_uint(&s.body(len)?),
                     CLUSTER_TIME => cluster = as_uint(&s.body(len)?) as i64,
                     REFERENCE => {
                         if let Some(b) = blocks.last_mut() {
@@ -367,10 +376,13 @@ impl Reader {
                     }
                     _ => {}
                 }
-                // Number, type and codec of a track come in any order.
+                // Number, type, codec and colours of a track come in any order.
                 if found.is_none() && kind == 1 && number > 0 && !codec.is_empty() {
                     found = Some((number, codec.clone()));
                     track = number;
+                }
+                if track > 0 && number == track {
+                    video_matrix = matrix;
                 }
                 s.skip(start + len)?;
             }
@@ -388,6 +400,10 @@ impl Reader {
             Some(c) => return Err(format!("{c} video; only VP8 and VP9 are read")),
             None => return Err("no video track".into()),
         };
+        // The codec may name a matrix too; the decoder checks that one (shim.c).
+        if ![UNSPECIFIED, 5, 6].contains(&video_matrix) {
+            return Err(format!("its container names colour matrix {video_matrix}; only BT.601 (5 or 6) is read"));
+        }
         let shown: Vec<u64> = blocks.iter().filter(|b| b.shown).map(|b| b.us).collect();
         if !shown.is_sorted() {
             return Err("its pictures are not in time order".into());
@@ -495,6 +511,35 @@ mod tests {
         let p = file("other.webm", b"\x00\x00\x00\x20ftypisom");
         assert!(Reader::open(&p).is_err());
         std::fs::remove_file(&p).unwrap();
+    }
+
+    #[test]
+    fn a_container_with_another_matrix_is_refused() {
+        let named = [[0x55, 0xB1].as_slice(), &0x0100_0000_0000_0008u64.to_be_bytes()].concat();
+        let all = written();
+        let at = all.windows(named.len()).position(|w| w == named).unwrap() + named.len() + 7;
+        let open = |bytes: &[u8]| {
+            let p = file("matrix.webm", bytes);
+            let r = Reader::open(&p).map(|r| r.blocks.len());
+            std::fs::remove_file(&p).unwrap();
+            r
+        };
+        let with = |matrix: u8| {
+            let mut all = all.clone();
+            all[at] = matrix;
+            open(&all)
+        };
+        for ok in [2, 5, 6] {
+            assert_eq!(with(ok), Ok(4), "matrix {ok}");
+        }
+        for other in [0, 1, 9] {
+            assert!(with(other).unwrap_err().contains(&format!("matrix {other};")), "matrix {other}");
+        }
+        // A file that says nothing of its colours: another name for the element hides it.
+        let mut silent = all.clone();
+        silent[at - 7 - named.len() + 1] = 0xBF;
+        silent[at] = 1;
+        assert_eq!(open(&silent), Ok(4));
     }
 
     #[test]

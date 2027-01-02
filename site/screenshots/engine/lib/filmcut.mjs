@@ -23,6 +23,10 @@ const BUILT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..'
 // seconds; the limit is for a busy machine, and ends a run that hangs.
 const ASK_TIMEOUT_MS = 180_000;
 
+// How long filmcut may take to cut a film of `seconds`. A film of 93 s takes 20 to 50 s on a busy
+// machine and gets 8 minutes; so a cut that hangs ends here, and not with the limit of the whole take.
+export const cutTimeoutMs = (seconds) => Math.round(120_000 + 4000 * seconds);
+
 // The film's second that its poster shows, unless demo.json names another ("poster").
 const POSTER_AT = 2;
 
@@ -137,7 +141,7 @@ export const costLine = ({spent, peakMemory}) => {
   return `took ${clock.toFixed(1)}s${peakMemory ? ` and up to ${Math.round(peakMemory / 1e6)} MB` : ''}; seconds by phase: ${each}`;
 };
 
-export const filmcutRenderer = ({spec, view, demoDir, workDir, askTimeoutMs = ASK_TIMEOUT_MS}) => {
+export const filmcutRenderer = ({spec, view, demoDir, workDir, askTimeoutMs = ASK_TIMEOUT_MS, cutLimitMs = cutTimeoutMs}) => {
   const program = filmcutProgram();
   const visual = path.join(workDir, 'visual.webm');   // the whole film, with its sound
   const poster = path.join(workDir, 'poster.jpg'), mp4 = path.join(workDir, 'visual.mp4');
@@ -146,11 +150,18 @@ export const filmcutRenderer = ({spec, view, demoDir, workDir, askTimeoutMs = AS
   const segment = ({id, take, cuts, push, full}) => ({id, take, cuts, push, full});
   const run = async (args, timeoutMs) => JSON.parse(await runGroup(program, args, {tag: 'filmcut', output: true, graceMs: 2000, timeoutMs}));
   const ask = (...args) => run(args, askTimeoutMs);
-  // A piece of the film: its take, the cuts of it, and its length by filmcut's count.
-  const piece = async (p) => ({...p, file: p.take, dur: (await ask('measure', manifest(p.id, {segments: [segment(p)]}))).seconds});
+  // The length of a segment by filmcut's count. It is asked once for each manifest: a take does not change while its film is made.
+  const measured = new Map();
+  const measure = async (seg) => {
+    const key = JSON.stringify(seg);
+    if (!measured.has(key)) measured.set(key, (await ask('measure', manifest(seg.id, {segments: [seg]}))).seconds);
+    return measured.get(key);
+  };
+  // A piece of the film: its take, the cuts of it, and its length.
+  const piece = async (p) => ({...p, file: p.take, dur: await measure(segment(p))});
   const overlaid = {};
   return {
-    takeDur: async (seg) => (await ask('measure', manifest(seg.id, {segments: [{id: seg.id, take: takeFile(workDir, seg.id)}]}))).seconds,
+    takeDur: (seg) => measure({id: seg.id, take: takeFile(workDir, seg.id)}),
     take: async (seg, keep) => {
       const whole = await piece({id: seg.id, take: takeFile(workDir, seg.id)});
       const cuts = cutPieces(keep || [[0, whole.dur]], 0, seg.trimSeconds || Infinity);
@@ -209,7 +220,11 @@ export const filmcutRenderer = ({spec, view, demoDir, workDir, askTimeoutMs = AS
         effort: effortOf(view), stillSeconds: minFreeze,
         // A film that names no time for its poster may be shorter than the usual 2 s.
         poster: {file: poster, at: spec.poster ?? Math.min(POSTER_AT, film.totalDur / 2)}, ...(spec.mp4 ? {mp4} : {})});
-      const report = await run(['cut', file, visual]);
+      // The whole report stays beside the manifest, as evidence; that of an earlier cut must not pass for this one's.
+      const kept = path.join(workDir, 'whole-report.json');
+      fs.rmSync(kept, {force: true});
+      const report = await run(['cut', file, visual], cutLimitMs(film.totalDur));
+      writeJSON(kept, report);
       console.log(`  filmcut: ${report.encoded} pictures encoded for ${report.seconds.toFixed(1)}s, ${(report.bytes / 1e6).toFixed(2)} MB`);
       console.log(`  filmcut: ${costLine(report)}`);
       return report.still;

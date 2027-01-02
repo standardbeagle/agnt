@@ -17,6 +17,9 @@ pub const RATE: usize = 48_000;
 pub const PACKET: usize = 960;
 const BITRATE: i32 = 128_000;
 
+/// Seconds a voice line or an effect may be longer than the film: files end in silence, and that may pass the film's end.
+const SPARE_SECONDS: f64 = 10.;
+
 /// What plays when, and how loud. The engine's `filmSound` writes it. Times are seconds unless named `Ms`.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -109,14 +112,22 @@ impl Sound {
         if let Some(b) = self.bed.as_ref().filter(|b| [b.fade_in, b.fade_out].iter().any(|s| !(s.is_finite() && *s >= 0.))) {
             return Err(format!("sound {}: fades are 0 seconds or more, got {} and {}", b.file, b.fade_in, b.fade_out));
         }
+        let duck = self.bed.as_ref().map(|b| ("duck", b.duck.attack_ms, b.duck.release_ms));
+        let limiter = self.limiter.as_ref().map(|l| ("limiter", l.attack_ms, l.release_ms));
+        for (what, attack, release) in duck.into_iter().chain(limiter) {
+            if [attack, release].iter().any(|ms| !(ms.is_finite() && *ms >= 0.)) {
+                return Err(format!("sound: {what}'s attackMs and releaseMs are 0 or more, got {attack} and {release}"));
+            }
+        }
         Ok(())
     }
 
     /// The sound of a film this long. Files are relative to `dir`.
     pub fn mix(&self, dir: &Path, seconds: f64) -> Result<Frames, String> {
         let mut film = vec![[0.; 2]; samples(seconds)];
+        let most = seconds + SPARE_SECONDS;
         for line in &self.voice.lines {
-            let sound = read(&dir.join(&line.file))?;
+            let sound = read(&dir.join(&line.file), most).map_err(|why| format!("voice line {why}"))?;
             let over = samples(line.at).saturating_add(audible(&sound)).saturating_sub(film.len());
             if over > 0 {
                 let over = over as f64 / RATE as f64;
@@ -126,12 +137,13 @@ impl Sound {
         }
         level(&mut film, &self.voice)?;
         if let Some(bed) = &self.bed {
-            bed.lay_under(&mut film, &read(&dir.join(&bed.file))?)?;
+            // Nothing after the film's end is heard. The second more keeps the resampler's own end out of the film.
+            bed.lay_under(&mut film, &read_start(&dir.join(&bed.file), seconds + 1.)?)?;
         }
         let mut files = BTreeMap::new();
         for e in &self.effects.events {
             if !files.contains_key(&e.file) {
-                files.insert(&e.file, read(&dir.join(&e.file)).map_err(|why| format!("effect {}: {why}", e.name))?);
+                files.insert(&e.file, read(&dir.join(&e.file), most).map_err(|why| format!("effect {}: {why}", e.name))?);
             }
             add(&mut film, &files[&e.file], e.at, amplitude(self.effects.gain_db));
         }
@@ -290,15 +302,20 @@ impl Limiter {
     }
 }
 
-/// An MP3 or WAV file, mono or stereo, as stereo at `RATE`.
-fn read(path: &Path) -> Result<Frames, String> {
-    let at_rate = |(sound, rate)| if rate == RATE { Ok(sound) } else { resample(&sound, rate) };
-    decode(path).and_then(at_rate).map_err(|e| format!("{}: {e}", path.display()))
+/// An MP3 or WAV file, mono or stereo, as stereo at `RATE`. One of more than `most` seconds is refused.
+fn read(path: &Path, most: f64) -> Result<Frames, String> {
+    decode(path, most).and_then(|s| s.whole(most)).and_then(Decoded::at_rate).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// How many seconds of sound a file has.
+/// The same of a file that may be longer: about its first `seconds`.
+fn read_start(path: &Path, seconds: f64) -> Result<Frames, String> {
+    decode(path, seconds).and_then(Decoded::at_rate).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// How many seconds of sound a file has. One that is longer than any film is refused.
 pub fn length(path: &Path) -> Result<f64, String> {
-    decode(path).map(|(sound, rate)| sound.len() as f64 / rate as f64).map_err(|e| format!("{}: {e}", path.display()))
+    let most = crate::LONGEST_SECONDS;
+    decode(path, most).and_then(|s| s.whole(most)).map(|s| s.seconds()).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// Write the samples as they are: 32-bit floats, little-endian, left and right in turn.
@@ -311,8 +328,33 @@ pub fn write(film: &Frames, path: &Path) -> Result<(), String> {
     save().map_err(|e: std::io::Error| format!("{}: {e}", path.display()))
 }
 
-/// A file's sound as stereo, and its own rate.
-fn decode(path: &Path) -> Result<(Frames, usize), String> {
+/// A file's sound as stereo, at the file's own rate.
+struct Decoded {
+    sound: Frames,
+    rate: usize,
+}
+impl Decoded {
+    fn seconds(&self) -> f64 {
+        self.sound.len() as f64 / self.rate as f64
+    }
+    /// Refuse what `decode` stopped reading at `most` seconds.
+    fn whole(self, most: f64) -> Result<Self, String> {
+        if self.seconds() > most {
+            return Err(format!("longer than {most:.3} s, the most that is read here"));
+        }
+        Ok(self)
+    }
+    fn at_rate(self) -> Result<Frames, String> {
+        if self.rate == RATE {
+            Ok(self.sound)
+        } else {
+            resample(&self.sound, self.rate)
+        }
+    }
+}
+
+/// Read a sound file, but no further than the packet that passes `most` seconds.
+fn decode(path: &Path, most: f64) -> Result<Decoded, String> {
     let text = |e: Error| e.to_string();
     let file = MediaSourceStream::new(Box::new(File::open(path).map_err(|e| e.to_string())?), Default::default());
     let mut format = symphonia::default::get_probe().probe(&Default::default(), file, Default::default(), Default::default()).map_err(text)?;
@@ -336,8 +378,11 @@ fn decode(path: &Path) -> Result<(Frames, usize), String> {
             2 => all.extend_from_slice(some.as_chunks::<2>().0),
             n => return Err(format!("{n} channels; only mono and stereo are read")),
         }
+        if all.len() as f64 > most * is.0 as f64 {
+            break;
+        }
     }
-    Ok((all, kind.map_or(RATE, |(rate, _)| rate)))
+    Ok(Decoded { sound: all, rate: kind.map_or(RATE, |(rate, _)| rate) })
 }
 
 fn resample(sound: &Frames, rate: usize) -> Result<Frames, String> {
@@ -429,6 +474,62 @@ pub mod tests {
         assert_eq!(length(&d.0.join("line.wav")), Ok(1.25));
         std::fs::write(d.0.join("text.mp3"), "not a sound").unwrap();
         assert!(length(&d.0.join("text.mp3")).unwrap_err().contains("text.mp3"));
+        // An hour and a second, at a rate that keeps the file small.
+        tone(&d.0.join("hour.wav"), 100, 1, 3601., 10., 0.3);
+        let why = length(&d.0.join("hour.wav")).unwrap_err();
+        assert!(why.contains("hour.wav") && why.contains("longer than 3600"), "{why}");
+    }
+
+    #[test]
+    fn a_sound_is_read_no_further_than_the_film_can_use() {
+        let d = dir("bounded");
+        tone(&d.0.join("line.wav"), 48_000, 1, 0.5, 440., 0.3);
+        tone(&d.0.join("long.wav"), 8_000, 1, 60., 440., 0.3);
+        // What is read stops within a packet of the limit, far before the file's end.
+        let read = decode(&d.0.join("long.wav"), 3.).unwrap().seconds();
+        assert!((3. ..4.).contains(&read), "{read}");
+        let why = sound(vec![line("line.wav", 0.), line("long.wav", 0.)]).mix(&d.0, 2.).unwrap_err();
+        assert!(why.contains("voice line") && why.contains("long.wav") && why.contains("longer than 12"), "{why}");
+        let mut s = sound(vec![line("line.wav", 0.)]);
+        s.effects.events = vec![Effect { name: "boom".into(), file: "long.wav".into(), at: 0. }];
+        let why = s.mix(&d.0, 2.).unwrap_err();
+        assert!(why.contains("effect boom") && why.contains("long.wav") && why.contains("longer than 12"), "{why}");
+        // An effect that only rings on after the film is cut off there, as before.
+        tone(&d.0.join("rings.wav"), 8_000, 1, 11., 440., 0.3);
+        s.effects.events[0].file = "rings.wav".into();
+        s.mix(&d.0, 2.).unwrap();
+    }
+
+    #[test]
+    fn music_longer_than_the_film_sounds_as_if_it_were_read_whole() {
+        let d = dir("long-bed");
+        tone(&d.0.join("line.wav"), 48_000, 1, 0.5, 440., 0.3);
+        for rate in [48_000, 44_100] {
+            tone(&d.0.join("music.wav"), rate, 2, 30., 300., 0.2);
+            let whole = read(&d.0.join("music.wav"), 60.).unwrap();
+            let voice = sound(vec![line("line.wav", 1.)]);
+            let mut want = voice.mix(&d.0, 3.).unwrap();
+            bed("music.wav", 1.5).lay_under(&mut want, &whole).unwrap();
+            let got = Sound { bed: Some(bed("music.wav", 1.5)), ..voice }.mix(&d.0, 3.).unwrap();
+            assert!(got == want, "not the same samples at {rate}");
+        }
+    }
+
+    #[test]
+    fn times_of_the_duck_and_the_limiter_are_checked() {
+        let with = |duck: [f64; 2], limiter: [f64; 2]| {
+            let mut bed = bed("music.wav", 1.5);
+            [bed.duck.attack_ms, bed.duck.release_ms] = duck;
+            let limiter = Limiter { limit: 0.84, attack_ms: limiter[0], release_ms: limiter[1] };
+            Sound { bed: Some(bed), limiter: Some(limiter), ..sound(vec![line("line.wav", 0.)]) }.check()
+        };
+        assert_eq!(with([0., 0.], [0., 0.]), Ok(()));
+        for bad in [-1., f64::NAN, f64::INFINITY] {
+            for times in [[bad, 60.], [5., bad]] {
+                assert!(with(times, [5., 60.]).unwrap_err().contains("duck's attackMs"), "{times:?}");
+                assert!(with([5., 60.], times).unwrap_err().contains("limiter's attackMs"), "{times:?}");
+            }
+        }
     }
 
     #[test]
@@ -512,7 +613,7 @@ pub mod tests {
         tone(&d.0.join("voice.wav"), 48_000, 2, 3., 300., 0.3);
         // 100 whole waves: the loop has no seam.
         tone(&d.0.join("music.wav"), 48_000, 2, 1., 100., 0.2);
-        let music = read(&d.0.join("music.wav")).unwrap();
+        let music = read(&d.0.join("music.wav"), 60.).unwrap();
         // The voice's own level, without the voice in the mix: its tone is laid on again upside down.
         let under = |ratio: f64| {
             let voice = sound(vec![line("voice.wav", 4.)]).mix(&d.0, 12.).unwrap();
@@ -551,7 +652,7 @@ pub mod tests {
     #[test]
     fn an_mp3_starts_where_its_sound_does() {
         let d = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata");
-        let all = read(&d.join("tone-at-0.1s.mp3")).unwrap();
+        let all = read(&d.join("tone-at-0.1s.mp3"), 60.).unwrap();
         let on = all.iter().position(|s| s[0].abs() > 0.1).unwrap() as f64 / RATE as f64;
         assert!((on - 0.1).abs() < 0.001, "{on}");
         assert!((all.len() as f64 / RATE as f64 - 0.5).abs() < 0.03, "{}", all.len());

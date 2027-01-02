@@ -24,7 +24,8 @@ system's libraries.
 
 The first three print one JSON report: `seconds`, `segments` (`id`, `start`, `seconds`), and
 for `cut` also `still` (spans in which nothing moves), `encoded` (pictures), `bytes`,
-`spent` and `peakMemory`. `cutShort` lists the takes that are cut short (below); it is left out when there are none.
+`spent` and `peakMemory`. The engine keeps the report of a film's cut as `whole-report.json`, beside
+the manifest (`whole-film.json`) in the demo's `out/.work`. `cutShort` lists the takes that are cut short (below); it is left out when there are none.
 
 ## What a film costs
 
@@ -50,6 +51,9 @@ the sound is mixed, `cut` opens every overlay and every picture of its frame lis
 - a picture that is missing, half written or of another kind;
 - a voice line that can still be heard at the end of the film (within 50 dB of its peak). Effects and music
   are cut off there;
+- a voice line or an effect that is more than 10 s longer than the film. It is read no further than that. Music may be
+  longer, and is read a second past the film's end; `lengths` refuses a file of more than an hour;
+- an `attackMs` or `releaseMs` below 0;
 - a poster at a time the film does not have;
 - a film of more than an hour.
 
@@ -65,7 +69,7 @@ it was; seconds) tell what is missing. A cut that reaches into the lost part is 
 **Colours.** A film is BT.601 in limited range, made from sRGB pictures. The WebM says so (matrix,
 range, primaries, transfer), and so does its VP9 stream (matrix and range). BT.601 is what JPEG
 pictures and recorded takes already have, so nothing is converted; a take that says it has another
-matrix is refused. filmcut's MP4 has the same four labels, and one made from the WebM with ffmpeg takes them over. Keep all four: Chromium shows
+matrix is refused, whether its WebM container says so or its VP9 stream. filmcut's MP4 has the same four labels, and one made from the WebM with ffmpeg takes them over. Keep all four: Chromium shows
 an HD MP4 that names only its matrix up to 39 of 255 levels off.
 
 **Held pictures.** In the WebM a picture that stays is one long frame, of up to a second (the MP4 has one per tick). Players show it
