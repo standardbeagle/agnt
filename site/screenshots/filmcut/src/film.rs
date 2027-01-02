@@ -28,6 +28,19 @@ pub struct Film {
     /// Report spans of at least this many seconds in which the takes' picture stands still.
     #[serde(default)]
     pub still_seconds: Option<f64>,
+    /// Keep the film's picture at one time as a JPEG, too.
+    #[serde(default)]
+    pub poster: Option<Poster>,
+    /// Write the film as an MP4, too: its file.
+    #[serde(default)]
+    pub mp4: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Poster {
+    pub file: String,
+    pub at: f64,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -118,6 +131,9 @@ impl Film {
         let backwards = |r: &[f64; 2]| !(r[0] >= 0. && r[1] >= r[0]);
         if let Some(o) = self.overlays.iter().find(|o| !(0. ..=1.).contains(&o.opacity) || o.during.iter().any(backwards)) {
             return Err(format!("overlay {}: opacity is 0 to 1, times run forward", o.picture));
+        }
+        if let Some(p) = self.poster.as_ref().filter(|p| p.at < 0.) {
+            return Err(format!("poster {}: {} s is before the film", p.file, p.at));
         }
         if let Some(sound) = &self.sound {
             sound.check()?;
