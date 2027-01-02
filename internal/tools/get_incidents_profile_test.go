@@ -115,7 +115,8 @@ func TestFormatIncidentsCompact_EveryRowHasIDAndNext(t *testing.T) {
 		incident.SourceTransportErr, incident.SourceProxyDiag, incident.SourceProcessAlert,
 		incident.SourceProcessOutput, incident.SourceProcessCrash, incident.SourceBrowserCrash,
 		incident.SourceAutomationCrash, incident.SourceBuildFail,
-		incident.SourceChaosSwallow, incident.SourceChaosReported, incident.SourceExternal,
+		incident.SourceChaosSwallow, incident.SourceChaosReported,
+		incident.SourceRenderStorm, incident.SourceExternal,
 	} {
 		ev := incident.NewIncidentEvent(src, incident.SeverityError, "cat", "msg",
 			incident.Context{ProxyID: "dev", ProcessID: "web", Port: 3000, URL: "http://localhost:3000/"}, nil)

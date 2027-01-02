@@ -793,6 +793,17 @@ func (d *Daemon) fireToIncidentBusForOwner(entry proxy.LogEntry, proxyID string,
 		if d.stampIncidentOwner(&ev, &d.incidentProxyOwner, proxyID, owner) {
 			d.incidentBus.Publish(ev)
 		}
+	case proxy.LogTypeCustom:
+		// A visitor's page is not the developer's: its render storm stays in
+		// the traffic log, like an untrusted caller's 4xx.
+		if entry.Custom == nil || entry.Untrusted {
+			return
+		}
+		if ev, ok := incident.FromRenderStorm(*entry.Custom, proxyID, entry.FrameID); ok {
+			if d.stampIncidentOwner(&ev, &d.incidentProxyOwner, proxyID, owner) {
+				d.incidentBus.Publish(ev)
+			}
+		}
 	}
 }
 

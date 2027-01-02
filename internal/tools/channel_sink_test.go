@@ -677,3 +677,25 @@ func TestChannelSink_DesignEditReachesTheAgent(t *testing.T) {
 		t.Errorf("meta = %v", got.Meta)
 	}
 }
+
+// A render storm reaches the agent once, as the incident digest: the channel
+// must not push the page's log as well. Any other warning the page logs has no
+// incident and still goes out from here.
+func TestChannelSink_RenderStormIsLeftToTheIncidentPipeline(t *testing.T) {
+	var sent []string
+	notify := func(_ context.Context, _ string, params any) error {
+		sent = append(sent, params.(channelNotification).Content)
+		return nil
+	}
+	sink := NewChannelSink(&config.ChannelConfig{Severity: "debug"}, notify)
+	log := func(message, kind string) proxy.LogEntry {
+		return proxy.LogEntry{Type: proxy.LogTypeCustom, Custom: &proxy.CustomLog{
+			Level: "warn", Message: message, Data: map[string]any{"data": map[string]any{"kind": kind}},
+		}}
+	}
+	sink.HandleEntry(context.Background(), log("React render storm: <BerthPlan>", "react_render_storm"))
+	sink.HandleEntry(context.Background(), log("the app's own warning", "stock_low"))
+	if len(sent) != 1 || sent[0] != "the app's own warning" {
+		t.Errorf("sent = %q, want only the app's own warning", sent)
+	}
+}

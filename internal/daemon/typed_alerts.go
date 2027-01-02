@@ -56,6 +56,8 @@ func (p typedAlertPolicy) admits(ev *incident.IncidentEvent) bool {
 			}
 		}
 		return true
+	case incident.SourceRenderStorm:
+		return p.browser && !p.errorsOnly
 	case incident.SourceHTTP4xx:
 		return p.http && !p.errorsOnly && !isAsset404(ev)
 	case incident.SourceHTTP5xx, incident.SourceHTTP5xxUntrusted:

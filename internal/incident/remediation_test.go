@@ -82,6 +82,7 @@ var allSources = []Source{
 	SourceBuildFail,
 	SourceChaosSwallow,
 	SourceChaosReported,
+	SourceRenderStorm,
 	SourceExternal,
 }
 

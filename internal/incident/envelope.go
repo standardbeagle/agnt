@@ -50,6 +50,9 @@ const (
 	// the injected failure (what a fixed error path does), not a new defect.
 	// Severity info. See ChaosReported.
 	SourceChaosReported Source = "chaos_reported_error"
+	// SourceRenderStorm is a React component that re-renders without end or
+	// far more often than the screen draws (adapter_render.go).
+	SourceRenderStorm Source = "render_storm"
 	// SourceExternal is a failure reported from outside agnt's own monitors
 	// (CI, deploy logs, a hosted service) through the error_queue tool.
 	SourceExternal Source = "external"
