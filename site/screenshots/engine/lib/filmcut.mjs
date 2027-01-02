@@ -13,7 +13,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {BAND_COLOR, ffAsync, isTall, scalePx, writeJSON} from './util.mjs';
 import {DEFAULT_CARD_BRAND, captionAt, captionHTML, captureCard, cardMotionHTML, coldOpenTypeAt, renderColdOpenType, renderPNG, wordmarkHTML} from './cards.mjs';
-import {BAND_INSET, ffmpegRenderer, finalVideoArgs, resolveBrand, soundGraph, subStyleFor} from './render-ffmpeg.mjs';
+import {BAND_INSET, ffmpegRenderer, filmSound, finalVideoArgs, resolveBrand, soundGraph, subStyleFor} from './render-ffmpeg.mjs';
 import {concatScript, takeFile, writeFrameList} from './screencast.mjs';
 import {runGroup} from './procs.mjs';
 
@@ -182,7 +182,7 @@ export const filmcutRenderer = ({spec, view, demoDir, workDir}) => {
     },
     finish: async ({voiced, totalDur, audio}, out) => {
       if (!voiced.length) { fs.copyFileSync(silent, out); return; }
-      const sound = soundGraph(voiced, audio, totalDur);
+      const sound = soundGraph(filmSound(voiced, audio, totalDur));
       await ffAsync(['-i', silent, ...sound.inputs, '-filter_complex', sound.parts.join(';'), '-map', '0:v', '-map', '[voa]',
         '-c:v', 'copy', '-c:a', 'libopus', '-b:a', '128k', '-t', String(totalDur), out]);
     },

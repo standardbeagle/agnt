@@ -88,8 +88,6 @@ const VP9_VIDEO = ['-c:v', 'libvpx-vp9', '-crf', '33', '-b:v', '0', '-deadline',
 const VP9_VIDEO_HI = ['-c:v', 'libvpx-vp9', '-crf', '30', '-b:v', '0', '-deadline', 'good', '-cpu-used', '2', '-row-mt', '1',
   '-tile-columns', '2', '-tile-rows', '1'];
 export const finalVideoArgs = (view) => (view.hq && view.height > 1080 ? VP9_VIDEO_HI : VP9_VIDEO);
-// EBU R128 single-pass loudness normalization for VO (standard web target).
-const LOUDNORM = 'loudnorm=I=-16:TP=-1.5:LRA=11';
 
 // --- brand placement ----------------------------------------------------------
 // The logo never sits on the recorded product: it lives in the caption band
@@ -141,71 +139,84 @@ export const enableExpr = (ranges) => ranges.map(([a, b]) => `between(t,${a.toFi
 const logoChain = (idx, brand) =>
   `[${idx}:v]scale=${brand.width}:-1,format=rgba,colorchannelmixer=aa=${brand.opacity}[logo]`;
 
-// The sound of a film as an ffmpeg graph ending in [voa]: the voice at its loudness
-// target, the music bed ducked under it, the effects. Input 0 is the picture;
-// the sound's inputs follow it: the voice lines, the bed, one per distinct effect.
+// The sound of a film, in numbers: what plays when, how loud, and how the parts
+// make room for each other. Times in seconds unless the name says Ms.
+//   voice    the lines, mixed and brought to one loudness (EBU R128, the usual web target)
+//   bed      music looped to the film's length, ducked under the voice; null without music
+//   effects  sounds at their times, with one common gain
+//   limiter  over the sum of several parts; the voice alone keeps its own peak limit
+export const filmSound = (voiced, audio, totalDur) => {
+  const bed = audio?.bed, effects = audio?.sfx || [];
+  // The voice sits at -16 LUFS; with the detector threshold at -46 dBFS the
+  // speech overshoots by ~24 dB, so the ratio that removes duckDb is
+  // 1 / (1 - duckDb / 24).
+  const duck = Math.max(0, Math.min(20, audio?.duckDb ?? 10));
+  const ratio = duck > 0 ? Math.min(20, 1 / Math.max(0.05, 1 - duck / 24)) : 1;
+  return {
+    seconds: totalDur,
+    voice: {lines: voiced.map((v) => ({file: v.mp3, at: v.at})), lufs: -16, truePeakDb: -1.5, range: 11},
+    bed: bed ? {file: bed.file, gainDb: bed.gainDb, fadeIn: 0.6, fadeOut: 1.8,
+      duck: {threshold: 0.005, ratio, attackMs: 25, releaseMs: 600, knee: 3}} : null,
+    effects: {gainDb: audio?.sfxGainDb ?? 0, events: effects.map(({name, file, at}) => ({name, file, at}))},
+    // It only catches stray peaks (no auto-level), so the voice's loudness
+    // carries through to the mix.
+    limiter: bed || effects.length ? {limit: 0.84, attackMs: 5, releaseMs: 60} : null,
+  };
+};
+
+// That sound as an ffmpeg graph ending in [voa]. Input 0 is the picture; the
+// sound's inputs follow it: the voice lines, the bed, one per distinct effect.
 // → {inputs (argv), parts (filter chains)}
-export const soundGraph = (voiced, audio, totalDur) => {
+export const soundGraph = ({seconds, voice, bed, effects, limiter}) => {
   const inputs = [], delays = [];
   let next = 1;
-  voiced.forEach((v, i) => {
-    inputs.push('-i', v.mp3);
-    delays.push(`[${next}:a]adelay=${Math.round(v.at * 1000)}|${Math.round(v.at * 1000)}[a${i}]`);
-    next++;
+  const delay = (at) => { const ms = Math.round(at * 1000); return `adelay=${ms}|${ms}`; };
+  voice.lines.forEach((v, i) => {
+    inputs.push('-i', v.file);
+    delays.push(`[${next++}:a]${delay(v.at)}[a${i}]`);
   });
-  const bed = audio?.bed ? {idx: next++} : null;
-  if (bed) inputs.push('-stream_loop', '-1', '-i', audio.bed.file);
-  const sfxEvents = audio?.sfx || [];
-  const sfxIdx = {};
-  for (const e of sfxEvents) {
-    if (sfxIdx[e.name] === undefined) { sfxIdx[e.name] = next++; inputs.push('-i', e.file); }
-  }
+  const bedIdx = bed ? next++ : -1;
+  if (bed) inputs.push('-stream_loop', '-1', '-i', bed.file);
+  const byName = {};
+  effects.events.forEach((e, i) => {
+    if (!byName[e.name]) { byName[e.name] = {idx: next++, events: []}; inputs.push('-i', e.file); }
+    byName[e.name].events.push({...e, i});
+  });
 
-  const voMix = `${delays.join(';')};${voiced.map((_, i) => `[a${i}]`).join('')}amix=inputs=${voiced.length}:normalize=0,${LOUDNORM}`;
-  const parts = [];
-  if (!bed && !sfxEvents.length) {
-    parts.push(`${voMix}[voa]`);
-  } else {
-    const fmt = 'aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo';
-    parts.push(`${voMix},${fmt}[vo]`);
-    const buses = [];
-    if (bed) {
-      parts.push(`[vo]asplit=2[vom][vosc]`);
-      buses.push('[vom]');
-      const T = totalDur.toFixed(3), fadeOut = Math.max(0, totalDur - 1.8).toFixed(3);
-      parts.push(`[${bed.idx}:a]${fmt},atrim=0:${T},asetpts=N/SR/TB,volume=${audio.bed.gainDb.toFixed(2)}dB,` +
-        `afade=t=in:d=0.6,afade=t=out:st=${fadeOut}:d=1.8[bedraw]`);
-      // Duck the bed under the voice. The voice bus sits at -16 LUFS; with the
-      // detector threshold at -46 dBFS the speech overshoots by ~24 dB, so the
-      // ratio that removes duckDb is 1 / (1 - duckDb / 24).
-      const duck = Math.max(0, Math.min(20, audio.duckDb ?? 10));
-      const ratio = duck > 0 ? Math.min(20, 1 / Math.max(0.05, 1 - duck / 24)) : 1;
-      parts.push(`[bedraw][vosc]sidechaincompress=threshold=0.005:ratio=${ratio.toFixed(2)}:attack=25:release=600:knee=3[bed]`);
-      buses.push('[bed]');
-    } else buses.push('[vo]');
-    if (sfxEvents.length) {
-      const byName = {};
-      sfxEvents.forEach((e, i) => { (byName[e.name] = byName[e.name] || []).push({...e, i}); });
-      const evLinks = [];
-      for (const [name, evs] of Object.entries(byName)) {
-        const src = `[${sfxIdx[name]}:a]${fmt}`;
-        if (evs.length === 1) parts.push(`${src}[s_${name}0]`);
-        else parts.push(`${src},asplit=${evs.length}${evs.map((_, k) => `[s_${name}${k}]`).join('')}`);
-        evs.forEach((e, k) => {
-          const ms = Math.round(e.at * 1000);
-          parts.push(`[s_${name}${k}]adelay=${ms}|${ms}[e${e.i}]`);
-          evLinks.push(`[e${e.i}]`);
-        });
-      }
-      const g = (audio.sfxGainDb ?? 0).toFixed(2);
-      parts.push(evLinks.length === 1 ? `${evLinks[0]}volume=${g}dB[sfx]`
-        : `${evLinks.join('')}amix=inputs=${evLinks.length}:normalize=0,volume=${g}dB[sfx]`);
-      buses.push('[sfx]');
+  const voMix = `${delays.join(';')};${delays.map((_, i) => `[a${i}]`).join('')}amix=inputs=${delays.length}:normalize=0,` +
+    `loudnorm=I=${voice.lufs}:TP=${voice.truePeakDb}:LRA=${voice.range}`;
+  if (!limiter) return {inputs, parts: [`${voMix}[voa]`]};
+
+  const fmt = 'aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo';
+  const parts = [`${voMix},${fmt}[vo]`], buses = [];
+  if (bed) {
+    parts.push(`[vo]asplit=2[vom][vosc]`);
+    buses.push('[vom]');
+    const {duck} = bed;
+    parts.push(`[${bedIdx}:a]${fmt},atrim=0:${seconds.toFixed(3)},asetpts=N/SR/TB,volume=${bed.gainDb.toFixed(2)}dB,` +
+      `afade=t=in:d=${bed.fadeIn},afade=t=out:st=${Math.max(0, seconds - bed.fadeOut).toFixed(3)}:d=${bed.fadeOut}[bedraw]`);
+    parts.push(`[bedraw][vosc]sidechaincompress=threshold=${duck.threshold}:ratio=${duck.ratio.toFixed(2)}:` +
+      `attack=${duck.attackMs}:release=${duck.releaseMs}:knee=${duck.knee}[bed]`);
+    buses.push('[bed]');
+  } else buses.push('[vo]');
+  if (effects.events.length) {
+    const evLinks = [];
+    for (const [name, {idx, events}] of Object.entries(byName)) {
+      const src = `[${idx}:a]${fmt}`;
+      if (events.length === 1) parts.push(`${src}[s_${name}0]`);
+      else parts.push(`${src},asplit=${events.length}${events.map((_, k) => `[s_${name}${k}]`).join('')}`);
+      events.forEach((e, k) => {
+        parts.push(`[s_${name}${k}]${delay(e.at)}[e${e.i}]`);
+        evLinks.push(`[e${e.i}]`);
+      });
     }
-    // Sum the buses; a limiter (no auto-level) only catches stray peaks, so
-    // the voice's -16 LUFS normalization carries through to the mix.
-    parts.push(`${buses.join('')}amix=inputs=${buses.length}:normalize=0,alimiter=limit=0.84:level=0:attack=5:release=60[voa]`);
+    const g = effects.gainDb.toFixed(2);
+    parts.push(evLinks.length === 1 ? `${evLinks[0]}volume=${g}dB[sfx]`
+      : `${evLinks.join('')}amix=inputs=${evLinks.length}:normalize=0,volume=${g}dB[sfx]`);
+    buses.push('[sfx]');
   }
+  parts.push(`${buses.join('')}amix=inputs=${buses.length}:normalize=0,` +
+    `alimiter=limit=${limiter.limit}:level=0:attack=${limiter.attackMs}:release=${limiter.releaseMs}[voa]`);
   return {inputs, parts};
 };
 
@@ -301,7 +312,7 @@ export const buildFinalMuxArgs = (spec, {silent, picture, out, srtPath}, opts) =
     '-t', String(totalDur), picture];
 
   // --- the sound, over a copy of that picture ---
-  const sound = soundGraph(voiced, audio, totalDur);
+  const sound = soundGraph(filmSound(voiced, audio, totalDur));
   const soundCall = ['-i', picture, ...sound.inputs,
     '-filter_complex', sound.parts.join(';'), '-map', '0:v', '-map', '[voa]',
     '-c:v', 'copy', '-c:a', 'libopus', '-b:a', '128k',
