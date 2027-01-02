@@ -75,6 +75,11 @@ int decoder_packet(Decoder *d, const unsigned char *p, unsigned int n, int *w, i
   while ((i = vpx_codec_get_frame(&d->c, &it))) last = i;
   if (!last) return 2;
   if (last->fmt != VPX_IMG_FMT_I420) { say(err, "only 8-bit 4:2:0 video is supported"); return 1; }
+  // VP8 and most recorders say nothing and mean BT.601, like the JPEG pictures.
+  if (last->cs != VPX_CS_UNKNOWN && last->cs != VPX_CS_BT_601 && last->cs != VPX_CS_SMPTE_170) {
+    say(err, "only video with BT.601 colours is supported");
+    return 1;
+  }
   d->img = last;
   *w = last->d_w; *h = last->d_h; *full = last->range == VPX_CR_FULL_RANGE;
   return 0;
@@ -101,10 +106,17 @@ Encoder *encoder_open(int w, int h, int fps, int crf, int cpu, int realtime, int
   int tiles = 0;
   while ((2 << tiles) <= threads && (w >> (tiles + 1)) >= 256) tiles++;
   e->realtime = realtime;
-  vpx_codec_control(&e->c, VP8E_SET_CPUUSED, cpu);
-  vpx_codec_control(&e->c, VP8E_SET_CQ_LEVEL, crf);
-  vpx_codec_control(&e->c, VP9E_SET_ROW_MT, 1);
-  vpx_codec_control(&e->c, VP9E_SET_TILE_COLUMNS, tiles);
+  // The colours are those of picture.rs; webm.rs says the same in the container.
+  if (vpx_codec_control(&e->c, VP8E_SET_CPUUSED, cpu) || vpx_codec_control(&e->c, VP8E_SET_CQ_LEVEL, crf) ||
+      vpx_codec_control(&e->c, VP9E_SET_ROW_MT, 1) || vpx_codec_control(&e->c, VP9E_SET_TILE_COLUMNS, tiles) ||
+      vpx_codec_control(&e->c, VP9E_SET_COLOR_SPACE, VPX_CS_BT_601) ||
+      vpx_codec_control(&e->c, VP9E_SET_COLOR_RANGE, VPX_CR_STUDIO_RANGE)) {
+    const char *more = vpx_codec_error_detail(&e->c);
+    say(err, more ? more : vpx_codec_error(&e->c));
+    vpx_codec_destroy(&e->c);
+    free(e);
+    return 0;
+  }
   return e;
 }
 
