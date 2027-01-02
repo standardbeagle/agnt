@@ -433,6 +433,26 @@ mod tests {
     }
 
     #[test]
+    fn a_take_as_large_as_an_odd_room_is_shown_line_for_line() {
+        let (dir, _) = cut("odd");
+        // Every other line is bright: scaled by one line, they would run into each other.
+        let mut lines = Picture::filled(128, 97, [6, 37, 28]);
+        lines.planes[0].chunks_mut(128).step_by(2).for_each(|r| r.fill(235));
+        fs::write(dir.join("lines.jpg"), codec::write_jpeg(lines, 100).unwrap()).unwrap();
+        fs::write(dir.join("lines.ffconcat"), "file 'lines.jpg'\nduration 1\n").unwrap();
+        let film = r##"{"width":128,"height":112,"fps":10,"band":15,"ground":"#06251c","segments":[{"id":"s","take":"lines.ffconcat"}]}"##;
+        fs::write(dir.join("odd.json"), film).unwrap();
+        let mut c = Cutter::open(&dir.join("odd.json")).unwrap();
+        let shot = c.film.shots(&c.pieces, &c.takes).pop().unwrap();
+        c.draw(&shot).unwrap();
+        for y in 0..97 {
+            assert_eq!(luma(&c.plain, 60, y) > 200, y % 2 == 0, "line {y}: {}", luma(&c.plain, 60, y));
+        }
+        assert!((97..112).all(|y| luma(&c.plain, 60, y) < 60), "the band begins under the last line");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn a_film_gets_its_sound() {
         let (dir, silent) = cut("sound");
         sound::tests::tone(&dir.join("line.wav"), 32_000, 1, 1., 440., 0.2);
