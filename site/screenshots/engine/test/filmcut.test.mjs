@@ -157,3 +157,25 @@ console.log(JSON.stringify({seconds: 9, segments: [], still: [], encoded: 1, byt
     limiter: {limit: 0.84, attackMs: 5, releaseMs: 60},
   });
 });
+
+test('a filmcut that hangs while it measures is stopped, and the engine hears signals meanwhile', async () => {
+  const workDir = tmp(), program = path.join(workDir, 'filmcut'), pid = path.join(workDir, 'pid');
+  fs.writeFileSync(program, `#!${process.execPath}
+require('fs').writeFileSync(${JSON.stringify(pid)}, String(process.pid));
+setInterval(() => {}, 1000);
+`, {mode: 0o755});
+  fs.writeFileSync(path.join(workDir, 'a.webm'), 'take');
+  const was = process.env.AGNT_FILMCUT;
+  process.env.AGNT_FILMCUT = program;
+  let turns = 0;
+  const ticking = setInterval(() => { turns++; }, 20);
+  try {
+    const renderer = filmcutRenderer({spec: {viewport: VIEW}, view: VIEW, demoDir: workDir, workDir, askTimeoutMs: 1000});
+    await assert.rejects(renderer.takeDur({id: 'a'}), /filmcut timed out after 1000 ms/);
+  } finally {
+    clearInterval(ticking);
+    if (was === undefined) delete process.env.AGNT_FILMCUT; else process.env.AGNT_FILMCUT = was;
+  }
+  assert.ok(turns > 5, 'the event loop ran while filmcut did');
+  assert.throws(() => process.kill(Number(fs.readFileSync(pid, 'utf8')), 0), /ESRCH/, 'the program is gone');
+});
