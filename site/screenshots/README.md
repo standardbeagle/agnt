@@ -213,7 +213,7 @@ make demo NAME=vhs-spiral DEMOFLAGS=--inspect      # contact sheets for picking 
   for a script's own arithmetic; raw `Date.now()` counts wall time.
   Without these keys nothing about a demo's recording changes.
 - **One-pass renderer**: the film is cut and encoded once by `filmcut/` (Rust),
-  with one picture in memory. `make demo` builds it, which needs cargo, a C
+  with a few pictures in memory. `make demo` builds it, which needs cargo, a C
   compiler, `libvpx-dev`, `libturbojpeg0-dev` and `libopus-dev`; before running
   the engine directly or through agnt's `demo` tool, build it with `make filmcut`.
   `AGNT_FILMCUT=<file>` names another build of the program; a missing program

@@ -1,6 +1,6 @@
 // The renderer: the whole film in one pass. Every take, card and cold open
 // stays as it was recorded; filmcut (site/screenshots/filmcut) reads them from one
-// manifest and encodes the film once, with one picture in memory. The browser
+// manifest and encodes the film once, with a few pictures in memory. The browser
 // draws captions, wordmark, logo and cold-open type as transparent pictures, and
 // filmcut lays them on. It mixes the sound in the same run.
 //

@@ -1,4 +1,4 @@
-//! One picture in memory: 4:2:0 planes in video range, and the few things done to them.
+//! A picture in memory: 4:2:0 planes in video range, and the few things done to them.
 
 /// Planes Y, U, V without padding; the colour planes have half the size, rounded up.
 #[derive(Clone, Default, PartialEq)]

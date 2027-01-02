@@ -1,4 +1,4 @@
-//! filmcut: recorded takes and sounds in, the film out, in one pass and with one picture in memory.
+//! filmcut: recorded takes and sounds in, the film out, in one pass and with a few pictures in memory.
 mod codec;
 mod film;
 mod picture;
@@ -10,7 +10,8 @@ use film::{Film, Piece, Placed, Shot};
 use picture::{difference, Overlay, Picture, Rect};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use std::{collections::BTreeMap, fs, io::BufWriter, process::exit, time::Instant};
+use std::sync::mpsc::{channel, sync_channel, Receiver, Sender, SyncSender};
+use std::{collections::BTreeMap, fs, io::BufWriter, process::exit, sync::Arc, thread, time::Instant};
 use take::Take;
 
 const HELP: &str = "filmcut measure <film.json>            how long each segment is and where it starts
@@ -98,6 +99,23 @@ impl Drop for Part {
     }
 }
 
+/// Pictures that are drawn and wait for the encoder, at most.
+const AHEAD: usize = 2;
+
+/// A picture of the film, ready to be encoded.
+struct Drawn {
+    picture: Arc<Picture>,
+    at: u64,
+    key: bool,
+}
+
+/// An encoded picture, until it is written.
+struct Encoded {
+    at: u64,
+    key: bool,
+    data: Vec<u8>,
+}
+
 /// An opened film: its takes, and the picture that is being put together.
 struct Cutter {
     began: Instant,
@@ -107,7 +125,7 @@ struct Cutter {
     takes: Vec<Take>,
     pieces: Vec<Piece>,
     /// The takes' picture with the band.
-    plain: Picture,
+    plain: Arc<Picture>,
     /// What of `plain` is drawn: segment, picture, push.
     drawn: Option<(usize, usize, u64)>,
     overlays: BTreeMap<usize, Overlay>,
@@ -120,7 +138,7 @@ impl Cutter {
         let dir = manifest.parent().unwrap_or(Path::new(".")).to_path_buf();
         let takes = film.segments.iter().map(|s| Take::open(&dir.join(&s.take))).collect::<Result<Vec<_>, _>>()?;
         let pieces = film.pieces(&takes)?;
-        Ok(Cutter { began, spent: Spent::default(), film, dir, takes, pieces, plain: Picture::default(), drawn: None, overlays: BTreeMap::new() })
+        Ok(Cutter { began, spent: Spent::default(), film, dir, takes, pieces, plain: Arc::default(), drawn: None, overlays: BTreeMap::new() })
     }
 
     fn ticks(&self) -> u64 {
@@ -154,6 +172,10 @@ impl Cutter {
         if self.drawn == Some(what) {
             return Ok(false);
         }
+        // A segment that is over needs no memory.
+        if let Some((before, ..)) = self.drawn.filter(|d| d.0 != shot.segment) {
+            self.takes[before].close();
+        }
         let (w, h) = (self.film.width, self.film.height);
         let band = if self.film.segments[shot.segment].full { 0 } else { self.film.band };
         let room = (w, h - band);
@@ -163,83 +185,126 @@ impl Cutter {
         let left = ((room.0 - size.0) / 2) & !1;
         // Under a caption band the picture stays at the top.
         let top = if band > 0 { 0 } else { ((room.1 - size.1) / 2) & !1 };
-        if self.drawn.map(|d| d.0) != Some(shot.segment) || shot.pushed > 0 {
-            self.plain = Picture::filled(w, h, self.film.colour()?);
-        }
-        self.plain.place(own, Rect { x: 0., y: 0., w: own.w as f64, h: own.h as f64 }, (left, top, size.0, size.1));
+        // The picture before may still wait for the encoder, so each is a new one.
+        let mut plain = Picture::filled(w, h, self.film.colour()?);
+        plain.place(own, Rect { x: 0., y: 0., w: own.w as f64, h: own.h as f64 }, (left, top, size.0, size.1));
         if let Some(push) = self.film.segments[shot.segment].push {
             let zoom = 1. + (push - 1.) * shot.pushed as f64 / self.pieces[shot.segment].ticks as f64;
             let (fw, fh) = (w as f64 / zoom, h as f64 / zoom);
             let from = Rect { x: (w as f64 - fw) / 2., y: (h as f64 - fh) / 2., w: fw, h: fh };
-            let whole = std::mem::take(&mut self.plain);
-            self.plain.resize(w, h);
-            self.plain.place(&whole, from, (0, 0, w, h));
+            let whole = std::mem::take(&mut plain);
+            plain.resize(w, h);
+            plain.place(&whole, from, (0, 0, w, h));
         }
+        self.plain = Arc::new(plain);
         self.spent.scaling += scaling.elapsed().as_secs_f64();
         self.drawn = Some(what);
         Ok(true)
     }
 
-    /// Lay the shot's overlays on `picture`; only those on screen stay in memory.
-    fn lay_overlays(&mut self, shot: &Shot, picture: &mut Picture) -> Result<(), String> {
+    /// The takes' picture with the shot's overlays on it; only those on screen stay in memory.
+    fn lay_overlays(&mut self, shot: &Shot) -> Result<Arc<Picture>, String> {
         self.overlays.retain(|i, _| shot.overlays.contains(i));
+        if shot.overlays.is_empty() {
+            return Ok(self.plain.clone());
+        }
+        let mut picture = Picture::clone(&self.plain);
         for i in &shot.overlays {
             if !self.overlays.contains_key(i) {
                 let laid = &self.film.overlays[*i];
                 let (rgba, w, h) = read_png(&self.dir.join(&laid.picture))?;
                 self.overlays.insert(*i, Overlay::new(&rgba, w, h, (laid.x, laid.y), laid.opacity));
             }
-            self.overlays[i].lay_on(picture);
+            self.overlays[i].lay_on(&mut picture);
         }
-        Ok(())
+        Ok(Arc::new(picture))
     }
 
     fn last(&mut self) -> Result<Vec<u8>, String> {
         let shot = self.film.shots(&self.pieces, &self.takes).pop().ok_or("the film is empty")?;
         self.draw(&shot)?;
-        codec::write_jpeg(std::mem::take(&mut self.plain), 92)
+        codec::write_jpeg(Arc::unwrap_or_clone(std::mem::take(&mut self.plain)), 92)
     }
 
-    fn cut(&mut self, out: &Path) -> Result<Cut, String> {
-        self.check()?;
-        let seconds = self.film.seconds(self.ticks());
-        let sound = timed(&mut self.spent.sound, || self.film.sound.as_ref().map(|s| s.track(&self.dir, seconds)).transpose())?;
-        let part = Part::of(out);
-        let io = |e: std::io::Error| format!("{}: {e}", part.0.display());
-        let (w, h, fps) = (self.film.width, self.film.height, self.film.fps);
-        let file = BufWriter::new(fs::File::create(&part.0).map_err(io)?);
-        let mut webm = webm::Writer::new(file, w, h, fps, sound).map_err(io)?;
-        let mut encoder = codec::Encoder::new(w, h, fps, &self.film.effort)?;
+    /// Draw the film's pictures into `queue` → the spans in which the takes' picture stands still, in ticks.
+    fn draw_all(&mut self, queue: SyncSender<Drawn>) -> Result<Vec<[u64; 2]>, String> {
         let mut still = Still::new(self.film.still_seconds.map(|s| self.film.tick(s)));
-        let mut shown = Picture::default();
-        let (mut last_key, mut encoded) = (0, 0);
-        let (mut encoding, mut writing) = (0., 0.);
-        let shots = self.film.shots(&self.pieces, &self.takes);
-        for shot in &shots {
+        let mut last_key = 0;
+        for shot in &self.film.shots(&self.pieces, &self.takes) {
             if self.draw(shot)? {
                 timed(&mut self.spent.still, || still.picture(&self.plain, shot.at));
             }
             let laying = Instant::now();
-            shown.clone_from(&self.plain);
-            self.lay_overlays(shot, &mut shown)?;
+            let picture = self.lay_overlays(shot)?;
             self.spent.overlays += laying.elapsed().as_secs_f64();
-            let key = self.pieces[shot.segment].at == shot.at || shot.at - last_key >= KEY_SECONDS * fps;
+            let key = self.pieces[shot.segment].at == shot.at || shot.at - last_key >= KEY_SECONDS * self.film.fps;
             if key {
                 last_key = shot.at;
             }
-            timed(&mut encoding, || encoder.picture(&mut shown, shot.at, key, |p| timed(&mut writing, || webm.packet(p.at, p.key, p.data)).map_err(io)))?;
-            encoded += 1;
+            if queue.send(Drawn { picture, at: shot.at, key }).is_err() {
+                break; // The encoder has stopped, and says why.
+            }
         }
-        timed(&mut encoding, || encoder.finish(|p| timed(&mut writing, || webm.packet(p.at, p.key, p.data)).map_err(io)))?;
-        // Packets are written while the encoder hands them over.
-        encoding -= writing;
-        let bytes = timed(&mut writing, || webm.finish(self.ticks())).map_err(io)?;
+        Ok(still.finish(self.ticks()))
+    }
+
+    /// Sound, pictures and encoding run side by side, each on a thread; this one writes the file.
+    /// Whoever fails lets go of its queues, and so stops the ones before it.
+    fn cut(&mut self, out: &Path) -> Result<Cut, String> {
+        self.check()?;
+        let part = Part::of(out);
+        let io = |e: std::io::Error| format!("{}: {e}", part.0.display());
+        let (w, h, fps, ticks) = (self.film.width, self.film.height, self.film.fps, self.ticks());
+        let (sound, dir, effort) = (self.film.sound.clone(), self.dir.clone(), self.film.effort.clone());
+        let seconds = self.film.seconds(ticks);
+        let file = BufWriter::new(fs::File::create(&part.0).map_err(io)?);
+        let (queue, drawn) = sync_channel(AHEAD);
+        // Packets are small, and wait here until the sound is done: the file begins with it.
+        let (sink, packets) = channel();
+        let cutter = &mut *self;
+        let (still, encoded, bytes, spent) = thread::scope(|threads| {
+            let sound = threads.spawn(move || {
+                let mut spent = 0.;
+                let track = timed(&mut spent, || sound.map(|s| s.track(&dir, seconds)).transpose())?;
+                Ok((track, spent))
+            });
+            let pictures = threads.spawn(move || cutter.draw_all(queue));
+            let encoder = threads.spawn(move || encode(codec::Encoder::new(w, h, fps, &effort)?, drawn, sink));
+            let (track, sound) = joined(sound)?;
+            let mut writing = 0.;
+            let mut webm = webm::Writer::new(file, w, h, fps, track).map_err(io)?;
+            for Encoded { at, key, data } in packets {
+                timed(&mut writing, || webm.packet(at, key, &data)).map_err(io)?;
+            }
+            let still = joined(pictures)?;
+            let (encoded, encoding) = joined(encoder)?;
+            let bytes = timed(&mut writing, || webm.finish(ticks)).map_err(io)?;
+            Ok::<_, String>((still, encoded, bytes, Spent { sound, encoding, writing, ..Spent::default() }))
+        })?;
         fs::rename(&part.0, out).map_err(|e| format!("{}: {e}", out.display()))?;
-        let still = still.finish(self.ticks()).into_iter().map(|s| s.map(|t| self.film.seconds(t))).collect();
+        let still = still.into_iter().map(|s| s.map(|t| self.film.seconds(t))).collect();
         let clock = self.began.elapsed().as_secs_f64();
-        let spent = Spent { clock, encoding, writing, ..std::mem::take(&mut self.spent) };
+        let Spent { reading, scaling, overlays, still: stills, .. } = self.spent;
+        let spent = Spent { clock, reading, scaling, overlays, still: stills, ..spent };
         Ok(Cut { still, encoded, bytes, spent, peak_memory: peak_memory() })
     }
+}
+
+/// Encode all that is drawn → how many pictures, and the seconds it took.
+fn encode(mut encoder: codec::Encoder, drawn: Receiver<Drawn>, sink: Sender<Encoded>) -> Result<(usize, f64), String> {
+    let (mut encoded, mut spent) = (0, 0.);
+    let mut hand_over = |p: codec::Packet| sink.send(Encoded { at: p.at, key: p.key, data: p.data.to_vec() }).map_err(|_| "nobody writes the film".to_string());
+    for d in drawn {
+        timed(&mut spent, || encoder.picture(&d.picture, d.at, d.key, &mut hand_over))?;
+        encoded += 1;
+    }
+    timed(&mut spent, || encoder.finish(&mut hand_over))?;
+    Ok((encoded, spent))
+}
+
+/// What a thread came to; if it panicked, so does this one.
+fn joined<T>(thread: thread::ScopedJoinHandle<Result<T, String>>) -> Result<T, String> {
+    thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
 /// Finds where the picture stands still, as ffmpeg's freezedetect does: each picture is compared
@@ -394,6 +459,9 @@ mod tests {
         assert!(luma(&one, 20, 40) > 200 && luma(&one, 60, 40) < 60 && luma(&two, 60, 40) > 200);
         assert!(luma(&two, 20, 104) < 60);
         assert!(luma(&one, 108, 104) > 200 && luma(&later, 108, 104) < 60);
+        film.close();
+        let again = film.read(film.index_at(600_000), (128, 112)).unwrap();
+        assert!(*again == one, "a take that gave its memory back can be read again");
         fs::remove_dir_all(&dir).unwrap();
     }
 

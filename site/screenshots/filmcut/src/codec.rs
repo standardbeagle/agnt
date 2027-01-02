@@ -18,7 +18,7 @@ extern "C" {
     fn decoder_copy(d: *mut RawDecoder, planes: *const *mut u8);
     fn decoder_close(d: *mut RawDecoder);
     fn encoder_open(w: c_int, h: c_int, fps: c_int, crf: c_int, cpu: c_int, realtime: c_int, threads: c_int, err: *mut c_char) -> *mut RawEncoder;
-    fn encoder_picture(e: *mut RawEncoder, planes: *const *mut u8, w: c_int, h: c_int, at: c_longlong, key: c_int, err: *mut c_char) -> c_int;
+    fn encoder_picture(e: *mut RawEncoder, planes: *const *const u8, w: c_int, h: c_int, at: c_longlong, key: c_int, err: *mut c_char) -> c_int;
     fn encoder_packet(e: *mut RawEncoder, p: *mut *const u8, n: *mut usize, at: *mut c_longlong, key: *mut c_int) -> c_int;
     fn encoder_close(e: *mut RawEncoder);
     fn sound_encoder_open(bitrate: c_int, lead: *mut c_int, err: *mut c_char) -> *mut RawSoundEncoder;
@@ -84,6 +84,8 @@ pub fn write_jpeg(mut picture: Picture, quality: i32) -> Result<Vec<u8>, String>
 }
 
 pub struct Decoder(*mut RawDecoder);
+// The library does not care which thread calls it, only that one does at a time.
+unsafe impl Send for Decoder {}
 impl Decoder {
     pub fn new(vp9: bool) -> Result<Self, String> {
         let d = unsafe { decoder_open(vp9 as c_int) };
@@ -149,9 +151,9 @@ impl Encoder {
         }
     }
     /// Show `picture` from tick `at` until the next one.
-    pub fn picture(&mut self, picture: &mut Picture, at: u64, key: bool, sink: impl FnMut(Packet) -> Result<(), String>) -> Result<(), String> {
+    pub fn picture(&mut self, picture: &Picture, at: u64, key: bool, sink: impl FnMut(Packet) -> Result<(), String>) -> Result<(), String> {
         let (w, h) = (picture.w as c_int, picture.h as c_int);
-        let p = planes(picture);
+        let p = picture.planes.each_ref().map(|p| p.as_ptr());
         self.encode(p.as_ptr(), w, h, at, key, sink).map(|_| ())
     }
     /// Hand over what the encoder still holds.
@@ -160,7 +162,7 @@ impl Encoder {
         Ok(())
     }
     #[allow(clippy::too_many_arguments)]
-    fn encode(&mut self, p: *const *mut u8, w: c_int, h: c_int, at: u64, key: bool, mut sink: impl FnMut(Packet) -> Result<(), String>) -> Result<usize, String> {
+    fn encode(&mut self, p: *const *const u8, w: c_int, h: c_int, at: u64, key: bool, mut sink: impl FnMut(Packet) -> Result<(), String>) -> Result<usize, String> {
         let mut why = Why::new();
         if unsafe { encoder_picture(self.0, p, w, h, at as c_longlong, key as c_int, why.0.as_mut_ptr()) } != 0 {
             return Err(why.text());
@@ -278,7 +280,7 @@ mod tests {
             key.extend(p.data);
             Ok(())
         };
-        encoder.picture(&mut Picture::filled(64, 48, [200, 60, 40]), 0, true, &mut keep).unwrap();
+        encoder.picture(&Picture::filled(64, 48, [200, 60, 40]), 0, true, &mut keep).unwrap();
         encoder.finish(&mut keep).unwrap();
         let read = |data: &[u8]| Decoder::new(true).unwrap().packet(data, true, &mut Picture::default());
         // Behind a byte of flags and three of sync code: the matrix in three bits, then the range in one.
@@ -303,7 +305,7 @@ mod tests {
             for n in 0..36u64 {
                 let mut p = Picture::filled(320, 180, [20, 40, 30]);
                 p.planes[0].chunks_mut(320).skip(n as usize * 4).take(20).for_each(|row| row[40..200].fill(200));
-                encoder.picture(&mut p, n / 6 * 65 + n % 6, n == 0, &mut note).unwrap();
+                encoder.picture(&p, n / 6 * 65 + n % 6, n == 0, &mut note).unwrap();
             }
             encoder.finish(&mut note).unwrap();
             assert_eq!(keys, [0], "realtime {realtime}");

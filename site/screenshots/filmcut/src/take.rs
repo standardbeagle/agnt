@@ -9,8 +9,9 @@ use std::path::{Path, PathBuf};
 enum Kind {
     /// One JPEG file for each picture.
     Pictures(Vec<PathBuf>),
-    /// `shown` holds the packet of each picture; `next` is the first packet not decoded yet.
-    Video { file: webm::Reader, decoder: Decoder, shown: Vec<usize>, next: usize },
+    /// `shown` holds the packet of each picture. The decoder is there from the first picture read
+    /// to `close`, with the first packet it has not had yet.
+    Video { file: webm::Reader, decoder: Option<(Decoder, usize)>, shown: Vec<usize> },
 }
 
 /// A take that says it is longer than a day is broken.
@@ -42,7 +43,7 @@ impl Take {
             let shown: Vec<usize> = (0..file.blocks.len()).filter(|i| file.blocks[*i].shown).collect();
             let starts = shown.iter().map(|i| file.blocks[*i].us).collect();
             let (end, cut_short) = (file.end_us, file.cut_short);
-            (Kind::Video { decoder: Decoder::new(file.vp9).map_err(at)?, file, shown, next: 0 }, starts, end, cut_short)
+            (Kind::Video { file, decoder: None, shown }, starts, end, cut_short)
         };
         if end > LONGEST_US {
             return Err(at(format!("{} hours long is not possible", end / 3_600_000_000)));
@@ -70,6 +71,14 @@ impl Take {
         Ok(&self.picture)
     }
 
+    /// Give back the memory of the picture and the decoder. The take can still be read.
+    pub fn close(&mut self) {
+        (self.current, self.picture) = (None, Picture::default());
+        if let Kind::Video { decoder, .. } = &mut self.kind {
+            *decoder = None;
+        }
+    }
+
     fn load(&mut self, index: usize, room: (usize, usize)) -> Result<(), String> {
         match &mut self.kind {
             Kind::Pictures(files) => {
@@ -77,10 +86,14 @@ impl Take {
                 let jpeg = fs::read(f).map_err(|e| e.to_string());
                 jpeg.and_then(|jpeg| read_jpeg(&jpeg, fit(jpeg_dimensions(&jpeg)?, room), &mut self.picture)).map_err(|e| format!("{}: {e}", f.display()))
             }
-            Kind::Video { file, decoder, shown, next } => {
+            Kind::Video { file, decoder, shown } => {
                 let want = shown[index];
                 // Start at the key picture before it, unless decoding on from here is shorter.
                 let key = (0..=want).rev().find(|i| file.blocks[*i].key).unwrap_or(0);
+                let (decoder, next) = match decoder {
+                    Some(d) => d,
+                    None => decoder.insert((Decoder::new(file.vp9)?, key)),
+                };
                 if *next > want || *next < key {
                     *next = key;
                 }
