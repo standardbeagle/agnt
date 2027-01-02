@@ -26,8 +26,9 @@
  * WINDOW_MS in a row and with no input from the user, either
  *   - renders more than SCREEN_FACTOR times per frame the screen drew
  *     ("faster_than_screen"): nobody can see those renders, or
- *   - renders SAME_VALUE_RENDERS+ times a second while its state is set to a
- *     new object holding the same value ("same_value"): nothing changed.
+ *   - renders SAME_VALUE_RENDERS+ times a second, every time because its state
+ *     was set to a new object holding the same value ("same_value"): nothing
+ *     changed.
  * An animation (one render per frame, a new value each time), typing and a
  * live list stay below both. The measured rates: the design note, § 4.
  *
@@ -48,8 +49,7 @@
   var STORM_WINDOWS = 3;
   var SCREEN_FACTOR = 4;        // several sources may each update once a frame
   var MIN_FPS = 60;             // a hidden or busy page draws fewer frames
-  var SAME_VALUE_RENDERS = 20;  // a second
-  var SAME_VALUE_SHARE = 0.9;
+  var SAME_VALUE_RENDERS = 8;   // a second
   var INPUT_QUIET_MS = 500;
   var MAX_FIBERS = 5000;
   var MAX_COMPONENTS = 500;
@@ -278,7 +278,7 @@
     var perSecond = win.renders * 1000 / ms;
     var fps = win.measured ? Math.max(MIN_FPS, (frames.count - win.frames) * 1000 / ms) : Infinity;
     if (perSecond > SCREEN_FACTOR * fps) return 'faster_than_screen';
-    if (perSecond >= SAME_VALUE_RENDERS && win.same >= SAME_VALUE_SHARE * win.renders) return 'same_value';
+    if (perSecond >= SAME_VALUE_RENDERS && win.same === win.renders) return 'same_value';
     return '';
   }
 

@@ -186,10 +186,24 @@ describe('storm detection', () => {
     expect(env.warnings()[0].message).toMatch(/set to a new object with the same value/);
   });
 
-  it('near miss: the same value 19 times a second', () => {
+  it('reports a loop that waits 100 ms for its data', () => {
     const env = start();
     const row = new Instance(Row, { memoizedState: stateHook([]) });
-    repeat(env, 19, 8, () => row.render(env, sameData()));
+    repeat(env, 9, 6, () => row.render(env, sameData()));
+    expect(env.warnings()).toHaveLength(1);
+  });
+
+  it('near miss: a clock set ten times a second, whose value changes once a second', () => {
+    const env = start();
+    const clock = new Instance(Row, { memoizedState: stateHook({ s: -1 }) });
+    repeat(env, 10, 8, (i) => clock.render(env, { memoizedState: stateHook({ s: Math.floor(i / 10) }) }));
+    expect(env.warnings()).toEqual([]);
+  });
+
+  it('near miss: a poll that gets the same data five times a second', () => {
+    const env = start();
+    const row = new Instance(Row, { memoizedState: stateHook([]) });
+    repeat(env, 5, 8, () => row.render(env, sameData()));
     expect(env.warnings()).toEqual([]);
   });
 
