@@ -572,6 +572,8 @@ export class BrowserDriver {
     await this.page.evaluate(([b, l1, l2, t, f, tt, at, ld]) => window.__agntStage.wipe(b, l1, l2, t, f, tt, at, ld),
       [pic, labels[0], labels[1], ms, from, to, labelsAt, lead]);
     await this.sleep(lead + ms + hold + (to >= 1 ? 280 : 0));
+    // On a busy machine the page's last frames come later than that.
+    if (to >= 1) await this.page.locator('#__agnt_stage_compare').waitFor({state: 'detached'});
   }
 
   async uncompare() { await this.stage(); await this.page.evaluate(() => window.__agntStage.uncompare()); }
