@@ -68,7 +68,7 @@ it was; seconds) tell what is missing. A cut that reaches into the lost part is 
 **Colours.** A film is BT.601 in limited range, made from sRGB pictures. The WebM says so (matrix,
 range, primaries, transfer), and so does its VP9 stream (matrix and range). BT.601 is what JPEG
 pictures and recorded takes already have, so nothing is converted; a take that says it has another
-matrix is refused. filmcut's MP4 has the same four labels, and one made from the WebM with ffmpeg takes them over. Keep all four: Chromium shows
+matrix is refused, whether its WebM container says so or its VP9 stream. filmcut's MP4 has the same four labels, and one made from the WebM with ffmpeg takes them over. Keep all four: Chromium shows
 an HD MP4 that names only its matrix up to 39 of 255 levels off.
 
 **Held pictures.** In the WebM a picture that stays is one long frame, of up to a second (the MP4 has one per tick). Players show it
