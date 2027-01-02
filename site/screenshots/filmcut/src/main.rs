@@ -10,7 +10,7 @@ use film::{Film, Piece, Placed, Shot};
 use picture::{difference, Overlay, Picture, Rect};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use std::{collections::BTreeMap, fs, io::BufWriter, process::exit};
+use std::{collections::BTreeMap, fs, io::BufWriter, process::exit, time::Instant};
 use take::Take;
 
 const HELP: &str = "filmcut measure <film.json>            how long each segment is and where it starts
@@ -45,6 +45,39 @@ struct Cut {
     /// Pictures encoded; the others were held.
     encoded: usize,
     bytes: u64,
+    spent: Spent,
+    /// The most memory the program had at one time, in bytes. None where the system does not say.
+    #[serde(rename = "peakMemory", skip_serializing_if = "Option::is_none")]
+    peak_memory: Option<u64>,
+}
+/// Where the time went, in seconds.
+#[derive(Default, Serialize)]
+struct Spent {
+    /// From the start to the finished film.
+    clock: f64,
+    sound: f64,
+    /// Reading and decoding takes.
+    reading: f64,
+    scaling: f64,
+    overlays: f64,
+    /// Finding where the picture stands still.
+    still: f64,
+    encoding: f64,
+    writing: f64,
+}
+
+/// Do `work` and add the seconds it takes to `spent`.
+fn timed<T>(spent: &mut f64, work: impl FnOnce() -> T) -> T {
+    let began = Instant::now();
+    let done = work();
+    *spent += began.elapsed().as_secs_f64();
+    done
+}
+
+fn peak_memory() -> Option<u64> {
+    let status = fs::read_to_string("/proc/self/status").ok()?;
+    let kb = status.lines().find_map(|l| l.strip_prefix("VmHWM:"))?.trim().strip_suffix(" kB")?;
+    kb.parse::<u64>().ok().map(|kb| kb * 1024)
 }
 
 /// A film's sound is in memory as a whole, 23 MB a minute; one longer than this is a mistake in the manifest.
@@ -67,6 +100,8 @@ impl Drop for Part {
 
 /// An opened film: its takes, and the picture that is being put together.
 struct Cutter {
+    began: Instant,
+    spent: Spent,
     film: Film,
     dir: PathBuf,
     takes: Vec<Take>,
@@ -80,11 +115,12 @@ struct Cutter {
 
 impl Cutter {
     fn open(manifest: &Path) -> Result<Self, String> {
+        let began = Instant::now();
         let film = Film::read(manifest)?;
         let dir = manifest.parent().unwrap_or(Path::new(".")).to_path_buf();
         let takes = film.segments.iter().map(|s| Take::open(&dir.join(&s.take))).collect::<Result<Vec<_>, _>>()?;
         let pieces = film.pieces(&takes)?;
-        Ok(Cutter { film, dir, takes, pieces, plain: Picture::default(), drawn: None, overlays: BTreeMap::new() })
+        Ok(Cutter { began, spent: Spent::default(), film, dir, takes, pieces, plain: Picture::default(), drawn: None, overlays: BTreeMap::new() })
     }
 
     fn ticks(&self) -> u64 {
@@ -121,7 +157,8 @@ impl Cutter {
         let (w, h) = (self.film.width, self.film.height);
         let band = if self.film.segments[shot.segment].full { 0 } else { self.film.band };
         let room = (w, h - band);
-        let own = self.takes[shot.segment].read(shot.picture, room)?;
+        let own = timed(&mut self.spent.reading, || self.takes[shot.segment].read(shot.picture, room))?;
+        let scaling = Instant::now();
         let size = take::fit((own.w, own.h), room);
         let left = ((room.0 - size.0) / 2) & !1;
         // Under a caption band the picture stays at the top.
@@ -138,6 +175,7 @@ impl Cutter {
             self.plain.resize(w, h);
             self.plain.place(&whole, from, (0, 0, w, h));
         }
+        self.spent.scaling += scaling.elapsed().as_secs_f64();
         self.drawn = Some(what);
         Ok(true)
     }
@@ -165,7 +203,7 @@ impl Cutter {
     fn cut(&mut self, out: &Path) -> Result<Cut, String> {
         self.check()?;
         let seconds = self.film.seconds(self.ticks());
-        let sound = self.film.sound.as_ref().map(|s| s.track(&self.dir, seconds)).transpose()?;
+        let sound = timed(&mut self.spent.sound, || self.film.sound.as_ref().map(|s| s.track(&self.dir, seconds)).transpose())?;
         let part = Part::of(out);
         let io = |e: std::io::Error| format!("{}: {e}", part.0.display());
         let (w, h, fps) = (self.film.width, self.film.height, self.film.fps);
@@ -175,25 +213,32 @@ impl Cutter {
         let mut still = Still::new(self.film.still_seconds.map(|s| self.film.tick(s)));
         let mut shown = Picture::default();
         let (mut last_key, mut encoded) = (0, 0);
+        let (mut encoding, mut writing) = (0., 0.);
         let shots = self.film.shots(&self.pieces, &self.takes);
         for shot in &shots {
             if self.draw(shot)? {
-                still.picture(&self.plain, shot.at);
+                timed(&mut self.spent.still, || still.picture(&self.plain, shot.at));
             }
+            let laying = Instant::now();
             shown.clone_from(&self.plain);
             self.lay_overlays(shot, &mut shown)?;
+            self.spent.overlays += laying.elapsed().as_secs_f64();
             let key = self.pieces[shot.segment].at == shot.at || shot.at - last_key >= KEY_SECONDS * fps;
             if key {
                 last_key = shot.at;
             }
-            encoder.picture(&mut shown, shot.at, key, |p| webm.packet(p.at, p.key, p.data).map_err(io))?;
+            timed(&mut encoding, || encoder.picture(&mut shown, shot.at, key, |p| timed(&mut writing, || webm.packet(p.at, p.key, p.data)).map_err(io)))?;
             encoded += 1;
         }
-        encoder.finish(|p| webm.packet(p.at, p.key, p.data).map_err(io))?;
-        let bytes = webm.finish(self.ticks()).map_err(io)?;
+        timed(&mut encoding, || encoder.finish(|p| timed(&mut writing, || webm.packet(p.at, p.key, p.data)).map_err(io)))?;
+        // Packets are written while the encoder hands them over.
+        encoding -= writing;
+        let bytes = timed(&mut writing, || webm.finish(self.ticks())).map_err(io)?;
         fs::rename(&part.0, out).map_err(|e| format!("{}: {e}", out.display()))?;
         let still = still.finish(self.ticks()).into_iter().map(|s| s.map(|t| self.film.seconds(t))).collect();
-        Ok(Cut { still, encoded, bytes })
+        let clock = self.began.elapsed().as_secs_f64();
+        let spent = Spent { clock, encoding, writing, ..std::mem::take(&mut self.spent) };
+        Ok(Cut { still, encoded, bytes, spent, peak_memory: peak_memory() })
     }
 }
 
@@ -349,6 +394,24 @@ mod tests {
         assert!(luma(&one, 20, 40) > 200 && luma(&one, 60, 40) < 60 && luma(&two, 60, 40) > 200);
         assert!(luma(&two, 20, 104) < 60);
         assert!(luma(&one, 108, 104) > 200 && luma(&later, 108, 104) < 60);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_report_says_where_the_time_went_and_the_memory() {
+        let (dir, report) = cut("spent");
+        let report = serde_json::to_value(&report).unwrap();
+        let spent = report["spent"].as_object().unwrap();
+        let clock = spent["clock"].as_f64().unwrap();
+        for phase in ["reading", "scaling", "overlays", "still", "encoding", "writing"] {
+            let s = spent[phase].as_f64().unwrap();
+            assert!(s > 0. && s < clock, "{phase}: {s} of {clock}");
+        }
+        assert!(spent["sound"].as_f64().unwrap() < 0.01, "the film is silent");
+        if cfg!(target_os = "linux") {
+            // More than one picture, less than a machine.
+            assert!((1 << 20..1 << 32).contains(&report["peakMemory"].as_u64().unwrap()));
+        }
         fs::remove_dir_all(&dir).unwrap();
     }
 
