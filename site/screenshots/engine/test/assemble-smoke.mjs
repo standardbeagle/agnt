@@ -88,7 +88,18 @@ if (exists) {
   ffmpeg('-i', out, '-map', '0:v', '-c', 'copy', bare);
   labelled('its VP9 stream alone', probe(bare), ['color_range', 'color_space']);   // all that VP9 can say
 
-  // The MP4 as BeagleTerm makes it (scripts/demo-video/lib/deliver-video.sh), which refuses one without a range.
+  // What filmcut makes in the same run: the film's MP4 ("mp4" in demo.json), with a picture per tick, and its poster.
+  const ticks = Math.round(film.seconds * FPS), own = path.join(demoDir, 'out', 'ci-fixture.mp4'), poster = path.join(demoDir, 'out', 'ci-fixture-poster.jpg');
+  if (process.env.AGNT_DEMO_RENDERER === 'ffmpeg') check(!fs.existsSync(own) && !fs.existsSync(poster), 'ffmpeg makes no MP4 and no poster');
+  else {
+    check(fs.existsSync(own) && fs.existsSync(poster), 'filmcut leaves an MP4 and a poster beside the film');
+    const mp4 = probe(own);
+    labelled('the MP4', mp4);
+    check(mp4.codec_name === 'h264' && Math.abs(mp4.seconds - film.seconds) <= 1.5 / FPS, `the MP4 is H.264 and as long as the film (${mp4.codec_name}, ${mp4.seconds.toFixed(3)}s, ${film.seconds.toFixed(3)}s)`);
+    check(mp4.avg_frame_rate === `${FPS}/1` && +mp4.nb_frames === ticks, `the MP4 has a picture per tick (${mp4.nb_frames} of ${ticks}, rate ${mp4.avg_frame_rate})`);
+  }
+
+  // An MP4 made from the film, as others make one; one without a range is refused by BeagleTerm.
   const toMP4 = (name, ...more) => {
     const mp4 = path.join(workDir, name);
     ffmpeg('-i', out, ...more, '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-c:v', 'libx264', '-preset', 'slow', '-crf', '20',
@@ -101,7 +112,7 @@ if (exists) {
     `the MP4 is as long as the film (${delivered.seconds.toFixed(3)}s, ${film.seconds.toFixed(3)}s)`);
 
   // A held picture is one long frame. What filmcut's README tells users to pass writes it once per tick instead.
-  const even = toMP4('even.mp4', '-vf', `fps=${FPS}`), ticks = Math.round(film.seconds * FPS);
+  const even = toMP4('even.mp4', '-vf', `fps=${FPS}`);
   check(even.avg_frame_rate === `${FPS}/1` && Math.abs(even.nb_frames - ticks) <= 1,
     `an MP4 made with -vf fps=${FPS} has a picture per tick (${even.nb_frames} of ${ticks}, rate ${even.avg_frame_rate})`);
 }

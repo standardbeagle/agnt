@@ -137,3 +137,11 @@ test('setup.stopGraceMs must be a non-negative number', () => {
   s.setup.stopGraceMs = 'soon';
   assert.ok(validateDemoSpec(s).errors.some((e) => /stopGraceMs/.test(e)));
 });
+
+test('poster is a time in the film; mp4 and animation are switches', () => {
+  const s = {...valid(), poster: 22.4, mp4: true, animation: false};
+  assert.deepEqual(validateDemoSpec(s).errors, []);
+  Object.assign(s, {poster: '2s', mp4: 'film.mp4', animation: 1});
+  assert.deepEqual(validateDemoSpec(s).errors, ['poster: must be a time in the film, in seconds', 'mp4: must be a boolean', 'animation: must be a boolean']);
+  assert.match(validateDemoSpec({...valid(), poster: -1}).errors[0], /poster/);
+});

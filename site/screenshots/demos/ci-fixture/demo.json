@@ -2,6 +2,7 @@
   "name": "ci-fixture",
   "viewport": {"width": 640, "height": 400},
   "fps": 25,
+  "mp4": true,
   "segments": [
     {
       "id": "clip-a",

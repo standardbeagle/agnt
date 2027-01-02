@@ -12,7 +12,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {
-  publishPaths, buildPosterArgs, buildAnimArgs, embedSnippet, publishDemo, assertDemoName,
+  publishPaths, buildPosterArgs, buildPosterFromPictureArgs, buildAnimArgs, embedSnippet, publishDemo, assertDemoName,
 } from '../lib/publish.mjs';
 
 const DIRS = {
@@ -75,9 +75,9 @@ test('ffmpeg argv: poster is one 960-wide frame at 2s, animation is 8fps 720-wid
   }
 });
 
-test('a successful publish writes all three assets and returns the embed snippet', () => {
+test('a successful publish writes its assets and returns the embed snippet', () => {
   const h = harness();
-  const r = publishDemo(DIRS, h.deps);
+  const r = publishDemo({...DIRS, animation: true}, h.deps);
   assert.deepEqual(h.wroteUnderDocsSite().map(([, , dst]) => dst), [P.destWebm, P.destPoster, P.destAnim]);
   assert.equal(r.video, P.destWebm);
   assert.equal(r.vtt, null);
@@ -86,9 +86,31 @@ test('a successful publish writes all three assets and returns the embed snippet
   assert.ok(h.ops.some(([op, d]) => op === 'rm' && d === TMP), 'temp dir is removed');
 });
 
+test('the animation is made only when asked for, and an earlier one goes', () => {
+  const h = harness({files: [P.srcWebm, P.destAnim]});
+  const r = publishDemo(DIRS, h.deps);
+  assert.deepEqual(h.ops.filter(([op]) => op === 'ffmpeg').map(([, f]) => path.basename(f)), ['vhs-spiral-poster.webp']);
+  assert.ok(!h.present.has(P.destAnim), 'the animation of an earlier clip must not stay beside the new one');
+  assert.equal(r.anim, null);
+  assert.ok(!h.ops.some(([op, m]) => op === 'log' && m.includes('-demo.webp')));
+});
+
+test('the poster comes from the picture the film came with, or else from the film', () => {
+  const sources = (files) => {
+    const h = harness({files}), seen = [], run = h.deps.run;
+    h.deps.run = (argv) => { seen.push(argv); run(argv); };
+    publishDemo(DIRS, h.deps);
+    return seen;
+  };
+  const made = path.join(TMP, 'vhs-spiral-poster.webp');
+  assert.deepEqual(sources([P.srcWebm, P.srcPoster]), [buildPosterFromPictureArgs(P.srcPoster, made)]);
+  assert.deepEqual(sources([P.srcWebm]), [buildPosterArgs(P.srcWebm, made)]);
+  assert.equal(P.srcPoster, path.join(DIRS.demoDir, 'out', 'vhs-spiral-poster.jpg'));
+});
+
 test('nothing reaches site until both renders have run', () => {
   const h = harness();
-  publishDemo(DIRS, h.deps);
+  publishDemo({...DIRS, animation: true}, h.deps);
   const lastRender = h.ops.map(([op]) => op).lastIndexOf('ffmpeg');
   const firstPublish = h.ops.findIndex(([op, , dst]) => op === 'move' && dst === P.destWebm);
   assert.ok(lastRender >= 0 && firstPublish > lastRender, 'publish moves must follow every render');
@@ -109,7 +131,7 @@ test('missing ffmpeg is loud and writes nothing', () => {
 test('a failed render leaves no partial asset under site and cleans its temp dir', () => {
   for (const failOn of ['-poster.webp', '-demo.webp']) {
     const h = harness({failOn});
-    assert.throws(() => publishDemo(DIRS, h.deps), /ffmpeg exploded/);
+    assert.throws(() => publishDemo({...DIRS, animation: true}, h.deps), /ffmpeg exploded/);
     assert.deepEqual(h.wroteUnderDocsSite(), [], `no asset may be published when ${failOn} fails`);
     assert.ok(h.ops.some(([op, d]) => op === 'rm' && d === TMP));
   }

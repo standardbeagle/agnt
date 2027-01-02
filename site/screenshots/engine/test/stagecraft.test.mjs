@@ -97,15 +97,16 @@ test('resolveSayAnchor fails loud: unsaid, said twice, keep ranges, past trimSec
 });
 
 test('synthNarration returns each line duration through the TTS cache seam', (t) => {
-  const runs = [];
+  const runs = [], asked = [];
   const spec = {narration: {voice: 'v', rate: '+0%', segments: [{id: 'n1', text: 'agnt sees it'}, {id: 'n2', text: 'two'}]}};
   const durs = synthNarration(spec, path.join(tempDir(t, 'synth-test-'), 'cache'), {
     run: (v, r, spoken, mp3, srt) => { runs.push(spoken); require_write(mp3); require_write(srt); },
-    probe: (f) => (f.endsWith('vo-n1.mp3') ? 1.25 : 0.5),
+    lengths: (files) => { asked.push(files.map((f) => path.basename(f))); return [1.25, 0.5]; },
     log: () => {},
   });
   assert.deepEqual(durs, {n1: 1.25, n2: 0.5});
   assert.deepEqual(runs, ['agent sees it', 'two']);
+  assert.deepEqual(asked, [['vo-n1.mp3', 'vo-n2.mp3']], 'all lengths are asked for at once');
   assert.equal(spokenText('Use agnt.'), 'Use agent.');
 });
 

@@ -5,8 +5,8 @@
 //   node site/screenshots/engine/demo.mjs demos/<name> --publish
 //
 // --publish promotes an already-rendered demo (out/<name>.webm) into the
-// site's committed assets: the clip, its captions when present, a poster
-// and an animated webp. It records and assembles nothing, needs only ffmpeg,
+// site's committed assets: the clip, its captions when present, a poster,
+// and an animated webp when "animation" is true. It records and assembles nothing, needs only ffmpeg,
 // and writes nothing when the source is missing. See lib/publish.mjs.
 //
 // --inspect is a read-only cut-point authoring aid: for each recorded take in
@@ -43,7 +43,8 @@
 //   }
 //
 // Recording order follows the segments array (cli and browser are recorded;
-// cards are rendered at assembly). Output: demos/<name>/out/<name>.webm (+vtt).
+// cards are rendered at assembly). Output: demos/<name>/out/<name>.webm (+vtt),
+// and from filmcut <name>-poster.jpg, and <name>.mp4 when "mp4" is true.
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -51,7 +52,7 @@ import {spawnSync} from 'node:child_process';
 import {recordCLI} from './lib/vhs.mjs';
 import {recordBrowser, setupLiveStack} from './lib/browser.mjs';
 import {assemble} from './lib/assemble.mjs';
-import {chooseRenderer, filmcutRenderer} from './lib/filmcut.mjs';
+import {chooseRenderer, filmcutRenderer, voiceLengths} from './lib/filmcut.mjs';
 import {inspectDemo} from './lib/inspect.mjs';
 import {publishDemo} from './lib/publish.mjs';
 import {readJSON, readyWaits} from './lib/util.mjs';
@@ -102,10 +103,10 @@ useEngineFonts();   // before any browser or ffmpeg starts: both read the bundle
 const demoDir = path.resolve(screenshotsDir, demoArg);
 const spec = readJSON(path.join(demoDir, 'demo.json'));
 spec.viewport = spec.viewport || {width: 1440, height: 900};
-// capture / output change how every take is recorded and the film is built:
+// These change how every take is recorded, how the film is built and what comes with it:
 // a malformed block stops here with the schema's message, not mid-render.
 {
-  const bad = validateDemoSpec(spec).errors.filter((e) => /^(capture|output)\b/.test(e));
+  const bad = validateDemoSpec(spec).errors.filter((e) => /^(capture|output|poster|mp4|animation)\b/.test(e));
   if (bad.length) { console.error(bad.join('\n')); process.exit(2); }
 }
 
@@ -137,6 +138,7 @@ if (process.argv.includes('--publish')) {
       docsSiteDir: path.dirname(screenshotsDir),
       dirName: path.basename(demoDir),
       specName: spec.name,
+      animation: spec.animation === true,
     });
   } catch (e) {
     console.error(e.message);
@@ -180,14 +182,14 @@ if (spec.setup?.waitFor) env.UPSTREAM_URL = spec.setup.waitFor;
 // SIGTERM, SIGHUP, or the engine killed outright (lib/procs.mjs).
 installTeardown();
 
+// Narration first: takes pace themselves to each line's spoken length
+// (d.say / tape `Say`), so the durations must exist before anything records.
+const sayDurs = spec.narration ? synthNarration(spec, workDir, {lengths: voiceLengths}) : {};
 if (assembleOnly) {
-  await assemble(spec, {demoDir, workDir, outDir});
+  await assemble(spec, {demoDir, workDir, outDir, sayDurs});
   process.exit(0);
 }
 
-// Narration first: takes pace themselves to each line's spoken length
-// (d.say / tape `Say`), so the durations must exist before anything records.
-const sayDurs = spec.narration ? synthNarration(spec, workDir) : {};
 // A caption band records every take `captionBand` px short (see normalize).
 const band = spec.captionBand || 0;
 const recordView = {width: spec.viewport.width, height: spec.viewport.height - band};
@@ -217,7 +219,7 @@ try {
   await stack.stop();
 }
 
-await assemble(spec, {demoDir, workDir, outDir});
+await assemble(spec, {demoDir, workDir, outDir, sayDurs});
 
 // The video is written. Exit instead of waiting for the event loop to drain: a
 // socket or pipe some dependency left open kept a finished take alive for half

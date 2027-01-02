@@ -10,17 +10,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {BAND_COLOR, isTall, scalePx, writeJSON} from './util.mjs';
+import {BAND_COLOR, isTall, probeDur, scalePx, writeJSON} from './util.mjs';
 import {DEFAULT_CARD_BRAND, captionAt, captionHTML, captureCard, cardMotionHTML, coldOpenTypeAt, renderColdOpenType, renderPNG, wordmarkHTML} from './cards.mjs';
 import {BAND_INSET, ffmpegRenderer, filmSound, finalVideoArgs, resolveBrand, subStyleFor} from './render-ffmpeg.mjs';
 import {concatScript, takeFile, writeFrameList} from './screencast.mjs';
 import {runGroup} from './procs.mjs';
+import {execFileSync} from 'node:child_process';
 
 const BUILT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'filmcut', 'target', 'release', 'filmcut');
 
 // How long filmcut may take to measure a take or to draw a film's last picture. Both take
 // seconds; the limit is for a busy machine, and ends a run that hangs.
 const ASK_TIMEOUT_MS = 180_000;
+
+// The film's second that its poster shows, unless demo.json names another ("poster").
+const POSTER_AT = 2;
 
 // The filmcut program to run. A missing one is an error, never a silent fallback.
 export const filmcutProgram = (env = process.env, existsSync = fs.existsSync) => {
@@ -40,6 +44,14 @@ export const chooseRenderer = (env = process.env, existsSync = fs.existsSync) =>
   if (name !== 'filmcut') throw new Error(`AGNT_DEMO_RENDERER is ffmpeg or filmcut, not '${name}'`);
   filmcutProgram(env, existsSync);
   return filmcutRenderer;
+};
+
+// The lengths of narration files in seconds, in their order: as filmcut decodes them for the
+// film, all in one run, or from ffprobe when ffmpeg renders. It runs before anything is
+// recorded, as the synthesis does, so it may block.
+export const voiceLengths = (files, env = process.env) => {
+  if (chooseRenderer(env) === ffmpegRenderer) return files.map((f) => probeDur(f));
+  return JSON.parse(execFileSync(filmcutProgram(env), ['lengths', ...files], {encoding: 'utf8', timeout: ASK_TIMEOUT_MS})).seconds;
 };
 
 // The part [from, to] (seconds of the joined pieces) of a take's pieces.
@@ -128,6 +140,7 @@ export const costLine = ({spent, peakMemory}) => {
 export const filmcutRenderer = ({spec, view, demoDir, workDir, askTimeoutMs = ASK_TIMEOUT_MS}) => {
   const program = filmcutProgram();
   const visual = path.join(workDir, 'visual.webm');   // the whole film, with its sound
+  const poster = path.join(workDir, 'poster.jpg'), mp4 = path.join(workDir, 'visual.mp4');
   const base = {width: view.width, height: view.height, fps: view.fps, band: view.band, ground: BAND_COLOR};
   const manifest = (id, film) => { const f = path.join(workDir, `${id}-film.json`); writeJSON(f, {...base, ...film}); return f; };
   const segment = ({id, take, cuts, push, full}) => ({id, take, cuts, push, full});
@@ -193,12 +206,18 @@ export const filmcutRenderer = ({spec, view, demoDir, workDir, askTimeoutMs = AS
     join: async (film, minFreeze) => {
       const sound = film.voiced.length ? manifestSound(filmSound(film.voiced, film.audio, film.totalDur)) : undefined;
       const file = manifest('whole', {segments: film.timeline.map(segment), overlays: filmOverlays(film, view, overlaid), sound,
-        effort: effortOf(view), stillSeconds: minFreeze});
+        effort: effortOf(view), stillSeconds: minFreeze,
+        // A film that names no time for its poster may be shorter than the usual 2 s.
+        poster: {file: poster, at: spec.poster ?? Math.min(POSTER_AT, film.totalDur / 2)}, ...(spec.mp4 ? {mp4} : {})});
       const report = await run(['cut', file, visual]);
       console.log(`  filmcut: ${report.encoded} pictures encoded for ${report.seconds.toFixed(1)}s, ${(report.bytes / 1e6).toFixed(2)} MB`);
       console.log(`  filmcut: ${costLine(report)}`);
       return report.still;
     },
-    finish: async (film, out) => fs.copyFileSync(visual, out),
+    finish: async (film, out) => {
+      fs.copyFileSync(visual, out.webm);
+      fs.copyFileSync(poster, out.poster);
+      if (spec.mp4) fs.copyFileSync(mp4, out.mp4);
+    },
   };
 };

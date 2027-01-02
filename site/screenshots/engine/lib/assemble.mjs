@@ -7,8 +7,8 @@ import {TTS_ATTEMPTS, edgeTTSVerdict, retryDelayMs, sleepSync} from './retry.mjs
 import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import {resolveSayAnchor, speakWord, spokenText} from './narration.mjs';
-import {checkVideoRange, cueTime, engineLaunch, frameScale, isTall, raiseHint, readyWaits, ffReport, probeDur, readJSON, writeJSON, ttsKey} from './util.mjs';
+import {resolveSayAnchor, speakWord, voiceFiles} from './narration.mjs';
+import {checkVideoRange, cueTime, engineLaunch, frameScale, isTall, raiseHint, readyWaits, ffReport, readJSON, writeJSON, ttsKey} from './util.mjs';
 import {DEFAULT_CARD_BRAND} from './cards.mjs';
 import {minimaxSettings, runMiniMaxTTS, stripPauses} from './tts-minimax.mjs';
 import {audioSettings, ensureAudioAssets, tidySfx} from './audio.mjs';
@@ -366,6 +366,8 @@ export const measureLufs = async (file) => {
 
 // --- assembly -------------------------------------------------------------------
 
+// `dirs`: {demoDir, workDir, outDir}, and for a narrated film sayDurs, what synthNarration
+// returned when it spoke the lines into workDir.
 // The browser assembly launches is closed on every way out, a failed lint or a thrown step included.
 export const assemble = async (spec, dirs) => {
   const browsers = [];
@@ -375,6 +377,9 @@ export const assemble = async (spec, dirs) => {
     for (const b of browsers) await closeBrowser(b);
   }
 };
+
+// Where a finished film and what belongs to it are left.
+export const outputFiles = (outDir, name) => ({webm: path.join(outDir, name + '.webm'), poster: path.join(outDir, name + '-poster.jpg'), mp4: path.join(outDir, name + '.mp4')});
 
 // The frame the film is built on: the viewport, or `output` with the caption
 // band scaled to it. k scales sizes written for a 1920-wide frame; hq (capture
@@ -388,7 +393,7 @@ export const outputView = (spec) => {
   return view;
 };
 
-const assembleWith = async (spec, {demoDir, workDir, outDir}, browsers) => {
+const assembleWith = async (spec, {demoDir, workDir, outDir, sayDurs = {}}, browsers) => {
   const view = outputView(spec);
   const cacheDir = path.join(workDir, 'cache');
   fs.mkdirSync(cacheDir, {recursive: true});
@@ -485,12 +490,9 @@ const assembleWith = async (spec, {demoDir, workDir, outDir}, browsers) => {
       return cues;
     };
     for (const n of spec.narration.segments) {
-      const mp3 = path.join(workDir, 'vo-' + n.id + '.mp3');
-      const srt = path.join(workDir, 'vo-' + n.id + '.srt');
-      const spoken = spokenText(n.text, spec.narration.provider);
-      const tts = narrationTTS(spec.narration, {}, n);
-      cachedTTS(tts.voice, tts.rate, spoken, {cacheDir, mp3Out: mp3, srtOut: srt}, {run: tts.run});
-      const dur = probeDur(mp3);
+      const {mp3, srt} = voiceFiles(workDir, n.id);
+      const dur = sayDurs[n.id];
+      if (!(dur > 0)) throw new Error(`narration ${n.id}: it was not spoken before the film is assembled (synthNarration)`);
       let cues = parseSRT(srt);
       cues = restoreCueSpelling(cues, n.text, (m) => console.warn(`  narration ${n.id}: ${m}`));
       const lineAt = n.at ? anchorSec(n.at, dur) : resolveSayAnchor(n.id, timeline, marksById, spec.segments, mapById);
@@ -580,9 +582,11 @@ const assembleWith = async (spec, {demoDir, workDir, outDir}, browsers) => {
   });
   if (strict && findings.length) throw new Error(`pacing lint failed (${findings.length} finding(s)); see the timing report above`);
 
-  const out = path.join(outDir, spec.name + '.webm');
+  const {webm: out, poster, mp4} = outputFiles(outDir, spec.name);
+  // Not every renderer makes these, and an earlier film's must not pass for this one's.
+  for (const f of [poster, mp4]) fs.rmSync(f, {force: true});
   if (voiced.length) fs.writeFileSync(path.join(outDir, spec.name + '.vtt'), vtt);
-  await renderer.finish(film, out);
+  await renderer.finish(film, {webm: out, poster, mp4});
   checkVideoRange(out);
   console.log('assembled', out, totalDur.toFixed(1) + 's' + (voiced.length ? '' : ' (silent)'));
   return {out, vtt: voiced.length ? path.join(outDir, spec.name + '.vtt') : null, findings};
