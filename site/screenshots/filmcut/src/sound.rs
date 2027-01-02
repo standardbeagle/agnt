@@ -104,6 +104,9 @@ impl Sound {
         if self.bed.as_ref().is_some_and(|b| b.duck.ratio < 1. || b.duck.knee < 1. || b.duck.threshold <= 0.) {
             return Err("sound: duck has a ratio and a knee of at least 1 and a threshold above 0".into());
         }
+        if let Some(b) = self.bed.as_ref().filter(|b| [b.fade_in, b.fade_out].iter().any(|s| !(s.is_finite() && *s >= 0.))) {
+            return Err(format!("sound {}: fades are 0 seconds or more, got {} and {}", b.file, b.fade_in, b.fade_out));
+        }
         Ok(())
     }
 
@@ -115,7 +118,13 @@ impl Sound {
     fn mix(&self, dir: &Path, seconds: f64) -> Result<Frames, String> {
         let mut film = vec![[0.; 2]; samples(seconds)];
         for line in &self.voice.lines {
-            add(&mut film, &read(&dir.join(&line.file))?, line.at, 1.);
+            let sound = read(&dir.join(&line.file))?;
+            let over = samples(line.at).saturating_add(audible(&sound)).saturating_sub(film.len());
+            if over > 0 {
+                let over = over as f64 / RATE as f64;
+                return Err(format!("voice line {}: starts at {} s and speaks until {over:.3} s after the film's end at {seconds:.3} s", line.file, line.at));
+            }
+            add(&mut film, &sound, line.at, 1.);
         }
         level(&mut film, &self.voice)?;
         if let Some(bed) = &self.bed {
@@ -140,6 +149,22 @@ fn samples(seconds: f64) -> usize {
 }
 fn amplitude(db: f64) -> f32 {
     10f64.powf(db / 20.) as f32
+}
+
+/// Samples until the last one that can be heard: 50 dB under the sound's peak or louder. Spoken lines end in near silence.
+fn audible(sound: &Frames) -> usize {
+    let loud = |s: &[f32; 2]| s[0].abs().max(s[1].abs());
+    let peak = sound.iter().map(loud).fold(0., f32::max);
+    sound.iter().rposition(|s| loud(s) > peak * amplitude(-50.)).map_or(0, |last| last + 1)
+}
+
+/// How far a fade of `length` seconds has come after `t`, 0..1. One of no length is over at once.
+fn faded(t: f64, length: f64) -> f64 {
+    if length > 0. {
+        (t / length).min(1.)
+    } else {
+        1.
+    }
 }
 
 /// Add a sound to the film from `at` on; what would sound after the film's end is left out.
@@ -177,7 +202,7 @@ impl Bed {
         let mut ducker = Ducker::new(&self.duck);
         for (i, (out, m)) in film.iter_mut().zip(music.iter().cycle()).enumerate() {
             let t = i as f64 / RATE as f64;
-            let fade = (t / self.fade_in).min(1.) * ((end - t) / self.fade_out).min(1.);
+            let fade = faded(t, self.fade_in) * faded(end - t, self.fade_out);
             let gain = gain * fade as f32 * ducker.gain(*out);
             out[0] += m[0] * gain;
             out[1] += m[1] * gain;
@@ -390,8 +415,8 @@ pub mod tests {
         let d = dir("times");
         tone(&d.0.join("line.wav"), 32_000, 1, 0.5, 440., 0.3);
         tone(&d.0.join("click.wav"), 48_000, 2, 0.1, 2000., 0.1);
-        let mut s = sound(vec![line("line.wav", 0.25), line("line.wav", 1.), line("line.wav", 2.8)]);
-        s.effects.events = [2., 2.4].map(|at| Effect { name: "click".into(), file: "click.wav".into(), at }).into();
+        let mut s = sound(vec![line("line.wav", 0.25), line("line.wav", 1.)]);
+        s.effects.events = [2., 2.4, 2.95].map(|at| Effect { name: "click".into(), file: "click.wav".into(), at }).into();
         let film = s.mix(&d.0, 3.).unwrap();
         assert_eq!(film.len(), 3 * RATE);
         for (on, off) in [(0.25, 0.75), (1., 1.5), (2., 2.1), (2.4, 2.5)] {
@@ -399,6 +424,40 @@ pub mod tests {
             assert!(between(&film, on - 0.1, on - 0.002) < 0.003 && between(&film, off + 0.002, off + 0.1) < 0.003, "not only from {on} to {off}");
         }
         assert!(between(&film, 2.99, 3.) > 0.05);
+    }
+
+    #[test]
+    fn a_voice_line_past_the_end_is_refused_and_its_silence_is_not() {
+        let d = dir("past");
+        tone(&d.0.join("line.wav"), 48_000, 1, 0.5, 440., 0.3);
+        let err = sound(vec![line("line.wav", 0.), line("line.wav", 2.8)]).mix(&d.0, 3.).unwrap_err();
+        assert!(err.contains("line.wav") && err.contains("0.300 s after"), "{err}");
+        assert!(sound(vec![line("line.wav", 9.)]).mix(&d.0, 1.).unwrap_err().contains("line.wav"));
+        assert!(sound(vec![line("line.wav", 1e300)]).mix(&d.0, 1.).unwrap_err().contains("line.wav"));
+        sound(vec![line("line.wav", 2.5)]).mix(&d.0, 3.).unwrap();
+        // Half a second of speech, then half a second 60 dB quieter.
+        let mut wav = std::fs::read(d.0.join("line.wav")).unwrap();
+        tone(&d.0.join("tail.wav"), 48_000, 1, 1., 440., 0.0003);
+        let mut tail = std::fs::read(d.0.join("tail.wav")).unwrap();
+        let speech = wav.split_off(44);
+        tail[44..44 + speech.len()].copy_from_slice(&speech);
+        std::fs::write(d.0.join("tail.wav"), tail).unwrap();
+        sound(vec![line("tail.wav", 2.4)]).mix(&d.0, 3.).unwrap();
+        assert!(sound(vec![line("tail.wav", 2.6)]).mix(&d.0, 3.).unwrap_err().contains("tail.wav"));
+    }
+
+    #[test]
+    fn a_fade_of_no_length_is_no_fade() {
+        let d = dir("fade");
+        tone(&d.0.join("line.wav"), 48_000, 2, 0.5, 440., 0.3);
+        let with = |fade_in: f64, fade_out: f64| Sound { bed: Some(Bed { fade_in, fade_out, ..bed("music.wav", 1.) }), ..sound(vec![line("line.wav", 1.)]) };
+        let mut film = vec![[0.; 2]; RATE];
+        with(0., 0.).bed.unwrap().lay_under(&mut film, &vec![[0.25; 2]; 100]).unwrap();
+        assert!(film.iter().all(|s| *s == [0.25; 2]));
+        assert!(with(0., 0.).check().is_ok());
+        for (a, b) in [(-1., 0.), (0., -0.1), (f64::NAN, 1.), (1., f64::INFINITY)] {
+            assert!(with(a, b).check().unwrap_err().contains("music.wav"), "{a} {b}");
+        }
     }
 
     #[test]
@@ -422,7 +481,8 @@ pub mod tests {
         m.add_frames_f32(film.as_flattened()).unwrap();
         let high = 20. * m.true_peak(0).unwrap().log10();
         assert!((-4.8..-4.4).contains(&high), "{high}");
-        assert!(sound(vec![line("burst.wav", 9.)]).mix(&d.0, 1.).unwrap_err().contains("silent"));
+        tone(&d.0.join("silence.wav"), 48_000, 2, 0.5, 300., 0.);
+        assert!(sound(vec![line("silence.wav", 0.)]).mix(&d.0, 1.).unwrap_err().contains("silent"));
     }
 
     #[test]
