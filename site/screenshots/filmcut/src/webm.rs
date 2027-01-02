@@ -1,4 +1,5 @@
-//! WebM, only as far as a film needs it: one VP9 track out, front to back; one VP8 or VP9 track in.
+//! WebM, only as far as a film needs it: a VP9 track and an Opus track out, front to back; one VP8 or VP9 track in.
+use crate::sound::{Track, PACKET, RATE};
 use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::Path;
@@ -21,6 +22,7 @@ const SIMPLE_BLOCK: u32 = 0xA3;
 const BLOCK_GROUP: u32 = 0xA0;
 const BLOCK: u32 = 0xA1;
 const REFERENCE: u32 = 0xFB;
+const DISCARD_PADDING: u32 = 0x75A2;
 
 // --- out ---
 
@@ -35,6 +37,31 @@ fn element(out: &mut Vec<u8>, i: u32, body: &[u8]) {
 }
 fn uint(out: &mut Vec<u8>, i: u32, v: u64) {
     element(out, i, &v.to_be_bytes());
+}
+fn sound_ns(samples: usize) -> u64 {
+    samples as u64 * 1_000_000_000 / RATE as u64
+}
+
+/// The sound's track entry: stereo Opus, and what a player drops from its front.
+fn sound_track(lead: usize) -> Vec<u8> {
+    let mut head = b"OpusHead\x01\x02".to_vec();
+    head.extend((lead as u16).to_le_bytes());
+    head.extend((RATE as u32).to_le_bytes());
+    head.extend([0; 3]); // no gain, plain stereo
+    let (mut audio, mut track) = (vec![], vec![]);
+    element(&mut audio, 0xB5, &(RATE as f64).to_be_bytes());
+    uint(&mut audio, 0x9F, 2);
+    uint(&mut track, TRACK_NUMBER, 2);
+    uint(&mut track, 0x73C5, 2);
+    uint(&mut track, TRACK_TYPE, 2);
+    uint(&mut track, 0x9C, 0);
+    element(&mut track, CODEC, b"A_OPUS");
+    element(&mut track, 0x63A2, &head);
+    uint(&mut track, 0x56AA, sound_ns(lead));
+    // Opus needs 80 ms to settle after a jump.
+    uint(&mut track, 0x56BB, 80_000_000);
+    element(&mut track, 0xE1, &audio);
+    track
 }
 
 /// Where the parts of a file are: a player that has read only its head finds the seek table by it.
@@ -61,16 +88,19 @@ pub struct Writer<W: Write + Seek> {
     cluster: Vec<u8>,
     cluster_ms: u64,
     cues: Vec<(u64, u64)>,
+    sound: Option<Track>,
+    /// Packets of the sound that are written.
+    sounded: usize,
 }
 
 impl<W: Write + Seek> Writer<W> {
-    pub fn new(mut out: W, w: usize, h: usize, fps: u64) -> io::Result<Self> {
+    pub fn new(mut out: W, w: usize, h: usize, fps: u64, sound: Option<Track>) -> io::Result<Self> {
         let (mut head, mut b) = (vec![], vec![]);
         for (i, v) in [(0x4286, 1), (0x42F7, 1), (0x42F2, 4), (0x42F3, 8)] {
             uint(&mut b, i, v);
         }
         element(&mut b, 0x4282, b"webm");
-        uint(&mut b, 0x4287, 2);
+        uint(&mut b, 0x4287, 4);
         uint(&mut b, 0x4285, 2);
         element(&mut head, EBML, &b);
         id(&mut head, SEGMENT);
@@ -98,9 +128,12 @@ impl<W: Write + Seek> Writer<W> {
         element(&mut track, CODEC, b"V_VP9");
         element(&mut track, 0xE0, &video);
         element(&mut tracks, TRACK, &track);
+        if let Some(s) = &sound {
+            element(&mut tracks, TRACK, &sound_track(s.lead));
+        }
         element(&mut head, TRACKS, &tracks);
         out.write_all(&head)?;
-        Ok(Writer { out, fps, segment, duration_at, cues_at, cluster: vec![], cluster_ms: 0, cues: vec![] })
+        Ok(Writer { out, fps, segment, duration_at, cues_at, cluster: vec![], cluster_ms: 0, cues: vec![], sound, sounded: 0 })
     }
 
     fn ms(&self, tick: u64) -> u64 {
@@ -117,9 +150,41 @@ impl<W: Write + Seek> Writer<W> {
         self.out.write_all(&b)
     }
 
-    /// Packets come in time order. A cluster starts at each key picture and after five seconds.
+    /// What a block says of its packet: the track, the time in the cluster, the flags.
+    fn block(&self, track: u8, ms: u64, flags: u8, data: &[u8]) -> Vec<u8> {
+        let mut b = vec![0x80 | track];
+        b.extend(((ms - self.cluster_ms) as i16).to_be_bytes());
+        b.push(flags);
+        b.extend(data);
+        b
+    }
+
+    /// Write the sound that starts before `ms`.
+    fn sound_until(&mut self, ms: u64) {
+        let Some(sound) = self.sound.take() else { return };
+        while let Some(data) = sound.packets.get(self.sounded) {
+            let at = (self.sounded * PACKET * 1000 / RATE) as u64;
+            if at >= ms {
+                break;
+            }
+            self.sounded += 1;
+            if self.sounded < sound.packets.len() {
+                let b = self.block(2, at, 0x80, data);
+                element(&mut self.cluster, SIMPLE_BLOCK, &b);
+            } else {
+                let mut group = vec![];
+                element(&mut group, BLOCK, &self.block(2, at, 0, data));
+                uint(&mut group, DISCARD_PADDING, sound_ns(sound.tail));
+                element(&mut self.cluster, BLOCK_GROUP, &group);
+            }
+        }
+        self.sound = Some(sound);
+    }
+
+    /// Pictures come in time order, the first at 0. A cluster starts at each key picture and after five seconds.
     pub fn packet(&mut self, tick: u64, key: bool, data: &[u8]) -> io::Result<()> {
         let ms = self.ms(tick);
+        self.sound_until(ms);
         if key || self.cluster.is_empty() || ms - self.cluster_ms > 5000 {
             self.flush()?;
             if key {
@@ -128,16 +193,14 @@ impl<W: Write + Seek> Writer<W> {
             self.cluster_ms = ms;
             uint(&mut self.cluster, CLUSTER_TIME, ms);
         }
-        let mut b = vec![0x81];
-        b.extend(((ms - self.cluster_ms) as i16).to_be_bytes());
-        b.push(if key { 0x80 } else { 0 });
-        b.extend(data);
+        let b = self.block(1, ms, if key { 0x80 } else { 0 }, data);
         element(&mut self.cluster, SIMPLE_BLOCK, &b);
         Ok(())
     }
 
     /// → the size of the file.
     pub fn finish(mut self, ticks: u64) -> io::Result<u64> {
+        self.sound_until(u64::MAX);
         self.flush()?;
         let mut cues = vec![];
         for (t, pos) in &self.cues {
@@ -331,7 +394,7 @@ mod tests {
     }
     fn written() -> Vec<u8> {
         let mut out = io::Cursor::new(vec![]);
-        let mut w = Writer::new(&mut out, 320, 200, 30).unwrap();
+        let mut w = Writer::new(&mut out, 320, 200, 30, None).unwrap();
         for (tick, key, data) in [(0, true, b"first".as_slice()), (1, false, b"second"), (180, false, b"late"), (200, true, b"key")] {
             w.packet(tick, key, data).unwrap();
         }
@@ -383,7 +446,7 @@ mod tests {
     #[test]
     fn pictures_out_of_order_are_refused() {
         let mut out = io::Cursor::new(vec![]);
-        let mut w = Writer::new(&mut out, 320, 200, 30).unwrap();
+        let mut w = Writer::new(&mut out, 320, 200, 30, None).unwrap();
         for tick in [0, 90, 30] {
             w.packet(tick, true, b"key").unwrap();
         }
@@ -391,5 +454,52 @@ mod tests {
         let p = file("order.webm", &out.into_inner());
         assert!(Reader::open(&p).err().unwrap().contains("time order"));
         std::fs::remove_file(&p).unwrap();
+    }
+
+    /// Each block of a film in the order of the file: track, milliseconds, whether it stands in a group.
+    fn order(all: &[u8]) -> Vec<(u8, u64, bool)> {
+        let (mut at, mut cluster, mut out) = (0, 0, vec![]);
+        while at < all.len() {
+            let id_len = all[at].leading_zeros() as usize + 1;
+            let id = all[at..at + id_len].iter().fold(0u32, |v, b| v << 8 | *b as u32);
+            at += id_len;
+            // The writer's sizes are all eight bytes long.
+            let size = (u64::from_be_bytes(all[at..at + 8].try_into().unwrap()) & 0x00FF_FFFF_FFFF_FFFF) as usize;
+            at += 8;
+            match id {
+                SEGMENT | CLUSTER | BLOCK_GROUP => continue,
+                CLUSTER_TIME => cluster = u64::from_be_bytes(all[at..at + 8].try_into().unwrap()),
+                SIMPLE_BLOCK | BLOCK => out.push((all[at] & 0x7F, cluster + u16::from_be_bytes([all[at + 1], all[at + 2]]) as u64, id == BLOCK)),
+                _ => {}
+            }
+            at += size;
+        }
+        out
+    }
+
+    #[test]
+    fn sound_lies_between_the_pictures_it_belongs_to() {
+        let mut out = io::Cursor::new(vec![]);
+        // 12 s of sound and pictures, the last one key and a second long.
+        let sound = Track { packets: vec![b"sound".to_vec(); 601], lead: 312, tail: 648 };
+        let mut w = Writer::new(&mut out, 320, 200, 30, Some(sound)).unwrap();
+        for tick in (0..360).step_by(15) {
+            w.packet(tick, tick == 0 || tick == 330, b"picture").unwrap();
+        }
+        w.finish(360).unwrap();
+        let all = out.into_inner();
+        let blocks = order(&all);
+        assert!(blocks.is_sorted_by_key(|b| b.1), "out of time order");
+        let sounds: Vec<_> = blocks.iter().filter(|b| b.0 == 2).collect();
+        assert_eq!((sounds.len(), sounds[1].1, sounds[600].1), (601, 20, 12_000));
+        // Only the last packet says how much of it is not to be played: 13.5 ms.
+        assert_eq!(sounds.iter().position(|b| b.2), Some(600));
+        let padding = all.windows(2).rposition(|w| w == (DISCARD_PADDING as u16).to_be_bytes()).unwrap() + 10;
+        assert_eq!(u64::from_be_bytes(all[padding..padding + 8].try_into().unwrap()), 13_500_000);
+        // The reader of takes goes by the pictures.
+        let p = file("sound.webm", &all);
+        let r = Reader::open(&p).unwrap();
+        std::fs::remove_file(&p).unwrap();
+        assert_eq!((r.blocks.len(), r.end_us), (24, 12_000_000));
     }
 }

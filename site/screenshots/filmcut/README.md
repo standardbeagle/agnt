@@ -1,11 +1,12 @@
 # filmcut
 
-Cuts a demo film from its recorded takes in one pass, with one picture in memory.
+Cuts a demo film from its recorded takes in one pass, with one picture in memory,
+and mixes its sound if the manifest has any.
 The demo engine (`../engine`) writes the manifest and runs it, unless
 `AGNT_DEMO_RENDERER=ffmpeg` is set.
 
 ```bash
-make filmcut          # needs cargo, a C compiler, libvpx-dev and libturbojpeg0-dev
+make filmcut          # needs cargo, a C compiler, libvpx-dev, libturbojpeg0-dev and libopus-dev
 make filmcut-test
 ```
 
@@ -18,7 +19,7 @@ system's libraries.
 |---|---|
 | `filmcut measure <film.json>` | the length and start of each segment, encoding nothing |
 | `filmcut last <film.json> <out.jpg>` | the last picture of the film, as a JPEG |
-| `filmcut cut <film.json> <out.webm>` | the film, as silent VP9 |
+| `filmcut cut <film.json> <out.webm>` | the film: VP9, and Opus when the manifest has a `sound` |
 
 Each prints one JSON report: `seconds`, `segments` (`id`, `start`, `seconds`), and
 for `cut` also `still` (spans in which nothing moves), `encoded` (pictures) and
@@ -39,6 +40,13 @@ Paths are relative to the manifest. An unknown field is an error.
   "overlays": [
     {"picture": "caption-0.png", "x": 660, "y": 999, "opacity": 1, "during": [[3, 5]]}
   ],
+  "sound": {
+    "voice": {"lines": [{"file": "vo-n1.mp3", "at": 2.2}], "lufs": -16, "truePeakDb": -1.5},
+    "bed": {"file": "bed.wav", "gainDb": -9.5, "fadeIn": 0.6, "fadeOut": 1.8,
+            "duck": {"threshold": 0.005, "ratio": 1.7, "attackMs": 25, "releaseMs": 600, "knee": 3}},
+    "effects": {"gainDb": 0, "events": [{"name": "click", "file": "click.wav", "at": 4.1}]},
+    "limiter": {"limit": 0.84, "attackMs": 5, "releaseMs": 60}
+  },
   "effort": {"crf": 33, "cpuUsed": 5, "realtime": true, "threads": 4, "lag": 0},
   "stillSeconds": 0.6
 }
@@ -51,5 +59,10 @@ Paths are relative to the manifest. An unknown field is an error.
 - **full**: the take is a picture of the whole frame, band included (a card).
 - **band**: a strip of `ground` at the foot; takes are fitted above it.
 - **overlays**: transparent PNGs laid on 1:1, in order, during the given film seconds.
+- **sound**: MP3 or WAV files, mono or stereo, at film seconds. The whole voice is
+  measured (EBU R128) and gets one gain. `bed` is music, looped to the film's length
+  and turned down while the voice speaks; `bed` and `limiter` may be null. The film
+  gets it as Opus, stereo at 128 kbit/s. The values come from the engine's `filmSound`
+  (`../engine/lib/render-ffmpeg.mjs`).
 
 Text is never drawn here: the engine has the browser draw captions, cards and logos.
