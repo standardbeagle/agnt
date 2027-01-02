@@ -1,0 +1,23 @@
+<Project>
+  <!--
+    Keeps this package's assembly out of a build that does not define DEBUG. The
+    compiler has dropped the calls to UseAgntMocks there, so nothing needs it.
+
+    It asks for the DEBUG symbol, as the compiler does, and not for the name of the
+    configuration. A condition on the PackageReference would not do: NuGet restores
+    once for all configurations.
+  -->
+  <Target Name="_AgntAppHelperOnlyWithDebug"
+          AfterTargets="ResolvePackageAssets"
+          Condition="'$(DefineDebug)' != 'true' and !$([System.Text.RegularExpressions.Regex]::IsMatch(';$(DefineConstants);', '[;, ]DEBUG[;, =]'))">
+    <PropertyGroup>
+      <!-- The entry in deps.json. The default from .NET 10 on; the SDKs before 10 do not know it. -->
+      <TrimDepsJsonLibrariesWithoutAssets Condition="'$(TrimDepsJsonLibrariesWithoutAssets)' == '' or '$(TrimDepsJsonLibrariesWithoutAssets)' == 'false'">true</TrimDepsJsonLibrariesWithoutAssets>
+    </PropertyGroup>
+    <ItemGroup>
+      <RuntimeCopyLocalItems Remove="@(RuntimeCopyLocalItems)" Condition="'%(RuntimeCopyLocalItems.NuGetPackageId)' == 'Agnt.AppHelper'" />
+      <!-- The same entry when publishing, with any SDK. -->
+      <PackageReference Condition="'%(PackageReference.Identity)' == 'Agnt.AppHelper'" Publish="false" />
+    </ItemGroup>
+  </Target>
+</Project>

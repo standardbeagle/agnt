@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+    <!-- Not published yet. The real version, license and signing come with that
+         (docs/design/2026-12-29-dotnet-service-mocks.md § 12, task 6). -->
+    <Version Condition="'$(Version)' == ''">0.0.0-local</Version>
+    <Authors>agnt</Authors>
+    <Description>Lets agnt mock the injected services of a .NET app in development while it runs. Does nothing in a release build.</Description>
+    <PackageProjectUrl>https://github.com/standardbeagle/agnt</PackageProjectUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="8.0.2" />
+    <InternalsVisibleTo Include="Agnt.AppHelper.Tests" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
+    <!-- Both folders: a project that gets the package through a library needs it too. -->
+    <None Include="build/Agnt.AppHelper.targets" Pack="true" PackagePath="build/;buildTransitive/" />
+  </ItemGroup>
+</Project>
