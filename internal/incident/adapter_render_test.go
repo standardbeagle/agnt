@@ -44,8 +44,14 @@ func TestFromRenderStorm(t *testing.T) {
 
 func TestFromRenderStorm_SameLoopIsOneIncident(t *testing.T) {
 	t.Parallel()
+	// Every page load has a frame of its own, named in the URL too.
+	loads := 0
 	fp := func(component, hook, count string) string {
-		ev, _ := FromRenderStorm(renderStormLog(component, hook, count), "dev", "main")
+		loads++
+		frame := strings.Repeat("a", loads)
+		c := renderStormLog(component, hook, count)
+		c.URL += "?__devtool_frame=" + frame
+		ev, _ := FromRenderStorm(c, "dev", frame)
 		return ev.Fingerprint
 	}
 	first := fp("BerthPlan", "state hook 1 (useState)", "412")

@@ -24,9 +24,9 @@ func IsRenderStorm(c proxy.CustomLog) bool { return renderStormData(c) != nil }
 // warning. Every other custom log has no incident (returns zero, false).
 //
 // The message is the page's: what rendered how often, then what triggers it.
-// The counts differ from one page load to the next, so the fingerprint is made
-// of the component and its trigger, and the same loop after a reload is the
-// same incident.
+// The counts, the frame and the frame's id in the URL differ from one page load
+// to the next, so the fingerprint is made of the component, its trigger and the
+// page's path: the same loop after a reload is the same incident.
 func FromRenderStorm(c proxy.CustomLog, proxyID, frameID string) (IncidentEvent, bool) {
 	d := renderStormData(c)
 	if d == nil {
@@ -39,6 +39,7 @@ func FromRenderStorm(c proxy.CustomLog, proxyID, frameID string) (IncidentEvent,
 
 	ev := NewIncidentEvent(SourceRenderStorm, SeverityWarning, "render_storm", c.Message,
 		Context{ProxyID: proxyID, URL: c.URL, FrameID: frameID}, nil)
-	ev.Fingerprint = computeFingerprint(string(SourceRenderStorm), component, kind+" "+detail, fingerprintLocation(ev.Ctx))
+	ev.Fingerprint = computeFingerprint(string(SourceRenderStorm), component, kind+" "+detail,
+		fingerprintLocation(Context{ProxyID: proxyID, URL: pathOnly(c.URL)}))
 	return ev, true
 }
