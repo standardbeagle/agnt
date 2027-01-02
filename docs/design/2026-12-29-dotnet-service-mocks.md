@@ -1,9 +1,9 @@
 # Mock a .NET app's injected services while it runs
 
-Status: design accepted, not scheduled, 2026-12-29. Nothing here ships. A working proof is on the
+Status: design accepted 2026-12-29. The daemon's side is built (task 1 in § 12); nothing a user can
+use ships yet. A working proof is on the
 branch `proof/dotnet-service-mocks` (`proofs/dotnet-service-mocks`), which is
-not to be merged. § 11 says what it showed and what it did not. Build tasks 1
-to 4 in § 12 are approved, but start only when the user says so.
+not to be merged. § 11 says what it showed and what it did not.
 
 ## 1. What it is for
 
@@ -194,6 +194,31 @@ carries one JSON object per line. agnt sends the mocks the project has, then
 `ready`, and `UseAgntMocks` returns, so mocks are in place before the first
 service exists. It waits at most 5 seconds, and says so if they run out.
 
+**The protocol**, as the daemon speaks it (`internal/mocks/app_conn.go`).
+`AGNT_SERVICE_MOCKS` is `<launch>:<token>:<socket path>`; only the path can hold
+a colon. The launch names the process agnt started and is no secret. The token is.
+
+```
+app     SERVICE-MOCKS;;{"op":"hello","launch":"…","pid":4242,"app":"Shop"}
+daemon  {"id":1,"op":"hello","token":"…"}
+app     {"id":1,"services":[{"service":"…","mockable":true,"members":["…"],…}]}
+daemon  {"id":2,"op":"answer","service":"…","member":"…","responses":[{"value":…,"delay_ms":…}]}
+daemon  {"id":3,"op":"fault","service":"…","fault_id":"fault-1","fault":{"type":"…",…}}
+daemon  {"id":4,"op":"ready"}
+app     {"id":2,"ok":true}      or {"id":2,"error":"why nothing changed"}
+```
+
+After `ready` the daemon sends a request whenever a mock changes. To an app it
+has no mocks for it says `{"id":0,"op":"refused","message":"…"}` and hangs up. A
+line that breaks the protocol ends the connection. What the package has to do:
+
+- Compare the token before it sends its list or takes a request.
+- Treat a `fault_id` it already has as in place, and an `answer` as taking the
+  place of the one before: after a break everything is sent again.
+- Dial again more and more slowly, above all after `refused`.
+- Take a line that is not JSON as the end: a daemon that is stopping can answer
+  the verb itself with an IPC error line. A connection reset is an end as well.
+
 A named pipe in the app was the first idea. It would be a new listener in every
 debugged app, and .NET's own pipe server does not set
 `PIPE_REJECT_REMOTE_CLIENTS`, so keeping remote callers out would rest on the
@@ -289,6 +314,13 @@ The boundary: who can make a running app answer something else, throw, or wait.
 `AGENTS.md` needs no new row in its table of listeners. The row "Daemon control
 socket" gains a sentence: apps with the package connect to it.
 
+On the daemon's side (task 1), a hello is answered only for a launch agnt gave
+out, and the launch decides the project, never what the app says of itself.
+Any program of the same user can read a launch and its token, as in the row above.
+Processes the script starts inherit the variable and are apps of the same launch.
+At most 16 apps of a project are connected at once, and 48 in all. Tests:
+`internal/daemon/hub_service_mocks_test.go`.
+
 **Gaps, each with its build task.**
 
 - *The Windows check goes by process id.* A socket can be handed from one
@@ -297,6 +329,7 @@ socket" gains a sentence: apps with the package connect to it.
   programs. This is reasoned, not tried. Tasks 1 and 2 close it with a token: agnt
   puts a random one in the app's environment, and the daemon must send it before
   the app sends its list or takes a request. The process check stays in front.
+  The daemon's half is built; the gap is open until the package compares it (task 2).
 - *macOS.* Nothing identifies the peer yet, so the package refuses to connect
   there (task 2).
 
@@ -335,8 +368,7 @@ What it does not show:
 
 ## 12. Build tasks
 
-Tasks 1 to 4 are approved, but not to be started yet: for now the work stops at
-the proof. Tasks 5 to 9 are not approved.
+Tasks 1 to 4 are approved. Task 1 is built. Tasks 5 to 9 are not approved.
 
 In order. Each can be built and tested by itself; 1 to 4 make the first usable
 version.
@@ -344,7 +376,7 @@ version.
 1. **Daemon side.** The IPC verb, the hello, one connection per app, project
    scoping by the process agnt started, handing out `AGNT_SERVICE_MOCKS` and the
    token of § 10. Go, with a stand-in app in the tests. Adds the
-   glossary entries.
+   glossary entries. Built: nobody can set a mock from outside yet, that is task 4.
 2. **The package.** The proof's code brought up to the product's standard:
    leave-out option, `unanswered: "refuse"`, `probability`, keyed services with
    a factory or an instance, dialling again after a break, the token of § 10,
@@ -354,7 +386,8 @@ version.
 3. **Starting apps.** Detection of WinForms and WPF projects, the
    `launchSettings.json` lines, the message for a daemon in WSL.
 4. **The `mocks` tool.** `answer`, `exception` faults, status, log and reset for
-   injected services; the `dotnet` block and its file; `docs/mcp-tools.md` and
+   injected services; the file of the `dotnet` block (the block itself came with
+   task 1 and refuses `file` until then); `docs/mcp-tools.md` and
    `docs/configuration.md`.
 5. **CI.** The package's tests and both sample apps on a Windows runner,
    when the package changes.
@@ -377,4 +410,4 @@ tasks 1 and 4 carry it and the package knows nothing of it.
 1. A window does not show that some of its services are mocked: a mark would
    change the very window being looked at. The terminal and `mocks status` say it.
 2. The package is named `Agnt.ServiceMocks`.
-3. Tasks 1 to 4 of § 12 are approved, but not now.
+3. Tasks 1 to 4 of § 12 are approved.

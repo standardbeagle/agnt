@@ -189,9 +189,16 @@ A failure or delay the **proxy** puts into the app's own requests.
 - Avoid: network fault, failure injection
 
 **Mock**
-agnt's stand-in for a service the app calls, such as Stripe or an email provider, on the user's machine.
+agnt's stand-in for a service the app calls, such as Stripe or an email provider, on the user's machine,
+or for an **injected service** inside the app.
 - See: `site/docs/features/mocks.md`
 - Avoid: fake, stub, simulator
+
+**Injected service**
+A service a .NET app gets from its own service container, such as its `IOrderService`. agnt can put a
+**mock** in its place while the app runs.
+- See: `docs/design/2026-12-29-dotnet-service-mocks.md`
+- Avoid: dependency, component
 
 **Fault**
 A failure put into one **mock**, on until it is cleared or has acted as often as asked.
