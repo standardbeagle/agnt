@@ -1,5 +1,5 @@
 //! The film's sound: voice lines brought to one loudness, music ducked under them, effects, and a
-//! limiter over the sum. It is mixed as a whole, before the first picture, and kept as Opus packets.
+//! limiter over the sum. It is mixed as a whole, beside the pictures, and kept as Opus packets.
 use crate::codec::SoundEncoder;
 use ebur128::{EbuR128, Mode};
 use rubato::{audioadapter_buffers::direct::InterleavedSlice, Fft, FixedSync, Resampler};

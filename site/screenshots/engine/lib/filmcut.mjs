@@ -1,6 +1,6 @@
 // The renderer: the whole film in one pass. Every take, card and cold open
 // stays as it was recorded; filmcut (site/screenshots/filmcut) reads them from one
-// manifest and encodes the film once, with one picture in memory. The browser
+// manifest and encodes the film once, with a few pictures in memory. The browser
 // draws captions, wordmark, logo and cold-open type as transparent pictures, and
 // filmcut lays them on. It mixes the sound in the same run.
 //
@@ -117,6 +117,14 @@ const sized = (file) => {
   return {file, size: [b.readUInt32BE(16), b.readUInt32BE(20)]};
 };
 
+// What a film cost, from filmcut's report: the time of each phase and the memory. The
+// phases run side by side, so together they can take longer than the clock says.
+export const costLine = ({spent, peakMemory}) => {
+  const {clock, ...phases} = spent;
+  const each = Object.entries(phases).map(([name, s]) => `${name} ${s.toFixed(1)}`).join(', ');
+  return `took ${clock.toFixed(1)}s${peakMemory ? ` and up to ${Math.round(peakMemory / 1e6)} MB` : ''}; seconds by phase: ${each}`;
+};
+
 export const filmcutRenderer = ({spec, view, demoDir, workDir, askTimeoutMs = ASK_TIMEOUT_MS}) => {
   const program = filmcutProgram();
   const visual = path.join(workDir, 'visual.webm');   // the whole film, with its sound
@@ -188,6 +196,7 @@ export const filmcutRenderer = ({spec, view, demoDir, workDir, askTimeoutMs = AS
         effort: effortOf(view), stillSeconds: minFreeze});
       const report = await run(['cut', file, visual]);
       console.log(`  filmcut: ${report.encoded} pictures encoded for ${report.seconds.toFixed(1)}s, ${(report.bytes / 1e6).toFixed(2)} MB`);
+      console.log(`  filmcut: ${costLine(report)}`);
       return report.still;
     },
     finish: async (film, out) => fs.copyFileSync(visual, out),

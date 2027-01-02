@@ -9,8 +9,9 @@ use std::path::{Path, PathBuf};
 enum Kind {
     /// One JPEG file for each picture.
     Pictures(Vec<PathBuf>),
-    /// `shown` holds the packet of each picture; `next` is the first packet not decoded yet.
-    Video { file: webm::Reader, decoder: Decoder, shown: Vec<usize>, next: usize },
+    /// `shown` holds the packet of each picture. The decoder is there from the first picture read
+    /// to `close`, with the first packet it has not had yet.
+    Video { file: webm::Reader, decoder: Option<(Decoder, usize)>, shown: Vec<usize> },
 }
 
 /// A take that says it is longer than a day is broken.
@@ -42,7 +43,7 @@ impl Take {
             let shown: Vec<usize> = (0..file.blocks.len()).filter(|i| file.blocks[*i].shown).collect();
             let starts = shown.iter().map(|i| file.blocks[*i].us).collect();
             let (end, cut_short) = (file.end_us, file.cut_short);
-            (Kind::Video { decoder: Decoder::new(file.vp9).map_err(at)?, file, shown, next: 0 }, starts, end, cut_short)
+            (Kind::Video { file, decoder: None, shown }, starts, end, cut_short)
         };
         if end > LONGEST_US {
             return Err(at(format!("{} hours long is not possible", end / 3_600_000_000)));
@@ -61,13 +62,21 @@ impl Take {
         self.starts.partition_point(|s| *s <= us).saturating_sub(1)
     }
 
-    /// The size a picture is shown at when it has to fit into w x h.
+    /// A picture of the take, already at the size that `fit` gives it in `room` if the decoder can do that.
     pub fn read(&mut self, index: usize, room: (usize, usize)) -> Result<&Picture, String> {
         if self.current != Some((index, room)) {
             self.load(index, room).map_err(|e| format!("{}: picture {index}: {e}", self.name))?;
             self.current = Some((index, room));
         }
         Ok(&self.picture)
+    }
+
+    /// Give back the memory of the picture and the decoder. The take can still be read.
+    pub fn close(&mut self) {
+        (self.current, self.picture) = (None, Picture::default());
+        if let Kind::Video { decoder, .. } = &mut self.kind {
+            *decoder = None;
+        }
     }
 
     fn load(&mut self, index: usize, room: (usize, usize)) -> Result<(), String> {
@@ -77,10 +86,14 @@ impl Take {
                 let jpeg = fs::read(f).map_err(|e| e.to_string());
                 jpeg.and_then(|jpeg| read_jpeg(&jpeg, fit(jpeg_dimensions(&jpeg)?, room), &mut self.picture)).map_err(|e| format!("{}: {e}", f.display()))
             }
-            Kind::Video { file, decoder, shown, next } => {
+            Kind::Video { file, decoder, shown } => {
                 let want = shown[index];
                 // Start at the key picture before it, unless decoding on from here is shorter.
                 let key = (0..=want).rev().find(|i| file.blocks[*i].key).unwrap_or(0);
+                let (decoder, next) = match decoder {
+                    Some(d) => d,
+                    None => decoder.insert((Decoder::new(file.vp9)?, key)),
+                };
                 if *next > want || *next < key {
                     *next = key;
                 }
@@ -110,8 +123,12 @@ fn check_jpeg(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The largest even size with the proportions of `own` that fits into `room`.
+/// The size `own` is shown at in `room`: all of it when the proportions are the same, even when its
+/// height is odd, and else the largest even size that fits.
 pub fn fit(own: (usize, usize), room: (usize, usize)) -> (usize, usize) {
+    if own.0 * room.1 == own.1 * room.0 {
+        return room;
+    }
     let k = (room.0 as f64 / own.0 as f64).min(room.1 as f64 / own.1 as f64);
     let side = |own: usize, room: usize| (((own as f64 * k / 2.).round() * 2.) as usize).clamp(2, room & !1);
     (side(own.0, room.0), side(own.1, room.1))
@@ -156,5 +173,7 @@ mod tests {
         assert_eq!(fit((3840, 1960), (2560, 1307)), (2560, 1306));
         assert_eq!(fit((1000, 1000), (1920, 980)), (980, 980));
         assert_eq!(fit((1000, 1307), (2560, 1307)), (1000, 1306));
+        assert_eq!(fit((1920, 981), (1920, 981)), (1920, 981));
+        assert_eq!(fit((3840, 1962), (1920, 981)), (1920, 981));
     }
 }

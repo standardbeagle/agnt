@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {chooseRenderer, cutPieces, effortOf, filmOverlays, filmcutRenderer} from '../lib/filmcut.mjs';
+import {chooseRenderer, costLine, cutPieces, effortOf, filmOverlays, filmcutRenderer} from '../lib/filmcut.mjs';
 import {ffmpegRenderer, subStyleFor} from '../lib/render-ffmpeg.mjs';
 import {captionAt, captionHTML} from '../lib/cards.mjs';
 import {dropOtherForm, frameListDur, takeFile, writeFrameList} from '../lib/screencast.mjs';
@@ -40,6 +40,12 @@ test('cutPieces takes a part of already cut footage', () => {
 test('the effort is that of the ffmpeg renderer', () => {
   assert.deepEqual(effortOf({height: 1080}, {}), {crf: 33, cpuUsed: 5, realtime: true, threads: 4});
   assert.deepEqual(effortOf({height: 1440, hq: true}, {FLEET_RUN_CORES: '2'}), {crf: 30, cpuUsed: 2, realtime: false, threads: 2});
+});
+
+test('what a film cost is one line: the clock, the memory if it is known, and every phase', () => {
+  const spent = {clock: 24.04, sound: 2, encoding: 20.26};
+  assert.equal(costLine({spent, peakMemory: 211e6}), 'took 24.0s and up to 211 MB; seconds by phase: sound 2.0, encoding 20.3');
+  assert.equal(costLine({spent}), 'took 24.0s; seconds by phase: sound 2.0, encoding 20.3');
 });
 
 const VIEW = {width: 1920, height: 1080, fps: 30, band: 100};
@@ -104,7 +110,7 @@ const fs = require('fs'), [what, file, out] = process.argv.slice(2), film = JSON
 let at = 0;
 const segments = film.segments.map((s) => { const seconds = s.cuts ? s.cuts.reduce((t, [a, b]) => t + b - a, 0) : 10; at += seconds; return {id: s.id, start: at - seconds, seconds}; });
 if (what === 'cut') { fs.copyFileSync(${JSON.stringify(film)}, out); fs.copyFileSync(file, ${JSON.stringify(path.join(dir, 'seen.json'))}); }
-console.log(JSON.stringify({seconds: at, segments, ...(what === 'cut' ? {still: [[0, 1]], encoded: 3, bytes: 4} : {})}));
+console.log(JSON.stringify({seconds: at, segments, ...(what === 'cut' ? {still: [[0, 1]], encoded: 3, bytes: 4, spent: {clock: 1}} : {})}));
 `, {mode: 0o755});
   const was = {...process.env};
   Object.assign(process.env, {AGNT_DEMO_RENDERER: 'filmcut', AGNT_FILMCUT: program});
@@ -136,7 +142,7 @@ test('the sound is in the manifest, and the film filmcut writes is done', async 
   // It "makes" a film that is the manifest it was given.
   fs.writeFileSync(program, `#!${process.execPath}
 require('fs').copyFileSync(process.argv[3], process.argv[4]);
-console.log(JSON.stringify({seconds: 9, segments: [], still: [], encoded: 1, bytes: 1}));
+console.log(JSON.stringify({seconds: 9, segments: [], still: [], encoded: 1, bytes: 1, spent: {clock: 1}}));
 `, {mode: 0o755});
   const film = {timeline: [{id: 'a', take: 'a.webm', cuts: [[0, 9]], start: 0, dur: 9}], totalDur: 9, cardRanges: [], cues: [],
     voiced: [{mp3: '/v/n1.mp3', at: 1.25}],

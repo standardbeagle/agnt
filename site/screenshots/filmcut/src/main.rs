@@ -1,4 +1,4 @@
-//! filmcut: recorded takes and sounds in, the film out, in one pass and with one picture in memory.
+//! filmcut: recorded takes and sounds in, the film out, in one pass and with a few pictures in memory.
 mod codec;
 mod film;
 mod picture;
@@ -10,7 +10,8 @@ use film::{Film, Piece, Placed, Shot};
 use picture::{difference, Overlay, Picture, Rect};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use std::{collections::BTreeMap, fs, io::BufWriter, process::exit};
+use std::sync::mpsc::{channel, sync_channel, Receiver, Sender, SyncSender};
+use std::{collections::BTreeMap, fs, io::BufWriter, process::exit, sync::Arc, thread, time::Instant};
 use take::Take;
 
 const HELP: &str = "filmcut measure <film.json>            how long each segment is and where it starts
@@ -45,6 +46,39 @@ struct Cut {
     /// Pictures encoded; the others were held.
     encoded: usize,
     bytes: u64,
+    spent: Spent,
+    /// The most memory the program had at one time, in bytes. None where the system does not say.
+    #[serde(rename = "peakMemory", skip_serializing_if = "Option::is_none")]
+    peak_memory: Option<u64>,
+}
+/// Where the time went, in seconds.
+#[derive(Default, Serialize)]
+struct Spent {
+    /// From the start to the finished film.
+    clock: f64,
+    sound: f64,
+    /// Reading and decoding takes.
+    reading: f64,
+    scaling: f64,
+    overlays: f64,
+    /// Finding where the picture stands still.
+    still: f64,
+    encoding: f64,
+    writing: f64,
+}
+
+/// Do `work` and add the seconds it takes to `spent`.
+fn timed<T>(spent: &mut f64, work: impl FnOnce() -> T) -> T {
+    let began = Instant::now();
+    let done = work();
+    *spent += began.elapsed().as_secs_f64();
+    done
+}
+
+fn peak_memory() -> Option<u64> {
+    let status = fs::read_to_string("/proc/self/status").ok()?;
+    let kb = status.lines().find_map(|l| l.strip_prefix("VmHWM:"))?.trim().strip_suffix(" kB")?;
+    kb.parse::<u64>().ok().map(|kb| kb * 1024)
 }
 
 /// A film's sound is in memory as a whole, 23 MB a minute; one longer than this is a mistake in the manifest.
@@ -65,14 +99,33 @@ impl Drop for Part {
     }
 }
 
+/// Pictures that are drawn and wait for the encoder, at most.
+const AHEAD: usize = 2;
+
+/// A picture of the film, ready to be encoded.
+struct Drawn {
+    picture: Arc<Picture>,
+    at: u64,
+    key: bool,
+}
+
+/// An encoded picture, until it is written.
+struct Encoded {
+    at: u64,
+    key: bool,
+    data: Vec<u8>,
+}
+
 /// An opened film: its takes, and the picture that is being put together.
 struct Cutter {
+    began: Instant,
+    spent: Spent,
     film: Film,
     dir: PathBuf,
     takes: Vec<Take>,
     pieces: Vec<Piece>,
     /// The takes' picture with the band.
-    plain: Picture,
+    plain: Arc<Picture>,
     /// What of `plain` is drawn: segment, picture, push.
     drawn: Option<(usize, usize, u64)>,
     overlays: BTreeMap<usize, Overlay>,
@@ -80,11 +133,12 @@ struct Cutter {
 
 impl Cutter {
     fn open(manifest: &Path) -> Result<Self, String> {
+        let began = Instant::now();
         let film = Film::read(manifest)?;
         let dir = manifest.parent().unwrap_or(Path::new(".")).to_path_buf();
         let takes = film.segments.iter().map(|s| Take::open(&dir.join(&s.take))).collect::<Result<Vec<_>, _>>()?;
         let pieces = film.pieces(&takes)?;
-        Ok(Cutter { film, dir, takes, pieces, plain: Picture::default(), drawn: None, overlays: BTreeMap::new() })
+        Ok(Cutter { began, spent: Spent::default(), film, dir, takes, pieces, plain: Arc::default(), drawn: None, overlays: BTreeMap::new() })
     }
 
     fn ticks(&self) -> u64 {
@@ -118,83 +172,139 @@ impl Cutter {
         if self.drawn == Some(what) {
             return Ok(false);
         }
+        // A segment that is over needs no memory.
+        if let Some((before, ..)) = self.drawn.filter(|d| d.0 != shot.segment) {
+            self.takes[before].close();
+        }
         let (w, h) = (self.film.width, self.film.height);
         let band = if self.film.segments[shot.segment].full { 0 } else { self.film.band };
         let room = (w, h - band);
-        let own = self.takes[shot.segment].read(shot.picture, room)?;
+        let own = timed(&mut self.spent.reading, || self.takes[shot.segment].read(shot.picture, room))?;
+        let scaling = Instant::now();
         let size = take::fit((own.w, own.h), room);
         let left = ((room.0 - size.0) / 2) & !1;
         // Under a caption band the picture stays at the top.
         let top = if band > 0 { 0 } else { ((room.1 - size.1) / 2) & !1 };
-        if self.drawn.map(|d| d.0) != Some(shot.segment) || shot.pushed > 0 {
-            self.plain = Picture::filled(w, h, self.film.colour()?);
-        }
-        self.plain.place(own, Rect { x: 0., y: 0., w: own.w as f64, h: own.h as f64 }, (left, top, size.0, size.1));
+        // The picture before may still wait for the encoder, so each is a new one.
+        let mut plain = Picture::filled(w, h, self.film.colour()?);
+        plain.place(own, Rect { x: 0., y: 0., w: own.w as f64, h: own.h as f64 }, (left, top, size.0, size.1));
         if let Some(push) = self.film.segments[shot.segment].push {
             let zoom = 1. + (push - 1.) * shot.pushed as f64 / self.pieces[shot.segment].ticks as f64;
             let (fw, fh) = (w as f64 / zoom, h as f64 / zoom);
             let from = Rect { x: (w as f64 - fw) / 2., y: (h as f64 - fh) / 2., w: fw, h: fh };
-            let whole = std::mem::take(&mut self.plain);
-            self.plain.resize(w, h);
-            self.plain.place(&whole, from, (0, 0, w, h));
+            let whole = std::mem::take(&mut plain);
+            plain.resize(w, h);
+            plain.place(&whole, from, (0, 0, w, h));
         }
+        self.plain = Arc::new(plain);
+        self.spent.scaling += scaling.elapsed().as_secs_f64();
         self.drawn = Some(what);
         Ok(true)
     }
 
-    /// Lay the shot's overlays on `picture`; only those on screen stay in memory.
-    fn lay_overlays(&mut self, shot: &Shot, picture: &mut Picture) -> Result<(), String> {
+    /// The takes' picture with the shot's overlays on it; only those on screen stay in memory.
+    fn lay_overlays(&mut self, shot: &Shot) -> Result<Arc<Picture>, String> {
         self.overlays.retain(|i, _| shot.overlays.contains(i));
+        if shot.overlays.is_empty() {
+            return Ok(self.plain.clone());
+        }
+        let mut picture = Picture::clone(&self.plain);
         for i in &shot.overlays {
             if !self.overlays.contains_key(i) {
                 let laid = &self.film.overlays[*i];
                 let (rgba, w, h) = read_png(&self.dir.join(&laid.picture))?;
                 self.overlays.insert(*i, Overlay::new(&rgba, w, h, (laid.x, laid.y), laid.opacity));
             }
-            self.overlays[i].lay_on(picture);
+            self.overlays[i].lay_on(&mut picture);
         }
-        Ok(())
+        Ok(Arc::new(picture))
     }
 
     fn last(&mut self) -> Result<Vec<u8>, String> {
         let shot = self.film.shots(&self.pieces, &self.takes).pop().ok_or("the film is empty")?;
         self.draw(&shot)?;
-        codec::write_jpeg(std::mem::take(&mut self.plain), 92)
+        codec::write_jpeg(Arc::unwrap_or_clone(std::mem::take(&mut self.plain)), 92)
     }
 
-    fn cut(&mut self, out: &Path) -> Result<Cut, String> {
-        self.check()?;
-        let seconds = self.film.seconds(self.ticks());
-        let sound = self.film.sound.as_ref().map(|s| s.track(&self.dir, seconds)).transpose()?;
-        let part = Part::of(out);
-        let io = |e: std::io::Error| format!("{}: {e}", part.0.display());
-        let (w, h, fps) = (self.film.width, self.film.height, self.film.fps);
-        let file = BufWriter::new(fs::File::create(&part.0).map_err(io)?);
-        let mut webm = webm::Writer::new(file, w, h, fps, sound).map_err(io)?;
-        let mut encoder = codec::Encoder::new(w, h, fps, &self.film.effort)?;
+    /// Draw the film's pictures into `queue` → the spans in which the takes' picture stands still, in ticks.
+    fn draw_all(&mut self, queue: SyncSender<Drawn>) -> Result<Vec<[u64; 2]>, String> {
         let mut still = Still::new(self.film.still_seconds.map(|s| self.film.tick(s)));
-        let mut shown = Picture::default();
-        let (mut last_key, mut encoded) = (0, 0);
-        let shots = self.film.shots(&self.pieces, &self.takes);
-        for shot in &shots {
+        let mut last_key = 0;
+        for shot in &self.film.shots(&self.pieces, &self.takes) {
             if self.draw(shot)? {
-                still.picture(&self.plain, shot.at);
+                timed(&mut self.spent.still, || still.picture(&self.plain, shot.at));
             }
-            shown.clone_from(&self.plain);
-            self.lay_overlays(shot, &mut shown)?;
-            let key = self.pieces[shot.segment].at == shot.at || shot.at - last_key >= KEY_SECONDS * fps;
+            let laying = Instant::now();
+            let picture = self.lay_overlays(shot)?;
+            self.spent.overlays += laying.elapsed().as_secs_f64();
+            let key = self.pieces[shot.segment].at == shot.at || shot.at - last_key >= KEY_SECONDS * self.film.fps;
             if key {
                 last_key = shot.at;
             }
-            encoder.picture(&mut shown, shot.at, key, |p| webm.packet(p.at, p.key, p.data).map_err(io))?;
-            encoded += 1;
+            if queue.send(Drawn { picture, at: shot.at, key }).is_err() {
+                break; // The encoder has stopped, and says why.
+            }
         }
-        encoder.finish(|p| webm.packet(p.at, p.key, p.data).map_err(io))?;
-        let bytes = webm.finish(self.ticks()).map_err(io)?;
-        fs::rename(&part.0, out).map_err(|e| format!("{}: {e}", out.display()))?;
-        let still = still.finish(self.ticks()).into_iter().map(|s| s.map(|t| self.film.seconds(t))).collect();
-        Ok(Cut { still, encoded, bytes })
+        Ok(still.finish(self.ticks()))
     }
+
+    /// Sound, pictures and encoding run side by side, each on a thread; this one writes the file.
+    /// Whoever fails lets go of its queues, and so stops the ones before it.
+    fn cut(&mut self, out: &Path) -> Result<Cut, String> {
+        self.check()?;
+        let part = Part::of(out);
+        let io = |e: std::io::Error| format!("{}: {e}", part.0.display());
+        let (w, h, fps, ticks) = (self.film.width, self.film.height, self.film.fps, self.ticks());
+        let (sound, dir, effort) = (self.film.sound.clone(), self.dir.clone(), self.film.effort.clone());
+        let seconds = self.film.seconds(ticks);
+        let file = BufWriter::new(fs::File::create(&part.0).map_err(io)?);
+        let (queue, drawn) = sync_channel(AHEAD);
+        // Packets are small, and wait here until the sound is done: the file begins with it.
+        let (sink, packets) = channel();
+        let cutter = &mut *self;
+        let (still, encoded, bytes, spent) = thread::scope(|threads| {
+            let sound = threads.spawn(move || {
+                let mut spent = 0.;
+                let track = timed(&mut spent, || sound.map(|s| s.track(&dir, seconds)).transpose())?;
+                Ok((track, spent))
+            });
+            let pictures = threads.spawn(move || cutter.draw_all(queue));
+            let encoder = threads.spawn(move || encode(codec::Encoder::new(w, h, fps, &effort)?, drawn, sink));
+            let (track, sound) = joined(sound)?;
+            let mut writing = 0.;
+            let mut webm = webm::Writer::new(file, w, h, fps, track).map_err(io)?;
+            for Encoded { at, key, data } in packets {
+                timed(&mut writing, || webm.packet(at, key, &data)).map_err(io)?;
+            }
+            let still = joined(pictures)?;
+            let (encoded, encoding) = joined(encoder)?;
+            let bytes = timed(&mut writing, || webm.finish(ticks)).map_err(io)?;
+            Ok::<_, String>((still, encoded, bytes, Spent { sound, encoding, writing, ..Spent::default() }))
+        })?;
+        fs::rename(&part.0, out).map_err(|e| format!("{}: {e}", out.display()))?;
+        let still = still.into_iter().map(|s| s.map(|t| self.film.seconds(t))).collect();
+        let clock = self.began.elapsed().as_secs_f64();
+        let Spent { reading, scaling, overlays, still: stills, .. } = self.spent;
+        let spent = Spent { clock, reading, scaling, overlays, still: stills, ..spent };
+        Ok(Cut { still, encoded, bytes, spent, peak_memory: peak_memory() })
+    }
+}
+
+/// Encode all that is drawn → how many pictures, and the seconds it took.
+fn encode(mut encoder: codec::Encoder, drawn: Receiver<Drawn>, sink: Sender<Encoded>) -> Result<(usize, f64), String> {
+    let (mut encoded, mut spent) = (0, 0.);
+    let mut hand_over = |p: codec::Packet| sink.send(Encoded { at: p.at, key: p.key, data: p.data.to_vec() }).map_err(|_| "nobody writes the film".to_string());
+    for d in drawn {
+        timed(&mut spent, || encoder.picture(&d.picture, d.at, d.key, &mut hand_over))?;
+        encoded += 1;
+    }
+    timed(&mut spent, || encoder.finish(&mut hand_over))?;
+    Ok((encoded, spent))
+}
+
+/// What a thread came to; if it panicked, so does this one.
+fn joined<T>(thread: thread::ScopedJoinHandle<Result<T, String>>) -> Result<T, String> {
+    thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
 /// Finds where the picture stands still, as ffmpeg's freezedetect does: each picture is compared
@@ -349,6 +459,27 @@ mod tests {
         assert!(luma(&one, 20, 40) > 200 && luma(&one, 60, 40) < 60 && luma(&two, 60, 40) > 200);
         assert!(luma(&two, 20, 104) < 60);
         assert!(luma(&one, 108, 104) > 200 && luma(&later, 108, 104) < 60);
+        film.close();
+        let again = film.read(film.index_at(600_000), (128, 112)).unwrap();
+        assert!(*again == one, "a take that gave its memory back can be read again");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_report_says_where_the_time_went_and_the_memory() {
+        let (dir, report) = cut("spent");
+        let report = serde_json::to_value(&report).unwrap();
+        let spent = report["spent"].as_object().unwrap();
+        let clock = spent["clock"].as_f64().unwrap();
+        for phase in ["reading", "scaling", "overlays", "still", "encoding", "writing"] {
+            let s = spent[phase].as_f64().unwrap();
+            assert!(s > 0. && s < clock, "{phase}: {s} of {clock}");
+        }
+        assert!(spent["sound"].as_f64().unwrap() < 0.01, "the film is silent");
+        if cfg!(target_os = "linux") {
+            // More than one picture, less than a machine.
+            assert!((1 << 20..1 << 32).contains(&report["peakMemory"].as_u64().unwrap()));
+        }
         fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -366,6 +497,26 @@ mod tests {
         codec::read_jpeg(&fs::read(&jpg).unwrap(), (128, 112), &mut p).unwrap();
         assert!(luma(&p, 20, 40) > 200 && luma(&p, 60, 40) < 60);
         assert!(luma(&p, 4, 40) > 200, "a full picture is not fitted above the band");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_take_as_large_as_an_odd_room_is_shown_line_for_line() {
+        let (dir, _) = cut("odd");
+        // Every other line is bright: scaled by one line, they would run into each other.
+        let mut lines = Picture::filled(128, 97, [6, 37, 28]);
+        lines.planes[0].chunks_mut(128).step_by(2).for_each(|r| r.fill(235));
+        fs::write(dir.join("lines.jpg"), codec::write_jpeg(lines, 100).unwrap()).unwrap();
+        fs::write(dir.join("lines.ffconcat"), "file 'lines.jpg'\nduration 1\n").unwrap();
+        let film = r##"{"width":128,"height":112,"fps":10,"band":15,"ground":"#06251c","segments":[{"id":"s","take":"lines.ffconcat"}]}"##;
+        fs::write(dir.join("odd.json"), film).unwrap();
+        let mut c = Cutter::open(&dir.join("odd.json")).unwrap();
+        let shot = c.film.shots(&c.pieces, &c.takes).pop().unwrap();
+        c.draw(&shot).unwrap();
+        for y in 0..97 {
+            assert_eq!(luma(&c.plain, 60, y) > 200, y % 2 == 0, "line {y}: {}", luma(&c.plain, 60, y));
+        }
+        assert!((97..112).all(|y| luma(&c.plain, 60, y) < 60), "the band begins under the last line");
         fs::remove_dir_all(&dir).unwrap();
     }
 

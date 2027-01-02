@@ -1,7 +1,7 @@
 # filmcut
 
-Cuts a demo film from its recorded takes in one pass, with one picture in memory,
-and mixes its sound if the manifest has any.
+Cuts a demo film from its recorded takes in one pass, with a few pictures in memory
+however long it is, and mixes its sound if the manifest has any.
 The demo engine (`../engine`) writes the manifest and runs it, unless
 `AGNT_DEMO_RENDERER=ffmpeg` is set.
 
@@ -22,8 +22,22 @@ system's libraries.
 | `filmcut cut <film.json> <out.webm>` | the film: VP9, and Opus when the manifest has a `sound` |
 
 Each prints one JSON report: `seconds`, `segments` (`id`, `start`, `seconds`), and
-for `cut` also `still` (spans in which nothing moves), `encoded` (pictures) and
-`bytes`. `cutShort` lists the takes that are cut short (below); it is left out when there are none.
+for `cut` also `still` (spans in which nothing moves), `encoded` (pictures), `bytes`,
+`spent` and `peakMemory`. `cutShort` lists the takes that are cut short (below); it is left out when there are none.
+
+## What a film costs
+
+`spent` has the seconds of the run (`clock`) and of each phase: `sound`, `reading` (and decoding takes),
+`scaling`, `overlays`, `still` (finding still spans), `encoding` and `writing`. `peakMemory` is in bytes, and
+left out where the system does not tell it (it is read from `/proc`).
+
+The sound, the pictures (reading to still spans) and the encoder each have a thread, and the encoder has
+helpers of its own (`effort.threads`). So the phases together take longer than the clock. A phase's seconds
+include the time its thread waits for a processor, not the time it waits for another phase.
+
+At most two drawn pictures wait for the encoder. A take has a picture and a decoder in memory only while its segment is
+drawn. What grows with the film is its sound while it is mixed: 23 MB a minute, and half as much again for the limiter.
+The encoded pictures wait in memory until the sound is done, which takes a second or two.
 
 ## What stops a film
 

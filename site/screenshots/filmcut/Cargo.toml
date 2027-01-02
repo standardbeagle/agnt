@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.88"
 publish = false
-description = "Cuts a film from recorded takes in one pass, with one picture in memory."
+description = "Cuts a film from recorded takes in one pass, with a few pictures in memory."
 
 [dependencies]
 ebur128 = "0.1"
