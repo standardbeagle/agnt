@@ -1,7 +1,7 @@
 // The renderer: makes the pictures of the film assemble.mjs decided on, and the
 // finished file, with ffmpeg. Every take becomes a uniform mezzanine, cards are
-// recorded and cold opens cut into the same shape, all are joined, and one last
-// encode lays captions, wordmark and logo on and mixes the sound.
+// recorded and cold opens cut into the same shape, all are joined, one last
+// encode lays captions, wordmark and logo on, and a stream copy adds the sound.
 import fs from 'node:fs';
 import path from 'node:path';
 import {cueTime, ffAsync, ffReport, fileFastKey, isTall, mezzKey, normalize, probeDur, scalePx} from './util.mjs';
@@ -166,7 +166,7 @@ export const filmSound = (voiced, audio, totalDur) => {
 
 // That sound as an ffmpeg graph ending in [voa]. Input 0 is the picture; the
 // sound's inputs follow it: the voice lines, the bed, one per distinct effect.
-// → {inputs (argv), parts (filter chains), next (the first free input index)}
+// → {inputs (argv), parts (filter chains)}
 export const soundGraph = ({seconds, voice, bed, effects, limiter}) => {
   const inputs = [], delays = [];
   let next = 1;
@@ -185,7 +185,7 @@ export const soundGraph = ({seconds, voice, bed, effects, limiter}) => {
 
   const voMix = `${delays.join(';')};${delays.map((_, i) => `[a${i}]`).join('')}amix=inputs=${delays.length}:normalize=0,` +
     `loudnorm=I=${voice.lufs}:TP=${voice.truePeakDb}:LRA=${voice.range}`;
-  if (!limiter) return {inputs, parts: [`${voMix}[voa]`], next};
+  if (!limiter) return {inputs, parts: [`${voMix}[voa]`]};
 
   const fmt = 'aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo';
   const parts = [`${voMix},${fmt}[vo]`], buses = [];
@@ -217,13 +217,18 @@ export const soundGraph = ({seconds, voice, bed, effects, limiter}) => {
   }
   parts.push(`${buses.join('')}amix=inputs=${buses.length}:normalize=0,` +
     `alimiter=limit=${limiter.limit}:level=0:attack=${limiter.attackMs}:release=${limiter.releaseMs}[voa]`);
-  return {inputs, parts, next};
+  return {inputs, parts};
 };
 
 // Final-mux filter-graph construction, extracted pure (args in → ffmpeg argv out)
-// so it is unit-testable without ever spawning ffmpeg. Captions, brand,
-// wordmark, voice loudness, music bed and effects are all folded into the ONE
-// final invocation — never a second encode pass.
+// so it is unit-testable without ever spawning ffmpeg. A narrated film takes two
+// calls: the first encodes the picture (captions, brand, wordmark) into `picture`,
+// the second mixes the sound and copies that video, so the picture is still
+// encoded once. Sound and picture never share a filter graph: ffmpeg can
+// deadlock between the two halves and hang forever (seen on a 1440p film,
+// 2026-12-31, ffmpeg 7.0.2 and 8.0.1).
+//
+// picture is the temporary file between the two calls; a silent film needs none.
 //
 // opts:
 //   voiced      [{mp3, at}]                 voice lines
@@ -232,11 +237,12 @@ export const soundGraph = ({seconds, voice, bed, effects, limiter}) => {
 //   wordmark    {image, ranges, dim}          product wordmark in the band's left slot
 //   audio       {bed: {file, gainDb}, duckDb, sfx: [{name, at, file}], sfxGainDb}
 //
-// Returns {argv, encodeCount, path}:
-//   - argv:        the args passed to `ff` (i.e. after its `-y -v error` prefix).
-//   - encodeCount: video encodes this invocation performs (0 = stream-copy).
+// Returns {calls, encodeCount, path}:
+//   - calls:       the ffmpeg calls to run in order, each the args passed to `ff`
+//                  (i.e. after its `-y -v error` prefix).
+//   - encodeCount: video encodes the calls perform together (0 = stream-copy).
 //   - path:        'silent' | 'silent-brand' | 'narrated' | 'narrated-brand'.
-export const buildFinalMuxArgs = (spec, {silent, out, srtPath}, opts) => {
+export const buildFinalMuxArgs = (spec, {silent, picture, out, srtPath}, opts) => {
   const {voiced, totalDur, view, demoDir, fileExists = fs.existsSync, cardRanges = [], wordmark = null, audio = null} = opts;
   const band = view.band || 0;
   const k = view.k || 1;
@@ -250,31 +256,29 @@ export const buildFinalMuxArgs = (spec, {silent, out, srtPath}, opts) => {
     // Silent path. Without brand it stays a byte-identical stream-copy; with a
     // brand it gains its one necessary encode to burn the overlay in.
     if (!brandOn) {
-      return {argv: ['-i', silent, '-c', 'copy', out], encodeCount: 0, path: 'silent'};
+      return {calls: [['-i', silent, '-c', 'copy', out]], encodeCount: 0, path: 'silent'};
     }
     const graph = `${logoChain(1, brand)};[0:v][logo]overlay=${brand.xy}${brandEnable}[vout]`;
     return {
-      argv: ['-i', silent, '-i', brand.image,
+      calls: [['-i', silent, '-i', brand.image,
         '-filter_complex', graph, '-map', '[vout]',
         ...VIDEO, '-r', String(view.fps),
-        '-t', String(totalDur), out],
+        '-t', String(totalDur), out]],
       encodeCount: 1,
       path: 'silent-brand',
     };
   }
 
-  // Inputs: 0 = silent video, then the sound's, then the brand image, then the
-  // wordmark.
-  const sound = soundGraph(filmSound(voiced, audio, totalDur));
-  const inputs = ['-i', silent, ...sound.inputs];
-  let next = sound.next;
+  // --- the picture ---
+  // Inputs: 0 = silent video, then the brand image, then the wordmark.
+  const inputs = ['-i', silent];
+  let next = 1;
   const brandIdx = brandOn ? next++ : -1;
   if (brandOn) inputs.push('-i', brand.image);
   const wmOn = wordmark && band && wordmark.image;
   const wmIdx = wmOn ? next++ : -1;
   if (wmOn) inputs.push('-loop', '1', '-i', wordmark.image);
 
-  // --- video graph ---
   const style = subStyleFor(spec);
   const burn = spec.narration?.captions !== 'sidecar';
   const subbed = burn ? `subtitles=${srtPath}:force_style='${style}'` : 'null';
@@ -302,15 +306,18 @@ export const buildFinalMuxArgs = (spec, {silent, out, srtPath}, opts) => {
     step(`[logo]overlay=${brand.xy}${brandEnable}`);
   }
   vparts.push(`${v}[vout]`);
-  const videoGraph = vparts.join(';');
-
-  const argv = [...inputs,
-    '-filter_complex', `${sound.parts.join(';')};${videoGraph}`,
-    '-map', '[vout]', '-map', '[voa]',
+  const pictureCall = [...inputs,
+    '-filter_complex', vparts.join(';'), '-map', '[vout]',
     ...VIDEO, '-r', String(view.fps),
-    '-c:a', 'libopus', '-b:a', '128k',
+    '-t', String(totalDur), picture];
+
+  // --- the sound, over a copy of that picture ---
+  const sound = soundGraph(filmSound(voiced, audio, totalDur));
+  const soundCall = ['-i', picture, ...sound.inputs,
+    '-filter_complex', sound.parts.join(';'), '-map', '0:v', '-map', '[voa]',
+    '-c:v', 'copy', '-c:a', 'libopus', '-b:a', '128k',
     '-t', String(totalDur), out];
-  return {argv, encodeCount: 1, path: brandOn ? 'narrated-brand' : 'narrated'};
+  return {calls: [pictureCall, soundCall], encodeCount: 1, path: brandOn ? 'narrated-brand' : 'narrated'};
 };
 
 // Frozen-picture spans of a video (freezedetect on a downscaled copy).
@@ -459,8 +466,9 @@ export const ffmpegRenderer = ({spec, view, demoDir, workDir, cacheDir}) => {
         fs.writeFileSync(srtPath, film.cues.map((c, i) => `${i + 1}\n${cueTime(c.start, ',')} --> ${cueTime(c.end, ',')}\n${c.text}\n\n`).join(''));
       }
       const wordmark = film.wordmark && {image: wordmarkImage, ranges: film.wordmark.ranges};
-      const {argv} = buildFinalMuxArgs(spec, {silent, out, srtPath}, {voiced, totalDur, view, demoDir, cardRanges, wordmark, audio});
-      await ffAsync(argv);
+      const picture = path.join(workDir, 'visual-final.webm');
+      const {calls} = buildFinalMuxArgs(spec, {silent, picture, out, srtPath}, {voiced, totalDur, view, demoDir, cardRanges, wordmark, audio});
+      for (const argv of calls) await ffAsync(argv);
     },
   };
 };

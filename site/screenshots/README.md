@@ -214,12 +214,13 @@ make demo NAME=vhs-spiral DEMOFLAGS=--inspect      # contact sheets for picking 
   Without these keys nothing about a demo's recording changes.
 - **One-pass renderer**: the film is cut and encoded once by `filmcut/` (Rust),
   with one picture in memory. `make demo` builds it, which needs cargo, a C
-  compiler, `libvpx-dev` and `libturbojpeg0-dev`; before running the engine
-  directly or through agnt's `demo` tool, build it with `make filmcut`.
+  compiler, `libvpx-dev`, `libturbojpeg0-dev` and `libopus-dev`; before running
+  the engine directly or through agnt's `demo` tool, build it with `make filmcut`.
   `AGNT_FILMCUT=<file>` names another build of the program; a missing program
   stops the run before anything is recorded. Hi-DPI takes stay as their
   captured frames (`out/.work/<seg>-frames/`), the browser draws captions,
-  wordmark and logo as transparent pictures, and ffmpeg only mixes the sound.
+  wordmark and logo as transparent pictures, and ffmpeg only mixes the sound
+  (or filmcut does that too, see below).
   `AGNT_DEMO_RENDERER=ffmpeg` needs no such program: ffmpeg then encodes takes,
   trims and the final cut one after another. `--assemble-only` with either
   renderer works on takes recorded for filmcut; Hi-DPI takes recorded for
@@ -238,6 +239,19 @@ make demo NAME=vhs-spiral DEMOFLAGS=--inspect      # contact sheets for picking 
   2.5 GB. A still part is stored as one long picture: to grab what is on screen
   at a time, use `-vf "fps=30,select='gte(t,SEC)'"`; `ffmpeg -ss SEC` gives the
   next picture, up to a second later.
+- **Who mixes the sound**: ffmpeg, in a second call. With `AGNT_DEMO_SOUND=filmcut`
+  filmcut mixes it in the run that cuts the film: the same lines, music and effects
+  at the same times, as Opus at 128 kbit/s. It needs the filmcut renderer, and is
+  an error with `AGNT_DEMO_RENDERER=ffmpeg`. Two things differ on purpose: the whole
+  voice gets one gain (ffmpeg's loudnorm moves it along the way), and the music
+  plays to the end and fades out there (with ffmpeg it stops at the last word).
+  The sound step alone, measured 2027-01-01 from the same takes, ffmpeg → filmcut:
+
+  | Film | Peak memory | Processor time | Loudness, LUFS | True peak, dB |
+  |---|---|---|---|---|
+  | `drag-resize`, 107 s | 153 → 71 MB | 3.0 → 1.3 s | -16.1 → -16.0 | -3.7 → -4.0 |
+  | `visual-regression`, 93 s | 152 → 62 MB | 2.5 → 1.1 s | -16.0 → -16.0 | -4.1 → -4.0 |
+  | a 70 s app film | 155 → 48 MB | 1.9 → 0.9 s | -16.0 → -16.1 | -4.1 → -3.9 |
 - **stagecraft** (browser driver, `lib/stage.mjs`): `d.focus(target, {scale,
   ms})` / `d.unfocus()` push a camera in on a Locator, a content-frame CSS
   selector, or a `{x,y,width,height}` viewport rect (`{frame:'chrome'}` for
@@ -298,8 +312,8 @@ make demo NAME=vhs-spiral DEMOFLAGS=--inspect      # contact sheets for picking 
   mux — a single `loudnorm` pass on the mixed narration, so volume is even across
   lines and demos with no per-clip tuning.
 - **brand** (optional): `"brand": {"image": "...", "position": "band", "opacity":
-  0.6, "width": 150}` overlays a logo natively in the **single** final mux — no
-  second encode. `image` resolves relative to the demo dir and must exist (a
+  0.6, "width": 150}` overlays a logo natively in the **one** final picture encode —
+  no second encode. `image` resolves relative to the demo dir and must exist (a
   missing file is a hard error, never a silent unbranded output). The logo is
   never drawn over the recorded app: it sits in the caption band's right-hand
   slot, or over card segments only when there is no band (see *Picture, sound

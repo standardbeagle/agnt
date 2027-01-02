@@ -1,7 +1,8 @@
-//! filmcut: recorded takes in, the film's pictures out, in one pass and with one picture in memory.
+//! filmcut: recorded takes and sounds in, the film out, in one pass and with one picture in memory.
 mod codec;
 mod film;
 mod picture;
+mod sound;
 mod take;
 mod webm;
 
@@ -14,7 +15,7 @@ use take::Take;
 
 const HELP: &str = "filmcut measure <film.json>            how long each segment is and where it starts
 filmcut last <film.json> <out.jpg>     the film's last picture, without overlays
-filmcut cut <film.json> <out.webm>     the whole film, without sound
+filmcut cut <film.json> <out.webm>     the whole film
 Each prints a report as JSON. The manifest is described in README.md.";
 
 /// Seconds between key pictures, and so the longest way a player has to go back.
@@ -117,11 +118,13 @@ impl Cutter {
     }
 
     fn cut(&mut self, out: &Path) -> Result<Cut, String> {
+        let seconds = self.film.seconds(self.ticks());
+        let sound = self.film.sound.as_ref().map(|s| s.track(&self.dir, seconds)).transpose()?;
         let part = out.with_extension("part");
         let io = |e: std::io::Error| format!("{}: {e}", part.display());
         let (w, h, fps) = (self.film.width, self.film.height, self.film.fps);
         let file = BufWriter::new(fs::File::create(&part).map_err(io)?);
-        let mut webm = webm::Writer::new(file, w, h, fps).map_err(io)?;
+        let mut webm = webm::Writer::new(file, w, h, fps, sound).map_err(io)?;
         let mut encoder = codec::Encoder::new(w, h, fps, &self.film.effort)?;
         let mut still = Still::new(self.film.still_seconds.map(|s| self.film.tick(s)));
         let mut shown = Picture::default();
@@ -303,6 +306,23 @@ mod tests {
         codec::read_jpeg(&fs::read(&jpg).unwrap(), (128, 112), &mut p).unwrap();
         assert!(luma(&p, 20, 40) > 200 && luma(&p, 60, 40) < 60);
         assert!(luma(&p, 4, 40) > 200, "a full picture is not fitted above the band");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_film_gets_its_sound() {
+        let (dir, silent) = cut("sound");
+        sound::tests::tone(&dir.join("line.wav"), 32_000, 1, 1., 440., 0.2);
+        let film = fs::read_to_string(dir.join("film.json")).unwrap();
+        let sound = r#""sound":{"voice":{"lines":[{"file":"line.wav","at":0.5}],"lufs":-16,"truePeakDb":-1.5},"bed":null,"effects":{"gainDb":0,"events":[]},"limiter":null},"#;
+        fs::write(dir.join("film.json"), film.replacen('{', &format!("{{{sound}"), 1)).unwrap();
+        let (film, out) = (dir.join("film.json").display().to_string(), dir.join("sound.webm"));
+        let report = run(&["cut".into(), film, out.display().to_string()]).unwrap();
+        assert_eq!(report.seconds, silent.seconds);
+        // Three seconds at 128 kbit/s, and the same pictures.
+        let more = report.cut.unwrap().bytes - silent.cut.unwrap().bytes;
+        assert!((5_000..60_000).contains(&more), "{more}");
+        assert_eq!(Take::open(&out).unwrap().end, 3_000_000);
         fs::remove_dir_all(&dir).unwrap();
     }
 

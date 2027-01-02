@@ -1,6 +1,7 @@
 //! What the film is: the manifest the engine writes, and which picture shows at which tick.
 //! A tick is one picture of the finished film, 1/fps of a second.
 use crate::codec::Effort;
+use crate::sound::Sound;
 use crate::take::Take;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -19,6 +20,9 @@ pub struct Film {
     pub segments: Vec<Segment>,
     #[serde(default)]
     pub overlays: Vec<Laid>,
+    /// Without it the film is silent.
+    #[serde(default)]
+    pub sound: Option<Sound>,
     #[serde(default)]
     pub effort: Effort,
     /// Report spans of at least this many seconds in which the takes' picture stands still.
@@ -114,6 +118,9 @@ impl Film {
         let backwards = |r: &[f64; 2]| !(r[0] >= 0. && r[1] >= r[0]);
         if let Some(o) = self.overlays.iter().find(|o| !(0. ..=1.).contains(&o.opacity) || o.during.iter().any(backwards)) {
             return Err(format!("overlay {}: opacity is 0 to 1, times run forward", o.picture));
+        }
+        if let Some(sound) = &self.sound {
+            sound.check()?;
         }
         self.colour().map(|_| ())
     }

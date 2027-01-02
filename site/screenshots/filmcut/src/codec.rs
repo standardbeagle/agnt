@@ -1,4 +1,4 @@
-//! Safe calls over shim.c: JPEG and VP8/VP9 in, JPEG and VP9 out.
+//! Safe calls over shim.c: JPEG and VP8/VP9 in, JPEG, VP9 and Opus out.
 use crate::picture::Picture;
 use std::{ffi::CStr, os::raw::*, ptr};
 
@@ -6,6 +6,8 @@ use std::{ffi::CStr, os::raw::*, ptr};
 struct RawDecoder([u8; 0]);
 #[repr(C)]
 struct RawEncoder([u8; 0]);
+#[repr(C)]
+struct RawSoundEncoder([u8; 0]);
 extern "C" {
     fn jpeg_size(p: *const u8, n: c_ulong, w: *mut c_int, h: *mut c_int) -> c_int;
     fn jpeg_read(p: *const u8, n: c_ulong, w: c_int, h: c_int, planes: *const *mut u8, room: *const usize, err: *mut c_char) -> c_int;
@@ -19,6 +21,9 @@ extern "C" {
     fn encoder_picture(e: *mut RawEncoder, planes: *const *mut u8, w: c_int, h: c_int, at: c_longlong, key: c_int, err: *mut c_char) -> c_int;
     fn encoder_packet(e: *mut RawEncoder, p: *mut *const u8, n: *mut usize, at: *mut c_longlong, key: *mut c_int) -> c_int;
     fn encoder_close(e: *mut RawEncoder);
+    fn sound_encoder_open(bitrate: c_int, lead: *mut c_int, err: *mut c_char) -> *mut RawSoundEncoder;
+    fn sound_encoder_packet(e: *mut RawSoundEncoder, samples: *const f32, n: c_int, out: *mut u8, room: c_int, err: *mut c_char) -> c_int;
+    fn sound_encoder_close(e: *mut RawSoundEncoder);
 }
 
 struct Why([c_char; 256]);
@@ -173,6 +178,43 @@ impl Encoder {
 impl Drop for Encoder {
     fn drop(&mut self) {
         unsafe { encoder_close(self.0) }
+    }
+}
+
+/// Opus, stereo at 48 kHz.
+pub struct SoundEncoder {
+    raw: *mut RawSoundEncoder,
+    lead: usize,
+}
+impl SoundEncoder {
+    pub fn new(bitrate: i32) -> Result<Self, String> {
+        let (mut lead, mut why) = (0, Why::new());
+        let raw = unsafe { sound_encoder_open(bitrate, &mut lead, why.0.as_mut_ptr()) };
+        if raw.is_null() {
+            Err(format!("the sound encoder did not start: {}", why.text()))
+        } else {
+            Ok(SoundEncoder { raw, lead: lead as usize })
+        }
+    }
+    /// Samples the encoder puts before the first one it is given.
+    pub fn lead(&self) -> usize {
+        self.lead
+    }
+    pub fn packet(&mut self, samples: &[[f32; 2]]) -> Result<Vec<u8>, String> {
+        // The room libopus recommends.
+        let (mut out, mut why) = (vec![0; 4000], Why::new());
+        let n = unsafe { sound_encoder_packet(self.raw, samples.as_ptr().cast(), samples.len() as c_int, out.as_mut_ptr(), out.len() as c_int, why.0.as_mut_ptr()) };
+        if n < 0 {
+            return Err(why.text());
+        }
+        out.truncate(n as usize);
+        out.shrink_to_fit();
+        Ok(out)
+    }
+}
+impl Drop for SoundEncoder {
+    fn drop(&mut self) {
+        unsafe { sound_encoder_close(self.raw) }
     }
 }
 

@@ -11,6 +11,8 @@ against the model after every step.
 | `proxy.kdl` | A reverse proxy as two MCP clients (one per project) see it, while the daemon under them restarts or crashes |
 | `chaos.kdl` | A proxy's chaos switch, one `lost_response` rule with `max_hits 1`, and the requests a browser sends through it |
 | `mocks.kdl` | A project's mock service, the `agnt run` sessions and the MCP client that hold it, and the project directory |
+| `proxy.md`, `chaos.md`, `mocks.md` | Each model's page of states, written from it by `pages.py`: a diagram, and what every state and step means |
+| `pages.py` | Writes the pages of states; `--check` fails when one is behind its model |
 | `tla/DaemonProtocol.tla` | A hand-written TLA+ module: several clients sharing one daemon, its restart or replacement, reconnection and who owns a proxy |
 | `tla/DaemonProtocol_*.cfg` | One TLC configuration per design choice, each naming the verdict it expects |
 | `tla/tlc.sh` | Runs TLC on every configuration in a container |
@@ -18,7 +20,7 @@ against the model after every step.
 | `races/unprotected/*.kdl` | A race model with its protection removed, kept whole where a `variant` would be nearly as long |
 | `races/expect-violations.sh`, `races/drive.sh` | Check that every variant without its protection breaks; drive the race models through the real code |
 | `driver/` | The statewalk driver (Go): binds every model to agnt's public surface |
-| `run.sh` | The models tier: check, TLC, the TLA+ module, then the driver runs |
+| `run.sh` | Every check without testwalk: check and the pages, TLC, the TLA+ module, then the driver runs |
 | `../testwalk.kdl` | The same checks as testwalk tiers, beside the Go tests (`make models` uses it when testwalk is installed) |
 | `out/` | Everything a run writes (git-ignored) |
 
@@ -31,23 +33,34 @@ MODELS=chaos FEATURES=transitions models/run.sh run
 AGNT_BIN=/path/to/agnt models/run.sh run      # drive another build
 ```
 
-With [testwalk](#tools) 0.8.0 or later on PATH, `make models` runs the `models` tier of
-`testwalk.kdl` at the repository root instead: the same model checks, the TLA+ configurations as
+With [testwalk](#tools) 0.8.0 or later on PATH, `make models` runs the tiers `models`, `models-pages` and
+`models-tlc` of `testwalk.kdl` at the repository root instead: the same model checks, the TLA+ configurations as
 `tlc` nodes (each one a test; the four rejected designs are `--expect-violation`, so a change that
 stops them breaking is noticed) and the scenarios, each failure reported the moment it is found
-with the command that reproduces it, and one verdict. `make testwalk` (or `testwalk`) adds the Go
+with the command that reproduces it, and one verdict. `make testwalk` adds the Go
 tests as a `unit` tier, scheduled failures first: tests that are new, failed recently or are
-related to the change run before the rest. `make test-all` runs every tier, the race models
+related to the change run before the rest. `make test-all` is the same: every tier, the race models
 included. CI runs the model tiers in `.github/workflows/models.yml`.
 
-`testwalk fast` runs only the static checks (statewalk check and tlc, the TLA+ configurations) a
-change reaches, with no build, in seconds. To run it before every commit:
+A plain `testwalk` runs the tiers `unit`, `models` and `models-pages`, and no TLC: the TLC runs are in `models-tlc`
+and `models-races-unprotected`, which are `named-only` and run when `--tier` names them.
+
+After a change to `proxy.kdl`, `chaos.kdl` or `mocks.kdl`, write its page anew and commit it with the model:
+
+```bash
+models/pages.py            # every page; or models/pages.py chaos
+```
+
+The tier `models-pages` and `run.sh check` fail while a page is not what its model gives.
+
+`testwalk fast` runs only the static checks (statewalk check and tlc, the TLA+ configurations, the pages of states) a
+change reaches, with no build, the `named-only` tiers included. To run it before every commit:
 
 ```bash
 testwalk hook install      # .git/hooks/pre-commit runs `testwalk fast --staged`; uninstall removes it
 ```
 
-`run.sh` needs `statewalk` 1.9 or later on PATH, docker for TLC, and Go. It re-enters itself under
+`run.sh` needs `statewalk` 1.9 or later and `python3` on PATH, docker for TLC, and Go. It re-enters itself under
 `tman run` when it is not inside one, so the TLC containers (`--rm`, labelled `tman.run`) and the
 daemons the driver starts belong to a run. Each step's output is under `models/out/`:
 `check-<model>.txt`, `tlc/<model>/tlc.out`, `tla/<config>.out`, and for each run
@@ -318,8 +331,8 @@ daemon's zombie kill) is in vendored go-cli-server, where no point can go; cmd/a
 and internal/tools' `TestDaemonToolRestart_*` the MCP tool's. The
 driver of the lifecycle models checks its result: a launched process that outlives `agnt daemon stop` is a fault (`world.close`).
 
-In `testwalk.kdl`: each race model's `check` and `tlc` are in the `models` tier, the unprotected variants in
-`models-races-unprotected` (`expect-violations.sh`), and the driven runs in the named-only `models-races` tier.
+In `testwalk.kdl`: each race model's `check` is in the `models` tier and its `tlc` in `models-tlc`, the unprotected variants are in
+`models-races-unprotected` (`expect-violations.sh`), and the driven runs in `models-races`. All but `models` are `named-only`.
 
 ## The TLA+ module (`tla/`)
 
@@ -366,6 +379,6 @@ nothing told a reconnecting client.
   stdout.
 - testwalk (optional): a test runner that reads `testwalk.kdl`, runs the Go tests through its Go
   driver and the models through statewalk, orders tests by their chance of failing, and reports each
-  failure as it happens (`testwalk --tier unit|models|tla`, `--fail-fast`).
+  failure as it happens (`testwalk --tier <name>`, `--fail-fast`).
 - TLC (tla2tools 1.8.0) runs in `eclipse-temurin:21-jre`; `tla/tlc.sh` fetches the jar to
   `~/.cache/statewalk/` once, as `statewalk tlc` does.

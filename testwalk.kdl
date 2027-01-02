@@ -2,10 +2,10 @@
 // one run, the likeliest failures first, each failure reported the moment it is found with the command that
 // reproduces it.
 //
-//   testwalk                        every tier: unit, then models
-//   testwalk --tier models          the models only (what `make models` runs when testwalk is installed)
+//   testwalk                        every tier not marked named-only: unit, models, models-pages. No TLC.
+//   testwalk --tier models,models-pages,models-tlc   the lifecycle models (what `make models` runs when testwalk is installed)
 //   testwalk --tier unit --fail-fast
-//   testwalk fast                   only the model checks a change reaches, no build (seconds)
+//   testwalk fast                   only the model checks a change reaches, no build (named-only tiers too)
 //   testwalk hook install           run `testwalk fast --staged` as a git pre-commit hook
 //
 // CI runs the model tiers (.github/workflows/models.yml) and `go test -p 4 ./...` (test-linux.yml);
@@ -23,7 +23,7 @@ tier "unit" {
   driver "go" "./..."
 }
 
-// The lifecycle models. statewalk checks each model and model-checks it with TLC, writes its
+// The lifecycle models. statewalk checks each model (TLC: the tier "models-tlc"), writes its
 // scenarios, then drives the agnt built here through every transition, pair and refusal. The driver
 // starts its own daemon on its own socket under a temporary HOME; it never touches the machine's agnt.
 // The builds run only when this tier does.
@@ -35,23 +35,10 @@ tier "models" {
   statewalk "check" "models/proxy.kdl"
   statewalk "check" "models/chaos.kdl"
   statewalk "check" "models/mocks.kdl"
-  statewalk "tlc" "models/proxy.kdl"
-  statewalk "tlc" "models/chaos.kdl"
-  statewalk "tlc" "models/mocks.kdl"
-
-  // The hand-written TLA+ module: several clients sharing one daemon through its restart. It is a concept:
-  // it compares designs, and nothing can drive it. Each
-  // configuration is one design choice; the design passes, and the four rejected alternatives must
-  // still break the property their .cfg names (models/README.md says why each one fails).
-  tlc "models/tla/DaemonProtocol.tla" "--config" "models/tla/DaemonProtocol_design.cfg" "--workers" "2" "-deadlock"
-  tlc "models/tla/DaemonProtocol.tla" "--config" "models/tla/DaemonProtocol_install.cfg" "--workers" "2" "-deadlock" "--expect-violation"
-  tlc "models/tla/DaemonProtocol.tla" "--config" "models/tla/DaemonProtocol_no-reap.cfg" "--workers" "2" "-deadlock" "--expect-violation"
-  tlc "models/tla/DaemonProtocol.tla" "--config" "models/tla/DaemonProtocol_restore-only.cfg" "--workers" "2" "-deadlock" "--expect-violation"
-  tlc "models/tla/DaemonProtocol.tla" "--config" "models/tla/DaemonProtocol_shared-stop.cfg" "--workers" "2" "-deadlock" "--expect-violation"
 
   // The race models (models/races/, models/README.md "Race models"): the daemon's concurrency
-  // protections, one atomic step per action. Each is checked and model-checked here (which ignores the
-  // model's variants); the tier "models-races-unprotected" checks that each variant breaks, and "models-races"
+  // protections, one atomic step per action. Each is checked here and model-checked in "models-tlc" (both ignore
+  // the model's variants); the tier "models-races-unprotected" checks that each variant breaks, and "models-races"
   // drives them through the real code.
   statewalk "check" "models/races/proc-restart-race.kdl"
   statewalk "check" "models/races/autorestart-stop-race.kdl"
@@ -69,6 +56,24 @@ tier "models" {
   statewalk "check" "models/races/autorestart-prune-race.kdl"
   statewalk "check" "models/races/daemon-stop-race.kdl"
   statewalk "check" "models/races/design-walk-race.kdl"
+
+  statewalk "gen" "models/proxy.kdl" "--out" "models/out/gen/proxy"
+  statewalk "gen" "models/chaos.kdl" "--out" "models/out/gen/chaos"
+  statewalk "gen" "models/mocks.kdl" "--out" "models/out/gen/mocks"
+  statewalk "run" "models/proxy.kdl" "models/out/gen/proxy/transitions.feature" "models/out/gen/proxy/pairs.feature" "models/out/gen/proxy/refusals.feature" "--refusals" "--driver" "env AGNT_BIN=$PWD/models/out/bin/agnt models/out/bin/statewalk-driver"
+  statewalk "run" "models/chaos.kdl" "models/out/gen/chaos/transitions.feature" "models/out/gen/chaos/pairs.feature" "models/out/gen/chaos/refusals.feature" "--refusals" "--driver" "env AGNT_BIN=$PWD/models/out/bin/agnt models/out/bin/statewalk-driver"
+  statewalk "run" "models/mocks.kdl" "models/out/gen/mocks/transitions.feature" "models/out/gen/mocks/pairs.feature" "models/out/gen/mocks/refusals.feature" "--refusals" "--driver" "env AGNT_BIN=$PWD/models/out/bin/agnt models/out/bin/statewalk-driver"
+}
+
+// The TLC runs of those models and of the TLA+ module, in a tier of their own because each one starts a container:
+// a plain `testwalk` leaves them out. CI, `make models` and `make test-all` name the tier, and `testwalk fast` runs
+// the ones a change reaches.
+tier "models-tlc" {
+  named-only
+  statewalk "tlc" "models/proxy.kdl"
+  statewalk "tlc" "models/chaos.kdl"
+  statewalk "tlc" "models/mocks.kdl"
+
   statewalk "tlc" "models/races/proc-restart-race.kdl"
   statewalk "tlc" "models/races/autorestart-stop-race.kdl"
   statewalk "tlc" "models/races/proxy-restart-race.kdl"
@@ -86,19 +91,32 @@ tier "models" {
   statewalk "tlc" "models/races/daemon-stop-race.kdl"
   statewalk "tlc" "models/races/design-walk-race.kdl"
 
-  statewalk "gen" "models/proxy.kdl" "--out" "models/out/gen/proxy"
-  statewalk "gen" "models/chaos.kdl" "--out" "models/out/gen/chaos"
-  statewalk "gen" "models/mocks.kdl" "--out" "models/out/gen/mocks"
-  statewalk "run" "models/proxy.kdl" "models/out/gen/proxy/transitions.feature" "models/out/gen/proxy/pairs.feature" "models/out/gen/proxy/refusals.feature" "--refusals" "--driver" "env AGNT_BIN=$PWD/models/out/bin/agnt models/out/bin/statewalk-driver"
-  statewalk "run" "models/chaos.kdl" "models/out/gen/chaos/transitions.feature" "models/out/gen/chaos/pairs.feature" "models/out/gen/chaos/refusals.feature" "--refusals" "--driver" "env AGNT_BIN=$PWD/models/out/bin/agnt models/out/bin/statewalk-driver"
-  statewalk "run" "models/mocks.kdl" "models/out/gen/mocks/transitions.feature" "models/out/gen/mocks/pairs.feature" "models/out/gen/mocks/refusals.feature" "--refusals" "--driver" "env AGNT_BIN=$PWD/models/out/bin/agnt models/out/bin/statewalk-driver"
+  // The hand-written TLA+ module: several clients sharing one daemon through its restart. It is a concept:
+  // it compares designs, and nothing can drive it. Each
+  // configuration is one design choice; the design passes, and the four rejected alternatives must
+  // still break the property their .cfg names (models/README.md says why each one fails).
+  tlc "models/tla/DaemonProtocol.tla" "--config" "models/tla/DaemonProtocol_design.cfg" "--workers" "2" "-deadlock"
+  tlc "models/tla/DaemonProtocol.tla" "--config" "models/tla/DaemonProtocol_install.cfg" "--workers" "2" "-deadlock" "--expect-violation"
+  tlc "models/tla/DaemonProtocol.tla" "--config" "models/tla/DaemonProtocol_no-reap.cfg" "--workers" "2" "-deadlock" "--expect-violation"
+  tlc "models/tla/DaemonProtocol.tla" "--config" "models/tla/DaemonProtocol_restore-only.cfg" "--workers" "2" "-deadlock" "--expect-violation"
+  tlc "models/tla/DaemonProtocol.tla" "--config" "models/tla/DaemonProtocol_shared-stop.cfg" "--workers" "2" "-deadlock" "--expect-violation"
+}
+
+// Each lifecycle model's page of states (models/<model>.md) is what models/pages.py writes from the model now.
+// A models tier takes no `run`, so the check is a tier of its own.
+tier "models-pages" {
+  run "models/pages.py" "--check"
+  reports "none"
+  watch "models/*.kdl" "models/*.md" "models/pages.py"
+  fast #true
 }
 
 // Each race model's variants (`variant "NAME"` in its file, or a whole model under
 // models/races/unprotected/) must break their invariants under statewalk check and under TLC: the
 // protection one leaves out is what keeps the model safe. statewalk nodes have no --expect-violation,
-// so a script judges it and writes the JUnit.
+// so a script judges it and writes the JUnit. It runs TLC as well, so it is named-only.
 tier "models-races-unprotected" {
+  named-only
   run "models/races/expect-violations.sh" "{reports}"
   reports "junit"
   watch "models/races/**"

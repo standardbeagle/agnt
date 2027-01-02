@@ -61,7 +61,7 @@ jobs:
           cache-dependency-path: site/package-lock.json
 
       - name: Install ffmpeg and filmcut's libraries
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg libvpx-dev libturbojpeg0-dev
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg libvpx-dev libturbojpeg0-dev libopus-dev
         timeout-minutes: 10
 
       - name: Install site deps (playwright JS only, no Chrome)
