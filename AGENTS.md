@@ -70,7 +70,7 @@ Every listener ships **loopback-only** (`127.0.0.1`, never `0.0.0.0`). Only the 
 | Overlay (`cmd/agnt/overlay.go`, `ai_overlay.go`) | per-session Unix-domain socket, no TCP port | nothing |
 | Outbox mail catcher and message hook (`internal/outbox/`) | off; `127.0.0.1` when `.agnt.kdl` has an `outbox` block. Receive-only; the hook URL carries a token | nothing |
 | Mock services (`internal/mocks/`) | off; one `127.0.0.1` port per service when `.agnt.kdl` has a `mocks` block. `Host` and `Origin` must be loopback; webhooks go only to loopback URLs named in that block. Through the dev proxy (`/__devtool_mocks/`) only trusted callers are answered | nothing |
-| Daemon control socket / named pipe | uid-scoped | nothing |
+| Daemon control socket / named pipe | uid-scoped. Apps with the `Agnt.AppHelper` package connect to it too, but only when `.agnt.kdl` has `mocks { dotnet }`; they are answered only for a launch agnt gave out | nothing |
 
 Operator-granted exception (2026-10-22): the `proxy` tool (`start` with `bind_address` / `allow_external` / `public_url`) and the `tunnel` tool are available to the agent by design, so an agent can widen the dev proxy beyond loopback or start a public tunnel without a `.agnt.kdl` edit. `allow_external` is a typed confirmation, not an operator gate. Everything else in the table stays operator-only.
 
