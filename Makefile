@@ -518,7 +518,7 @@ demo-assemble-check:
 	cd site/screenshots && AGNT_DEMO_RENDERER=ffmpeg node engine/test/assemble-smoke.mjs
 
 # The one-pass film renderer (site/screenshots/filmcut, Rust). Needs cargo, a C
-# compiler, libvpx-dev and libturbojpeg0-dev. The engine uses it unless
+# compiler, libvpx-dev, libturbojpeg0-dev and libopus-dev. The engine uses it unless
 # AGNT_DEMO_RENDERER=ffmpeg.
 filmcut:
 	cd site/screenshots/filmcut && cargo build --release --locked

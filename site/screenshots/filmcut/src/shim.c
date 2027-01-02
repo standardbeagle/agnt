@@ -1,5 +1,6 @@
-// The two C libraries behind a few calls: a JPEG becomes planes and back, VP8 and VP9 packets
-// become planes, planes become VP9 packets. Planes are 4:2:0 without padding between the rows.
+// The three C libraries behind a few calls: a JPEG becomes planes and back, VP8 and VP9 packets
+// become planes, planes become VP9 packets, sound becomes Opus packets. Planes are 4:2:0 without padding between the rows.
+#include <opus/opus.h>
 #include <stdlib.h>
 #include <string.h>
 #include <turbojpeg.h>
@@ -135,3 +136,26 @@ int encoder_packet(Encoder *e, const unsigned char **p, size_t *n, long long *at
   return 0;
 }
 void encoder_close(Encoder *e) { vpx_codec_destroy(&e->c); free(e); }
+
+// --- Opus out: stereo at 48 kHz ---
+// `lead`: samples the encoder puts before the first one it is given.
+OpusEncoder *sound_encoder_open(int bitrate, int *lead, char *err) {
+  int r;
+  OpusEncoder *e = opus_encoder_create(48000, 2, OPUS_APPLICATION_AUDIO, &r);
+  if (!e) { say(err, opus_strerror(r)); return 0; }
+  if ((r = opus_encoder_ctl(e, OPUS_SET_BITRATE(bitrate))) || (r = opus_encoder_ctl(e, OPUS_SET_COMPLEXITY(10))) ||
+      (r = opus_encoder_ctl(e, OPUS_GET_LOOKAHEAD(lead)))) {
+    say(err, opus_strerror(r));
+    opus_encoder_destroy(e);
+    return 0;
+  }
+  return e;
+}
+
+// The size of the packet, or -1.
+int sound_encoder_packet(OpusEncoder *e, const float *samples, int n, unsigned char *out, int room, char *err) {
+  int r = opus_encode_float(e, samples, n, out, room);
+  if (r < 0) { say(err, opus_strerror(r)); return -1; }
+  return r;
+}
+void sound_encoder_close(OpusEncoder *e) { opus_encoder_destroy(e); }

@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {chooseRenderer, cutPieces, effortOf, filmOverlays, filmcutRenderer} from '../lib/filmcut.mjs';
+import {chooseRenderer, cutPieces, effortOf, filmOverlays, filmcutMixes, filmcutRenderer} from '../lib/filmcut.mjs';
 import {ffmpegRenderer, subStyleFor} from '../lib/render-ffmpeg.mjs';
 import {captionAt, captionHTML} from '../lib/cards.mjs';
 import {dropOtherForm, frameListDur, takeFile, writeFrameList} from '../lib/screencast.mjs';
@@ -22,6 +22,13 @@ test('AGNT_DEMO_RENDERER picks the renderer; filmcut without it', () => {
   assert.equal(chooseRenderer({AGNT_DEMO_RENDERER: 'filmcut'}, () => true), filmcutRenderer);
   assert.equal(chooseRenderer({AGNT_DEMO_RENDERER: 'ffmpeg'}, () => false), ffmpegRenderer, 'ffmpeg needs no program');
   assert.throws(() => chooseRenderer({AGNT_DEMO_RENDERER: 'flimcut'}), /ffmpeg or filmcut, not 'flimcut'/);
+});
+
+test('AGNT_DEMO_SOUND picks who mixes the sound; ffmpeg without it', () => {
+  assert.equal(filmcutMixes({}), false);
+  assert.equal(filmcutMixes({AGNT_DEMO_SOUND: 'filmcut'}), true);
+  assert.throws(() => chooseRenderer({AGNT_DEMO_SOUND: 'flimcut'}, () => true), /AGNT_DEMO_SOUND is ffmpeg or filmcut, not 'flimcut'/);
+  assert.throws(() => chooseRenderer({AGNT_DEMO_SOUND: 'filmcut', AGNT_DEMO_RENDERER: 'ffmpeg'}), /needs the filmcut renderer/);
 });
 
 test('a missing program stops the run and says how to get it', () => {
@@ -129,4 +136,31 @@ console.log(JSON.stringify({seconds: at, segments, ...(what === 'cut' ? {still: 
   const timing = JSON.parse(fs.readFileSync(path.join(outDir, 'f.timing.json'), 'utf8'));
   assert.deepEqual(timing.timeline.map((t) => [t.id, t.start, t.dur]), [['open', 0, 2], ['a', 2, 10], ['b', 12, 7]]);
   assert.deepEqual(timing.freezes, [[0, 1]], 'the pacing lint gets its still spans from filmcut');
+});
+
+test('with AGNT_DEMO_SOUND=filmcut the sound is in the manifest, and the film is done', async () => {
+  const workDir = tmp(), program = path.join(workDir, 'filmcut'), out = path.join(workDir, 'out.webm');
+  // It "makes" a film that is the manifest it was given.
+  fs.writeFileSync(program, `#!${process.execPath}
+require('fs').copyFileSync(process.argv[3], process.argv[4]);
+console.log(JSON.stringify({seconds: 9, segments: [], still: [], encoded: 1, bytes: 1}));
+`, {mode: 0o755});
+  const film = {timeline: [{id: 'a', take: 'a.webm', cuts: [[0, 9]], start: 0, dur: 9}], totalDur: 9, cardRanges: [], cues: [],
+    voiced: [{mp3: '/v/n1.mp3', at: 1.25}],
+    audio: {bed: {file: '/a/bed.wav', gainDb: -9.5}, duckDb: 12, sfxGainDb: -3, sfx: [{name: 'click', at: 4, file: '/a/click.wav'}]}};
+  const was = {...process.env};
+  Object.assign(process.env, {AGNT_DEMO_SOUND: 'filmcut', AGNT_FILMCUT: program});
+  try {
+    const renderer = filmcutRenderer({spec: {viewport: VIEW}, view: VIEW, demoDir: workDir, workDir});
+    await renderer.join(film, 0.6);
+    await renderer.finish(film, out);
+  } finally {
+    for (const k of ['AGNT_DEMO_SOUND', 'AGNT_FILMCUT']) if (was[k] === undefined) delete process.env[k]; else process.env[k] = was[k];
+  }
+  assert.deepEqual(JSON.parse(fs.readFileSync(out, 'utf8')).sound, {
+    voice: {lines: [{file: '/v/n1.mp3', at: 1.25}], lufs: -16, truePeakDb: -1.5},
+    bed: {file: '/a/bed.wav', gainDb: -9.5, fadeIn: 0.6, fadeOut: 1.8, duck: {threshold: 0.005, ratio: 2, attackMs: 25, releaseMs: 600, knee: 3}},
+    effects: {gainDb: -3, events: [{name: 'click', file: '/a/click.wav', at: 4}]},
+    limiter: {limit: 0.84, attackMs: 5, releaseMs: 60},
+  });
 });

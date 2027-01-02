@@ -2,7 +2,8 @@
 // stays as it was recorded; filmcut (site/screenshots/filmcut) reads them from one
 // manifest and encodes the film once, with one picture in memory. The browser
 // draws captions, wordmark, logo and cold-open type as transparent pictures, and
-// filmcut lays them on. ffmpeg only mixes the sound.
+// filmcut lays them on. ffmpeg mixes the sound in a second call, unless
+// AGNT_DEMO_SOUND=filmcut: then filmcut writes the finished film in the one run.
 //
 // The program is the one built from this repository (`make filmcut`), or the one
 // AGNT_FILMCUT names. AGNT_DEMO_RENDERER=ffmpeg renders with ffmpeg instead
@@ -30,10 +31,20 @@ export const filmcutProgram = (env = process.env, existsSync = fs.existsSync) =>
   return file;
 };
 
+// Whether filmcut mixes the sound too, or leaves it to ffmpeg.
+export const filmcutMixes = (env = process.env) => {
+  const name = env.AGNT_DEMO_SOUND || 'ffmpeg';
+  if (!['ffmpeg', 'filmcut'].includes(name)) throw new Error(`AGNT_DEMO_SOUND is ffmpeg or filmcut, not '${name}'`);
+  return name === 'filmcut';
+};
+
 // The renderer this run uses (its factory).
 export const chooseRenderer = (env = process.env, existsSync = fs.existsSync) => {
-  const name = env.AGNT_DEMO_RENDERER || 'filmcut';
-  if (name === 'ffmpeg') return ffmpegRenderer;
+  const name = env.AGNT_DEMO_RENDERER || 'filmcut', mixes = filmcutMixes(env);
+  if (name === 'ffmpeg') {
+    if (mixes) throw new Error('AGNT_DEMO_SOUND=filmcut needs the filmcut renderer: the ffmpeg renderer mixes its own sound');
+    return ffmpegRenderer;
+  }
   if (name !== 'filmcut') throw new Error(`AGNT_DEMO_RENDERER is ffmpeg or filmcut, not '${name}'`);
   filmcutProgram(env, existsSync);
   return filmcutRenderer;
@@ -56,6 +67,11 @@ export const effortOf = (view, env = process.env) => {
   const args = finalVideoArgs(view), of = (k) => args[args.indexOf(k) + 1];
   return {crf: +of('-crf'), cpuUsed: +of('-cpu-used'), realtime: of('-deadline') === 'realtime', threads: parseInt(env.FLEET_RUN_CORES, 10) || 4};
 };
+
+// The sound as filmcut's manifest has it. filmcut knows the film's length, and it
+// sets one gain for the whole voice, so there is no loudness range to aim for.
+export const manifestSound = ({voice: {lines, lufs, truePeakDb}, bed, effects, limiter}) =>
+  ({voice: {lines, lufs, truePeakDb}, bed, effects, limiter});
 
 // [0, total] without the ranges.
 const outside = (ranges, total) => {
@@ -110,8 +126,8 @@ const sized = (file) => {
 };
 
 export const filmcutRenderer = ({spec, view, demoDir, workDir}) => {
-  const program = filmcutProgram();
-  const silent = path.join(workDir, 'visual.webm');
+  const program = filmcutProgram(), mixes = filmcutMixes();
+  const visual = path.join(workDir, 'visual.webm');   // with its sound when filmcut mixes
   const base = {width: view.width, height: view.height, fps: view.fps, band: view.band, ground: BAND_COLOR};
   const manifest = (id, film) => { const f = path.join(workDir, `${id}-film.json`); writeJSON(f, {...base, ...film}); return f; };
   const segment = ({id, take, cuts, push, full}) => ({id, take, cuts, push, full});
@@ -174,16 +190,17 @@ export const filmcutRenderer = ({spec, view, demoDir, workDir}) => {
       }
     },
     join: async (film, minFreeze) => {
-      const file = manifest('whole', {segments: film.timeline.map(segment), overlays: filmOverlays(film, view, overlaid),
+      const sound = mixes && film.voiced.length ? manifestSound(filmSound(film.voiced, film.audio, film.totalDur)) : undefined;
+      const file = manifest('whole', {segments: film.timeline.map(segment), overlays: filmOverlays(film, view, overlaid), sound,
         effort: effortOf(view), stillSeconds: minFreeze});
-      const report = JSON.parse(await runGroup(program, ['cut', file, silent], {tag: 'filmcut', output: true, graceMs: 2000}));
+      const report = JSON.parse(await runGroup(program, ['cut', file, visual], {tag: 'filmcut', output: true, graceMs: 2000}));
       console.log(`  filmcut: ${report.encoded} pictures encoded for ${report.seconds.toFixed(1)}s, ${(report.bytes / 1e6).toFixed(2)} MB`);
       return report.still;
     },
     finish: async ({voiced, totalDur, audio}, out) => {
-      if (!voiced.length) { fs.copyFileSync(silent, out); return; }
+      if (mixes || !voiced.length) { fs.copyFileSync(visual, out); return; }
       const sound = soundGraph(filmSound(voiced, audio, totalDur));
-      await ffAsync(['-i', silent, ...sound.inputs, '-filter_complex', sound.parts.join(';'), '-map', '0:v', '-map', '[voa]',
+      await ffAsync(['-i', visual, ...sound.inputs, '-filter_complex', sound.parts.join(';'), '-map', '0:v', '-map', '[voa]',
         '-c:v', 'copy', '-c:a', 'libopus', '-b:a', '128k', '-t', String(totalDur), out]);
     },
   };
