@@ -38,7 +38,7 @@
       {"id": "n5", "beat": "cause", "text": "With that, Claude knows where to look. Each time the plan draws, it makes a new query, and a new query means asking the server again. Then the answer comes back, the plan draws, and round it goes."},
       {"id": "n6", "beat": "fixed", "text": "So Claude keeps one query and uses it every time, and that's a one-line change."},
       {"id": "n7", "beat": "quiet", "minimax": {"emotion": "happy"}, "text": "After a reload, the plan asks for its berths and then it leaves the server alone. The tide still moves, and the ferries still count down. agnt doesn't complain about those, because they're supposed to keep drawing."},
-      {"id": "n8a", "text": "agnt. <#0.15#> Your AI sees what never..."},
+      {"id": "n8a", "text": "agnt. <#0.15#> Your AI sees what <#0.1#> never..."},
       {"id": "n8", "at": "card-outro+0.05", "minimax": {"vol": 1.4}, "text": "stops."}
     ]
   }
