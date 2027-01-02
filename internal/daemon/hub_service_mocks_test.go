@@ -20,7 +20,7 @@ import (
 
 const dotnetKDL = "mocks {\n dotnet\n}"
 
-// standInApp is an app with the Agnt.ServiceMocks package, as far as the daemon
+// standInApp is an app with the Agnt.AppHelper package, as far as the daemon
 // can see one: it knows the variable and the lines, and nothing of the daemon.
 type standInApp struct {
 	t             *testing.T
