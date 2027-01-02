@@ -91,7 +91,8 @@ to .agnt/flows/<name>.json:
   n_plus_one:   a list response, then ≥3 per-item calls whose ids came from it
   computable:   a response that an earlier response on the same page already
                 held (an object inside it, or an array's length or field sum)
-  render_storm: a React component rendering ≥20 times in one second (from the
+  render_storm: a React component that re-renders without end, or far more often
+                than the screen draws, with nobody touching the page (from the
                 free React render tracker, __devtool.react.renders())
 
 Each finding has evidence (calls, ms, bytes) and a fix. After fixing, record the
@@ -357,12 +358,19 @@ func StormsFromLog(entries []proxy.LogEntry) []flowhistory.RenderStorm {
 		if k, _ := d["kind"].(string); k != "react_render_storm" {
 			continue
 		}
+		trigger, _ := d["trigger"].(map[string]interface{})
+		triggerKind, _ := trigger["kind"].(string)
+		triggerDetail, _ := trigger["detail"].(string)
+		sameValue, _ := trigger["same_value"].(bool)
 		s := flowhistory.RenderStorm{
 			Component:      fmt.Sprint(d["component"]),
 			Renders:        toInt(d["renders"]),
 			WindowMs:       int64(toInt(d["window_ms"])),
 			UnchangedProps: toInt(d["unchanged_props"]),
 			Page:           e.Custom.URL,
+			TriggerKind:    triggerKind,
+			TriggerDetail:  triggerDetail,
+			SameValue:      sameValue,
 		}
 		if arr, ok := d["unstable_props"].([]interface{}); ok {
 			for _, p := range arr {

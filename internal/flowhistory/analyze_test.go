@@ -332,6 +332,16 @@ func TestStormFindings(t *testing.T) {
 	}
 }
 
+func TestStormFindings_NamesTheTrigger(t *testing.T) {
+	r := Analyze(&newBuilder().rec, []RenderStorm{
+		{Component: "BerthPlan", Renders: 400, WindowMs: 3000, TriggerKind: "state", TriggerDetail: "state hook 1 (useState)", SameValue: true},
+	})
+	f := only(t, r, KindRenderStorm)
+	if got := strings.Join(f.Evidence, "\n"); !strings.Contains(got, "trigger: state hook 1 (useState) was set to a new object with the same value") {
+		t.Fatalf("evidence = %q", got)
+	}
+}
+
 func TestCompare_FixedAndReduced(t *testing.T) {
 	before := newBuilder().nav("/orders").
 		get("/orders", "/api/orders", list3).

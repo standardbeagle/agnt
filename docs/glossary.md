@@ -124,6 +124,12 @@ failed build. Repeats of one fault are one incident with a count.
 The incidents of one **session**, in order of severity, until they are read or cleared.
 - Avoid: error queue, alert queue
 
+**Render storm**
+A React component that re-renders without end, or far more often than the screen draws, while nobody
+touches the page. It is an **incident** of severity warning.
+- See: `docs/mcp-tools.md`, "React render tracker"
+- Avoid: render loop, re-render loop
+
 **Audit**
 A check of a page or an app that agnt runs when asked, for one quality: accessibility, layout,
 loading, security. It returns **findings**.

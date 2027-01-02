@@ -98,18 +98,49 @@ The tool is pull-only. It adds no push to the AI, so the single delivery path is
 
 - **When a hook already exists** (the React DevTools extension), it wraps that hook's `onCommitFiberRoot` instead of replacing it.
 - **On each commit** it walks the committed tree, capped at 5000 fibers per commit (a truncated walk is counted). A function or class component counts as rendered when it has an alternate and its props or state object changed identity.
-- **Unchanged-props render.** A render whose props are shallow-equal to the previous ones and whose state is the same is counted separately: it is the `memo` candidate. It also records which props changed identity while their value stayed shallow-equal, such as a new arrow function or a new object literal. That set is what points to `useCallback` or `useMemo`.
-- **Storm.** A component that renders 20 or more times inside one second. One report is sent per component per page load, as a `custom_log` at `debug` level with `data.kind = "react_render_storm"`. That keeps it in the traffic log for the flow report and out of every push surface.
-- **Pull API.** `__devtool.react.renders()` returns `{react: "present" | "absent" | "unrecognised", commits, storms, components}`, through `proxy exec`.
+- **Unchanged-props render.** A render whose props are shallow-equal to the previous ones and whose own state and context are the same is counted separately: it is the `memo` candidate. It also records which props changed identity while their value stayed shallow-equal, such as a new arrow function or a new object literal. That set is what points to `useCallback` or `useMemo`.
+- **Render storm** (reworked 2027-01-01; before, 20 renders of a component name within one second, at debug level, which also counted 20 rows of one list). One mounted component that for three one-second windows in a row, with no input from the user, either renders more than 4 times per frame the screen draws, or renders 8 times a second or more, every time only because it got a new object holding the same value. Only the component the storm starts in is reported: one whose own state changed, or that has no rendered component above it. What it re-renders is listed in its record.
+- **Trigger.** State hooks are the nodes of the fiber's hook list that have an update queue; context is the fiber's `dependencies` list; both are compared with the alternate fiber.
+- **Delivery.** One `custom_log` per component and page load, at warn level, with `data.kind = "react_render_storm"`. `incident.FromRenderStorm` turns it into a warning in the incident inbox; the channel sink treats it as owned by the pipeline. The flow report reads the same record.
+- **Production build.** `bundleType` 0 in what the renderer hands to `inject`. Names are minified there, so the tree is not walked: `react: "production"` and one info log say so.
+
+**Measured rates** (2027-01-01, headless Chrome at 60 frames a second, development builds of React 19.3.1, 18.3.1 and 17.0.2; the busiest single component, renders per second):
+
+| Page | 19.3.1 | 18.3.1 | 17.0.2 |
+|---|---|---|---|
+| Loop: an effect without dependencies counts up | 53,723 | 105,504 | 31,946 |
+| Loop: a zero timer in an effect counts up | 37,239 | 67,847 | 22,979 |
+| Loop: an effect depends on an object made in render, same data | 52,927 | 79,141 | 25,807 |
+| Loop: a child calls back into its parent | 33,950 | 147,779 | 29,895 |
+| Loop: a consumer sets its own context | 41,491 | 102,225 | 26,761 |
+| Loop: fetch without delay, new value | 1,153 | 1,366 | 1,176 |
+| Loop: fetch without delay, same data | 1,864 | 687 | 581 |
+| Loop: fetch that takes 20 ms, same data | 45 | 43 | 44 |
+| Loop: fetch that takes 100 ms, same data * | 10 | 10 | 10 |
+| Animation and a 16 ms timer in one component | 123 | 122 | 124 |
+| List of 200 rows, 100 updates a second | 101 | 101 | 100 |
+| Animation | 61 | 60 | 61 |
+| List of 200 rows, 30 updates a second | 32 | 31 | 31 |
+| 200 rows, each with its own 200 ms timer | 6 | 6 | 6 |
+| Poll every 200 ms, same data | 6 | 6 | 6 |
+| Clock set every 100 ms, value changes once a second * | 11 | 11 | 11 |
+
+\* Measured in a later run, on a busy machine whose Chrome drew 33 to 60 frames a second.
+
+An animation beside a timer reached 124, just over twice the frame rate, so the limit is 4 times (240 at 60 Hz). The loops under it, the fetches that take 20 and 100 ms, are caught because their data stays the same. The limit for that is 8 a second, so that an API that takes 100 ms is still noticed and a poll every 200 ms is not. A clock set ten times a second changes its value once in each window and is not reported.
+
+Limits that follow: a loop slower than 4 renders a frame that sets a different value each time cannot be told from an animation and is not reported (on the busy machine the fetch without delay that sets a new value fell to between 162 and 270 a second, and was missed), and one that waits more than about 120 ms for the same data cannot be told from polling. A value of more than 2000 parts is not compared and counts as changed.
+
+- **Pull API.** `__devtool.react.renders()` returns `{react: "present" | "absent" | "unrecognised" | "production", commits, storms, components}`, through `proxy exec`.
 - **No React.** It says `react: "absent"` and why ("no renderer injected"). A hook shape it does not recognise (React changes it) gives `"unrecognised"` with the reason, never an empty success.
 
 **Free and Pro.** The `flow` report folds the storm entries from the recording window into its findings, so a Pro user sees them in one place. The detection itself, and `__devtool.react.renders()`, are free.
 
-**Basis and risk.** The hook is the integration point React publishes for its DevTools, and the one react-devtools and why-did-you-render consume. Fiber fields (`child`, `sibling`, `alternate`, `memoizedProps`, `memoizedState`, `type`) are not a versioned API. The module reads only those, guards every read, and degrades to `unrecognised` rather than guessing.
+**Basis and risk.** The hook is the integration point React publishes for its DevTools, and the one react-devtools and why-did-you-render consume. Fiber fields (`child`, `sibling`, `alternate`, `memoizedProps`, `memoizedState`, `type`) are not a versioned API. The module reads only those and `dependencies` and `tag`, guards every read, and degrades to `unrecognised` rather than guessing.
 
 ## Rules and constraints checked
 
-- **Single delivery path.** Nothing new pushes to the AI. The storm log is `debug`, below every channel threshold. `flow` is pull.
+- **Single delivery path.** A render storm reaches the AI as an incident, through the pipeline every other incident takes; the channel never forwards its log. `flow` is pull.
 - **No silent failure.** Every cap reports its count. A stop on a proxy whose recording was lost says so. Missing React is a stated status.
 - **Loopback unchanged.** No listener or bind changes.
 - **Licence.** Tests use `license.NewManagerForTest` both ways. The demo build signs a demo licence with an ephemeral keypair compiled into a scratch build. The production signing key is never involved.
@@ -126,7 +157,9 @@ The tool is pull-only. It adds no push to the AI, so the single delivery path is
 - **`internal/proxy`.** The recorder's classification (document / fetch / asset / agnt route), the caps and their counters, and Referer-based page views.
 - **`internal/tools`.** The licence gate refuses unlicensed `start`/`stop`/`report`/`compare` and lets `list` through; a licensed call reaches the daemon.
 - **jsdom (`make test-js`).** The storm detector against a fake renderer driving the hook:
-  - a storm vs. 19 renders;
+  - both kinds of storm vs. an animation, typing, a live list, a short burst and renders under the user's hand;
+  - each trigger;
+  - a production build;
   - an unchanged-props render vs. a changed one;
   - wrapping an existing hook vs. installing one;
   - `absent` with no renderer.

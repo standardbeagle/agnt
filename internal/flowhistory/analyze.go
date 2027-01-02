@@ -101,6 +101,12 @@ type RenderStorm struct {
 	UnchangedProps int      `json:"unchanged_props"`
 	UnstableProps  []string `json:"unstable_props,omitempty"`
 	Page           string   `json:"page,omitempty"`
+	// What made it render most often: "state", "props", "context" or
+	// "unknown", and which. SameValue: it was set to a new object that held
+	// the same value. All empty in flows saved before the page reported them.
+	TriggerKind   string `json:"trigger_kind,omitempty"`
+	TriggerDetail string `json:"trigger_detail,omitempty"`
+	SameValue     bool   `json:"same_value,omitempty"`
 }
 
 // call is a recorded call with its decoded state.
@@ -792,6 +798,15 @@ func abbreviate(s string, n int) string {
 
 // ---------------------------------------------------------------- storms
 
+// triggerName names the storm's trigger. The page's detail for state already
+// says so ("state hook 1 (useState)", "state.items").
+func triggerName(s RenderStorm) string {
+	if s.TriggerKind == "state" {
+		return s.TriggerDetail
+	}
+	return s.TriggerKind + " " + s.TriggerDetail
+}
+
 func stormFindings(storms []RenderStorm) []Finding {
 	// One finding per component: keep its worst report.
 	best := map[string]RenderStorm{}
@@ -810,6 +825,13 @@ func stormFindings(storms []RenderStorm) []Finding {
 		s := best[name]
 		ev := []string{fmt.Sprintf("<%s> rendered %d times in %d ms", s.Component, s.Renders, s.WindowMs)}
 		fix := "Find what re-renders it this often (a state update in a loop, an effect that sets state on every render, a parent that re-renders on every event) and stop it at the source."
+		if s.TriggerKind == "state" || s.TriggerKind == "props" || s.TriggerKind == "context" {
+			how := "changed"
+			if s.SameValue {
+				how = "was set to a new object with the same value"
+			}
+			ev = append(ev, fmt.Sprintf("trigger: %s %s", triggerName(s), how))
+		}
 		if s.UnchangedProps > 0 {
 			ev = append(ev, fmt.Sprintf("%d of those renders had shallow-equal props and unchanged state", s.UnchangedProps))
 			fix = fmt.Sprintf("Wrap <%s> in React.memo; %s", s.Component, fix)

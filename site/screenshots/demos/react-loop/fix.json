@@ -1,0 +1,5 @@
+{
+  "file": "app.js",
+  "from": "const query = {quay: 'north'};",
+  "to": "const query = useMemo(() => ({quay: 'north'}), []);"
+}

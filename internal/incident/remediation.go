@@ -170,6 +170,17 @@ var routes = map[Source]route{
 		skill:    "kill-dev-processes",
 		context:  []string{"process_id"},
 	},
+	SourceRenderStorm: {
+		// The full text names the trigger and the components re-rendered with
+		// it. It comes first because a loop that fetches soon pushes its own
+		// record out of the traffic log.
+		primary: toolCall{"get_incidents", map[string]any{"detail": "full"}},
+		fallback: toolCall{"proxylog", map[string]any{
+			"types": []string{"custom"},
+		}},
+		skill:   "agnt:browser-debug",
+		context: []string{"proxy_id"},
+	},
 	SourceExternal: {
 		// Reported from outside agnt (error_queue): there is no agnt-side
 		// resource to inspect, so the next step is the full reported text.
